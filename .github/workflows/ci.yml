@@ -18,6 +18,7 @@ jobs:
   commits:
     name: Conventional commits
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,6 +44,7 @@ jobs:
   secrets:
     name: Secrets scan
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -69,11 +71,18 @@ jobs:
   backend:
     name: Backend (.NET)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      # Versions are central (Directory.Packages.props), so it plus the project files decide what gets restored.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', 'Directory.Packages.props', '**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
       - name: Build
         run: dotnet build Krakarr.slnx -c Release -p:SkipWebBuild=true
       - name: Test
@@ -82,6 +91,7 @@ jobs:
   frontend:
     name: Frontend (Angular)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: web
@@ -96,18 +106,59 @@ jobs:
       - run: npx ng build
       - run: npx ng test --watch=false
 
+  # Builds from source, so it doesn't wait for the backend/frontend jobs; branch protection still needs all of them.
   docker:
+    # Name kept although it now smoke-tests the image too: required status checks match jobs by name.
     name: Docker image (build only)
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    needs: [backend, frontend]
+    timeout-minutes: 30
+    env:
+      VERSION: 0.0.0-pr.${{ github.event.pull_request.number }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
+      # Reads the release cache too (same amd64 layers), but writes its own scope: a cache export replaces its scope's
+      # index, so sharing one scope would make every PR drop the release build's arm64 layers.
       - uses: docker/build-push-action@v6
         with:
           context: .
           push: false
-          build-args: VERSION=0.0.0-pr.${{ github.event.pull_request.number }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          load: true
+          tags: krakarr:ci
+          build-args: VERSION=${{ env.VERSION }}
+          cache-from: |
+            type=gha,scope=pr
+            type=gha,scope=release
+          cache-to: type=gha,scope=pr,mode=max
+      - name: Bundled tools run
+        run: |
+          docker run --rm --entrypoint ffprobe krakarr:ci -hide_banner -version
+          docker run --rm --entrypoint ffmpeg krakarr:ci -hide_banner -version
+          docker run --rm --entrypoint alass-cli krakarr:ci --version
+      # Starts the image with the hardening docker-compose.yml documents (read-only root, minimal capabilities) and waits
+      # for the image's own HEALTHCHECK (dotnet Krakarr.Host.dll --healthcheck), run every 2 s instead of every 30 s.
+      - name: Smoke test
+        run: |
+          docker run -d --name krakarr -p 8787:8787 \
+            --read-only --tmpfs /tmp --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID \
+            --security-opt no-new-privileges:true \
+            --health-interval 2s --health-start-period 60s \
+            krakarr:ci
+          status=starting
+          for _ in $(seq 1 60); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' krakarr 2>/dev/null || echo exited)
+            running=$(docker inspect -f '{{.State.Running}}' krakarr)
+            [ "$status" = healthy ] || [ "$running" != true ] && break
+            sleep 2
+          done
+          if [ "$status" != healthy ]; then
+            echo "::error::Container did not become healthy (health: $status)"
+            docker inspect -f '{{json .State}}' krakarr; exit 1
+          fi
+          health=$(curl -fsS http://localhost:8787/api/v1/health)
+          echo "$health"
+          echo "$health" | grep -q "\"$VERSION\"" || { echo "::error::Health endpoint did not report version $VERSION"; exit 1; }
+      - name: Container logs
+        if: always()
+        run: docker logs krakarr 2>&1 | tail -n 200 || true

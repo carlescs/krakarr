@@ -46,6 +46,7 @@ jobs:
   version:
     name: Determine version
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs: ci
     outputs:
       release: ${{ steps.next.outputs.release }}
@@ -106,6 +107,7 @@ jobs:
   image:
     name: Build & publish image
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     needs: version
     permissions:
       contents: read
@@ -144,8 +146,9 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: VERSION=${{ needs.version.outputs.build-version }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Own scope, so PR builds (amd64 only) can't replace this cache's index; PRs read it, see ci.yml.
+          cache-from: type=gha,scope=release
+          cache-to: type=gha,scope=release,mode=max
           provenance: true
           sbom: true
       - name: Summary
@@ -160,6 +163,7 @@ jobs:
   release:
     name: Tag & GitHub release
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs: [version, image]
     if: needs.version.outputs.release == 'true'
     permissions:
