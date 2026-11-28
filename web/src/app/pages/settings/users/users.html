@@ -18,6 +18,11 @@
           <td class="font-medium text-slate-100">
             {{ u.username }}
             @if (u.username === auth.status()?.username) { <span class="ml-1 text-xs font-normal text-slate-500">(you)</span> }
+            @for (s of servers; track s) {
+              @if (accountOf(s, u.username, s === 'jellyfin' ? u.jellyfinUserId : u.embyUserId); as a) {
+                <span class="block text-xs font-normal text-slate-500" [attr.data-account]="s">{{ serverLabels[s] }}: {{ a.name || a.id }}</span>
+              }
+            }
           </td>
           <td><span class="badge" [class]="roleInfo[u.role].badge" [title]="roleInfo[u.role].description">{{ roleInfo[u.role].label }}</span></td>
           <td class="whitespace-nowrap text-slate-400 max-sm:hidden">{{ u.createdAt | date: 'mediumDate' }}</td>
@@ -63,6 +68,20 @@
           }
         </div>
       </fieldset>
+      @for (s of servers; track s) {
+        @if (accounts()[s]) {
+          <div>
+            <label class="label" [for]="'user-' + s">{{ serverLabels[s] }} account</label>
+            <select [id]="'user-' + s" class="input" [name]="s" [(ngModel)]="f[linkedField(s)]">
+              <option [ngValue]="null">{{ automaticLabel(s, f.username) }}</option>
+              @for (a of optionsFor(s, f[linkedField(s)]); track a.id) {
+                <option [ngValue]="a.id">{{ a.name || a.id }}</option>
+              }
+            </select>
+            <p class="hint">Movies and episodes show this account's watched state and progress.</p>
+          </div>
+        }
+      }
     </form>
     <ng-container footer>
       <button class="btn-ghost" (click)="form.set(null)">Cancel</button>

@@ -9,7 +9,9 @@ export type SearchType = 'Generic' | 'Movie' | 'Tv';
 
 export type UserRole = 'Admin' | 'Manager' | 'User';
 export interface AuthStatus { setupRequired: boolean; authenticated: boolean; username?: string; role?: UserRole | null; }
-export interface UserAccount { id: number; username: string; role: UserRole; createdAt: string; }
+export interface UserAccount { id: number; username: string; role: UserRole; createdAt: string; jellyfinUserId?: string | null; embyUserId?: string | null; }
+/** Media server accounts Krakarr users can be linked to; null when that server isn't set up or can't be reached. */
+export interface MediaServerAccounts { jellyfin: MediaServerUser[] | null; emby: MediaServerUser[] | null; }
 
 export interface Quality { id: number; name: string; source: string; resolution: number; weight: number; }
 

@@ -156,6 +156,8 @@ public sealed class FakeJellyfin : HttpMessageHandler
                 """{"Items":[{"Id":"show-1","Type":"Series","Name":"Jelly Show","ProviderIds":{"Tvdb":"8001"}}]}""",
             var p when p.StartsWith("/jf/Shows/show-1/Episodes?UserId=u1&", StringComparison.Ordinal) =>
                 """{"Items":[{"Id":"ep-1","ParentIndexNumber":1,"IndexNumber":1,"UserData":{"Played":true,"PlayCount":2,"PlaybackPositionTicks":0,"LastPlayedDate":"2026-11-01T20:00:00Z"}},{"Id":"ep-2","ParentIndexNumber":1,"IndexNumber":2,"IndexNumberEnd":3,"RunTimeTicks":1000,"UserData":{"Played":false,"PlayCount":0,"PlaybackPositionTicks":250}}]}""",
+            var p when p.StartsWith("/jf/Items?", StringComparison.Ordinal) && p.Contains("IncludeItemTypes=Movie", StringComparison.Ordinal) && p.Contains("UserId=u2", StringComparison.Ordinal) =>
+                """{"Items":[{"Id":"movie-1","Name":"Jelly Movie","ServerId":"srv","ProductionYear":2020,"ProviderIds":{"Tmdb":"7001"},"RunTimeTicks":7200,"UserData":{"Played":true,"PlayCount":1,"PlaybackPositionTicks":0}}]}""",
             var p when p.StartsWith("/jf/Items?", StringComparison.Ordinal) && p.Contains("IncludeItemTypes=Movie", StringComparison.Ordinal) && p.Contains("UserId=u1", StringComparison.Ordinal) =>
                 """{"Items":[{"Id":"movie-1","Name":"Jelly Movie","ServerId":"srv","ProductionYear":2020,"ProviderIds":{"Tmdb":"7001"},"RunTimeTicks":7200,"UserData":{"Played":false,"PlayCount":0,"PlaybackPositionTicks":1800}}]}""",
             var p when p.StartsWith("/jf/Items?", StringComparison.Ordinal) && p.Contains("IncludeItemTypes=Movie", StringComparison.Ordinal) =>
@@ -361,5 +363,30 @@ public sealed class PlayStatusTests(PlayStatusFactory factory) : IClassFixture<P
             items.Select(i => (i.GetProperty("mediaType").GetString(), i.GetProperty("id").GetInt32(), i.GetProperty("server").GetString())));
         Assert.Equal((1, 2), (items[0].GetProperty("seasonNumber").GetInt32(), items[0].GetProperty("episodeNumber").GetInt32()));
         Assert.False(items[0].GetProperty("finished").GetBoolean());
+
+        // Each Krakarr user sees their own Jellyfin account: linked, else the one with the same name, else the default.
+        var accounts = await client.GetFromJsonAsync<JsonElement>("/api/v1/users/mediaserver-accounts", ct);
+        Assert.Equal(["Anna", "zoe"], accounts.GetProperty("jellyfin").EnumerateArray().Select(u => u.GetProperty("name").GetString()));
+        Assert.Equal(JsonValueKind.Null, accounts.GetProperty("emby").ValueKind);
+
+        (await client.PostAsJsonAsync("/api/v1/users", new { username = "Zoe", password = "zoe-password", role = "User" }, ct)).EnsureSuccessStatusCode();
+        var bob = await (await client.PostAsJsonAsync("/api/v1/users", new { username = "bob", password = "bob-password", role = "User", jellyfinUserId = "u2" }, ct))
+            .Content.ReadFromJsonAsync<JsonElement>(ct);
+        Assert.Equal("u2", bob.GetProperty("jellyfinUserId").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"/api/v1/users/{bob.GetProperty("id").GetInt32()}",
+            new { username = "bob", role = "User", jellyfinUserId = new string('x', 65) }, ct)).StatusCode);
+
+        async Task<JsonElement> JellyfinStateAsync(string username, string password)
+        {
+            var user = factory.CreateClient(new() { HandleCookies = true });
+            (await user.PostAsJsonAsync("/api/v1/auth/login", new { username, password }, ct)).EnsureSuccessStatusCode();
+            var states = await user.GetFromJsonAsync<JsonElement[]>($"/api/v1/movies/{movie}/playstatus", ct);
+            return states!.Single(s => s.GetProperty("server").GetString() == "Jellyfin");
+        }
+
+        Assert.True((await JellyfinStateAsync("Zoe", "zoe-password")).GetProperty("played").GetBoolean()); // same name, any case
+        Assert.True((await JellyfinStateAsync("bob", "bob-password")).GetProperty("played").GetBoolean()); // linked
+        (await client.PutAsJsonAsync($"/api/v1/users/{bob.GetProperty("id").GetInt32()}", new { username = "bob", role = "User", jellyfinUserId = "" }, ct)).EnsureSuccessStatusCode();
+        Assert.Equal(0.25, (await JellyfinStateAsync("bob", "bob-password")).GetProperty("progress").GetDouble()); // unlinked: the default user
     }
 }

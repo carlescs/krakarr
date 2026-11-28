@@ -297,7 +297,10 @@ public sealed record JellyfinSettings : ISettingsSection
     public bool RefreshLibrary { get; init; } = true;
     /// <summary>Translate Krakarr's library paths to the paths Jellyfin sees, when they differ.</summary>
     public List<PathMapping> PathMappings { get; init; } = [];
-    /// <summary>Jellyfin user whose watched state and progress Krakarr shows on titles and episodes. Empty = not shown.</summary>
+    /// <summary>
+    /// Default Jellyfin user whose watched state and progress Krakarr shows, for Krakarr users with no linked Jellyfin
+    /// account and none of the same name (see <c>User.JellyfinUserId</c>). Empty = not shown to them.
+    /// </summary>
     public string? PlayStatusUserId { get; init; }
 
     [System.Text.Json.Serialization.JsonIgnore]
@@ -326,7 +329,7 @@ public sealed record EmbySettings : ISettingsSection
     /// <summary>API key from Emby → Settings → Advanced → API Keys.</summary>
     public string? ApiKey { get; init; }
     public List<PathMapping> PathMappings { get; init; } = [];
-    /// <summary>Emby user whose watched state and progress Krakarr shows on titles and episodes. Empty = not shown.</summary>
+    /// <summary>Default Emby user for Krakarr users with no linked Emby account and none of the same name. Empty = not shown to them.</summary>
     public string? PlayStatusUserId { get; init; }
 
     [System.Text.Json.Serialization.JsonIgnore]

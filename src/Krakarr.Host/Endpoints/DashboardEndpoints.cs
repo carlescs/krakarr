@@ -1,5 +1,6 @@
 using Krakarr.Core.Domain;
 using Krakarr.Data;
+using Krakarr.Host.Auth;
 using Microsoft.EntityFrameworkCore;
 
 namespace Krakarr.Host.Endpoints;
@@ -55,8 +56,8 @@ public static class DashboardEndpoints
 
         // What was played last on the media servers set up to report it. Separate from the overview, so a slow or
         // unreachable media server never holds up the dashboard.
-        app.MapGet("/api/v1/dashboard/recently-played", async (Krakarr.Host.Integrations.PlayStatusService playStatus, CancellationToken ct) =>
-            Results.Ok(await playStatus.RecentlyPlayedAsync(RecentPlays, ct))).WithTags("Dashboard");
+        app.MapGet("/api/v1/dashboard/recently-played", async (HttpContext http, Krakarr.Host.Integrations.PlayStatusService playStatus, CancellationToken ct) =>
+            Results.Ok(await playStatus.RecentlyPlayedAsync(http.User.GetUserId(), RecentPlays, ct))).WithTags("Dashboard");
 
         return app;
     }
