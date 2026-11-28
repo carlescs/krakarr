@@ -9,7 +9,7 @@ namespace Krakarr.Host.Tests;
 /// The copier reads everything from the EF model, so entities added later need no change to it. This model uses the
 /// mappings Krakarr doesn't have yet (owned types, join tables, shadow keys, cycles, inheritance) to keep it that way.
 /// </summary>
-public sealed class DatabaseCopierModelTests : IDisposable
+public sealed class DatabaseCopierModelTests(Tests.Postgres.PostgresServer postgres) : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("krakarr-copier").FullName;
 
@@ -41,15 +41,10 @@ public sealed class DatabaseCopierModelTests : IDisposable
     [Fact]
     public async Task Copies_the_same_model_into_postgres_and_back()
     {
-        // Needs a PostgreSQL server: KRAKARR_TEST_POSTGRES is a connection string for a user that may create databases.
-        if (Environment.GetEnvironmentVariable("KRAKARR_TEST_POSTGRES") is not { Length: > 0 } server)
-        {
-            Assert.Skip("Set KRAKARR_TEST_POSTGRES to run against PostgreSQL");
-            return;
-        }
+        var connection = await postgres.CreateEmptyDatabaseAsync();
+        Tests.Postgres.PostgresServer.SkipUnless(connection is not null);
 
         var ct = TestContext.Current.CancellationToken;
-        var connection = new NpgsqlConnectionStringBuilder(server) { Database = "krakarr_test_" + Guid.NewGuid().ToString("N")[..12] }.ConnectionString;
         ShapesContext Postgres() => new(new DbContextOptionsBuilder<ShapesContext>().UseNpgsql(connection).Options);
         try
         {
@@ -62,8 +57,7 @@ public sealed class DatabaseCopierModelTests : IDisposable
         }
         finally
         {
-            await using var cleanup = Postgres();
-            await cleanup.Database.EnsureDeletedAsync(CancellationToken.None);
+            await postgres.DropDatabaseAsync(connection!);
         }
     }
 

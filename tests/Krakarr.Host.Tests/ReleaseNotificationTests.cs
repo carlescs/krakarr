@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Krakarr.Host.Tests;
 
-public sealed class ReleaseNotificationTests : IClassFixture<KrakarrFactory>
+public abstract class ReleaseNotificationTests
 {
     private static readonly DateOnly Today = new(2031, 5, 10);
     /// <summary>Follows every seeded title except "Not Followed"; set by <see cref="SeedAsync"/>.</summary>
@@ -18,7 +18,7 @@ public sealed class ReleaseNotificationTests : IClassFixture<KrakarrFactory>
 
     private readonly KrakarrFactory _factory;
 
-    public ReleaseNotificationTests(KrakarrFactory factory) => _factory = factory;
+    protected ReleaseNotificationTests(KrakarrFactory factory) => _factory = factory;
 
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider
     {
@@ -169,4 +169,12 @@ public sealed class ReleaseNotificationTests : IClassFixture<KrakarrFactory>
         Assert.True(NotificationEndpoints.IsDismissed(n, dismissal));
         Assert.False(NotificationEndpoints.IsDismissed(n with { Date = since.AddMilliseconds(1) }, dismissal));
     }
+}
+
+public sealed class ReleaseNotificationSqliteTests(KrakarrFactory factory) : ReleaseNotificationTests(factory), IClassFixture<KrakarrFactory>;
+
+public sealed class ReleaseNotificationPostgresTests : ReleaseNotificationTests, IClassFixture<Postgres.PostgresKrakarrFactory>
+{
+    public ReleaseNotificationPostgresTests(Postgres.PostgresKrakarrFactory factory)
+        : base(factory) => factory.SkipIfUnavailable();
 }

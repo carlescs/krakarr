@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Krakarr.Host.Tests;
 
-public sealed class DashboardTests(KrakarrFactory factory) : IClassFixture<KrakarrFactory>
+public abstract class DashboardTests(KrakarrFactory factory)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -114,4 +114,12 @@ public sealed class DashboardTests(KrakarrFactory factory) : IClassFixture<Kraka
         var doraClient = await LoginAsync("dora", "password-123");
         Assert.Equal(HttpStatusCode.Forbidden, (await doraClient.GetAsync("/api/v1/dashboard", Ct)).StatusCode);
     }
+}
+
+public sealed class DashboardSqliteTests(KrakarrFactory factory) : DashboardTests(factory), IClassFixture<KrakarrFactory>;
+
+public sealed class DashboardPostgresTests : DashboardTests, IClassFixture<Postgres.PostgresKrakarrFactory>
+{
+    public DashboardPostgresTests(Postgres.PostgresKrakarrFactory factory)
+        : base(factory) => factory.SkipIfUnavailable();
 }

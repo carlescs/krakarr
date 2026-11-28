@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Krakarr.Host.Tests;
 
 /// <summary>History and requests are sorted, filtered and paged on the server, over every row.</summary>
-public sealed class ListSortingTests(KrakarrFactory factory) : IClassFixture<KrakarrFactory>
+public abstract class ListSortingTests(KrakarrFactory factory)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -136,4 +136,12 @@ public sealed class ListSortingTests(KrakarrFactory factory) : IClassFixture<Kra
         Assert.Equal(["beta", "Gamma", "Alpha"], await Titles("sort=year&desc=false"));
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/v1/requests?sort=requestedById", Ct)).StatusCode);
     }
+}
+
+public sealed class ListSortingSqliteTests(KrakarrFactory factory) : ListSortingTests(factory), IClassFixture<KrakarrFactory>;
+
+public sealed class ListSortingPostgresTests : ListSortingTests, IClassFixture<Postgres.PostgresKrakarrFactory>
+{
+    public ListSortingPostgresTests(Postgres.PostgresKrakarrFactory factory)
+        : base(factory) => factory.SkipIfUnavailable();
 }

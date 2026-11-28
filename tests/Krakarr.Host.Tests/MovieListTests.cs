@@ -8,11 +8,11 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Krakarr.Host.Tests;
 
 /// <summary>The movie list returns slim grid rows, projected in SQL.</summary>
-public sealed class MovieListTests : IClassFixture<KrakarrFactory>
+public abstract class MovieListTests
 {
     private readonly KrakarrFactory _factory;
 
-    public MovieListTests(KrakarrFactory factory) => _factory = factory;
+    protected MovieListTests(KrakarrFactory factory) => _factory = factory;
 
     [Fact]
     public async Task Lists_movies_as_slim_rows()
@@ -190,4 +190,12 @@ public sealed class MovieListTests : IClassFixture<KrakarrFactory>
             Assert.Equal(["Àlex i l'Ésser"], page.GetProperty("items").EnumerateArray().Select(x => x.GetProperty("title").GetString()));
         }
     }
+}
+
+public sealed class MovieListSqliteTests(KrakarrFactory factory) : MovieListTests(factory), IClassFixture<KrakarrFactory>;
+
+public sealed class MovieListPostgresTests : MovieListTests, IClassFixture<Postgres.PostgresKrakarrFactory>
+{
+    public MovieListPostgresTests(Postgres.PostgresKrakarrFactory factory)
+        : base(factory) => factory.SkipIfUnavailable();
 }

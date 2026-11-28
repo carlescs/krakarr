@@ -7,11 +7,11 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Krakarr.Host.Tests;
 
 /// <summary>The RSS sync loads only the episodes of the seasons the feed names, including episodes scene-numbered into them.</summary>
-public sealed class SeriesSeasonLoadTests : IClassFixture<KrakarrFactory>
+public abstract class SeriesSeasonLoadTests
 {
     private readonly KrakarrFactory _factory;
 
-    public SeriesSeasonLoadTests(KrakarrFactory factory) => _factory = factory;
+    protected SeriesSeasonLoadTests(KrakarrFactory factory) => _factory = factory;
 
     [Fact]
     public async Task Loads_the_episodes_of_the_named_seasons_and_their_scene_numbering()
@@ -41,4 +41,12 @@ public sealed class SeriesSeasonLoadTests : IClassFixture<KrakarrFactory>
         Assert.Equal(["1x1", "1x2", "2x1"], loaded.Episodes.Select(e => $"{e.SeasonNumber}x{e.EpisodeNumber}").Order());
         Assert.Equal(loaded.Episodes.Single(e => e.SeasonNumber == 2), SceneNumbering.Find(loaded.Episodes, 1, 3));
     }
+}
+
+public sealed class SeriesSeasonLoadSqliteTests(KrakarrFactory factory) : SeriesSeasonLoadTests(factory), IClassFixture<KrakarrFactory>;
+
+public sealed class SeriesSeasonLoadPostgresTests : SeriesSeasonLoadTests, IClassFixture<Postgres.PostgresKrakarrFactory>
+{
+    public SeriesSeasonLoadPostgresTests(Postgres.PostgresKrakarrFactory factory)
+        : base(factory) => factory.SkipIfUnavailable();
 }

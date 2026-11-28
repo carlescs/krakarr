@@ -13,7 +13,7 @@ using Npgsql;
 
 namespace Krakarr.Host.Tests;
 
-public sealed class DatabaseCopyTests : IDisposable
+public sealed class DatabaseCopyTests(Postgres.PostgresServer postgres) : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("krakarr-db").FullName;
 
@@ -145,31 +145,27 @@ public sealed class DatabaseCopyTests : IDisposable
     [Fact]
     public async Task Copies_sqlite_into_postgres_and_back()
     {
-        // Needs a PostgreSQL server: KRAKARR_TEST_POSTGRES is a connection string for a user that may create databases.
-        if (Environment.GetEnvironmentVariable("KRAKARR_TEST_POSTGRES") is not { Length: > 0 } server)
-        {
-            Assert.Skip("Set KRAKARR_TEST_POSTGRES to run against PostgreSQL");
-            return;
-        }
+        // An empty database, so the migrations themselves run on PostgreSQL too.
+        var connection = await postgres.CreateEmptyDatabaseAsync();
+        Postgres.PostgresServer.SkipUnless(connection is not null);
 
         var ct = TestContext.Current.CancellationToken;
-        var name = "krakarr_test_" + Guid.NewGuid().ToString("N")[..12];
-        var postgres = new DatabaseTarget(DatabaseTarget.Postgres, new NpgsqlConnectionStringBuilder(server) { Database = name }.ConnectionString);
+        var target = new DatabaseTarget(DatabaseTarget.Postgres, connection!);
         var source = SqliteAt(Path.Combine(_dir, "source.db"));
         var back = SqliteAt(Path.Combine(_dir, "back.db"));
         await SeedAsync(source, ct);
         try
         {
             await using (var from = source.CreateContext())
-            await using (var to = postgres.CreateContext())
+            await using (var to = target.CreateContext())
             {
                 await to.Database.MigrateAsync(ct);
                 await DatabaseCopier.CopyAsync(from, to, ct: ct);
             }
 
-            await AssertCopiedAsync(postgres, ct);
+            await AssertCopiedAsync(target, ct);
 
-            await using (var from = postgres.CreateContext())
+            await using (var from = target.CreateContext())
             await using (var to = back.CreateContext())
             {
                 await to.Database.MigrateAsync(ct);
@@ -181,8 +177,7 @@ public sealed class DatabaseCopyTests : IDisposable
         }
         finally
         {
-            await using var cleanup = postgres.CreateContext();
-            await cleanup.Database.EnsureDeletedAsync(CancellationToken.None);
+            await postgres.DropDatabaseAsync(target.ConnectionString);
         }
     }
 }
