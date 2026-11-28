@@ -3,7 +3,7 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Api, errorMessage } from '../../../core/api';
 import { Auth } from '../../../core/auth';
-import { UserAccount, UserRole } from '../../../core/models';
+import { MediaServerAccounts, MediaServerUser, UserAccount, UserRole } from '../../../core/models';
 import { Toasts } from '../../../core/toast';
 import { Modal } from '../../../shared/modal/modal';
 import { TableSort } from '../../../core/table-sort';
@@ -15,9 +15,15 @@ export const ROLE_INFO: Record<UserRole, { label: string; description: string; b
   User: { label: 'User', description: 'Browses Discover and the library. Can’t change anything.', badge: 'bg-surface-700 text-slate-300' },
 };
 
-interface UserForm { id: number; username: string; role: UserRole; password: string; }
+interface UserForm { id: number; username: string; role: UserRole; password: string; jellyfinUserId: string | null; embyUserId: string | null; }
 
-/** Admin-only list of accounts with create, edit (role, username, password reset) and delete. */
+export type MediaServerName = 'jellyfin' | 'emby';
+const SERVER_LABELS: Record<MediaServerName, string> = { jellyfin: 'Jellyfin', emby: 'Emby' };
+
+/**
+ * Admin-only list of accounts with create, edit (role, username, password reset, linked Jellyfin/Emby accounts) and
+ * delete. A linked account decides whose watched state the user sees; unlinked users get the account with their name.
+ */
 @Component({
   selector: 'kr-users-settings',
   imports: [FormsModule, Modal, DatePipe, SortHeader],
@@ -36,13 +42,48 @@ export class UsersSettings implements OnInit {
   protected readonly saving = signal(false);
   protected readonly form = signal<UserForm | null>(null);
   protected readonly confirmDelete = signal<UserAccount | null>(null);
+  /** Accounts on the media servers that are set up; servers left null aren't offered for linking. */
+  protected readonly accounts = signal<MediaServerAccounts>({ jellyfin: null, emby: null });
+  protected readonly servers: MediaServerName[] = ['jellyfin', 'emby'];
+  protected readonly serverLabels = SERVER_LABELS;
   protected readonly sort = new TableSort(this.users, {
     username: u => u.username,
     role: u => this.roles.indexOf(u.role),
     created: u => Date.parse(u.createdAt),
   });
 
-  async ngOnInit() { await this.load(); }
+  async ngOnInit() { await Promise.all([this.load(), this.loadAccounts()]); }
+
+  private async loadAccounts() {
+    // Linking is optional: an unreachable server just isn't offered.
+    try { this.accounts.set(await this.api.mediaServerAccounts()); }
+    catch { /* keep none */ }
+  }
+
+  /** The server account the user sees: the linked one, else the one with the same name (ignoring case). */
+  protected accountOf(server: MediaServerName, username: string, linked: string | null | undefined): MediaServerUser | null {
+    const list = this.accounts()[server];
+    if (!list) return null;
+    if (linked) return list.find(a => a.id === linked) ?? { id: linked, name: null };
+    const name = username.trim().toLowerCase();
+    return list.find(a => (a.name ?? '').trim().toLowerCase() === name) ?? null;
+  }
+
+  /** Label of the "automatic" choice: who the user gets when not linked. */
+  protected automaticLabel(server: MediaServerName, username: string): string {
+    const match = this.accountOf(server, username, null);
+    return match ? `Automatic: ${match.name || match.id} (same name)` : 'Automatic: the default user from the media server settings';
+  }
+
+  /** The server's accounts, plus a linked one the server no longer lists, so the select can still show it. */
+  protected optionsFor(server: MediaServerName, linked: string | null): MediaServerUser[] {
+    const list = this.accounts()[server] ?? [];
+    return linked && !list.some(a => a.id === linked) ? [...list, { id: linked, name: `Unknown account (${linked})` }] : list;
+  }
+
+  protected linkedField(server: MediaServerName): 'jellyfinUserId' | 'embyUserId' {
+    return server === 'jellyfin' ? 'jellyfinUserId' : 'embyUserId';
+  }
 
   private async load() {
     try { this.users.set(await this.api.users()); }
@@ -51,19 +92,22 @@ export class UsersSettings implements OnInit {
   }
 
   edit(u: UserAccount | null) {
-    this.form.set(u ? { id: u.id, username: u.username, role: u.role, password: '' } : { id: 0, username: '', role: 'User', password: '' });
+    this.form.set(u
+      ? { id: u.id, username: u.username, role: u.role, password: '', jellyfinUserId: u.jellyfinUserId ?? null, embyUserId: u.embyUserId ?? null }
+      : { id: 0, username: '', role: 'User', password: '', jellyfinUserId: null, embyUserId: null });
   }
 
   async save(f: UserForm) {
     this.saving.set(true);
     try {
       const username = f.username.trim();
+      const links = { jellyfinUserId: f.jellyfinUserId || null, embyUserId: f.embyUserId || null };
       if (f.id) {
-        await this.api.updateUser(f.id, { username, role: f.role, password: f.password || null });
+        await this.api.updateUser(f.id, { username, role: f.role, password: f.password || null, ...links });
         // Renaming yourself changes the name shown in the header.
         if (this.users().find(u => u.id === f.id)?.username === this.auth.status()?.username) await this.auth.refresh();
       } else {
-        await this.api.createUser({ username, password: f.password, role: f.role });
+        await this.api.createUser({ username, password: f.password, role: f.role, ...links });
       }
       this.form.set(null);
       this.toasts.success('User saved');

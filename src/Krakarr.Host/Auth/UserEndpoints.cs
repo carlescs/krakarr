@@ -1,16 +1,25 @@
+using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Data;
+using Krakarr.Host.Integrations;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace Krakarr.Host.Auth;
 
-public sealed record UserDto(int Id, string Username, UserRole Role, DateTimeOffset CreatedAt);
+/// <param name="JellyfinUserId">The Jellyfin account whose watched state the user sees; null = the one with the same name.</param>
+/// <param name="EmbyUserId">The same for Emby.</param>
+public sealed record UserDto(int Id, string Username, UserRole Role, DateTimeOffset CreatedAt, string? JellyfinUserId = null, string? EmbyUserId = null);
 
-public sealed record CreateUserRequest(string Username, string Password, UserRole Role);
+public sealed record CreateUserRequest(string Username, string Password, UserRole Role, string? JellyfinUserId = null, string? EmbyUserId = null);
 
 /// <param name="Password">New password; leave empty to keep the current one. Setting it signs the user out everywhere and removes their passkeys.</param>
-public sealed record UpdateUserRequest(string Username, UserRole Role, string? Password);
+/// <param name="JellyfinUserId">Linked Jellyfin account; null or empty = match by name.</param>
+/// <param name="EmbyUserId">Linked Emby account; null or empty = match by name.</param>
+public sealed record UpdateUserRequest(string Username, UserRole Role, string? Password, string? JellyfinUserId = null, string? EmbyUserId = null);
+
+/// <summary>The accounts of each media server that can be linked to Krakarr users; null when the server isn't set up or can't be reached.</summary>
+public sealed record MediaServerAccountsDto(IReadOnlyList<MediaServerUser>? Jellyfin, IReadOnlyList<MediaServerUser>? Emby);
 
 /// <summary>User management (admins only; see <see cref="RoleAccess"/>).</summary>
 public static class UserEndpoints
@@ -21,12 +30,26 @@ public static class UserEndpoints
 
         group.MapGet("/", (KrakarrDbContext db, CancellationToken ct) => db.Users.AsNoTracking()
             .OrderBy(u => u.Role).ThenBy(u => u.Username)
-            .Select(u => new UserDto(u.Id, u.Username, u.Role, u.CreatedAt))
+            .Select(u => new UserDto(u.Id, u.Username, u.Role, u.CreatedAt, u.JellyfinUserId, u.EmbyUserId))
             .ToListAsync(ct));
+
+        // Accounts to link users to (the media server settings themselves stay under /settings).
+        group.MapGet("/mediaserver-accounts", async (ISettingsService settings, MediaServerAccounts accounts, CancellationToken ct) =>
+        {
+            async Task<IReadOnlyList<MediaServerUser>?> ListAsync(MediaBrowserServer? server)
+            {
+                if (server is null) return null;
+                var users = await accounts.UsersAsync(server, ct);
+                return users.Count == 0 ? null : users;
+            }
+            return new MediaServerAccountsDto(
+                await ListAsync(MediaBrowserServer.From(await settings.GetAsync<JellyfinSettings>(ct))),
+                await ListAsync(MediaBrowserServer.From(await settings.GetAsync<EmbySettings>(ct))));
+        });
 
         group.MapPost("/", async (CreateUserRequest req, KrakarrDbContext db, IPasswordHasher<User> hasher, CancellationToken ct) =>
         {
-            if ((AuthEndpoints.ValidateUsername(req.Username) ?? AuthEndpoints.ValidatePassword(req.Password) ?? ValidateRole(req.Role)) is { } problem)
+            if ((AuthEndpoints.ValidateUsername(req.Username) ?? AuthEndpoints.ValidatePassword(req.Password) ?? ValidateRole(req.Role) ?? ValidateAccounts(req.JellyfinUserId, req.EmbyUserId)) is { } problem)
             {
                 return problem;
             }
@@ -34,7 +57,11 @@ public static class UserEndpoints
             var username = req.Username.Trim();
             if (await AuthEndpoints.UsernameTakenAsync(db, username, null, ct)) return AuthEndpoints.UsernameTaken();
 
-            var user = new User { Username = username, PasswordHash = string.Empty, Role = req.Role };
+            var user = new User
+            {
+                Username = username, PasswordHash = string.Empty, Role = req.Role,
+                JellyfinUserId = Account(req.JellyfinUserId), EmbyUserId = Account(req.EmbyUserId),
+            };
             user.PasswordHash = hasher.HashPassword(user, req.Password);
             db.Users.Add(user);
             await db.SaveChangesAsync(ct);
@@ -44,7 +71,8 @@ public static class UserEndpoints
         group.MapPut("/{id:int}", async (int id, UpdateUserRequest req, HttpContext http, KrakarrDbContext db, IPasswordHasher<User> hasher,
             UserSessions sessions, CancellationToken ct) =>
         {
-            if ((AuthEndpoints.ValidateUsername(req.Username) ?? AuthEndpoints.ValidatePassword(req.Password, optional: true) ?? ValidateRole(req.Role)) is { } problem)
+            if ((AuthEndpoints.ValidateUsername(req.Username) ?? AuthEndpoints.ValidatePassword(req.Password, optional: true) ?? ValidateRole(req.Role)
+                ?? ValidateAccounts(req.JellyfinUserId, req.EmbyUserId)) is { } problem)
             {
                 return problem;
             }
@@ -63,6 +91,8 @@ public static class UserEndpoints
 
             user.Username = username;
             user.Role = req.Role;
+            user.JellyfinUserId = Account(req.JellyfinUserId);
+            user.EmbyUserId = Account(req.EmbyUserId);
             if (!string.IsNullOrEmpty(req.Password))
             {
                 user.PasswordHash = hasher.HashPassword(user, req.Password);
@@ -93,7 +123,20 @@ public static class UserEndpoints
         return app;
     }
 
-    private static UserDto ToDto(User u) => new(u.Id, u.Username, u.Role, u.CreatedAt);
+    private static UserDto ToDto(User u) => new(u.Id, u.Username, u.Role, u.CreatedAt, u.JellyfinUserId, u.EmbyUserId);
+
+    /// <summary>Longest media server account id stored (Jellyfin and Emby use 32-character GUIDs).</summary>
+    private const int MaxAccountIdLength = 64;
+
+    private static string? Account(string? id) => string.IsNullOrWhiteSpace(id) ? null : id.Trim();
+
+    private static IResult? ValidateAccounts(string? jellyfin, string? emby)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (Account(jellyfin)?.Length > MaxAccountIdLength) errors["jellyfinUserId"] = ["Unknown Jellyfin user"];
+        if (Account(emby)?.Length > MaxAccountIdLength) errors["embyUserId"] = ["Unknown Emby user"];
+        return errors.Count == 0 ? null : Results.ValidationProblem(errors);
+    }
 
     private static IResult? ValidateRole(UserRole role) => Enum.IsDefined(role)
         ? null

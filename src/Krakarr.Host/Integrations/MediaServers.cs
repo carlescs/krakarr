@@ -7,6 +7,7 @@ using Krakarr.Core.Configuration;
 using Krakarr.Core.Http;
 using Krakarr.Core.MediaServers;
 using Krakarr.Data;
+using Krakarr.Host.Auth;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Krakarr.Host.Integrations;
@@ -528,6 +529,7 @@ public static class MediaServerEndpoints
         services.Replace(ServiceDescriptor.Singleton<IMediaServerNotifier>(sp => sp.GetRequiredService<MediaServerRefreshQueue>()));
         services.AddSingleton<MediaServerRefresher>();
         services.AddHostedService(sp => sp.GetRequiredService<MediaServerRefresher>());
+        services.AddSingleton<MediaServerAccounts>();
         services.AddScoped<PlayStatusService>();
         return services;
     }
@@ -539,12 +541,12 @@ public static class MediaServerEndpoints
     public static IEndpointRouteBuilder MapMediaServerEndpoints(this IEndpointRouteBuilder app)
     {
         // The movie's watched state on each media server set up to report it; empty when none is or nothing is downloaded.
-        app.MapGet("/api/v1/movies/{id:int}/playstatus", async (int id, PlayStatusService playStatus, CancellationToken ct) =>
-            await playStatus.MovieAsync(id, ct) is { } states ? Results.Ok(states) : Results.NotFound()).WithTags("Media servers");
+        app.MapGet("/api/v1/movies/{id:int}/playstatus", async (int id, HttpContext http, PlayStatusService playStatus, CancellationToken ct) =>
+            await playStatus.MovieAsync(id, http.User.GetUserId(), ct) is { } states ? Results.Ok(states) : Results.NotFound()).WithTags("Media servers");
 
         // The series' watched episodes on each media server set up to report it.
-        app.MapGet("/api/v1/series/{id:int}/playstatus", async (int id, PlayStatusService playStatus, CancellationToken ct) =>
-            await playStatus.SeriesAsync(id, ct) is { } states ? Results.Ok(states) : Results.NotFound()).WithTags("Media servers");
+        app.MapGet("/api/v1/series/{id:int}/playstatus", async (int id, HttpContext http, PlayStatusService playStatus, CancellationToken ct) =>
+            await playStatus.SeriesAsync(id, http.User.GetUserId(), ct) is { } states ? Results.Ok(states) : Results.NotFound()).WithTags("Media servers");
 
         app.MapPost("/api/v1/settings/jellyfin/users", async (JellyfinSettings input, ISettingsService settings, JellyfinClient client, CancellationToken ct) =>
         {

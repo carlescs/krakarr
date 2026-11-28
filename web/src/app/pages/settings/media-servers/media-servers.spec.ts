@@ -42,7 +42,7 @@ describe('MediaServerSettings', () => {
   it('lists the Jellyfin users to pick whose play status to show', async () => {
     const { api, el } = await render();
     expect(api.jellyfinUsers).toHaveBeenCalledWith(expect.objectContaining({ url: 'http://jf:8096' }));
-    expect(options(el, '#jellyfin-play-user')).toEqual(["Nobody (don't show play status)", 'Anna', 'Zoe']);
+    expect(options(el, '#jellyfin-play-user')).toEqual(['Nobody (only linked users see play status)', 'Anna', 'Zoe']);
     expect((el.querySelector('#jellyfin-play-user') as HTMLSelectElement).selectedOptions[0].textContent?.trim()).toBe('Anna');
   });
 

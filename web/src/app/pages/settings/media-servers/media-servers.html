@@ -108,10 +108,10 @@
 
 <ng-template #playUser let-server let-settings="settings">
   <div class="sm:col-span-2">
-    <label class="label" [for]="server + '-play-user'">Show what was watched by</label>
+    <label class="label" [for]="server + '-play-user'">Default user for play status</label>
     <div class="flex flex-wrap items-center gap-2 sm:flex-nowrap">
       <select [id]="server + '-play-user'" class="input min-w-0 flex-1" [(ngModel)]="settings.playStatusUserId">
-        <option [ngValue]="null">Nobody (don't show play status)</option>
+        <option [ngValue]="null">Nobody (only linked users see play status)</option>
         @for (u of userOptions(server, settings.playStatusUserId); track u.id) {
           <option [ngValue]="u.id">{{ u.name || u.id }}</option>
         }
@@ -123,7 +123,7 @@
     @if (userError(server); as error) {
       <p class="hint text-rose-300" [attr.data-users-error]="server">{{ error }}</p>
     } @else {
-      <p class="hint">Movies and episodes show this user's watched state and progress from {{ nameOf(server) }}.</p>
+      <p class="hint">Each Krakarr user sees the watched state and progress of the {{ nameOf(server) }} account linked to them in Users, or the account with the same name. Users with neither see this one.</p>
     }
   </div>
 </ng-template>

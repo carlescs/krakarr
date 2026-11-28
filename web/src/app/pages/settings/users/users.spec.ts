@@ -33,8 +33,36 @@ describe('UsersSettings', () => {
     await settle(fixture);
     button(el, 'Save').click();
     await settle(fixture);
-    expect(api.createUser).toHaveBeenCalledWith({ username: 'lee', password: 'password1', role: 'Manager' });
+    expect(api.createUser).toHaveBeenCalledWith({ username: 'lee', password: 'password1', role: 'Manager', jellyfinUserId: null, embyUserId: null });
     expect(el.querySelector('#user-name')).toBeNull();
+  });
+
+  it('links a Jellyfin account, matching by name until one is picked', async () => {
+    const api = setupTest({
+      api: mockApi({
+        users: async () => users,
+        mediaServerAccounts: async () => ({ jellyfin: [{ id: 'j1', name: 'Kim' }, { id: 'j2', name: 'Anna' }], emby: null }),
+        updateUser: async () => users[1],
+      }),
+    });
+    const fixture = TestBed.createComponent(UsersSettings);
+    await settle(fixture);
+    const el = fixture.nativeElement as HTMLElement;
+    const rows = [...el.querySelectorAll('tbody tr')] as HTMLElement[];
+    expect(text(rows[1])).toContain('Jellyfin: Kim'); // same name, any case
+    expect(rows[0].querySelector('[data-account]')).toBeNull();
+
+    button(rows[1], 'Edit').click();
+    await settle(fixture);
+    expect(el.querySelector('#user-emby')).toBeNull(); // Emby isn't set up
+    const select = el.querySelector<HTMLSelectElement>('#user-jellyfin')!;
+    expect([...select.options].map(o => o.textContent?.trim())).toEqual(['Automatic: Kim (same name)', 'Kim', 'Anna']);
+    select.selectedIndex = 2;
+    select.dispatchEvent(new Event('change'));
+    await settle(fixture);
+    button(el, 'Save').click();
+    await settle(fixture);
+    expect(api.updateUser).toHaveBeenCalledWith(2, { username: 'kim', role: 'User', password: null, jellyfinUserId: 'j2', embyUserId: null });
   });
 
   it('deletes a user after confirmation', async () => {

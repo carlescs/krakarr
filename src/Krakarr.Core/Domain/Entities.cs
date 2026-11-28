@@ -34,6 +34,15 @@ public class User
 
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
+    /// <summary>
+    /// The Jellyfin account whose watched state and progress this user sees. Null = the Jellyfin user with the same name,
+    /// else the default user from the Jellyfin settings.
+    /// </summary>
+    public string? JellyfinUserId { get; set; }
+
+    /// <summary>The Emby account whose watched state this user sees; null works as for <see cref="JellyfinUserId"/>.</summary>
+    public string? EmbyUserId { get; set; }
+
     public static string NewSecurityStamp() => Guid.NewGuid().ToString("N");
 }
 
