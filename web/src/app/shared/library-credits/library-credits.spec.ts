@@ -27,6 +27,17 @@ describe('LibraryCredits', () => {
     expect(text(el)).toContain('Dan Erickson');
   });
 
+  it('reports whether the crew section lists anyone', async () => {
+    const emitted: (boolean | null)[] = [];
+    setupTest({ api: mockApi({ movieCredits: async () => ({ cast: [], crew: [{ tmdbId: 2, name: 'Denis Villeneuve', jobs: 'Director' }] }) }) });
+    const fixture = TestBed.createComponent(LibraryCredits);
+    fixture.componentInstance.crewLoaded.subscribe(v => emitted.push(v));
+    fixture.componentRef.setInput('kind', 'movie');
+    fixture.componentRef.setInput('id', 3);
+    await settle(fixture);
+    expect(emitted).toEqual([null, true]);
+  });
+
   it('hides a missing TMDB key but shows other errors', async () => {
     expect(text(await render('movie', mockApi({ movieCredits: async () => { throw new Error('TMDB API key missing'); } })))).toBe('');
     TestBed.resetTestingModule();

@@ -31,7 +31,7 @@
           </span>
         </div>
         @if (m.overview || omdb.info()?.plot; as text) { <kr-overview class="mt-4" [text]="text" /> }
-        <kr-omdb-facts class="mt-4" [info]="omdb.info()" />
+        <kr-omdb-facts class="mt-4" [info]="omdb.info()" [omitCrew]="hasCrew() !== false" />
         <div class="mt-5 flex flex-wrap items-center gap-2" data-actions>
           @if (jellyfinUrl(); as url) {
             <a class="btn bg-violet-600/90 text-white hover:bg-violet-500" [href]="url" target="_blank" rel="noopener" title="Open in Jellyfin" data-jellyfin>
@@ -142,7 +142,7 @@
   }
 
   <!-- Cast & crew, recommendations and similar titles (TMDB) -->
-  <kr-library-credits kind="movie" [id]="m.id" />
+  <kr-library-credits kind="movie" [id]="m.id" (crewLoaded)="hasCrew.set($event)" />
 
   <kr-related-titles kind="movie" [id]="m.id" />
 
