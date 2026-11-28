@@ -1,5 +1,8 @@
 <div class="mb-4 flex flex-wrap items-center gap-3 sm:mb-6">
   <h1 class="page-title mr-auto">{{ staff() ? 'Requests' : 'My requests' }}</h1>
+  <select class="input h-9 w-auto py-1 text-sm" aria-label="Sort requests" [value]="sortId()" (change)="setSort($any($event.target).value)">
+    @for (s of sorts; track s.id) { <option [value]="s.id">{{ s.label }}</option> }
+  </select>
   <div class="flex gap-1 rounded-lg bg-surface-900 p-1 ring-1 ring-surface-700">
     @for (f of filters; track f) {
       <button class="btn-sm rounded-md font-medium transition" [class]="filter() === f ? 'bg-surface-700 text-white' : 'text-slate-400 hover:text-white'"

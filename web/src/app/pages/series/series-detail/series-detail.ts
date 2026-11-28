@@ -306,7 +306,7 @@ export class SeriesDetailPage implements OnInit {
   private async loadHistory() {
     if (!this.auth.isStaff()) return;
     const id = this.id();
-    const page = await this.api.history(undefined, 1, 50, id);
+    const page = await this.api.history({ seriesId: id, pageSize: 50 });
     if (id === this.id()) this.history.set(page.items);
   }
 

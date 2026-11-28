@@ -3,6 +3,7 @@ using Krakarr.Core.Events;
 using Krakarr.Core.Jobs;
 using Krakarr.Core.Metadata;
 using Krakarr.Core.Push;
+using Krakarr.Core.Querying;
 using Krakarr.Data;
 using Krakarr.Host.Auth;
 using Krakarr.Movies;
@@ -66,11 +67,17 @@ public static class RequestEndpoints
     /// <summary>Caps how many open requests one user can pile up.</summary>
     public const int MaxPendingPerUser = 100;
 
+    /// <summary>List sort keys: newest requests first by default; unknown years (0) go last.</summary>
+    internal static readonly SortMap<MediaRequest> Sort = new SortMap<MediaRequest>(r => r.Id, "requested")
+        .Add("requested", r => r.RequestedAt, defaultDesc: true)
+        .Add("title", r => r.Title.ToLower())
+        .Add("year", r => r.Year == 0 ? (int?)null : r.Year, defaultDesc: true);
+
     public static IEndpointRouteBuilder MapRequestEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/requests").WithTags("Requests");
 
-        group.MapGet("/", async (string? status, int? page, HttpContext http, KrakarrDbContext db, TimeProvider time, CancellationToken ct) =>
+        group.MapGet("/", async (string? status, int? page, string? sort, bool? desc, HttpContext http, KrakarrDbContext db, TimeProvider time, CancellationToken ct) =>
         {
             var query = Visible(db.MediaRequests.AsNoTracking(), http);
             if (!string.IsNullOrEmpty(status))
@@ -80,10 +87,13 @@ public static class RequestEndpoints
                 query = query.Where(r => r.Status == s);
             }
 
+            if (!Sort.TryApply(query, sort, desc, out var ordered))
+                return Results.Problem(Sort.UnknownKeyMessage(sort), statusCode: StatusCodes.Status400BadRequest);
+
             var total = await query.CountAsync(ct);
             var totalPages = Math.Max(1, (total + PageSize - 1) / PageSize);
             var current = Math.Clamp(page ?? 1, 1, totalPages);
-            var rows = await Project(query.OrderByDescending(r => r.RequestedAt).ThenByDescending(r => r.Id)
+            var rows = await Project(ordered
                 .Skip((current - 1) * PageSize).Take(PageSize)).ToListAsync(ct);
             return Results.Ok(new MediaRequestPage(await WithAvailabilityAsync(db, rows, Today(time), ct), current, totalPages, total));
         });

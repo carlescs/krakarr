@@ -182,7 +182,7 @@ export class MovieDetailPage implements OnInit {
   private async loadHistory() {
     if (!this.auth.isStaff()) return;
     const id = this.id();
-    const page = await this.api.history(id, 1, 50);
+    const page = await this.api.history({ movieId: id, pageSize: 50 });
     if (id === this.id()) this.history.set(page.items);
   }
 

@@ -56,4 +56,17 @@ describe('TableSort', () => {
     source.set([{ name: 'Zed', size: 1 }, ...rows]);
     expect(names(sort.rows())[0]).toBe('Zed');
   });
+
+  it('only holds the state in server mode, for the request', () => {
+    const sort = TableSort.server({ date: { desc: true }, title: {} }, { key: 'date', desc: true });
+    expect(sort.rows()).toEqual([]);
+    expect(sort.query()).toEqual({ sort: 'date', desc: true });
+    sort.toggle('title');
+    expect(sort.query()).toEqual({ sort: 'title', desc: false });
+    sort.toggle('title');
+    expect(sort.query()).toEqual({ sort: 'title', desc: true });
+    sort.toggle('title');
+    expect(sort.query()).toEqual({ sort: 'date', desc: true }); // back to the initial sort
+    expect(TableSort.server({ title: {} }).query()).toEqual({});
+  });
 });

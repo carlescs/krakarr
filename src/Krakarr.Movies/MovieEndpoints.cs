@@ -1,6 +1,7 @@
 using Krakarr.Core.Metadata;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Jobs;
+using Krakarr.Core.Querying;
 using Krakarr.Data;
 using Krakarr.Downloads;
 using Krakarr.Indexers;
@@ -97,6 +98,19 @@ public static class MovieEndpoints
 {
     public const int DefaultPageSize = 60;
     public const int MaxPageSize = 200;
+    public const int HistoryDefaultPageSize = 50;
+    public const int HistoryMaxPageSize = 500;
+
+    /// <summary>
+    /// History sort keys. Events sort in lifecycle order (grabbed, failed, imported, deleted, subtitle) and qualities by
+    /// rank (catalogue ids are ordered by weight); entries without a quality or indexer go last.
+    /// </summary>
+    internal static readonly SortMap<HistoryEntry> HistorySort = new SortMap<HistoryEntry>(h => h.Id, "date")
+        .Add("date", h => h.Date, defaultDesc: true)
+        .Add("event", h => h.EventType)
+        .Add("release", h => h.SourceTitle.ToLower())
+        .Add("quality", h => h.QualityId, defaultDesc: true)
+        .Add("indexer", h => h.Indexer!.ToLower());
 
     public static IEndpointRouteBuilder MapMovieEndpoints(this IEndpointRouteBuilder app)
     {
@@ -522,23 +536,43 @@ public static class MovieEndpoints
             }
         }).WithTags("Movies");
 
-        app.MapGet("/api/v1/history", async (int? movieId, int? seriesId, int? page, int? pageSize, KrakarrDbContext db, CancellationToken ct) =>
+        // Activity history, sorted, filtered and paged in SQL so every entry can be reached however long it grows.
+        app.MapGet("/api/v1/history", async (int? movieId, int? seriesId, int? page, int? pageSize, string? sort, bool? desc, string? eventType, string? q,
+            KrakarrDbContext db, CancellationToken ct) =>
         {
-            var size = Math.Clamp(pageSize ?? 50, 1, 500);
+            var paging = PageRequest.From(page, pageSize, HistoryDefaultPageSize, HistoryMaxPageSize);
             var query = db.History.AsNoTracking();
             if (movieId is { } mid) query = query.Where(h => h.MovieId == mid);
             if (seriesId is { } sid) query = query.Where(h => h.SeriesId == sid);
+            if (!string.IsNullOrWhiteSpace(eventType))
+            {
+                if (!Enum.TryParse<HistoryEventType>(eventType, ignoreCase: true, out var type) || !Enum.IsDefined(type) || int.TryParse(eventType, out _))
+                    return Results.Problem($"Unknown event type '{eventType}'", statusCode: StatusCodes.Status400BadRequest);
+                query = query.Where(h => h.EventType == type);
+            }
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var term = q.Trim().ToLowerInvariant();
+                query = query.Where(h => h.SourceTitle.ToLower().Contains(term) || (h.Indexer != null && h.Indexer.ToLower().Contains(term)));
+            }
+            if (!HistorySort.TryApply(query, sort, desc, out var ordered))
+                return Results.Problem(HistorySort.UnknownKeyMessage(sort), statusCode: StatusCodes.Status400BadRequest);
+
             var total = await query.CountAsync(ct);
-            var items = await query.OrderByDescending(h => h.Date).Skip(((page ?? 1) - 1) * size).Take(size).ToListAsync(ct);
-            return new
+            var items = paging.Skip >= total ? [] : await ordered.Skip(paging.Skip).Take(paging.PageSize)
+                .Select(h => new { h.Id, h.EventType, h.Date, h.SourceTitle, h.MovieId, h.SeriesId, h.Indexer, h.Message, h.QualityId })
+                .ToListAsync(ct);
+            return Results.Ok(new
             {
                 Total = total,
+                paging.Page,
+                paging.PageSize,
                 Items = items.Select(h => new
                 {
                     h.Id, h.EventType, h.Date, h.SourceTitle, h.MovieId, h.SeriesId, h.Indexer, h.Message,
-                    Quality = h.QualityId is { } q ? Qualities.FindById(q).Name : null,
+                    Quality = h.QualityId is { } qid ? Qualities.FindById(qid).Name : null,
                 }),
-            };
+            });
         }).WithTags("History");
 
         app.MapMovieDiscoveryEndpoints();

@@ -6,7 +6,7 @@ import { RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../core/api';
 import { Auth } from '../../core/auth';
 import { Events } from '../../core/events';
-import { MediaRequest, RequestStatus } from '../../core/models';
+import { MediaRequest, RequestSortKey, RequestStatus } from '../../core/models';
 import { canDeleteRequest, requestBadge, requestRoute } from '../../core/requests';
 import { Toasts } from '../../core/toast';
 import { AddMovieModal } from '../../shared/add-movie-modal/add-movie-modal';
@@ -36,6 +36,14 @@ export class RequestsPage implements OnInit {
   protected readonly filters: Filter[] = ['Pending', 'Approved', 'Declined', 'All'];
   /** Staff land on the approval queue; users on everything they asked for. */
   protected readonly filter = signal<Filter>(this.staff() ? 'Pending' : 'All');
+  protected readonly sorts: { id: string; label: string; sort: RequestSortKey; desc: boolean }[] = [
+    { id: 'newest', label: 'Newest first', sort: 'requested', desc: true },
+    { id: 'oldest', label: 'Oldest first', sort: 'requested', desc: false },
+    { id: 'title', label: 'Title', sort: 'title', desc: false },
+    { id: 'year', label: 'Release year', sort: 'year', desc: true },
+  ];
+  /** Sorted on the server, so the order holds across pages. */
+  protected readonly sortId = signal('newest');
   protected readonly pageNumber = signal(1);
   protected readonly page = signal<{ results: MediaRequest[]; totalPages: number } | null>(null);
   protected readonly items = computed(() => this.page()?.results ?? []);
@@ -70,16 +78,24 @@ export class RequestsPage implements OnInit {
     this.load();
   }
 
+  protected setSort(id: string) {
+    this.sortId.set(id);
+    this.pageNumber.set(1);
+    this.load();
+  }
+
   protected go(page: number) {
     this.pageNumber.set(page);
     this.load();
   }
 
   async load() {
-    const filter = this.filter(), page = this.pageNumber();
+    const filter = this.filter(), page = this.pageNumber(), sortId = this.sortId();
+    const sort = this.sorts.find(s => s.id === sortId) ?? this.sorts[0];
     try {
-      const result = await this.api.requests(filter === 'All' ? undefined : filter, page);
-      if (this.filter() !== filter || this.pageNumber() !== page) return;
+      const result = await this.api.requests(filter === 'All' ? undefined : filter, page,
+        sort.id === 'newest' ? {} : { sort: sort.sort, desc: sort.desc });
+      if (this.filter() !== filter || this.pageNumber() !== page || this.sortId() !== sortId) return;
       this.page.set(result);
       this.pageNumber.set(result.page);
       this.error.set(null);

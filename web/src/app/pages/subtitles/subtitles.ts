@@ -73,12 +73,8 @@ export class SubtitlesPage implements OnInit {
     { id: 'notFound', label: 'Not found', title: 'Files no provider had subtitles for, or marked by hand; not searched automatically until retried' },
     { id: 'all', label: 'All', title: 'Every file missing a wanted language' },
   ];
-  /** Sort state shared with `SortHeader`; the server sorts, so the source here stays empty. */
-  protected readonly sort = new TableSort<WantedRow, WantedSubtitleSortKey>(signal<WantedRow[]>([]), {
-    type: 'source',
-    title: 'source',
-    missing: { value: () => null, desc: true },
-  });
+  /** Sort state shared with `SortHeader`; the server sorts. */
+  protected readonly sort = TableSort.server<WantedSubtitleSortKey>({ type: {}, title: {}, missing: { desc: true } });
   /** Keeps the filter by name: the cache's query key ignores `false`, so `notFound: false` would read as "all". */
   private readonly query = computed<WantedListQuery>(() => {
     const { key, desc } = this.sort.state();
