@@ -166,6 +166,18 @@ public sealed record AutomationSettings : ISettingsSection
     public int RssSyncIntervalMinutes { get; init; } = 30;
     public bool SearchOnAdd { get; init; } = true;
 
+    /// <summary>
+    /// After a download fails (bad import, stalled torrent), remove the torrent and its data and search for another
+    /// release. The failed release is blocklisted either way.
+    /// </summary>
+    public bool RedownloadFailed { get; init; } = true;
+
+    /// <summary>Minutes a torrent may look for its metadata (magnet links) before it counts as failed; 0 = never.</summary>
+    public int StalledMetadataMinutes { get; init; } = 60;
+
+    /// <summary>Hours a downloading torrent may go without any progress (no seeds) before it counts as failed; 0 = never.</summary>
+    public int StalledHours { get; init; } = 24;
+
     /// <summary>Time between RSS syncs, or <c>null</c> when automatic RSS sync is off.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public TimeSpan? RssSyncInterval => RssSyncIntervalMinutes > 0 ? TimeSpan.FromMinutes(RssSyncIntervalMinutes) : null;

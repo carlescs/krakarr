@@ -126,6 +126,18 @@ Then open <http://localhost:8787>:
   `{MediaInfo VideoDynamicRange}`, `{MediaInfo Resolution}`, `{MediaInfo AudioCodec}`, `{MediaInfo AudioChannels}`,
   `{MediaInfo AudioLanguages}` and `{MediaInfo Simple}`.
 
+### Failed downloads
+
+- **Blocklist:** a release that fails is never grabbed again by RSS sync or automatic search (interactive search still
+  lists it, marked as blocklisted). Releases are matched by info hash, else by title and indexer. A release lands there
+  when its import fails because of the release itself (no video: a fake with executables, a password-protected archive,
+  archives only, or samples), when its torrent stalls, or by hand: *Remove and blocklist* on the Downloads page, or
+  *Blocklist* on a grab or failure in Activity. *Activity → Blocklist* lists the entries and removes them.
+- **Redownload** (*Settings → Downloads → Failed downloads*, on by default): a failed download is removed with its
+  files, and the movie or episodes are searched again.
+- **Stalled torrents** fail when they still have no metadata after 60 minutes, or make no progress for 24 hours
+  (both configurable; 0 turns the check off). This works for the built-in client and qBittorrent alike.
+
 ### TV series
 
 - **Metadata** comes from the *Series metadata source* in *Settings → Metadata*: **TMDB** (default, same key as movies) or

@@ -33,6 +33,7 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
     public DbSet<SubtitleFile> SubtitleFiles => Set<SubtitleFile>();
     public DbSet<Download> Downloads => Set<Download>();
     public DbSet<HistoryEntry> History => Set<HistoryEntry>();
+    public DbSet<BlocklistEntry> Blocklist => Set<BlocklistEntry>();
     public DbSet<MediaRequest> MediaRequests => Set<MediaRequest>();
     public DbSet<MediaSubscription> MediaSubscriptions => Set<MediaSubscription>();
     public DbSet<NotificationDismissal> NotificationDismissals => Set<NotificationDismissal>();
@@ -201,6 +202,19 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
         {
             e.HasIndex(x => x.Date);
             e.HasIndex(x => x.MovieId);
+        });
+
+        b.Entity<BlocklistEntry>(e =>
+        {
+            e.Property(x => x.SourceTitle).HasMaxLength(1000);
+            e.Property(x => x.InfoHash).HasMaxLength(64);
+            e.Property(x => x.Indexer).HasMaxLength(200);
+            e.Property(x => x.Reason).HasMaxLength(1000);
+            e.HasIndex(x => x.Date);
+            e.HasIndex(x => x.MovieId);
+            e.HasIndex(x => x.SeriesId);
+            e.HasOne<Movie>().WithMany().HasForeignKey(x => x.MovieId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Series>().WithMany().HasForeignKey(x => x.SeriesId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<MediaRequest>(e =>

@@ -1,11 +1,13 @@
 import { TestBed } from '@angular/core/testing';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Events } from '../../core/events';
 import { CommandInfo } from '../../core/models';
-import { mockApi, settle, setupTest, text } from '../../../testing/test-setup';
+import { button, mockApi, settle, setupTest, text } from '../../../testing/test-setup';
 import { ActivityPage } from './activity';
 
 describe('ActivityPage', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it('lists history and tasks and follows live updates', async () => {
     const api = setupTest({
       api: mockApi({
@@ -37,5 +39,77 @@ describe('ActivityPage', () => {
     await settle(fixture);
     expect(text(fixture.nativeElement)).toContain('No history yet.');
     expect(text(fixture.nativeElement)).toContain('No recent tasks.');
+  });
+
+  it('blocklists a grabbed release from history', async () => {
+    const api = setupTest({
+      api: mockApi({
+        history: async () => ({ items: [
+          { id: 5, eventType: 'Grabbed', sourceTitle: 'Alien.1979.1080p.FAKE', movieId: 3, date: '2026-01-01T00:00:00Z' },
+          { id: 6, eventType: 'Imported', sourceTitle: 'Heat.1995.1080p', movieId: 4, date: '2026-01-01T00:00:00Z' },
+        ] }),
+        commands: async () => [],
+        blocklistHistory: async () => undefined,
+      }),
+    });
+    const fixture = TestBed.createComponent(ActivityPage);
+    await settle(fixture);
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelectorAll('button[aria-label^="Blocklist "]').length).toBe(1); // not for imports
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    button(el, 'Blocklist Alien.1979.1080p.FAKE').click();
+    await settle(fixture);
+    expect(api.blocklistHistory).toHaveBeenCalledWith(5);
+  });
+
+  it('lists, pages, removes and clears blocklisted releases', async () => {
+    const entry = (id: number) => ({ id, sourceTitle: `Release.${id}`, episodeIds: [], date: '2026-01-01T00:00:00Z' });
+    const api = setupTest({
+      api: mockApi({
+        history: async () => ({ items: [] }),
+        commands: async () => [],
+        blocklist: async () => ({ total: 150, items: [
+          { ...entry(1), movieId: 3, mediaTitle: 'Alien', reason: 'Import failed: download contains executables', indexer: 'Tracker', quality: 'Bluray-1080p' },
+          { ...entry(2), seriesId: 4, mediaTitle: 'Dark' },
+        ] }),
+        deleteBlocklistEntry: async () => undefined,
+        clearBlocklist: async () => undefined,
+      }),
+    });
+    const fixture = TestBed.createComponent(ActivityPage);
+    await settle(fixture);
+    const el = fixture.nativeElement as HTMLElement;
+    expect(api.blocklist).not.toHaveBeenCalled(); // loaded on demand
+
+    button(el, 'Blocklist').click();
+    await settle(fixture);
+    expect(api.blocklist).toHaveBeenCalledWith(1, 100);
+    expect(el.querySelector('a[href="/movies/3"]')?.textContent).toContain('Alien');
+    expect(el.querySelector('a[href="/series/4"]')?.textContent).toContain('Dark');
+    expect(text(el)).toContain('download contains executables');
+    expect(text(el)).toContain('Page 1 of 2');
+
+    button(el, 'Next').click();
+    await settle(fixture);
+    expect(api.blocklist).toHaveBeenLastCalledWith(2, 100);
+
+    button(el, 'Remove Release.1 from the blocklist').click();
+    await settle(fixture);
+    expect(api.deleteBlocklistEntry).toHaveBeenCalledWith(1);
+
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    button(el, 'Clear all').click();
+    await settle(fixture);
+    expect(api.clearBlocklist).toHaveBeenCalled();
+    expect(api.blocklist).toHaveBeenLastCalledWith(1, 100);
+  });
+
+  it('shows an empty blocklist', async () => {
+    setupTest({ api: mockApi({ history: async () => ({ items: [] }), commands: async () => [], blocklist: async () => ({ total: 0, items: [] }) }) });
+    const fixture = TestBed.createComponent(ActivityPage);
+    await settle(fixture);
+    button(fixture.nativeElement, 'Blocklist').click();
+    await settle(fixture);
+    expect(text(fixture.nativeElement)).toContain('No blocklisted releases.');
   });
 });

@@ -27,7 +27,8 @@ public sealed class SeriesImportService(
     IEventHub eventHub,
     IMediaServerNotifier mediaServers,
     IPushNotifier push,
-    ILogger<SeriesImportService> logger) : IScheduledTask
+    ILogger<SeriesImportService> logger,
+    FailedDownloads? failedDownloads = null) : IScheduledTask
 {
     public string Name => "Import completed series downloads";
     public TimeSpan Interval => TimeSpan.FromSeconds(15);
@@ -71,7 +72,8 @@ public sealed class SeriesImportService(
         }
 
         var media = await settings.GetAsync<MediaManagementSettings>(ct);
-        var files = DownloadContents.VideoFiles(await engine.GetFilesAsync(download.InfoHash, ct), download.SavePath, download.Name);
+        var clientFiles = await engine.GetFilesAsync(download.InfoHash, ct);
+        var files = DownloadContents.VideoFiles(clientFiles, download.SavePath, download.Name);
         var minBytes = (long)media.MinimumVideoFileSizeMb * 1024 * 1024;
         if (files.Any(f => f.Length >= minBytes))
         {
@@ -80,7 +82,9 @@ public sealed class SeriesImportService(
 
         if (files.Count == 0)
         {
-            await FinishAsync(download, series, [], ["Import failed: no video files found in download"], ct);
+            // Fakes, password-protected archives and empty releases: blocklist them so they are not grabbed again.
+            var reason = DownloadContents.NoVideoReason(clientFiles, download.SavePath, download.Name);
+            await FinishAsync(download, series, [], [$"Import failed: {reason}"], [], ct, blocklist: true);
             return;
         }
 
@@ -89,6 +93,7 @@ public sealed class SeriesImportService(
         var problems = new List<string>();
         var notes = new List<string>();
         var wanted = (await settings.GetAsync<LanguageSettings>(ct)).For(series.Languages);
+        var samples = 0;
 
         foreach (var (path, _) in files)
         {
@@ -129,6 +134,7 @@ public sealed class SeriesImportService(
             if (MediaInfoChecks.TooShort(summary, Runtime(series, targets)) is { } tooShort)
             {
                 problems.Add($"{fileName}: {tooShort}");
+                samples++;
                 continue;
             }
 
@@ -147,7 +153,8 @@ public sealed class SeriesImportService(
             imported.AddRange(targets);
         }
 
-        await FinishAsync(download, series, imported, problems, notes, ct);
+        // Only samples (too short to be the episodes): the release is bad.
+        await FinishAsync(download, series, imported, problems, notes, ct, blocklist: imported.Count == 0 && samples == files.Count);
     }
 
     /// <summary>Runtime the file should roughly have: its episodes' runtimes, or the series runtime where an episode has none.</summary>
@@ -219,7 +226,9 @@ public sealed class SeriesImportService(
         FinishAsync(download, series, imported, problems, [], ct);
 
     /// <param name="notes">Media info warnings about imported files, added to the history entry.</param>
-    private async Task FinishAsync(Download download, Core.Domain.Series? series, List<Episode> imported, List<string> problems, List<string> notes, CancellationToken ct)
+    /// <param name="blocklist">Nothing was imported because the release itself is bad: blocklist it and, when enabled, search for another.</param>
+    private async Task FinishAsync(Download download, Core.Domain.Series? series, List<Episode> imported, List<string> problems, List<string> notes,
+        CancellationToken ct, bool blocklist = false)
     {
         HistoryEntry entry;
         if (imported.Count > 0)
@@ -260,6 +269,10 @@ public sealed class SeriesImportService(
         if (series is not null) await eventHub.PublishAsync(EventNames.SeriesUpdated, new { series.Id }, ct);
         await eventHub.PublishAsync(EventNames.HistoryAdded, entry, ct);
         push.Send(PushFor(download, series, imported));
+        if (blocklist && !download.Imported && failedDownloads is not null)
+        {
+            await failedDownloads.BlocklistAsync(download, download.ImportMessage!, ct: ct);
+        }
     }
 
     private static PushMessage PushFor(Download download, Core.Domain.Series? series, List<Episode> imported)

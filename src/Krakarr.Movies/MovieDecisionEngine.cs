@@ -31,20 +31,27 @@ public static class MovieDecisionEngine
         IEnumerable<ReleaseInfo> releases,
         IReadOnlyList<string>? languages = null,
         CustomFormatSet? formats = null,
-        int existingFormatScore = 0)
+        int existingFormatScore = 0,
+        ReleaseBlocklist? blocklist = null)
     {
-        var decisions = releases.Select(r => Evaluate(movie, profile, existingFileQuality, r, languages, formats, existingFormatScore)).ToList();
+        var decisions = releases.Select(r => Evaluate(movie, profile, existingFileQuality, r, languages, formats, existingFormatScore, blocklist)).ToList();
         return Rank(decisions);
     }
 
     /// <param name="languages">Wanted audio languages, most preferred first; null or empty = any.</param>
     /// <param name="formats">The library's custom formats (null = none).</param>
     /// <param name="existingFormatScore">Custom format score of the existing file under <paramref name="profile"/>.</param>
+    /// <param name="blocklist">The movie's blocklisted releases (null = none).</param>
     public static ReleaseDecision Evaluate(Movie movie, QualityProfile profile, Quality? existingFileQuality, ReleaseInfo release,
-        IReadOnlyList<string>? languages = null, CustomFormatSet? formats = null, int existingFormatScore = 0)
+        IReadOnlyList<string>? languages = null, CustomFormatSet? formats = null, int existingFormatScore = 0, ReleaseBlocklist? blocklist = null)
     {
         var parsed = ReleaseParser.Parse(release.Title);
         var rejections = new List<string>();
+        if (blocklist?.IsBlocked(release) == true)
+        {
+            rejections.Add("Release is blocklisted");
+        }
+
         var releaseLanguages = ReleaseLanguages.Resolve(parsed, release);
         var languageRank = ReleaseLanguages.PreferenceRank(releaseLanguages, languages);
         var matched = formats is { Count: > 0 }

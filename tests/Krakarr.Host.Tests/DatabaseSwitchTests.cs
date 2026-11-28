@@ -76,6 +76,7 @@ public sealed class DatabaseCopyTests : IDisposable
         db.SubtitleFiles.Add(new SubtitleFile { MovieFileId = movieFile.Id, Language = "en", Path = "Movie.en.srt", Provider = "opensubtitles" });
         db.Downloads.Add(new Download { InfoHash = "abcdef", Name = "Movie.2020.1080p", SavePath = "/downloads", MovieId = movie.Id });
         db.History.Add(new HistoryEntry { SourceTitle = "Movie.2020.1080p", MovieId = movie.Id, EventType = HistoryEventType.Grabbed });
+        db.Blocklist.Add(new BlocklistEntry { SourceTitle = "Show.S01E01.FAKE", SeriesId = series.Id, EpisodeIds = [1], InfoHash = "fedcba", Reason = "Stalled" });
         db.MediaRequests.Add(new MediaRequest { MediaType = MediaType.Movie, TmdbId = 300, Title = "Wanted", RequestedById = user.Id });
         db.MediaSubscriptions.Add(new MediaSubscription { UserId = user.Id, MovieId = movie.Id });
         db.NotificationDismissals.Add(new NotificationDismissal { UserId = user.Id, NotificationId = "health:disk" });
@@ -96,6 +97,7 @@ public sealed class DatabaseCopyTests : IDisposable
         Assert.Equal([Qualities.WebDl1080.Id, Qualities.Bluray1080.Id], (await db.QualityProfiles.SingleAsync(ct)).AllowedQualityIds);
         Assert.Equal([1, 2, 3], (await db.UserPasskeys.SingleAsync(ct)).CredentialId);
         Assert.Equal("La Película", (await db.AlternateTitles.SingleAsync(ct)).Title);
+        Assert.Equal([1], (await db.Blocklist.SingleAsync(ct)).EpisodeIds);
         Assert.NotNull((await db.Episodes.SingleAsync(ct)).EpisodeFileId);
 
         // Ids carry on after the copied ones.

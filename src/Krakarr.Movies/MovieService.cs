@@ -341,7 +341,8 @@ public sealed class MovieService(
         await db.SaveChangesAsync(ct);
 
         var languages = (await settings.GetAsync<LanguageSettings>(ct)).For(movie.Languages);
-        return (MovieDecisionEngine.Evaluate(movie, profile, existing, result.Releases, languages, formats, existingScore), result.Errors, result.Indexers);
+        var blocklist = await FailedDownloads.ForMovieAsync(db, movie.Id, ct);
+        return (MovieDecisionEngine.Evaluate(movie, profile, existing, result.Releases, languages, formats, existingScore, blocklist), result.Errors, result.Indexers);
     }
 
     /// <summary>Interactive search that hands out evaluated releases as each indexer answers (see <see cref="SearchStream"/>).</summary>
@@ -351,6 +352,7 @@ public sealed class MovieService(
         var formats = await FormatsAsync(ct);
         var (existing, existingScore) = await ExistingFileAsync(movie, profile, formats, ct);
         var languages = (await settings.GetAsync<LanguageSettings>(ct)).For(movie.Languages);
+        var blocklist = await FailedDownloads.ForMovieAsync(db, movie.Id, ct);
         await EnsureAlternateTitlesAsync(movie, ct);
 
         var run = await indexerSearch.StartAsync(Criteria(movie), ct: ct);
@@ -358,7 +360,7 @@ public sealed class MovieService(
         await db.SaveChangesAsync(ct);
 
         var events = run.EventsAsync(
-            releases => MovieDecisionEngine.Evaluate(movie, profile, existing, releases, languages, formats, existingScore).Select(ReleaseDecisionDto.From).ToList(),
+            releases => MovieDecisionEngine.Evaluate(movie, profile, existing, releases, languages, formats, existingScore, blocklist).Select(ReleaseDecisionDto.From).ToList(),
             row => row.Release, ct);
         await foreach (var e in events) yield return e;
     }

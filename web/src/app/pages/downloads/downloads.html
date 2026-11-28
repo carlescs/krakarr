@@ -175,8 +175,14 @@
     <p class="break-all text-sm text-slate-300">{{ d.name }}</p>
     <label class="mt-4 flex items-center gap-2 text-sm"><input type="checkbox" class="accent-rose-500" [(ngModel)]="deleteData" /> Also delete downloaded files</label>
     @if (d.imported) { <p class="hint">Imported library files are hardlinks/copies and are not affected.</p> }
+    @if ((d.movieId || d.seriesId) && !d.imported) {
+      <p class="hint">Remove and blocklist deletes the files too, never grabs this release again and, when enabled in Settings, searches for another.</p>
+    }
     <ng-container footer>
       <button class="btn-ghost" (click)="removing.set(null)">Cancel</button>
+      @if ((d.movieId || d.seriesId) && !d.imported) {
+        <button class="btn-secondary" (click)="removeAndBlocklist(d)">Remove and blocklist</button>
+      }
       <button class="btn-danger" (click)="remove(d)">Remove</button>
     </ng-container>
   </kr-modal>

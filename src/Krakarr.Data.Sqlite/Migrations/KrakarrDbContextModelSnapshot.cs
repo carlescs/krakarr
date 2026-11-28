@@ -15,7 +15,7 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261128140254_CustomFormats";
+    public override string LastMigrationId => "20261128172143_Blocklist";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -60,6 +60,56 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("SeriesId");
 
                 b.ToTable("AlternateTitles");
+            });
+
+        modelBuilder.Entity("Krakarr.Core.Domain.BlocklistEntry", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Date")
+                    .HasColumnType("INTEGER");
+
+                b.PrimitiveCollection<string>("EpisodeIds")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Indexer")
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("InfoHash")
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT");
+
+                b.Property<int?>("MovieId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("QualityId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Reason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
+
+                b.Property<int?>("SeriesId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("SourceTitle")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Date");
+
+                b.HasIndex("MovieId");
+
+                b.HasIndex("SeriesId");
+
+                b.ToTable("Blocklist");
             });
 
         modelBuilder.Entity("Krakarr.Core.Domain.CustomFormat", b =>
@@ -1193,6 +1243,19 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
 
                 b.HasOne("Krakarr.Core.Domain.Series", null)
                     .WithMany("AlternateTitles")
+                    .HasForeignKey("SeriesId")
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+        modelBuilder.Entity("Krakarr.Core.Domain.BlocklistEntry", b =>
+            {
+                b.HasOne("Krakarr.Core.Domain.Movie", null)
+                    .WithMany()
+                    .HasForeignKey("MovieId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.HasOne("Krakarr.Core.Domain.Series", null)
+                    .WithMany()
                     .HasForeignKey("SeriesId")
                     .OnDelete(DeleteBehavior.Cascade);
             });

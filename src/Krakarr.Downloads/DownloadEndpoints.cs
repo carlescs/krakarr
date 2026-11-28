@@ -175,6 +175,7 @@ public static class DownloadEndpoints
             return await router.Get(input.Client).TestAsync(input, ct);
         });
 
+        app.MapBlocklistEndpoints();
         return app;
     }
 

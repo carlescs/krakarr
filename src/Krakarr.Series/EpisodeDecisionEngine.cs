@@ -34,14 +34,17 @@ public static class EpisodeDecisionEngine
     /// <param name="requireMonitored">Automatic searches/RSS only grab monitored episodes.</param>
     /// <param name="languages">Wanted audio languages, most preferred first; null or empty = any.</param>
     /// <param name="formats">The library's custom formats (null = none).</param>
+    /// <param name="blocklist">The series' blocklisted releases (null = none).</param>
     public static IReadOnlyList<EpisodeDecision> Evaluate(
         Core.Domain.Series series, QualityProfile profile, IReadOnlyCollection<Episode> episodes, IEnumerable<ReleaseInfo> releases,
-        SearchScope? scope, bool requireMonitored, DateOnly today, IReadOnlyList<string>? languages = null, CustomFormatSet? formats = null) =>
-        Rank(releases.Select(r => Evaluate(series, profile, episodes, r, scope, requireMonitored, today, languages, formats)));
+        SearchScope? scope, bool requireMonitored, DateOnly today, IReadOnlyList<string>? languages = null, CustomFormatSet? formats = null,
+        ReleaseBlocklist? blocklist = null) =>
+        Rank(releases.Select(r => Evaluate(series, profile, episodes, r, scope, requireMonitored, today, languages, formats, blocklist)));
 
     public static EpisodeDecision Evaluate(
         Core.Domain.Series series, QualityProfile profile, IReadOnlyCollection<Episode> episodes, ReleaseInfo release,
-        SearchScope? scope, bool requireMonitored, DateOnly today, IReadOnlyList<string>? languages = null, CustomFormatSet? formats = null)
+        SearchScope? scope, bool requireMonitored, DateOnly today, IReadOnlyList<string>? languages = null, CustomFormatSet? formats = null,
+        ReleaseBlocklist? blocklist = null)
     {
         var parsed = ReleaseParser.Parse(release.Title);
         var rejections = new List<string>();
@@ -53,11 +56,17 @@ public static class EpisodeDecisionEngine
             : [];
         var score = profile.FormatScore(matched.Select(m => m.Id));
 
+        if (blocklist?.IsBlocked(release) == true)
+        {
+            rejections.Add("Release is blocklisted");
+        }
+
         if (parsed.SeasonNumber is not { } season)
         {
+            rejections.Add("Not a TV episode or season release");
             return new EpisodeDecision
             {
-                Release = release, Parsed = parsed, Rejections = ["Not a TV episode or season release"],
+                Release = release, Parsed = parsed, Rejections = rejections,
                 Languages = releaseLanguages, LanguageRank = languageRank ?? int.MaxValue,
                 CustomFormats = matched, CustomFormatScore = score,
             };

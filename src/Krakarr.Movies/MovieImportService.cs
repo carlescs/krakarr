@@ -27,7 +27,8 @@ public sealed class MovieImportService(
     IMediaServerNotifier mediaServers,
     IPushNotifier push,
     ILogger<MovieImportService> logger,
-    CustomFormatCache? formatCache = null) : IScheduledTask
+    CustomFormatCache? formatCache = null,
+    FailedDownloads? failedDownloads = null) : IScheduledTask
 {
     public string Name => "Import completed movie downloads";
     public TimeSpan Interval => TimeSpan.FromSeconds(15);
@@ -71,10 +72,12 @@ public sealed class MovieImportService(
         }
 
         var media = await settings.GetAsync<MediaManagementSettings>(ct);
-        var video = await FindMainVideoFileAsync(download, media.MinimumVideoFileSizeMb, ct);
+        var clientFiles = await engine.GetFilesAsync(download.InfoHash, ct);
+        var video = FindMainVideoFile(download, clientFiles, media.MinimumVideoFileSizeMb);
         if (video is null)
         {
-            await FailAsync(download, "Import failed: no video file found in download", ct);
+            // Fakes, password-protected archives and empty releases: blocklist them so they are not grabbed again.
+            await FailAsync(download, $"Import failed: {DownloadContents.NoVideoReason(clientFiles, download.SavePath, download.Name)}", ct, blocklist: true);
             return;
         }
 
@@ -91,7 +94,7 @@ public sealed class MovieImportService(
         quality = MediaInfoChecks.Correct(quality, summary);
         if (MediaInfoChecks.TooShort(summary, movie.Runtime) is { } tooShort)
         {
-            await FailAsync(download, $"Import failed: {tooShort}", ct);
+            await FailAsync(download, $"Import failed: {tooShort}", ct, blocklist: true);
             return;
         }
 
@@ -179,16 +182,17 @@ public sealed class MovieImportService(
         return warnings.Count > 0 ? " · " + string.Join("; ", warnings) : string.Empty;
     }
 
-    private async Task<(string Path, long Length)?> FindMainVideoFileAsync(Download download, int minSizeMb, CancellationToken ct)
+    private static (string Path, long Length)? FindMainVideoFile(Download download, IReadOnlyList<(string Path, long Length)> clientFiles, int minSizeMb)
     {
-        var candidates = DownloadContents.VideoFiles(await engine.GetFilesAsync(download.InfoHash, ct), download.SavePath, download.Name);
+        var candidates = DownloadContents.VideoFiles(clientFiles, download.SavePath, download.Name);
 
         // Prefer files above the minimum size; fall back to the largest video if all are small.
         var big = candidates.FirstOrDefault(f => f.Length >= (long)minSizeMb * 1024 * 1024);
         return big != default ? big : candidates.Count > 0 ? candidates[0] : null;
     }
 
-    private async Task FailAsync(Download download, string message, CancellationToken ct)
+    /// <param name="blocklist">The release itself is bad (not the library's state): blocklist it and, when enabled, search for another.</param>
+    private async Task FailAsync(Download download, string message, CancellationToken ct, bool blocklist = false)
     {
         download.ImportMessage = message;
         var entry = new HistoryEntry
@@ -205,5 +209,9 @@ public sealed class MovieImportService(
         logger.LogWarning("{Message} ({Name})", message, download.Name);
         await eventHub.PublishAsync(EventNames.HistoryAdded, entry, ct);
         push.Send(new PushMessage(PushKind.ImportFailed, download.Name, message, "/activity", $"failed-{download.Id}", MovieId: download.MovieId));
+        if (blocklist && failedDownloads is not null)
+        {
+            await failedDownloads.BlocklistAsync(download, message, ct: ct);
+        }
     }
 }

@@ -66,8 +66,9 @@ public sealed class SeriesRssSyncTask(
             var series = await seriesService.LoadAsync(info.Id, cancellationToken);
             if (series?.QualityProfile is null) continue;
 
+            var blocklist = await Downloads.FailedDownloads.ForSeriesAsync(db, series.Id, cancellationToken);
             var decisions = EpisodeDecisionEngine.Evaluate(series, series.QualityProfile, series.Episodes, candidates, null, requireMonitored: true, today,
-                languageSettings.For(series.Languages), formats);
+                languageSettings.For(series.Languages), formats, blocklist);
             foreach (var decision in EpisodeDecisionEngine.SelectGrabs(decisions, busy))
             {
                 try

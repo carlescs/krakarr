@@ -477,7 +477,8 @@ public sealed class SeriesService(
         var scope = new SearchScope(season, episode is null ? null : new HashSet<int> { episode.Id });
         var languages = (await settings.GetAsync<LanguageSettings>(ct)).For(series.Languages);
         var formats = await FormatsAsync(ct);
-        var decisions = EpisodeDecisionEngine.Evaluate(series, series.QualityProfile!, series.Episodes, result.Releases, scope, requireMonitored, Today, languages, formats);
+        var blocklist = await FailedDownloads.ForSeriesAsync(db, series.Id, ct);
+        var decisions = EpisodeDecisionEngine.Evaluate(series, series.QualityProfile!, series.Episodes, result.Releases, scope, requireMonitored, Today, languages, formats, blocklist);
         return (decisions, result.Errors, result.Indexers);
     }
 
@@ -489,13 +490,14 @@ public sealed class SeriesService(
         var scope = new SearchScope(season, episode is null ? null : new HashSet<int> { episode.Id });
         var languages = (await settings.GetAsync<LanguageSettings>(ct)).For(series.Languages);
         var formats = await FormatsAsync(ct);
+        var blocklist = await FailedDownloads.ForSeriesAsync(db, series.Id, ct);
 
         var run = await indexerSearch.StartAsync(Criteria(series, season, episode), ct: ct);
         series.LastSearched = time.GetUtcNow();
         await db.SaveChangesAsync(ct);
 
         var events = run.EventsAsync(
-            releases => EpisodeDecisionEngine.Evaluate(series, series.QualityProfile!, series.Episodes, releases, scope, requireMonitored: false, Today, languages, formats)
+            releases => EpisodeDecisionEngine.Evaluate(series, series.QualityProfile!, series.Episodes, releases, scope, requireMonitored: false, Today, languages, formats, blocklist)
                 .Select(EpisodeReleaseDto.From).ToList(),
             row => row.Release, ct);
         await foreach (var e in events) yield return e;

@@ -302,6 +302,12 @@ export interface ImportIssue {
 /** `Download.Client` values on the server. */
 export type DownloadClientName = 'embedded' | 'qbittorrent';
 
+/** A release that is never grabbed again automatically (GET /blocklist). */
+export interface BlocklistItem {
+  id: number; sourceTitle: string; movieId?: number; seriesId?: number; mediaTitle?: string; episodeIds: number[];
+  infoHash?: string; indexer?: string; quality?: string; reason?: string; date: string;
+}
+
 export interface HistoryItem {
   id: number; eventType: HistoryEventType; date: string; sourceTitle: string; movieId?: number; seriesId?: number;
   indexer?: string; message?: string; quality?: string; language?: string;
@@ -387,7 +393,15 @@ export interface DownloadClientSettings {
   downloadDirectory?: string; listenPort: number; maxDownloadRateKiB: number; maxUploadRateKiB: number; maxConnections: number;
   seedRatioLimit: number; seedTimeLimitMinutes: number; seedLimitAction: SeedLimitAction; enableDht: boolean; enablePortForwarding: boolean;
 }
-export interface AutomationSettings { rssSyncIntervalMinutes: number; searchOnAdd: boolean; }
+export interface AutomationSettings {
+  rssSyncIntervalMinutes: number; searchOnAdd: boolean;
+  /** After a failed download: remove it (with its data) and search for another release. */
+  redownloadFailed: boolean;
+  /** Minutes a torrent may look for metadata before it fails; 0 = never. */
+  stalledMetadataMinutes: number;
+  /** Hours a download may go without progress before it fails; 0 = never. */
+  stalledHours: number;
+}
 
 /** Scheduled backups into /config/Backups. `intervalDays` 0 turns scheduled backups off. */
 export interface BackupSettings { intervalDays: number; retentionCount: number; }

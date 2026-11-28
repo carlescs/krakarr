@@ -72,7 +72,8 @@ public sealed class MovieRssSyncTask(
 
             var existing = movie.MovieFile is null ? null : Qualities.FindById(movie.MovieFile.QualityId);
             var existingScore = movie.MovieFile is null ? 0 : formats.ScoreOf(movie.MovieFile, movie.QualityProfile);
-            var best = MovieDecisionEngine.Evaluate(movie, movie.QualityProfile, existing, candidates, languageSettings.For(movie.Languages), formats, existingScore)
+            var blocklist = await Downloads.FailedDownloads.ForMovieAsync(db, movie.Id, cancellationToken);
+            var best = MovieDecisionEngine.Evaluate(movie, movie.QualityProfile, existing, candidates, languageSettings.For(movie.Languages), formats, existingScore, blocklist)
                 .FirstOrDefault(d => d.Approved);
             if (best is not null)
             {
