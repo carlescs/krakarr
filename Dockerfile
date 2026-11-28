@@ -3,7 +3,7 @@
 ARG VERSION=0.0.0-dev
 
 # ---- 1. Angular frontend (platform independent output, so build it natively) ---------------
-FROM --platform=$BUILDPLATFORM node:22-alpine AS web
+FROM --platform=$BUILDPLATFORM node:26-alpine AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
