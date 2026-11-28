@@ -237,6 +237,24 @@
       <h2 class="font-semibold text-white sm:col-span-2">Automation</h2>
       <div><label class="label">RSS sync interval (minutes, 0 = off)</label><input class="input" type="number" min="0" [(ngModel)]="a.rssSyncIntervalMinutes" /></div>
     </section>
+    <section class="card mt-6 grid grid-cols-1 gap-4 p-4 sm:p-5 sm:grid-cols-2">
+      <div class="sm:col-span-2">
+        <h2 class="font-semibold text-white">Failed downloads</h2>
+        <p class="hint">Releases that fail to import (fakes, executables, password-protected archives, samples) or stall are blocklisted and never grabbed again automatically. See Activity → Blocklist.</p>
+      </div>
+      <div class="sm:col-span-2">
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="a.redownloadFailed" /> Remove failed downloads and search for another release</label>
+        <p class="hint">Deletes the failed torrent and its files, then searches for the movie or episodes again.</p>
+      </div>
+      <div>
+        <label class="label" for="stalled-metadata">Fail if no metadata after (minutes, 0 = never)</label>
+        <input id="stalled-metadata" class="input" type="number" min="0" [(ngModel)]="a.stalledMetadataMinutes" />
+      </div>
+      <div>
+        <label class="label" for="stalled-hours">Fail if no progress for (hours, 0 = never)</label>
+        <input id="stalled-hours" class="input" type="number" min="0" [(ngModel)]="a.stalledHours" />
+      </div>
+    </section>
   }
 }
 

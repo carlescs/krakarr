@@ -7,7 +7,7 @@ import { readNdjson } from './ndjson';
 import type { Passkey, PasskeyCreationOptionsJson, PasskeyCredentialJson, PasskeyRequestOptionsJson } from './passkeys';
 import type { PushDevice, PushStatus, PushTestResult, PushTopic } from './push';
 import {
-  AuthStatus, AutomationSettings, BackupInfo, BackupList, BackupSettings, CommandInfo, DirectoryListing, DownloadClientSettings, DownloadClientStatus, DownloadClientTestResult, GeneralSettings, HistoryItem, Indexer, SearchIndexer,
+  AuthStatus, AutomationSettings, BlocklistItem, BackupInfo, BackupList, BackupSettings, CommandInfo, DirectoryListing, DownloadClientSettings, DownloadClientStatus, DownloadClientTestResult, GeneralSettings, HistoryItem, Indexer, SearchIndexer,
   IndexerTestResult, ProwlarrImportResult, ProwlarrListResult, SearchStreamEvent, Language, LanguageCatalog, LanguageSettings, TorrentDetails, MovieImportCandidate, SeriesImportCandidate, ScoredSubtitle, BestSubtitleMatches, SubtitleCandidate, SubtitleCandidates, SubtitleFile, SubtitleFileRef, SubtitleProvider, SubtitleSettings, SubtitleSyncTools, RedundantSubtitlePage, WantedSubtitleLanguages, WantedSubtitlePage, WantedSubtitleQuery, Episode, EpisodeDetails, SeasonDetails, EpisodeRelease, MediaInfo, MediaType, MonitorMode, Series, SeriesListPage, SeriesListQuery, MediaManagementSettings, MetadataSettings, OrganizePreview, Movie, MovieCollectionDetails, MovieCollectionSummary, MovieFilter, MovieListPage, MovieListQuery, MovieLookup, Quality, QualityProfile, CustomFormat, CustomFormatApp, CustomFormatImportResult, CustomFormatSchema, CustomFormatTestResult,
   ReleaseDecision, ReleaseInfo, Credits, MovieDetails, SeriesDetails, PersonDetails, PersonLookup, KeywordLookup, CalendarEntry, MinimumAvailability, DiscoverPage, MovieDiscoverList, SeriesDiscoverList, RootFolder, ScheduledTaskInfo, SearchResult, SearchType, SeriesLookup, SystemStatus, TorrentStatus,
   DashboardStats, OmdbInfo, UserAccount, UserRole, JellyfinSettings, EmbySettings, PlexSettings, MediaServerTestResult, MediaServerUser, PlayState, RecentlyPlayed, SeriesPlayStatus, TelemetrySettings, TelemetryStatus, MediaRequest, MediaRequestPage, RequestStatus, ApproveRequestOptions, AppNotification, BackgroundTask, Subscription, SubscriptionState, Subscriber, BulkResult, BulkDownloadAction, ImportIssue, DownloadMediaInfo, HealthReport, IndexerStatus,
@@ -234,6 +234,8 @@ export class Api {
     return this.post<BulkResult>('downloads/bulk', { hashes, action, deleteData });
   }
   removeDownload(hash: string, deleteData: boolean) { return this.delete<void>(`downloads/${hash}`, { deleteData }); }
+  /** Removes the torrent with its data, blocklists its release and (when enabled) searches for another. */
+  blocklistDownload(hash: string) { return this.post<void>(`downloads/${hash}/blocklist`); }
   downloadMedia() { return this.get<DownloadMediaInfo[]>('downloads/media'); }
   importIssues() { return this.get<ImportIssue[]>('downloads/import-issues'); }
   retryImport(id: number) { return this.post<void>(`downloads/import-issues/${id}/retry`); }
@@ -290,6 +292,11 @@ export class Api {
   history(movieId?: number, page = 1, pageSize = 50, seriesId?: number) {
     return this.get<{ total: number; items: HistoryItem[] }>('history', { movieId, seriesId, page, pageSize });
   }
+  /** Blocklists a grabbed or failed release; a download of it still in progress is removed. */
+  blocklistHistory(id: number) { return this.post<void>(`history/${id}/blocklist`); }
+  blocklist(page = 1, pageSize = 50) { return this.get<{ total: number; items: BlocklistItem[] }>('blocklist', { page, pageSize }); }
+  deleteBlocklistEntry(id: number) { return this.delete<void>(`blocklist/${id}`); }
+  clearBlocklist() { return this.delete<void>('blocklist'); }
 
   // Notifications (the bell): everything the signed-in user should look at.
   notifications() { return this.get<AppNotification[]>('notifications'); }

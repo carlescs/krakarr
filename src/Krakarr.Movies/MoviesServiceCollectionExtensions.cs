@@ -17,6 +17,7 @@ public static class MoviesServiceCollectionExtensions
         services.AddScoped<ITmdbClient, TmdbClient>();
         services.AddScoped<IMovieDiscovery, TmdbMovieDiscovery>();
         services.AddScoped<MovieService>();
+        services.AddScoped<Downloads.IFailedDownloadSearch, MovieFailedDownloadSearch>();
         services.AddScoped<Downloads.IManualDownloadLinker, MovieDownloadLinker>();
         services.AddScoped<LibraryImport.MovieLibraryImport>();
         services.AddScheduledTask<MovieImportService>();

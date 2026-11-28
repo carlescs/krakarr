@@ -125,6 +125,25 @@ describe('DownloadsPage', () => {
     expect(TestBed.inject(Events).downloads().map(d => d.infoHash)).toEqual(['h2']);
   });
 
+  it('removes and blocklists a library download', async () => {
+    const { api, fixture, el } = await render({ blocklistDownload: async () => undefined });
+    button(el, '✕').click();
+    await settle(fixture);
+    expect(text(el, '[role="dialog"]')).toContain('never grabs this release again');
+    button(el, 'Remove and blocklist').click();
+    await settle(fixture);
+    expect(api.blocklistDownload).toHaveBeenCalledWith('h1');
+    expect(TestBed.inject(Events).downloads().map(d => d.infoHash)).toEqual(['h2']);
+    expect(el.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('offers no blocklist for manual downloads', async () => {
+    const { fixture, el } = await render({ downloads: async () => [torrent({})] });
+    button(el, '✕').click();
+    await settle(fixture);
+    expect(text(el, '[role="dialog"]')).not.toContain('Remove and blocklist');
+  });
+
   it('pauses, resumes and removes a selection in bulk', async () => {
     const extra = torrent({ id: 3, infoHash: 'h3', name: 'Heat.1995', state: 'Paused' });
     const { api, fixture, el } = await render({

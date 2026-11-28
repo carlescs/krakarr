@@ -594,6 +594,26 @@ public class Download
     public string? ImportMessage { get; set; }
 }
 
+/// <summary>
+/// A release that must not be grabbed again (failed import, stalled torrent, or blocklisted by hand). Matched by info
+/// hash, else by title + indexer (see <see cref="ReleaseBlocklist"/>).
+/// </summary>
+public class BlocklistEntry
+{
+    public int Id { get; set; }
+    public int? MovieId { get; set; }
+    public int? SeriesId { get; set; }
+    /// <summary>Episodes the release covered (series releases).</summary>
+    public List<int> EpisodeIds { get; set; } = [];
+    public required string SourceTitle { get; set; }
+    /// <summary>Lower-case hex info hash, when known.</summary>
+    public string? InfoHash { get; set; }
+    public string? Indexer { get; set; }
+    public int? QualityId { get; set; }
+    public string? Reason { get; set; }
+    public DateTimeOffset Date { get; set; } = DateTimeOffset.UtcNow;
+}
+
 public enum HistoryEventType
 {
     Grabbed = 1,

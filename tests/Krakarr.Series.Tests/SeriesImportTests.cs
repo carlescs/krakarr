@@ -32,17 +32,49 @@ public sealed class SeriesImportTests : IAsyncLifetime
     private sealed class FakeEngine : ITorrentEngine
     {
         public List<(string Path, long Length)> Files { get; } = [];
+        public List<(string InfoHash, bool DeleteData)> Removed { get; } = [];
         public Task<Download> AddMagnetAsync(string magnetUri, AddTorrentOptions options, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<Download> AddTorrentAsync(byte[] torrentData, AddTorrentOptions options, CancellationToken ct = default) => throw new NotSupportedException();
         public Task PauseAsync(string infoHash) => Task.CompletedTask;
         public Task ResumeAsync(string infoHash) => Task.CompletedTask;
-        public Task RemoveAsync(string infoHash, bool deleteData) => Task.CompletedTask;
+        public Task RemoveAsync(string infoHash, bool deleteData)
+        {
+            Removed.Add((infoHash, deleteData));
+            return Task.CompletedTask;
+        }
+
         public IReadOnlyList<TorrentStatus> GetStatuses() => [];
         public Task<IReadOnlyList<(string Path, long Length)>> GetFilesAsync(string infoHash, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<(string Path, long Length)>>(Files);
         public void MarkImported(string infoHash) { }
         public Task<TorrentDetails?> GetDetailsAsync(string infoHash, CancellationToken ct = default) => Task.FromResult<TorrentDetails?>(null);
     }
+
+    private sealed class RecordingCommands : Krakarr.Core.Jobs.ICommandQueue
+    {
+        public List<(string Name, Func<IServiceProvider, CancellationToken, Task<string?>> Work)> Queued { get; } = [];
+        public IReadOnlyList<Krakarr.Core.Jobs.CommandInfo> Recent => [];
+
+        public Krakarr.Core.Jobs.CommandInfo Enqueue(string name, Func<IServiceProvider, CancellationToken, Task<string?>> work)
+        {
+            Queued.Add((name, work));
+            return new Krakarr.Core.Jobs.CommandInfo { Name = name };
+        }
+    }
+
+    private sealed class RecordingSearch : IFailedDownloadSearch
+    {
+        public List<FailedDownloadTarget> Targets { get; } = [];
+
+        public Task<string?> SearchAsync(FailedDownloadTarget target, CancellationToken ct = default)
+        {
+            Targets.Add(target);
+            return Task.FromResult<string?>("searched");
+        }
+    }
+
+    private readonly RecordingCommands _commands = new();
+    private readonly RecordingSearch _search = new();
 
     private sealed class Unused : ISeriesMetadata, IIndexerSearchService, IDownloadService
     {
@@ -74,6 +106,9 @@ public sealed class SeriesImportTests : IAsyncLifetime
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<SeriesService>();
         services.AddScoped<SeriesImportService>();
+        services.AddSingleton<Krakarr.Core.Jobs.ICommandQueue>(_commands);
+        services.AddSingleton<IFailedDownloadSearch>(_search);
+        services.AddScoped<FailedDownloads>();
         _services = services.BuildServiceProvider();
 
         using var scope = _services.CreateScope();
@@ -283,6 +318,83 @@ public sealed class SeriesImportTests : IAsyncLifetime
         var download = await check.ServiceProvider.GetRequiredService<KrakarrDbContext>().Downloads.SingleAsync(TestContext.Current.CancellationToken);
         Assert.False(download.Imported);
         Assert.Contains("the runtime is 45 min (sample or fake?)", download.ImportMessage);
+    }
+
+    [Fact]
+    public async Task Failed_import_blocklists_the_release_removes_it_and_searches_again()
+    {
+        WriteFile("Test.Show.S01.1080p.WEB-DL.x264-KRK/Test.Show.S01.1080p.WEB-DL.x264-KRK.exe", 4096);
+        var download = await AddDownloadAsync("Test.Show.S01.1080p.WEB-DL.x264-KRK", Qualities.WebDl1080.Id);
+        using (var scope = _services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            await db.Downloads.Where(d => d.Id == download.Id).ExecuteUpdateAsync(x => x.SetProperty(d => d.IndexerName, "Tracker"), TestContext.Current.CancellationToken);
+        }
+
+        await RunImportAsync();
+
+        using (var check = _services.CreateScope())
+        {
+            var db = check.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            var failed = await db.Downloads.SingleAsync(TestContext.Current.CancellationToken);
+            Assert.Contains("executables instead of video", failed.ImportMessage);
+            var entry = await db.Blocklist.SingleAsync(TestContext.Current.CancellationToken);
+            Assert.Equal((download.InfoHash, "Tracker", 1, Qualities.WebDl1080.Id), (entry.InfoHash, entry.Indexer, entry.SeriesId, entry.QualityId));
+            Assert.Equal([1, 2, 3], entry.EpisodeIds);
+            Assert.Contains("executables", entry.Reason);
+
+            // The blocklist now rejects the same release, by hash or by title and indexer.
+            var series = await check.ServiceProvider.GetRequiredService<SeriesService>().LoadAsync(1, TestContext.Current.CancellationToken);
+            var blocklist = await FailedDownloads.ForSeriesAsync(db, 1, TestContext.Current.CancellationToken);
+            var release = new ReleaseInfo { Title = "Test.Show.S01.1080p.WEB-DL.x264-KRK", Guid = "x", IndexerName = "Tracker", Size = 3L << 30, Seeders = 5 };
+            var decision = EpisodeDecisionEngine.Evaluate(series!, series!.QualityProfile!, series.Episodes, release, null, false,
+                new DateOnly(2026, 1, 1), blocklist: blocklist);
+            Assert.Contains("Release is blocklisted", decision.Rejections);
+        }
+
+        Assert.Equal([(download.InfoHash, true)], _engine.Removed);
+        var (name, work) = Assert.Single(_commands.Queued);
+        Assert.Contains("Test.Show.S01.1080p.WEB-DL.x264-KRK", name);
+        using (var run = _services.CreateScope())
+        {
+            Assert.Equal("searched", await work(run.ServiceProvider, TestContext.Current.CancellationToken));
+        }
+
+        var target = Assert.Single(_search.Targets);
+        Assert.Equal((null, 1), (target.MovieId, target.SeriesId));
+        Assert.Equal([1, 2, 3], target.EpisodeIds);
+    }
+
+    [Fact]
+    public async Task Failed_import_keeps_the_torrent_when_redownload_is_off()
+    {
+        using (var scope = _services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ISettingsService>()
+                .SaveAsync(new AutomationSettings { RedownloadFailed = false }, TestContext.Current.CancellationToken);
+        }
+
+        WriteFile("Test.Show.S01.1080p.WEB-DL.x264-KRK/readme.txt", 10);
+        await AddDownloadAsync("Test.Show.S01.1080p.WEB-DL.x264-KRK", Qualities.WebDl1080.Id);
+
+        await RunImportAsync();
+
+        using var check = _services.CreateScope();
+        Assert.Equal(1, await check.ServiceProvider.GetRequiredService<KrakarrDbContext>().Blocklist.CountAsync(TestContext.Current.CancellationToken));
+        Assert.Empty(_engine.Removed);
+        Assert.Empty(_commands.Queued);
+    }
+
+    [Fact]
+    public async Task Unmappable_files_are_not_blocklisted()
+    {
+        WriteFile("Random.Video.Name.mkv");
+        await AddDownloadAsync("Test.Show.S01.1080p.WEB-DL.x264-KRK", Qualities.WebDl1080.Id);
+        await RunImportAsync();
+
+        using var check = _services.CreateScope();
+        Assert.Equal(0, await check.ServiceProvider.GetRequiredService<KrakarrDbContext>().Blocklist.CountAsync(TestContext.Current.CancellationToken));
+        Assert.Empty(_commands.Queued);
     }
 }
 

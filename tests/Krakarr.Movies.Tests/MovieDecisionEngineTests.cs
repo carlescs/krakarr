@@ -52,6 +52,32 @@ public class MovieDecisionEngineTests
     }
 
     [Fact]
+    public void Rejects_blocklisted_releases_by_hash_or_title_and_indexer()
+    {
+        var blocklist = new ReleaseBlocklist([
+            new BlockedRelease("Some.Other.Name", "ABCDEF0123", "Tracker A"),
+            new BlockedRelease("The.Matrix.1999.1080p.BluRay.x264-FAKE", null, "Tracker A"),
+            new BlockedRelease("The.Matrix.1999.1080p.WEB-DL.x264-ANY", null, null),
+        ]);
+        Assert.True(MovieDecisionEngine.Evaluate(Matrix, Hd1080, null, Release("The.Matrix.1999.1080p.BluRay.x264-SPARKS"), blocklist: blocklist).Approved);
+
+        ReleaseDecision Eval(ReleaseInfo r) => MovieDecisionEngine.Evaluate(Matrix, Hd1080, null, r, blocklist: blocklist);
+        // Same hash under a new name.
+        Assert.Contains("Release is blocklisted", Eval(Release("The.Matrix.1999.1080p.BluRay.x264-GRP") with { InfoHash = "abcdef0123" }).Rejections);
+        // Same title from the same indexer (case-insensitive), but not from another indexer.
+        Assert.Contains("Release is blocklisted", Eval(Release("the.matrix.1999.1080p.bluray.x264-fake") with { IndexerName = "tracker a" }).Rejections);
+        Assert.True(Eval(Release("The.Matrix.1999.1080p.BluRay.x264-FAKE") with { IndexerName = "Tracker B" }).Approved);
+        // An entry without an indexer blocks the title everywhere.
+        Assert.Contains("Release is blocklisted", Eval(Release("The.Matrix.1999.1080p.WEB-DL.x264-ANY") with { IndexerName = "Tracker B" }).Rejections);
+        // Everything else is untouched, and the blocklisted release ranks below approved ones.
+        var ranked = MovieDecisionEngine.Evaluate(Matrix, Hd1080, null,
+            [Release("The.Matrix.1999.1080p.BluRay.x264-FAKE", seeders: 500) with { IndexerName = "Tracker A" }, Release("The.Matrix.1999.1080p.WEB-DL.x264-GRP")],
+            blocklist: blocklist);
+        Assert.Equal("The.Matrix.1999.1080p.WEB-DL.x264-GRP", ranked[0].Release.Title);
+        Assert.True(ranked[0].Approved);
+    }
+
+    [Fact]
     public void Rejects_releases_without_seeders()
     {
         var d = MovieDecisionEngine.Evaluate(Matrix, Hd1080, null, Release("The.Matrix.1999.1080p.BluRay-GRP", seeders: 0));

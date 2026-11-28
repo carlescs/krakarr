@@ -1,6 +1,8 @@
 using Krakarr.Core.Health;
+using Krakarr.Core.Jobs;
 using Krakarr.Downloads.QBittorrent;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Krakarr.Downloads;
 
@@ -29,6 +31,13 @@ public static class DownloadsServiceCollectionExtensions
         services.AddScoped<ManualDownloadLinks>();
         services.AddScoped<ImportIssues>();
         services.AddScoped<DownloadMedia>();
+
+        // Failed downloads: blocklist, automatic redownload and stalled torrent detection.
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<Krakarr.Core.Push.IPushNotifier, Krakarr.Core.Push.NullPushNotifier>();
+        services.AddScoped<FailedDownloads>();
+        services.AddSingleton<StallTracker>();
+        services.AddScheduledTask<StalledDownloadTask>();
         services.AddScoped<IHealthCheck, DownloadClientHealthCheck>();
         services.AddScoped<IHealthCheck, RootFolderHealthCheck>();
         services.AddScoped<IHealthCheck, DownloadFolderHealthCheck>();

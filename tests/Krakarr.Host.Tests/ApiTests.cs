@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Krakarr.Host.Tests;
@@ -246,5 +247,36 @@ public sealed class ApiTests : IClassFixture<KrakarrFactory>
             Assert.Equal(0, result.GetProperty("affected").GetInt32());
             Assert.Equal(0, result.GetProperty("errors").GetArrayLength());
         }
+    }
+
+    [Fact]
+    public async Task Blocklist_lists_pages_and_deletes_entries()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = await LoggedInClientAsync();
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Krakarr.Data.KrakarrDbContext>();
+            await db.Blocklist.ExecuteDeleteAsync(ct);
+            db.Blocklist.AddRange(
+                new Krakarr.Core.Domain.BlocklistEntry { SourceTitle = "Old.Release", Reason = "Stalled", Date = DateTimeOffset.UtcNow.AddDays(-1) },
+                new Krakarr.Core.Domain.BlocklistEntry { SourceTitle = "New.Release", Indexer = "Tracker", QualityId = Krakarr.Core.Domain.Qualities.WebDl1080.Id });
+            await db.SaveChangesAsync(ct);
+        }
+
+        var page = await client.GetFromJsonAsync<JsonElement>("/api/v1/blocklist?page=1&pageSize=1", ct);
+        Assert.Equal(2, page.GetProperty("total").GetInt32());
+        var first = Assert.Single(page.GetProperty("items").EnumerateArray());
+        Assert.Equal("New.Release", first.GetProperty("sourceTitle").GetString());
+        Assert.Equal("WEBDL-1080p", first.GetProperty("quality").GetString());
+
+        var id = first.GetProperty("id").GetInt32();
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/blocklist/{id}", ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync($"/api/v1/blocklist/{id}", ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync("/api/v1/blocklist", ct)).StatusCode);
+        Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>("/api/v1/blocklist", ct)).GetProperty("total").GetInt32());
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync("/api/v1/downloads/ffffffffffffffffffffffffffffffffffffffff/blocklist", null, ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync("/api/v1/history/987654/blocklist", null, ct)).StatusCode);
     }
 }

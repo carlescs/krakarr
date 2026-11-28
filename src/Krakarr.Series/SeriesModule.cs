@@ -35,6 +35,7 @@ public static class SeriesModule
         services.AddScoped<IHealthCheck, MetadataHealthCheck>();
         services.AddScoped<ISeriesDiscovery, TmdbSeriesDiscovery>();
         services.AddScoped<SeriesService>();
+        services.AddScoped<Downloads.IFailedDownloadSearch, SeriesFailedDownloadSearch>();
         services.AddScoped<Downloads.IManualDownloadLinker, SeriesDownloadLinker>();
         services.AddScoped<SeriesOrganizer>();
         services.AddScoped<LibraryImport.SeriesLibraryImport>();

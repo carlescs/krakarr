@@ -327,6 +327,19 @@ export class DownloadsPage implements OnInit, OnDestroy {
     }
   }
 
+  /** Removes the torrent with its data and blocklists its release (the server may then search for another). */
+  async removeAndBlocklist(d: TorrentStatus) {
+    try {
+      await this.api.blocklistDownload(d.infoHash);
+      this.events.downloads.update(list => list.filter(x => x.infoHash !== d.infoHash));
+      this.removing.set(null);
+      this.deleteData = false;
+      this.toasts.success('Removed and blocklisted');
+    } catch (e) {
+      this.toasts.error(errorMessage(e));
+    }
+  }
+
   async remove(d: TorrentStatus) {
     try {
       await this.api.removeDownload(d.infoHash, this.deleteData);

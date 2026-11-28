@@ -22,6 +22,24 @@ public class EpisodeDecisionEngineTests
     }
 
     [Fact]
+    public void Rejects_blocklisted_releases()
+    {
+        var s = Office();
+        var blocklist = new ReleaseBlocklist([new BlockedRelease("The.Office.S01.1080p.BluRay.x264-GRP", "0011aabb", null)]);
+        EpisodeDecision Eval(ReleaseInfo r) => EpisodeDecisionEngine.Evaluate(s, Hd1080, s.Episodes, r, null, true, Today, blocklist: blocklist);
+
+        var pack = Eval(Release("The.Office.S01.1080p.BluRay.x264-GRP", sizeMb: 6000));
+        Assert.Contains("Release is blocklisted", pack.Rejections);
+        Assert.Equal(4, pack.Episodes.Count); // still mapped, so a manual grab can override
+        Assert.Contains("Release is blocklisted", Eval(Release("The.Office.S01E01.1080p.WEB-DL-GRP") with { InfoHash = "0011AABB" }).Rejections);
+        Assert.True(Eval(Release("The.Office.S01E01.1080p.WEB-DL-GRP")).Approved);
+
+        // A blocklisted release that is not even an episode keeps both reasons.
+        var notTv = Eval(Release("Something.1080p.WEB-DL-GRP") with { InfoHash = "0011aabb" });
+        Assert.Equal(["Release is blocklisted", "Not a TV episode or season release"], notTv.Rejections);
+    }
+
+    [Fact]
     public void Country_suffix_in_title_matches_scene_naming()
     {
         var s = Office();
