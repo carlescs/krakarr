@@ -52,6 +52,21 @@ export class TableSort<T, K extends string = string> {
     });
   }
 
+  /**
+   * A sort the server applies: it only holds `{ key, desc }` (read `query()` for the request) and `rows` stays empty.
+   * Each column says whether its first click sorts descending.
+   */
+  static server<K extends string>(columns: Record<K, { desc?: boolean }>, initial?: { key: NoInfer<K>; desc?: boolean }): TableSort<unknown, K> {
+    const mapped = Object.fromEntries(Object.entries<{ desc?: boolean }>(columns).map(([k, c]) => [k, { value: () => null, desc: c.desc }]));
+    return new TableSort<unknown, K>(signal<unknown[]>([]), mapped as unknown as Record<K, SortColumn<unknown>>, initial);
+  }
+
+  /** `sort` and `desc` for a request; both left out for the default order. */
+  query(): { sort?: K; desc?: boolean } {
+    const { key, desc } = this.state();
+    return key === null ? {} : { sort: key, desc };
+  }
+
   /** Sorts by `key`: first in its natural direction, then reversed, then back to the default order. */
   toggle(key: K) {
     const s = this.state();

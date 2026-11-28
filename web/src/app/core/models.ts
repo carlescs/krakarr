@@ -310,6 +310,13 @@ export interface BlocklistItem {
   infoHash?: string; indexer?: string; quality?: string; reason?: string; date: string;
 }
 
+export type HistorySortKey = 'date' | 'event' | 'release' | 'quality' | 'indexer';
+/** Filter, sort and page of `GET /history`; the server sorts and pages over every entry (newest first by default). */
+export interface HistoryQuery {
+  movieId?: number; seriesId?: number; page?: number; pageSize?: number;
+  sort?: HistorySortKey; desc?: boolean; eventType?: HistoryEventType; q?: string;
+}
+export interface HistoryPage { total: number; page: number; pageSize: number; items: HistoryItem[] }
 export interface HistoryItem {
   id: number; eventType: HistoryEventType; date: string; sourceTitle: string; movieId?: number; seriesId?: number;
   indexer?: string; message?: string; quality?: string; language?: string;
@@ -560,6 +567,7 @@ export interface MediaRequest {
   status: RequestStatus; requestedById: number; requestedBy?: string | null; requestedAt: string; processedBy?: string | null;
   processedAt?: string | null; declineReason?: string | null; libraryId?: number | null; availability?: RequestAvailability | null;
 }
+export type RequestSortKey = 'requested' | 'title' | 'year';
 export interface MediaRequestPage { results: MediaRequest[]; page: number; totalPages: number; total: number; }
 /** Library options a manager picks when approving a request (movie and series fields are used as relevant). */
 export interface ApproveRequestOptions {

@@ -1,0 +1,7 @@
+@if (pages() > 1) {
+  <nav class="flex items-center justify-end gap-2 px-4 py-3 text-sm text-slate-400 sm:px-5" aria-label="Pages">
+    <button type="button" class="btn-secondary btn-sm" [disabled]="disabled() || page() <= 1" (click)="go(page() - 1)">Previous</button>
+    <span aria-live="polite">Page {{ page() }} of {{ pages() }}</span>
+    <button type="button" class="btn-secondary btn-sm" [disabled]="disabled() || page() >= pages()" (click)="go(page() + 1)">Next</button>
+  </nav>
+}

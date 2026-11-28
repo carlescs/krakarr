@@ -20,7 +20,7 @@ describe('RequestsPage', () => {
 
   it('shows staff the pending queue with approve and decline', async () => {
     const { api, fixture, el } = await render('Manager', [request({})], { declineRequest: async () => undefined });
-    expect(api.requests).toHaveBeenCalledWith('Pending', 1);
+    expect(api.requests).toHaveBeenCalledWith('Pending', 1, {});
     expect(text(el, 'h1')).toBe('Requests');
     expect(text(el)).toContain('Requested by kim');
 
@@ -39,12 +39,21 @@ describe('RequestsPage', () => {
     expect(api.declineRequest).toHaveBeenCalledWith(1, 'Not on any service');
   });
 
+  it('sorts on the server', async () => {
+    const { api, fixture, el } = await render('Admin', [request({})]);
+    const select = el.querySelector<HTMLSelectElement>('select[aria-label="Sort requests"]')!;
+    select.value = 'title';
+    select.dispatchEvent(new Event('change'));
+    await settle(fixture);
+    expect(api.requests).toHaveBeenLastCalledWith('Pending', 1, { sort: 'title', desc: false });
+  });
+
   it('switches filters', async () => {
     const { api, fixture, el } = await render('Admin', []);
     expect(text(el)).toContain('No pending requests.');
     button(el, 'All').click();
     await settle(fixture);
-    expect(api.requests).toHaveBeenLastCalledWith(undefined, 1);
+    expect(api.requests).toHaveBeenLastCalledWith(undefined, 1, {});
     expect(text(el)).toContain('No requests.');
   });
 
@@ -56,7 +65,7 @@ describe('RequestsPage', () => {
   it('lets users withdraw their own pending requests', async () => {
     vi.stubGlobal('confirm', () => true);
     const { api, fixture, el } = await render('User', [request({ id: 5 })], { deleteRequest: async () => undefined });
-    expect(api.requests).toHaveBeenCalledWith(undefined, 1);
+    expect(api.requests).toHaveBeenCalledWith(undefined, 1, {});
     expect(text(el, 'h1')).toBe('My requests');
     expect(text(el, 'li')).not.toContain('Approve');
     button(el, 'Withdraw').click();

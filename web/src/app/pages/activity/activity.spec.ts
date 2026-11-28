@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Events } from '../../core/events';
 import { CommandInfo } from '../../core/models';
+import { SEARCH_DEBOUNCE_MS } from '../../core/paged-list';
 import { button, mockApi, settle, setupTest, text } from '../../../testing/test-setup';
 import { ActivityPage } from './activity';
 
@@ -21,7 +22,7 @@ describe('ActivityPage', () => {
     const fixture = TestBed.createComponent(ActivityPage);
     await settle(fixture);
     const el = fixture.nativeElement as HTMLElement;
-    expect(api.history).toHaveBeenCalledWith(undefined, 1, 100);
+    expect(api.history).toHaveBeenCalledWith({ sort: 'date', desc: true, page: 1, pageSize: 100 });
     expect(el.querySelector('a[href="/movies/3"]')?.textContent).toContain('Alien.1979.1080p');
     expect(el.querySelector('a[href="/series/4"]')).not.toBeNull();
     expect(text(el)).toContain('Failed');
@@ -31,6 +32,56 @@ describe('ActivityPage', () => {
     TestBed.inject(Events).commandUpdated.next({ id: 'c2', name: 'Refresh movies', status: 'Queued', queued: '2026-01-01T00:00:00Z' } as CommandInfo);
     await settle(fixture);
     expect(text(el)).toContain('Refresh movies');
+  });
+
+  it('sorts, filters and pages history on the server', async () => {
+    const entry = (id: number) => ({ id, eventType: 'Grabbed', sourceTitle: `Release.${id}`, date: '2026-01-01T00:00:00Z' });
+    const api = setupTest({
+      providers: [{ provide: SEARCH_DEBOUNCE_MS, useValue: 0 }],
+      api: mockApi({
+        history: async () => ({ total: 250, page: 1, pageSize: 100, items: [entry(1), entry(2)] }),
+        commands: async () => [],
+      }),
+    });
+    const fixture = TestBed.createComponent(ActivityPage);
+    await settle(fixture);
+    const el = fixture.nativeElement as HTMLElement;
+    expect(api.history).toHaveBeenCalledTimes(1);
+    expect(text(el)).toContain('Page 1 of 3');
+
+    button(el, 'Next').click();
+    await settle(fixture);
+    expect(api.history).toHaveBeenLastCalledWith({ sort: 'date', desc: true, page: 2, pageSize: 100 });
+    expect(text(el)).toContain('Page 2 of 3');
+
+    // A new sort goes back to the first page.
+    button(el, 'Release').click();
+    await settle(fixture);
+    expect(api.history).toHaveBeenLastCalledWith({ sort: 'release', desc: false, page: 1, pageSize: 100 });
+    expect(el.querySelector('th[aria-sort="ascending"]')?.textContent).toContain('Release');
+
+    const select = el.querySelector<HTMLSelectElement>('select[aria-label="Event type"]')!;
+    select.value = 'DownloadFailed';
+    select.dispatchEvent(new Event('change'));
+    await settle(fixture);
+    expect(api.history).toHaveBeenLastCalledWith({ sort: 'release', desc: false, eventType: 'DownloadFailed', page: 1, pageSize: 100 });
+
+    const search = el.querySelector<HTMLInputElement>('input[aria-label="Search history"]')!;
+    search.value = ' alien ';
+    search.dispatchEvent(new Event('input'));
+    await settle(fixture);
+    expect(api.history).toHaveBeenLastCalledWith({ sort: 'release', desc: false, eventType: 'DownloadFailed', q: 'alien', page: 1, pageSize: 100 });
+  });
+
+  it('says when a filter hides every entry', async () => {
+    setupTest({ api: mockApi({ history: async () => ({ total: 0, items: [] }), commands: async () => [] }) });
+    const fixture = TestBed.createComponent(ActivityPage);
+    await settle(fixture);
+    const select = (fixture.nativeElement as HTMLElement).querySelector<HTMLSelectElement>('select[aria-label="Event type"]')!;
+    select.value = 'Imported';
+    select.dispatchEvent(new Event('change'));
+    await settle(fixture);
+    expect(text(fixture.nativeElement)).toContain('No history matches the filter.');
   });
 
   it('shows empty states', async () => {
