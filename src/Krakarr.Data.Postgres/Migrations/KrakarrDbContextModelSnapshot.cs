@@ -17,7 +17,7 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261128172147_Blocklist";
+    public override string LastMigrationId => "20261128180135_EpisodeFileIndexes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -303,11 +303,11 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("AirDate");
 
-                b.HasIndex("EpisodeFileId");
-
                 b.HasIndex("TmdbId");
 
                 b.HasIndex("TvdbId");
+
+                b.HasIndex("EpisodeFileId", "EpisodeNumber");
 
                 b.HasIndex("SeriesId", "SeasonNumber", "EpisodeNumber");
 
@@ -369,7 +369,7 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("SeriesId");
+                b.HasIndex("SeriesId", "SeasonNumber");
 
                 b.ToTable("EpisodeFiles");
             });

@@ -61,25 +61,26 @@ public sealed class SubtitleService(
         var row = await db.MovieFiles.AsNoTracking()
             .Join(db.Movies.AsNoTracking(), f => f.MovieId, m => m.Id, (f, m) => new { File = f, Movie = m })
             .FirstOrDefaultAsync(x => x.File.Id == movieFileId, ct);
-        if (row is null) return null;
-        return new SubtitleTarget
+        return row is null ? null : MovieTarget(row.File, row.Movie);
+    }
+
+    private static SubtitleTarget MovieTarget(MovieFile file, Movie movie) => new()
+    {
+        MediaType = MediaType.Movie,
+        MovieFileId = file.Id,
+        MovieId = movie.Id,
+        VideoPath = Path.Combine(movie.Path, file.RelativePath),
+        Label = movie.Year > 0 ? $"{movie.Title} ({movie.Year})" : movie.Title,
+        ImdbId = movie.ImdbId,
+        TmdbId = movie.TmdbId,
+        Video = new VideoInfo
         {
             MediaType = MediaType.Movie,
-            MovieFileId = row.File.Id,
-            MovieId = row.Movie.Id,
-            VideoPath = Path.Combine(row.Movie.Path, row.File.RelativePath),
-            Label = row.Movie.Year > 0 ? $"{row.Movie.Title} ({row.Movie.Year})" : row.Movie.Title,
-            ImdbId = row.Movie.ImdbId,
-            TmdbId = row.Movie.TmdbId,
-            Video = new VideoInfo
-            {
-                MediaType = MediaType.Movie,
-                Title = row.Movie.Title,
-                Year = row.Movie.Year,
-                ReleaseName = row.File.SceneName ?? Path.GetFileNameWithoutExtension(row.File.RelativePath),
-            },
-        };
-    }
+            Title = movie.Title,
+            Year = movie.Year,
+            ReleaseName = file.SceneName ?? Path.GetFileNameWithoutExtension(file.RelativePath),
+        },
+    };
 
     public async Task<SubtitleTarget?> GetEpisodeTargetAsync(int episodeFileId, CancellationToken ct = default)
     {
@@ -87,8 +88,11 @@ public sealed class SubtitleService(
         if (file is null) return null;
         var series = await db.Series.AsNoTracking().FirstAsync(s => s.Id == file.SeriesId, ct);
         var episode = await db.Episodes.AsNoTracking().Where(e => e.EpisodeFileId == file.Id).OrderBy(e => e.EpisodeNumber).FirstOrDefaultAsync(ct);
-        if (episode is null) return null;
+        return episode is null ? null : EpisodeTarget(file, series, episode.SeasonNumber, episode.EpisodeNumber);
+    }
 
+    private static SubtitleTarget EpisodeTarget(EpisodeFile file, Core.Domain.Series series, int seasonNumber, int episodeNumber)
+    {
         // The original release name carries source, group and codec; the renamed library file usually does not.
         var releaseName = file.SceneName ?? Path.GetFileNameWithoutExtension(file.RelativePath);
         return new SubtitleTarget
@@ -97,7 +101,7 @@ public sealed class SubtitleService(
             EpisodeFileId = file.Id,
             SeriesId = series.Id,
             VideoPath = Path.Combine(series.Path, file.RelativePath),
-            Label = $"{series.Title} S{episode.SeasonNumber:00}E{episode.EpisodeNumber:00}",
+            Label = $"{series.Title} S{seasonNumber:00}E{episodeNumber:00}",
             ImdbId = series.ImdbId,
             TmdbId = series.TmdbId,
             Video = new VideoInfo
@@ -106,8 +110,8 @@ public sealed class SubtitleService(
                 // Providers know the series by its metadata title, not by a title the user edited.
                 Title = series.MetadataTitle.Length > 0 ? series.MetadataTitle : series.Title,
                 Year = series.Year,
-                SeasonNumber = episode.SeasonNumber,
-                EpisodeNumber = episode.EpisodeNumber,
+                SeasonNumber = seasonNumber,
+                EpisodeNumber = episodeNumber,
                 ReleaseName = releaseName,
             },
         };
@@ -611,14 +615,54 @@ public sealed class SubtitleService(
     /// </summary>
     public async Task<IReadOnlyList<WantedSubtitle>> WantedAsync(int limit, CancellationToken ct = default, bool? notFound = null)
     {
-        var result = new List<WantedSubtitle>();
+        var files = new List<WantedFile>(Math.Min(limit, 1000));
         await foreach (var file in WantedFilesAsync(notFound, ct))
         {
-            var target = file.MediaType == MediaType.Movie ? await GetMovieTargetAsync(file.Id, ct) : await GetEpisodeTargetAsync(file.Id, ct);
-            if (target is not null) result.Add(new WantedSubtitle(target, file.Missing, file.NotFound));
-            if (result.Count >= limit) break;
+            files.Add(file);
+            if (files.Count >= limit) break;
         }
 
+        return await WantedTargetsAsync(files, ct);
+    }
+
+    /// <summary>
+    /// Builds the targets of a slice of wanted files in a few batched queries (one per media type and chunk) rather than
+    /// one to three queries per file. Keeps the order of <paramref name="files"/>; files whose target is gone are skipped.
+    /// </summary>
+    private async Task<List<WantedSubtitle>> WantedTargetsAsync(IReadOnlyList<WantedFile> files, CancellationToken ct)
+    {
+        var movies = new Dictionary<int, SubtitleTarget>();
+        foreach (var chunk in files.Where(f => f.MediaType == MediaType.Movie).Select(f => f.Id).Chunk(500))
+            foreach (var row in await db.MovieFiles.AsNoTracking().Where(f => chunk.Contains(f.Id))
+                         .Join(db.Movies.AsNoTracking(), f => f.MovieId, m => m.Id, (f, m) => new { File = f, Movie = m })
+                         .ToListAsync(ct))
+                movies[row.File.Id] = MovieTarget(row.File, row.Movie);
+
+        var episodes = new Dictionary<int, SubtitleTarget>();
+        var seriesById = new Dictionary<int, Core.Domain.Series>();
+        foreach (var chunk in files.Where(f => f.MediaType == MediaType.Series).Select(f => f.Id).Chunk(500))
+        {
+            var rows = await db.EpisodeFiles.AsNoTracking().Where(f => chunk.Contains(f.Id)).ToListAsync(ct);
+            // The first episode each file holds (multi-episode files name the lowest), from the (EpisodeFileId, EpisodeNumber) index.
+            var firstEpisodes = (await db.Episodes.AsNoTracking()
+                    .Where(e => e.EpisodeFileId != null && chunk.Contains(e.EpisodeFileId.Value))
+                    .Select(e => new { FileId = e.EpisodeFileId!.Value, e.SeasonNumber, e.EpisodeNumber })
+                    .ToListAsync(ct))
+                .GroupBy(e => e.FileId)
+                .ToDictionary(g => g.Key, g => g.MinBy(e => e.EpisodeNumber)!);
+            var missingSeries = rows.Select(r => r.SeriesId).Distinct().Where(id => !seriesById.ContainsKey(id)).ToList();
+            if (missingSeries.Count > 0)
+                foreach (var series in await db.Series.AsNoTracking().Where(x => missingSeries.Contains(x.Id)).ToListAsync(ct))
+                    seriesById[series.Id] = series;
+            foreach (var file in rows)
+                if (firstEpisodes.TryGetValue(file.Id, out var episode) && seriesById.TryGetValue(file.SeriesId, out var series))
+                    episodes[file.Id] = EpisodeTarget(file, series, episode.SeasonNumber, episode.EpisodeNumber);
+        }
+
+        var result = new List<WantedSubtitle>(files.Count);
+        foreach (var file in files)
+            if ((file.MediaType == MediaType.Movie ? movies : episodes).TryGetValue(file.Id, out var target))
+                result.Add(new WantedSubtitle(target, file.Missing, file.NotFound));
         return result;
     }
 
@@ -653,12 +697,7 @@ public sealed class SubtitleService(
         }
         keyed.Sort(Compare);
 
-        var items = new List<WantedSubtitle>(pageSize);
-        foreach (var (file, _) in keyed.Skip((page - 1) * pageSize).Take(pageSize))
-        {
-            var target = file.MediaType == MediaType.Movie ? await GetMovieTargetAsync(file.Id, ct) : await GetEpisodeTargetAsync(file.Id, ct);
-            if (target is not null) items.Add(new WantedSubtitle(target, file.Missing, file.NotFound));
-        }
+        var items = await WantedTargetsAsync(keyed.Skip((page - 1) * pageSize).Take(pageSize).Select(k => k.File).ToList(), ct);
 
         return new WantedPage(items, files.Count, searching, marked);
     }
@@ -701,7 +740,8 @@ public sealed class SubtitleService(
         var movieLangs = subs.Where(x => x.MovieFileId != null).ToLookup(x => x.MovieFileId!.Value, x => x.Language);
         var episodeLangs = subs.Where(x => x.EpisodeFileId != null).ToLookup(x => x.EpisodeFileId!.Value, x => x.Language);
 
-        IEnumerable<string> Embedded(string? value) => s.UseEmbeddedSubtitles ? EmbeddedSubtitleList.FullLanguages(value) : [];
+        var wanted = s.Languages.Distinct().ToList();
+        var useEmbedded = s.UseEmbeddedSubtitles;
 
         var movieFiles = db.MovieFiles.AsNoTracking();
         if (notFound is { } nf) movieFiles = nf ? movieFiles.Where(f => f.SubtitlesNotFound != null) : movieFiles.Where(f => f.SubtitlesNotFound == null);
@@ -710,8 +750,8 @@ public sealed class SubtitleService(
             .OrderBy(f => f.Id).ToListAsync(ct);
         foreach (var file in movieRows)
         {
-            var missing = s.Languages.Except(movieLangs[file.Id]).Except(Embedded(file.EmbeddedSubtitles)).ToList();
-            if (missing.Count > 0) yield return new WantedFile(MediaType.Movie, file.Id, missing, file.SubtitlesNotFound, file.SortTitle, file.Year, 0);
+            if (MissingLanguages(wanted, movieLangs[file.Id], useEmbedded ? file.EmbeddedSubtitles : null) is { } missing)
+                yield return new WantedFile(MediaType.Movie, file.Id, missing, file.SubtitlesNotFound, file.SortTitle, file.Year, 0);
         }
         movieRows = null;
 
@@ -720,19 +760,43 @@ public sealed class SubtitleService(
 
         var episodeFiles = db.EpisodeFiles.AsNoTracking();
         if (notFound is { } enf) episodeFiles = enf ? episodeFiles.Where(f => f.SubtitlesNotFound != null) : episodeFiles.Where(f => f.SubtitlesNotFound == null);
-        foreach (var file in await episodeFiles.OrderBy(f => f.SeriesId).ThenBy(f => f.SeasonNumber).ThenBy(f => f.Id)
-                     .Select(f => new
-                     {
-                         f.Id, f.SeriesId, f.SeasonNumber, f.EmbeddedSubtitles, f.SubtitlesNotFound,
-                         Episode = db.Episodes.Where(e => e.EpisodeFileId == f.Id).Min(e => (int?)e.EpisodeNumber),
-                     })
+        // One grouped scan of the (EpisodeFileId, EpisodeNumber) index instead of a lookup per file; the inner join also
+        // leaves out files no episode points at.
+        var firstEpisodes = db.Episodes.Where(e => e.EpisodeFileId != null)
+            .GroupBy(e => e.EpisodeFileId!.Value)
+            .Select(g => new { FileId = g.Key, Episode = g.Min(e => e.EpisodeNumber) });
+        foreach (var file in await episodeFiles
+                     .Join(firstEpisodes, f => f.Id, e => e.FileId,
+                         (f, e) => new { f.Id, f.SeriesId, f.SeasonNumber, f.EmbeddedSubtitles, f.SubtitlesNotFound, e.Episode })
+                     .OrderBy(f => f.SeriesId).ThenBy(f => f.SeasonNumber).ThenBy(f => f.Id)
                      .ToListAsync(ct))
         {
-            if (file.Episode is not { } episode) continue;
-            var missing = s.Languages.Except(episodeLangs[file.Id]).Except(Embedded(file.EmbeddedSubtitles)).ToList();
-            if (missing.Count > 0)
-                yield return new WantedFile(MediaType.Series, file.Id, missing, file.SubtitlesNotFound, seriesTitles.GetValueOrDefault(file.SeriesId, ""), file.SeasonNumber, episode);
+            if (MissingLanguages(wanted, episodeLangs[file.Id], useEmbedded ? file.EmbeddedSubtitles : null) is { } missing)
+                yield return new WantedFile(MediaType.Series, file.Id, missing, file.SubtitlesNotFound, seriesTitles.GetValueOrDefault(file.SeriesId, ""), file.SeasonNumber, file.Episode);
         }
+    }
+
+    /// <summary>
+    /// Wanted languages neither an external subtitle nor (when given) a non-forced embedded track covers; null when none
+    /// is missing, so files that are complete allocate nothing. The embedded list is only parsed when still needed.
+    /// </summary>
+    private static List<string>? MissingLanguages(List<string> wanted, IEnumerable<string> external, string? embedded)
+    {
+        List<string>? missing = null;
+        List<string>? embeddedLanguages = null;
+        foreach (var language in wanted)
+        {
+            if (external.Contains(language)) continue;
+            if (!string.IsNullOrEmpty(embedded))
+            {
+                embeddedLanguages ??= EmbeddedSubtitleList.FullLanguages(embedded).ToList();
+                if (embeddedLanguages.Contains(language)) continue;
+            }
+
+            (missing ??= []).Add(language);
+        }
+
+        return missing;
     }
 
     // ---- Redundant ----------------------------------------------------------------------------
