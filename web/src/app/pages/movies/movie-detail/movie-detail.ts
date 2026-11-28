@@ -72,6 +72,8 @@ export class MovieDetailPage implements OnInit {
     score: r => r.customFormatScore ?? 0,
   });
   protected readonly releasesOpen = signal(false);
+  /** Whether the TMDB crew section lists anyone (null while loading); OMDb's director and writer show only when it doesn't. */
+  protected readonly hasCrew = signal<boolean | null>(null);
   protected readonly searching = this.releaseSearch.running;
   protected readonly grabbing = signal<string | null>(null);
   protected readonly editing = signal(false);
