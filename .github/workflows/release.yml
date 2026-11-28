@@ -3,7 +3,8 @@ name: Release
 # Every push to main runs CI, then:
 #   - computes the next semantic version from Conventional Commits since the last vX.Y.Z tag
 #     (feat → minor, fix/perf → patch, breaking → major; before 1.0 breaking bumps minor),
-#   - publishes a multi-arch image to ghcr.io/<owner>/krakarr (always tagged "edge" + sha),
+#   - publishes a multi-arch image to ghcr.io/<owner>/krakarr (always tagged "edge" + sha), built on native
+#     amd64 and arm64 runners,
 #   - when a release is due, also tags the image X.Y.Z / X.Y / X / latest and creates the
 #     git tag + GitHub release with generated notes.
 # "Run workflow" creates a release by hand (auto/patch/minor/major, an explicit version, or a prerelease).
@@ -60,10 +61,10 @@ jobs:
         run: |
           echo "::error::Releases can only be created from main (got ${{ github.ref }})"
           exit 1
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: Compute next version
@@ -98,32 +99,95 @@ jobs:
               echo "No release: no feat/fix/perf/breaking commits since ${{ steps.next.outputs.previous || 'the beginning' }}. Publishing **edge** image only."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: steps.next.outputs.release == 'true'
         with:
           name: release-notes
           path: release-notes.md
 
+  # One native runner per architecture (no QEMU), each pushing its image by digest; "publish" then tags a manifest
+  # list of both. The Dockerfile cross-compiles from the build platform, so the same stages run on either runner.
   image:
-    name: Build & publish image
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+    name: Build image (${{ matrix.arch }})
     needs: version
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image labels
+        id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+        with:
+          images: ${{ env.IMAGE }}
+          labels: |
+            org.opencontainers.image.title=Krakarr
+            org.opencontainers.image.version=${{ needs.version.outputs.build-version }}
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          build-args: VERSION=${{ needs.version.outputs.build-version }}
+          # Own scope per architecture, so builds don't replace each other's cache index; PRs read it, see ci.yml.
+          cache-from: type=gha,scope=release-${{ matrix.arch }}
+          cache-to: type=gha,scope=release-${{ matrix.arch }},mode=max
+          provenance: true
+          sbom: true
+      - name: Export digest
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          digest="${{ steps.build.outputs.digest }}"
+          touch "$RUNNER_TEMP/digests/${digest#sha256:}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [version, image]
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: digest-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/digests
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Image tags
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ${{ env.IMAGE }}
           flavor: latest=false
@@ -134,23 +198,15 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},value=${{ needs.version.outputs.version }},enable=${{ needs.version.outputs.release == 'true' && needs.version.outputs.prerelease == 'false' }}
             type=semver,pattern={{major}},value=${{ needs.version.outputs.version }},enable=${{ needs.version.outputs.release == 'true' && needs.version.outputs.prerelease == 'false' && !startsWith(needs.version.outputs.version, '0.') }}
             type=raw,value=latest,enable=${{ needs.version.outputs.release == 'true' && needs.version.outputs.prerelease == 'false' }}
-          labels: |
-            org.opencontainers.image.title=Krakarr
-            org.opencontainers.image.version=${{ needs.version.outputs.build-version }}
-      - name: Build and push
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: VERSION=${{ needs.version.outputs.build-version }}
-          # Own scope, so PR builds (amd64 only) can't replace this cache's index; PRs read it, see ci.yml.
-          cache-from: type=gha,scope=release
-          cache-to: type=gha,scope=release,mode=max
-          provenance: true
-          sbom: true
+      # Copies both per-architecture images (with their provenance and SBOM attestations) under every tag.
+      - name: Create manifest list
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          [ "$(ls | wc -l)" -eq 2 ] || { echo "::error::Expected 2 image digests, got: $(ls)"; exit 1; }
+          tags=$(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          # shellcheck disable=SC2086 # tags and digests are meant to split into arguments
+          docker buildx imagetools create $tags $(printf "$IMAGE@sha256:%s " *)
+          docker buildx imagetools inspect "$IMAGE:edge"
       - name: Summary
         run: |
           {
@@ -164,12 +220,12 @@ jobs:
     name: Tag & GitHub release
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [version, image]
+    needs: [version, publish]
     if: needs.version.outputs.release == 'true'
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: release-notes
       - name: Create release

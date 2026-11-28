@@ -2,6 +2,8 @@ name: CI
 
 # Runs on pull requests, and as the first stage of the Release workflow for pushes to main
 # (so main is not built twice).
+#
+# Actions are pinned to commit SHAs (the comment names the version); Dependabot keeps both up to date.
 on:
   pull_request:
   workflow_call:
@@ -20,14 +22,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - name: Test release scripts
-        run: node --test scripts/release/*.test.mjs
+      - name: Test release and CI scripts
+        run: node --test scripts/release/*.test.mjs scripts/ci/*.test.mjs
       - name: Lint commit messages
         shell: bash
         run: |
@@ -45,8 +47,11 @@ jobs:
     name: Secrets scan
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      # v1.10.1, pinned by digest.
+      BETTERLEAKS: ghcr.io/betterleaks/betterleaks@sha256:f345c1ac502abc51ec334c3d815ad18a79fb1509555fc4496b2cb88e760681b3
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       # Scans the whole git history (not just the working tree), so a secret that was committed
@@ -54,7 +59,7 @@ jobs:
       # v2 is still in release candidates) plus the false-positive filter in .betterleaks.toml.
       - name: Betterleaks
         run: |
-          docker run --rm -v "$PWD:/repo" -w /repo ghcr.io/betterleaks/betterleaks:v1.10.1 \
+          docker run --rm -v "$PWD:/repo" -w /repo "$BETTERLEAKS" \
             git --config .betterleaks.toml --redact -v .
       # Guards the config: a fake GitHub token generated at runtime must still be caught, so the
       # filter can't silently drop the built-in rules.
@@ -63,7 +68,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/canary"
           token="ghp_$(head -c 512 /dev/urandom | tr -dc 'A-Za-z0-9' | head -c 36)"
           echo "GITHUB_TOKEN=$token" > "$RUNNER_TEMP/canary/env.txt"
-          if docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/canary:/scan:ro" ghcr.io/betterleaks/betterleaks:v1.10.1 \
+          if docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/canary:/scan:ro" "$BETTERLEAKS" \
                dir --config /repo/.betterleaks.toml --redact /scan; then
             echo "::error::Betterleaks did not flag the canary token; check .betterleaks.toml"; exit 1
           fi
@@ -73,12 +78,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           global-json-file: global.json
       # Versions are central (Directory.Packages.props), so it plus the project files decide what gets restored.
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('global.json', 'Directory.Packages.props', '**/*.csproj') }}
@@ -86,7 +91,19 @@ jobs:
       - name: Build
         run: dotnet build Krakarr.slnx -c Release -p:SkipWebBuild=true
       - name: Test
-        run: dotnet test --solution Krakarr.slnx -c Release --no-build -p:SkipWebBuild=true
+        run: |
+          dotnet test --solution Krakarr.slnx -c Release --no-build -p:SkipWebBuild=true \
+            --results-directory "$RUNNER_TEMP/test-results" --results-directory-layout per-module --report-xunit-junit
+      # Totals in the job summary, and each failed test annotated on its source line.
+      - name: Test report
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/junit-summary.mjs --title "Backend tests" "$RUNNER_TEMP/test-results"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: backend-test-results
+          path: ${{ runner.temp }}/test-results
+          retention-days: 7
 
   frontend:
     name: Frontend (Angular)
@@ -96,41 +113,56 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npx ng build
-      - run: npx ng test --watch=false
+      - name: Test
+        run: npx ng test --watch=false --reporters default --reporters junit --output-file "$RUNNER_TEMP/test-results/junit.xml"
+      - name: Test report
+        if: ${{ !cancelled() }}
+        run: node ../scripts/ci/junit-summary.mjs --title "Frontend tests" --base . "$RUNNER_TEMP/test-results"
 
-  # Builds from source, so it doesn't wait for the backend/frontend jobs; branch protection still needs all of them.
-  docker:
-    # Name kept although it now smoke-tests the image too: required status checks match jobs by name.
-    name: Docker image (build only)
+  # Builds and smoke-tests the image for both published architectures, each on a native runner (no emulation), so
+  # arm64 problems show up before main. Builds from source, so it doesn't wait for the backend/frontend jobs.
+  docker-build:
+    name: Docker image (${{ matrix.arch }})
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     env:
       VERSION: 0.0.0-pr.${{ github.event.pull_request.number }}
+      # v0.76.2, pinned by digest.
+      TRIVY: ghcr.io/aquasecurity/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      # Reads the release cache too (same amd64 layers), but writes its own scope: a cache export replaces its scope's
-      # index, so sharing one scope would make every PR drop the release build's arm64 layers.
-      - uses: docker/build-push-action@v6
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      # Reads the release cache for the same architecture too, but writes its own scope: a cache export replaces its
+      # scope's index, so sharing a scope with the release build would keep evicting each other's layers.
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
+          platforms: linux/${{ matrix.arch }}
           push: false
           load: true
           tags: krakarr:ci
           build-args: VERSION=${{ env.VERSION }}
           cache-from: |
-            type=gha,scope=pr
-            type=gha,scope=release
-          cache-to: type=gha,scope=pr,mode=max
+            type=gha,scope=pr-${{ matrix.arch }}
+            type=gha,scope=release-${{ matrix.arch }}
+          cache-to: type=gha,scope=pr-${{ matrix.arch }},mode=max
       - name: Bundled tools run
         run: |
           docker run --rm --entrypoint ffprobe krakarr:ci -hide_banner -version
@@ -160,5 +192,44 @@ jobs:
           echo "$health"
           echo "$health" | grep -q "\"$VERSION\"" || { echo "::error::Health endpoint did not report version $VERSION"; exit 1; }
       - name: Container logs
-        if: always()
+        if: ${{ !cancelled() }}
         run: docker logs krakarr 2>&1 | tail -n 200 || true
+      # Known vulnerabilities with a fix available, in the OS packages and the .NET dependencies. Report only: a CVE
+      # published in a base image shouldn't block unrelated PRs. Critical ones are flagged as warnings on the run.
+      - name: Vulnerability scan
+        if: matrix.arch == 'amd64'
+        run: |
+          trivy() {
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP/trivy:/cache" "$TRIVY" \
+              image --cache-dir /cache --scanners vuln --ignore-unfixed --no-progress "$@" krakarr:ci
+          }
+          trivy --severity HIGH,CRITICAL --format table --output /cache/report.txt
+          trivy --severity HIGH,CRITICAL --format json --output /cache/report.json --skip-db-update
+          sudo chmod -R a+r "$RUNNER_TEMP/trivy"
+          cat "$RUNNER_TEMP/trivy/report.txt"
+          counts=$(jq -r '[.Results[]?.Vulnerabilities[]?] | "\(map(select(.Severity == "CRITICAL")) | length) \(map(select(.Severity == "HIGH")) | length)"' "$RUNNER_TEMP/trivy/report.json")
+          read -r critical high <<< "$counts"
+          if [ "$critical" -gt 0 ]; then
+            echo "::warning title=Vulnerability scan::$critical critical vulnerabilities with a fix available (see the job summary)"
+          fi
+          {
+            echo "### Vulnerability scan (fixable, high and critical)"
+            echo "**$critical** critical, **$high** high"
+            if [ $((critical + high)) -gt 0 ]; then
+              echo; echo '<details><summary>Report</summary>'; echo; echo '```'; cat "$RUNNER_TEMP/trivy/report.txt"; echo '```'; echo '</details>'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # The single check branch protection requires (its name predates the matrix): passes only when every architecture
+  # built and passed the smoke test.
+  docker:
+    name: Docker image (build only)
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    needs: docker-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All architectures passed
+        run: |
+          echo "docker-build: ${{ needs.docker-build.result }}"
+          [ "${{ needs.docker-build.result }}" = success ]
