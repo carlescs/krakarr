@@ -167,12 +167,15 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.HasIndex(x => x.AirDate);
             e.HasIndex(x => x.TmdbId);
             e.HasIndex(x => x.TvdbId);
+            // Also serves the foreign key; covers "first episode of a file" lookups (wanted subtitles, labels).
+            e.HasIndex(x => new { x.EpisodeFileId, x.EpisodeNumber });
             e.HasOne(x => x.EpisodeFile).WithMany().HasForeignKey(x => x.EpisodeFileId).OnDelete(DeleteBehavior.SetNull);
         });
 
         b.Entity<EpisodeFile>(e =>
         {
-            e.HasIndex(x => x.SeriesId);
+            // Also serves the foreign key; matches the series/season order of the wanted-subtitles list.
+            e.HasIndex(x => new { x.SeriesId, x.SeasonNumber });
             e.Property(x => x.EmbeddedSubtitles).HasMaxLength(512);
             e.Property(x => x.MediaInfo).HasMaxLength(2048);
             e.HasOne<Series>().WithMany().HasForeignKey(x => x.SeriesId).OnDelete(DeleteBehavior.Cascade);

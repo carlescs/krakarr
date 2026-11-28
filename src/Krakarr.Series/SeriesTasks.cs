@@ -28,7 +28,7 @@ public sealed class SeriesRssSyncTask(
 
     public async Task ExecuteAsync(CancellationToken cancellationToken)
     {
-        // Only the fields needed to match releases; a series (with all its episodes) is loaded only when it has candidates.
+        // Only the fields needed to match releases; a series (with the episodes of the seasons the feed names) is loaded only when it has candidates.
         var monitored = await db.Series.AsNoTracking().Where(s => s.Monitored)
             .Select(s => new { s.Id, s.Title, s.MetadataTitle, s.TvdbId, s.TmdbId }).ToListAsync(cancellationToken);
         if (monitored.Count == 0) return;
@@ -63,7 +63,11 @@ public sealed class SeriesRssSyncTask(
             // Every operation below saves its own changes, so drop the previous series from the change tracker
             // instead of accumulating the whole library in this scope's DbContext.
             db.ChangeTracker.Clear();
-            var series = await seriesService.LoadAsync(info.Id, cancellationToken);
+            // Only the episodes the candidates can map to: releases name one (scene) season each.
+            var seasons = candidates.Select(r => ReleaseParser.Parse(r.Title).SeasonNumber)
+                .OfType<int>().Distinct().ToList();
+            if (seasons.Count == 0) continue;
+            var series = await seriesService.LoadForSeasonsAsync(info.Id, seasons, cancellationToken);
             if (series?.QualityProfile is null) continue;
 
             var blocklist = await Downloads.FailedDownloads.ForSeriesAsync(db, series.Id, cancellationToken);

@@ -51,6 +51,21 @@ public sealed class SeriesService(
             .AsSplitQuery()
             .FirstOrDefaultAsync(s => s.Id == id, ct);
 
+    /// <summary>
+    /// A series with only the episodes releases for the given (scene) seasons can map to, for matching RSS releases
+    /// without loading every episode of long-running shows. Episodes are matched on their season or their scene season,
+    /// which covers everything <see cref="SceneNumbering"/> can return for those seasons.
+    /// </summary>
+    public Task<Core.Domain.Series?> LoadForSeasonsAsync(int id, IReadOnlyCollection<int> seasons, CancellationToken ct = default) =>
+        db.Series
+            .Include(s => s.QualityProfile)
+            .Include(s => s.Episodes.Where(e => seasons.Contains(e.SeasonNumber)
+                || (e.SceneSeasonNumber != null && seasons.Contains(e.SceneSeasonNumber.Value))))
+            .ThenInclude(e => e.EpisodeFile)
+            .Include(s => s.AlternateTitles)
+            .AsSplitQuery()
+            .FirstOrDefaultAsync(s => s.Id == id, ct);
+
     // ---- Library -----------------------------------------------------------------------------
 
     public async Task<Core.Domain.Series> AddAsync(AddSeriesRequest request, CancellationToken ct = default)
