@@ -6,11 +6,11 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Krakarr.Host.Tests;
 
-public sealed class ApiTests : IClassFixture<KrakarrFactory>
+public abstract class ApiTests
 {
     private readonly KrakarrFactory _factory;
 
-    public ApiTests(KrakarrFactory factory) => _factory = factory;
+    protected ApiTests(KrakarrFactory factory) => _factory = factory;
 
     private HttpClient NewClient() => _factory.CreateClient(new() { HandleCookies = true });
 
@@ -279,4 +279,12 @@ public sealed class ApiTests : IClassFixture<KrakarrFactory>
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync("/api/v1/downloads/ffffffffffffffffffffffffffffffffffffffff/blocklist", null, ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync("/api/v1/history/987654/blocklist", null, ct)).StatusCode);
     }
+}
+
+public sealed class ApiSqliteTests(KrakarrFactory factory) : ApiTests(factory), IClassFixture<KrakarrFactory>;
+
+public sealed class ApiPostgresTests : ApiTests, IClassFixture<Postgres.PostgresKrakarrFactory>
+{
+    public ApiPostgresTests(Postgres.PostgresKrakarrFactory factory)
+        : base(factory) => factory.SkipIfUnavailable();
 }

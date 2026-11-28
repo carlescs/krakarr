@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Krakarr.Host.Tests;
 
 /// <summary>Bulk actions behind the library tables' multi-selection.</summary>
-public sealed class BulkActionTests(KrakarrFactory factory) : IClassFixture<KrakarrFactory>
+public abstract class BulkActionTests(KrakarrFactory factory)
 {
     private async Task<HttpClient> AdminAsync(CancellationToken ct)
     {
@@ -203,4 +203,12 @@ public sealed class BulkActionTests(KrakarrFactory factory) : IClassFixture<Krak
             .Select(s => s.GetProperty("libraryId").GetInt32()).Where(ids.Contains).ToList();
         Assert.Equal([ids[2]], followed);
     }
+}
+
+public sealed class BulkActionSqliteTests(KrakarrFactory factory) : BulkActionTests(factory), IClassFixture<KrakarrFactory>;
+
+public sealed class BulkActionPostgresTests : BulkActionTests, IClassFixture<Postgres.PostgresKrakarrFactory>
+{
+    public BulkActionPostgresTests(Postgres.PostgresKrakarrFactory factory)
+        : base(factory) => factory.SkipIfUnavailable();
 }

@@ -8,11 +8,11 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Krakarr.Host.Tests;
 
 /// <summary>The series list aggregates its counts in SQL; they must match the detail endpoint, which loads the episodes.</summary>
-public sealed class SeriesListTests : IClassFixture<KrakarrFactory>
+public abstract class SeriesListTests
 {
     private readonly KrakarrFactory _factory;
 
-    public SeriesListTests(KrakarrFactory factory) => _factory = factory;
+    protected SeriesListTests(KrakarrFactory factory) => _factory = factory;
 
     [Fact]
     public async Task Lists_series_with_episode_counts_and_sizes()
@@ -191,4 +191,12 @@ public sealed class SeriesListTests : IClassFixture<KrakarrFactory>
         (await client.PutAsJsonAsync($"/api/v1/series/{id}", new { monitored = true, qualityProfileId = profile, seasonFolder = true, title = "" }, ct)).EnsureSuccessStatusCode();
         Assert.Equal("Same Name", (await client.GetFromJsonAsync<JsonElement>($"/api/v1/series/{id}", ct)).GetProperty("title").GetString());
     }
+}
+
+public sealed class SeriesListSqliteTests(KrakarrFactory factory) : SeriesListTests(factory), IClassFixture<KrakarrFactory>;
+
+public sealed class SeriesListPostgresTests : SeriesListTests, IClassFixture<Postgres.PostgresKrakarrFactory>
+{
+    public SeriesListPostgresTests(Postgres.PostgresKrakarrFactory factory)
+        : base(factory) => factory.SkipIfUnavailable();
 }

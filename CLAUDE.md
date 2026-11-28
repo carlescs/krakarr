@@ -28,6 +28,9 @@ cd web && npx ng build && npx ng test --watch=false            # frontend build 
 ```
 
 - Pass `-p:SkipWebBuild=true` to skip the MSBuild web UI build. Docker and CI do this because they build the UI separately.
+- PostgreSQL tests (`tests/Krakarr.Host.Tests/Postgres`) start a `postgres:17-alpine` container with Testcontainers, so they need Docker. Without it they are skipped locally and fail on CI (`CI` set). `KRAKARR_TEST_POSTGRES` (a connection string for a user that may create databases) uses that server instead.
+  - To run an API suite on both databases, make the class `abstract` and add `XSqliteTests : X, IClassFixture<KrakarrFactory>` and `XPostgresTests : X, IClassFixture<PostgresKrakarrFactory>` (its constructor calls `factory.SkipIfUnavailable()`); see `ListSortingTests`. Each Postgres factory gets its own database, cloned from a template migrated once.
+  - Tests on the `DbContext` alone use `PostgresDatabase`: one migrated database per class, emptied by Respawn before each test.
 - Schema change: add a migration for **both** providers:
   ```bash
   dotnet tool restore

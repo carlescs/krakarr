@@ -9,11 +9,11 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Krakarr.Host.Tests;
 
-public sealed class CalendarTests : IClassFixture<KrakarrFactory>
+public abstract class CalendarTests
 {
     private readonly KrakarrFactory _factory;
 
-    public CalendarTests(KrakarrFactory factory) => _factory = factory;
+    protected CalendarTests(KrakarrFactory factory) => _factory = factory;
 
     private async Task<HttpClient> LoggedInClientAsync()
     {
@@ -136,4 +136,12 @@ public sealed class CalendarTests : IClassFixture<KrakarrFactory>
 
     private static string Str(JsonElement e, string name) =>
         e.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString()! : string.Empty;
+}
+
+public sealed class CalendarSqliteTests(KrakarrFactory factory) : CalendarTests(factory), IClassFixture<KrakarrFactory>;
+
+public sealed class CalendarPostgresTests : CalendarTests, IClassFixture<Postgres.PostgresKrakarrFactory>
+{
+    public CalendarPostgresTests(Postgres.PostgresKrakarrFactory factory)
+        : base(factory) => factory.SkipIfUnavailable();
 }

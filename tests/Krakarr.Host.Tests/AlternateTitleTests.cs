@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Krakarr.Host.Tests;
 
 /// <summary>The user's own alternate titles of movies and series.</summary>
-public sealed class AlternateTitleTests(KrakarrFactory factory) : IClassFixture<KrakarrFactory>
+public abstract class AlternateTitleTests(KrakarrFactory factory)
 {
     private async Task<HttpClient> AdminAsync(CancellationToken ct)
     {
@@ -62,4 +62,12 @@ public sealed class AlternateTitleTests(KrakarrFactory factory) : IClassFixture<
         Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/v1/series/999999/titles", ct)).StatusCode);
     }
+}
+
+public sealed class AlternateTitleSqliteTests(KrakarrFactory factory) : AlternateTitleTests(factory), IClassFixture<KrakarrFactory>;
+
+public sealed class AlternateTitlePostgresTests : AlternateTitleTests, IClassFixture<Postgres.PostgresKrakarrFactory>
+{
+    public AlternateTitlePostgresTests(Postgres.PostgresKrakarrFactory factory)
+        : base(factory) => factory.SkipIfUnavailable();
 }
