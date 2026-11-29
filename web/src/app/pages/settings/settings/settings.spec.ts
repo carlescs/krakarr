@@ -31,22 +31,12 @@ const task = (t: Partial<ScheduledTaskInfo>): ScheduledTaskInfo => ({
 });
 
 describe('SettingsPage', () => {
-  it('only shows plain users their account', async () => {
-    const api = setupTest({ role: 'User' });
-    const fixture = TestBed.createComponent(SettingsPage);
-    await settle(fixture);
-    const el = fixture.nativeElement as HTMLElement;
-    expect(text(el, 'h1')).toBe('Account');
-    expect(el.querySelector('kr-account-settings')).not.toBeNull();
-    expect(api.settings).not.toHaveBeenCalled();
-  });
-
-  it('shows admins every tab and loads the settings', async () => {
+  it('shows every tab and loads the settings', async () => {
     const api = setupTest({ providers: routed, api: mockApi({ rootFolders: async () => [{ id: 1, path: '/data/movies', mediaType: 'Movie', accessible: false }] }) });
     const { fixture, el, page, harness } = await render();
     expect(text(el, 'h1')).toBe('Settings');
     expect([...el.querySelectorAll('h1 + div a')].map(b => b.textContent)).toEqual([
-      'Media management', 'Quality profiles', 'Custom formats', 'Download client', 'Subtitles', 'Metadata', 'Media servers', 'Telemetry', 'Health', 'Tasks', 'Backups', 'Database', 'Users', 'General', 'Account',
+      'Media management', 'Quality profiles', 'Custom formats', 'Download client', 'Subtitles', 'Metadata', 'Media servers', 'Telemetry', 'Health', 'Tasks', 'Backups', 'Database', 'Users', 'General',
     ]);
     expect(api.settings).toHaveBeenCalledWith('media');
     expect(api.settings).toHaveBeenCalledWith('general');
@@ -70,14 +60,11 @@ describe('SettingsPage', () => {
     expect((fixture.nativeElement as HTMLElement).querySelector('kr-health-settings')).not.toBeNull();
   });
 
-  it('ignores tabs a plain user may not open and drops them from the URL', async () => {
-    setupTest({ role: 'User', providers: [{ provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ tab: 'health' })) } }] });
+  it('ignores unknown tabs and drops them from the URL', async () => {
+    setupTest({ providers: [{ provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ tab: 'unknown' })) } }] });
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const fixture = TestBed.createComponent(SettingsPage);
     await settle(fixture);
-    const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('kr-health-settings')).toBeNull();
-    expect(el.querySelector('kr-account-settings')).not.toBeNull();
     expect(navigate).toHaveBeenCalledWith(['/settings'], { replaceUrl: true });
   });
 

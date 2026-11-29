@@ -79,7 +79,7 @@
                 <span class="truncate text-sm font-medium text-white">{{ auth.status()?.username }}</span>
                 <span class="badge" [class]="roleInfo[auth.role()].badge">{{ roleInfo[auth.role()].label }}</span>
               </div>
-              <a routerLink="/settings/account" role="menuitem" class="menu-item" (click)="userMenuOpen.set(false)">
+              <a routerLink="/account" role="menuitem" class="menu-item" (click)="userMenuOpen.set(false)">
                 <svg class="size-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons['user']" /></svg>
                 Your account
               </a>
