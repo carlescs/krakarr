@@ -26,13 +26,15 @@
         </a>
       }
     </nav>
-    <div class="border-t border-surface-800 px-5 py-3 text-xs text-slate-500">
-      <div class="flex items-center justify-between">
-        <span class="flex items-center gap-1.5">
-          <span class="size-2 rounded-full" [class]="events.connected() ? 'bg-emerald-400' : 'bg-amber-400'"></span>
-          {{ events.connected() ? 'Live' : 'Connecting…' }}
-        </span>
-        @if (auth.isStaff()) { <span>↓ {{ totalDown() | speed }} · ↑ {{ totalUp() | speed }}</span> }
+    <div class="border-t border-surface-800 px-5 py-3 text-xs text-slate-400">
+      <div class="flex items-center justify-between gap-2">
+        <button type="button" class="flex items-center gap-1.5 text-left transition hover:text-slate-200 disabled:pointer-events-none"
+                [disabled]="events.connected()" [title]="events.connected() ? 'Live updates connected' : 'Live connection lost — click to reconnect'"
+                (click)="events.start()">
+          <span class="size-2 rounded-full" [class]="events.connected() ? 'bg-emerald-400' : 'animate-pulse bg-amber-400'"></span>
+          <span [class.text-amber-300]="!events.connected() && events.settled()">{{ events.connected() ? 'Live' : 'Reconnecting…' }}</span>
+        </button>
+        @if (auth.isStaff()) { <span class="tabular-nums">↓ {{ totalDown() | speed }} · ↑ {{ totalUp() | speed }}</span> }
       </div>
     </div>
   </aside>
@@ -52,16 +54,49 @@
           <span class="truncate font-semibold text-white">{{ current()?.label ?? 'Krakarr' }}</span>
         </a>
         <div class="flex-1"></div>
+        @if (!events.connected() && events.settled()) {
+          <button type="button" class="badge bg-amber-500/15 py-1 text-amber-300 transition hover:bg-amber-500/25"
+                  role="status" title="Live updates disconnected — click to reconnect" (click)="events.start()">
+            <span class="size-2 animate-pulse rounded-full bg-amber-400"></span>
+            <span>Reconnecting…</span>
+          </button>
+        }
         <a routerLink="/discover/search" routerLinkActive="!text-white" class="btn-ghost px-2 text-slate-400" aria-label="Search" title="Search movies, series and people">
           <svg class="size-6" fill="none" viewBox="0 0 24 24" stroke-width="1.6" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons['search']" /></svg>
         </a>
         <kr-background-tasks />
         <kr-notification-bell />
-        <a routerLink="/settings" class="hidden text-sm text-slate-400 hover:text-white sm:inline" title="Your account">{{ auth.status()?.username }}</a>
-        <button class="btn-ghost btn-sm max-sm:px-2" (click)="logout()" [title]="'Sign out ' + (auth.status()?.username ?? '')">
-          <svg class="size-6 sm:hidden" fill="none" viewBox="0 0 24 24" stroke-width="1.6" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons['signOut']" /></svg>
-          <span class="max-sm:sr-only">Sign out</span>
-        </button>
+        <div #userMenu class="relative">
+          <button type="button" class="btn-ghost gap-2 px-2 py-1.5" aria-label="Account menu" aria-haspopup="menu"
+                  [attr.aria-expanded]="userMenuOpen()" (click)="userMenuOpen.set(!userMenuOpen())">
+            <span class="flex size-7 items-center justify-center rounded-full bg-surface-700 text-xs font-semibold text-slate-100 ring-1 ring-white/10" aria-hidden="true">{{ initial() }}</span>
+            <span class="hidden max-w-36 truncate text-sm text-slate-200 sm:inline">{{ auth.status()?.username }}</span>
+            <svg class="hidden size-3.5 text-slate-400 sm:inline" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons['chevronDown']" /></svg>
+          </button>
+          @if (userMenuOpen()) {
+            <div role="menu" class="card absolute right-0 top-full z-40 mt-1 w-56 overflow-hidden py-1 shadow-xl">
+              <div class="flex items-center justify-between gap-2 border-b border-surface-800 px-3 py-2">
+                <span class="truncate text-sm font-medium text-white">{{ auth.status()?.username }}</span>
+                <span class="badge" [class]="roleInfo[auth.role()].badge">{{ roleInfo[auth.role()].label }}</span>
+              </div>
+              <a routerLink="/settings/account" role="menuitem" class="menu-item" (click)="userMenuOpen.set(false)">
+                <svg class="size-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons['user']" /></svg>
+                Your account
+              </a>
+              @if (auth.isAdmin()) {
+                <a routerLink="/settings" role="menuitem" class="menu-item" (click)="userMenuOpen.set(false)">
+                  <svg class="size-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons['cog']" /></svg>
+                  Settings
+                </a>
+              }
+              <div class="my-1 border-t border-surface-800"></div>
+              <button type="button" role="menuitem" class="menu-item text-rose-300 hover:text-rose-200" (click)="logout()">
+                <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons['signOut']" /></svg>
+                Sign out
+              </button>
+            </div>
+          }
+        </div>
       </div>
     </header>
     <main class="page-transition flex-1 pt-6 pr-[max(1rem,env(safe-area-inset-right))] pb-tabbar pl-[max(1rem,env(safe-area-inset-left))] lg:px-8 lg:pb-6">

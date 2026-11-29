@@ -1,4 +1,4 @@
-import { Component, DestroyRef, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, OnDestroy, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { filter, map } from 'rxjs';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
@@ -7,6 +7,7 @@ import { Events } from '../../core/events';
 import { SpeedPipe } from '../../core/format';
 import { Notifications } from '../../core/notifications';
 import { PushNavigation } from '../../core/push';
+import { ROLE_INFO } from '../../pages/settings/users/users';
 import { NotificationBell } from '../../shared/notification-bell/notification-bell';
 import { BackgroundTasksMenu } from '../../shared/background-tasks/background-tasks';
 import { BackgroundTasks } from '../../core/background-tasks';
@@ -27,13 +28,18 @@ const ICONS: Record<string, string> = {
   sparkles: 'M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456ZM16.894 20.567 16.5 21.75l-.394-1.183a2.25 2.25 0 0 0-1.423-1.423L13.5 18.75l1.183-.394a2.25 2.25 0 0 0 1.423-1.423l.394-1.183.394 1.183a2.25 2.25 0 0 0 1.423 1.423l1.183.394-1.183.394a2.25 2.25 0 0 0-1.423 1.423Z',
   calendar: 'M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5',
   signOut: 'M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9',
+  user: 'M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z',
+  chevronDown: 'm19.5 8.25-7.5 7.5-7.5-7.5',
   menu: 'M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5',
   inbox: 'M2.25 13.5h3.86a2.25 2.25 0 0 1 2.012 1.244l.256.512a2.25 2.25 0 0 0 2.013 1.244h3.218a2.25 2.25 0 0 0 2.013-1.244l.256-.512a2.25 2.25 0 0 1 2.013-1.244h3.859m-19.5.338V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18v-4.162c0-.224-.034-.447-.1-.661L19.24 5.338a2.25 2.25 0 0 0-2.15-1.588H6.911a2.25 2.25 0 0 0-2.15 1.588L2.35 13.177a2.25 2.25 0 0 0-.1.661Z',
 };
 
 @Component({
   selector: 'kr-shell',
-  host: { '(document:keydown.escape)': 'menuOpen.set(false)' },
+  host: {
+    '(document:keydown.escape)': 'closeMenus()',
+    '(document:click)': 'onDocumentClick($event)',
+  },
   imports: [RouterOutlet, RouterLink, RouterLinkActive, SpeedPipe, NotificationBell, BackgroundTasksMenu],
   templateUrl: './shell.html',
   styleUrl: './shell.scss',
@@ -43,11 +49,14 @@ export class Shell implements OnInit, OnDestroy {
   protected readonly events = inject(Events);
   private readonly router = inject(Router);
   protected readonly icons = ICONS;
+  protected readonly roleInfo = ROLE_INFO;
   private readonly notifications = inject(Notifications);
   private readonly backgroundTasks = inject(BackgroundTasks);
   /** Requests waiting for approval (staff), for the sidebar badge. */
   protected readonly pendingRequests = computed(() => this.notifications.count('requests.pending'));
   protected readonly menuOpen = signal(false);
+  protected readonly userMenuOpen = signal(false);
+  private readonly userMenu = viewChild<ElementRef<HTMLElement>>('userMenu');
 
   private readonly allNav: NavItem[] = [
     { path: '/dashboard', label: 'Dashboard', icon: 'chart', access: 'staff' },
@@ -87,6 +96,7 @@ export class Shell implements OnInit, OnDestroy {
     this.events.downloads().filter(d => d.state === 'Downloading' || d.state === 'FetchingMetadata' || d.state === 'Queued').length);
   protected readonly totalDown = computed(() => this.events.downloads().reduce((s, d) => s + d.downloadRate, 0));
   protected readonly totalUp = computed(() => this.events.downloads().reduce((s, d) => s + d.uploadRate, 0));
+  protected readonly initial = computed(() => (this.auth.status()?.username?.[0] ?? '?').toUpperCase());
 
   private readonly pushNavigation = inject(PushNavigation);
   private readonly destroyRef = inject(DestroyRef);
@@ -103,7 +113,18 @@ export class Shell implements OnInit, OnDestroy {
     this.events.stop();
   }
 
+  protected closeMenus() {
+    this.menuOpen.set(false);
+    this.userMenuOpen.set(false);
+  }
+
+  protected onDocumentClick(event: MouseEvent) {
+    const menu = this.userMenu()?.nativeElement;
+    if (this.userMenuOpen() && menu && !event.composedPath().includes(menu)) this.userMenuOpen.set(false);
+  }
+
   async logout() {
+    this.userMenuOpen.set(false);
     await this.auth.logout();
     this.notifications.stop();
     this.backgroundTasks.stop();

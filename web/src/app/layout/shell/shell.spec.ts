@@ -52,14 +52,29 @@ describe('Shell', () => {
     });
   }
 
-  it('signs out', async () => {
+  it('signs out from the account menu', async () => {
     const api = mockApi({ logout: async () => undefined });
     const { fixture, el, events } = await render('Admin', api);
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    (el.querySelector('header button[aria-label="Account menu"]') as HTMLButtonElement).click();
+    await settle(fixture);
+    expect(el.querySelector('header a[href="/settings/account"]')).not.toBeNull();
     button(el, 'Sign out').click();
     await settle(fixture);
     expect(api.logout).toHaveBeenCalled();
     expect(events.stop).toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledWith('/login');
+  });
+
+  it('surfaces a reconnecting badge in the top bar when the live connection drops', async () => {
+    const { fixture, el, events } = await render('User');
+    expect(el.querySelector('header [role="status"]')).toBeNull();
+    events.settled.set(true);
+    events.connected.set(false);
+    await settle(fixture);
+    const pill = el.querySelector('header [role="status"]') as HTMLButtonElement;
+    expect(text(pill)).toBe('Reconnecting…');
+    pill.click();
+    expect(events.start).toHaveBeenCalledTimes(2);
   });
 });

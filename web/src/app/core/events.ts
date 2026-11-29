@@ -11,6 +11,8 @@ const RETRY_MS = 5000;
 export class Events {
   readonly downloads = signal<TorrentStatus[]>([]);
   readonly connected = signal(false);
+  /** True after the first connection attempt finishes (so a fresh page load doesn't flash a warning). */
+  readonly settled = signal(false);
   readonly movieUpdated = new Subject<{ id: number }>();
   readonly seriesUpdated = new Subject<{ id: number }>();
   readonly subtitlesUpdated = new Subject<{ movieId?: number; seriesId?: number }>();
@@ -80,14 +82,19 @@ export class Events {
     this.connection.on('backgroundTaskProgress', (p: BackgroundTaskProgress) => this.backgroundTaskProgress.next(p));
     this.connection.on('healthUpdated', () => this.healthUpdated.next());
     this.connection.on('indexerStatusUpdated', () => this.indexerStatusUpdated.next());
-    this.connection.onreconnecting(() => this.connected.set(false));
+    this.connection.onreconnecting(() => {
+      this.connected.set(false);
+      this.settled.set(true);
+    });
     this.connection.onreconnected(() => {
       this.connected.set(true);
+      this.settled.set(true);
       this.resynced.next();
     });
     // Closed for good: automatic reconnect ran out of attempts (or the server went away while it couldn't reconnect).
     this.connection.onclose(() => {
       this.connected.set(false);
+      if (this.running) this.settled.set(true);
       this.scheduleRetry();
     });
 
@@ -95,10 +102,12 @@ export class Events {
     try {
       await connection.start();
       this.connected.set(true);
+      this.settled.set(true);
       this.resynced.next();
     } catch {
       if (connection === this.connection) {
         this.connected.set(false);
+        this.settled.set(true);
         this.scheduleRetry();
       }
     }
@@ -111,6 +120,7 @@ export class Events {
     await this.connection?.stop();
     this.connection = undefined;
     this.connected.set(false);
+    this.settled.set(false);
   }
 
   private scheduleRetry() {
