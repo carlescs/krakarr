@@ -284,7 +284,7 @@
 
   @if (detailEpisode(); as e) {
     <kr-episode-details [seriesId]="s.id" [episode]="e" [playStatus]="episodePlay().get(e.id) ?? []" [subtitles]="e.episodeFile ? (subtitlesByFile().get(e.episodeFile.id) ?? []) : []"
-                        (closed)="detailEpisodeId.set(null)" (search)="searchEpisode(e)"
+                        (closed)="detailEpisodeId.set(null)" (searched)="searchEpisode(e)"
                         (interactive)="fromDetails(e, 'interactive')" (manageSubtitles)="fromDetails(e, 'subtitles', $event)" (deleteFile)="fromDetails(e, 'delete')" (subtitlesChanged)="loadSubtitles()" />
   }
 
@@ -321,8 +321,8 @@
         <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="editMonitored" /> Monitored</label>
         <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="editSeasonFolder" /> Use season folders</label>
         <div>
-          <label class="label">Quality profile</label>
-          <select class="input" [(ngModel)]="editProfileId">
+          <label for="quality_profile" class="label">Quality profile</label>
+          <select id="quality_profile" class="input" [(ngModel)]="editProfileId">
             @for (p of profiles(); track p.id) { <option [ngValue]="p.id">{{ p.name }}</option> }
           </select>
         </div>

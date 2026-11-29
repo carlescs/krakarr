@@ -28,7 +28,7 @@ describe('Shell', () => {
 
   it('hides admin and staff pages from plain users', async () => {
     const { el } = await render('User');
-    expect(navLabels(el)).toEqual(['Discover', 'Movies', 'Series', 'Calendar', 'Requests', 'Account']);
+    expect(navLabels(el)).toEqual(['Discover', 'Movies', 'Series', 'Calendar', 'Requests']);
     expect(text(el)).not.toContain('↓');
   });
 
@@ -58,7 +58,7 @@ describe('Shell', () => {
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     (el.querySelector('header button[aria-label="Account menu"]') as HTMLButtonElement).click();
     await settle(fixture);
-    expect(el.querySelector('header a[href="/settings/account"]')).not.toBeNull();
+    expect(el.querySelector('header a[href="/account"]')).not.toBeNull();
     button(el, 'Sign out').click();
     await settle(fixture);
     expect(api.logout).toHaveBeenCalled();

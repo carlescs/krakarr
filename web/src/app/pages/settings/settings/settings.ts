@@ -16,8 +16,6 @@ import { SortHeader } from '../../../shared/sort-header/sort-header';
 import { LanguagePicker } from '../../../shared/language-picker/language-picker';
 import { SubtitleLanguages } from '../../../core/subtitles';
 import { Languages } from '../../../core/languages';
-import { Auth } from '../../../core/auth';
-import { AccountSettings } from '../account/account';
 import { UsersSettings } from '../users/users';
 import { HealthSettings } from '../health/health';
 import { BackupSettingsPanel } from '../backups/backups';
@@ -83,15 +81,16 @@ function sampleValues(tokens: TokenDoc[]): Record<string, string> {
 export function buildName(format: string, values: Record<string, string>): string {
   let result = format.replace(/\{([^{}]+)\}/g, (m, key: string) => (key in values ? values[key] : m));
   result = result.replace(/\[\s*\]|\(\s*\)/g, '');
-  result = result.replace(/:/g, '-').replace(/[<>"|?*\\/\u0000-\u001f]/g, '');
-  return result.trim().replace(/\.+$/, '').replace(/\s{2,}/g, ' ').trim();
+  result = result.replaceAll(':', '-').replace(/[<>"|?*\\/\u0000-\u001f]/g, '').trim();
+  while (result.endsWith('.')) result = result.slice(0, -1);
+  return result.replace(/\s{2,}/g, ' ').trim();
 }
 
-type Tab = 'media' | 'profiles' | 'formats' | 'downloads' | 'subtitles' | 'metadata' | 'media-servers' | 'telemetry' | 'health' | 'tasks' | 'backups' | 'database' | 'users' | 'general' | 'account';
+type Tab = 'media' | 'profiles' | 'formats' | 'downloads' | 'subtitles' | 'metadata' | 'media-servers' | 'telemetry' | 'health' | 'tasks' | 'backups' | 'database' | 'users' | 'general';
 
 @Component({
   selector: 'kr-settings',
-  imports: [RouterLink, LanguagePicker, FormsModule, Modal, BytesPipe, AccountSettings, UsersSettings, HealthSettings, BackupSettingsPanel, DatabaseSettings, MediaServerSettings, SortHeader, CustomFormats],
+  imports: [RouterLink, LanguagePicker, FormsModule, Modal, BytesPipe, UsersSettings, HealthSettings, BackupSettingsPanel, DatabaseSettings, MediaServerSettings, SortHeader, CustomFormats],
   templateUrl: './settings.html',
   styleUrl: './settings.scss',
 })
@@ -103,8 +102,7 @@ export class SettingsPage implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
 
-  protected readonly auth = inject(Auth);
-  private readonly adminTabs: { id: Tab; label: string }[] = [
+  protected readonly tabs: { id: Tab; label: string }[] = [
     { id: 'media', label: 'Media management' },
     { id: 'profiles', label: 'Quality profiles' },
     { id: 'formats', label: 'Custom formats' },
@@ -119,12 +117,8 @@ export class SettingsPage implements OnInit {
     { id: 'database', label: 'Database' },
     { id: 'users', label: 'Users' },
     { id: 'general', label: 'General' },
-    { id: 'account', label: 'Account' },
   ];
-  /** Everyone manages their own account here; the rest of the settings are for admins. */
-  protected readonly tabs = computed(() => this.auth.isAdmin() ? this.adminTabs : this.adminTabs.filter(t => t.id === 'account'));
-  private readonly defaultTab: Tab = this.auth.isAdmin() ? 'media' : 'account';
-  protected readonly tab = signal<Tab>(this.defaultTab);
+  protected readonly tab = signal<Tab>('media');
 
   protected readonly rootFolders = signal<RootFolder[]>([]);
   protected readonly profiles = signal<QualityProfile[]>([]);
@@ -184,7 +178,13 @@ export class SettingsPage implements OnInit {
   protected readonly taskSort = new TableSort(this.tasks, {
     name: t => t.name,
     interval: t => t.intervalSeconds,
-    lastRun: { value: t => t.isRunning ? Number.MAX_SAFE_INTEGER : t.lastRun ? Date.parse(t.lastRun) : null, desc: true },
+    lastRun: {
+      value: t => {
+        if (t.isRunning) return Number.MAX_SAFE_INTEGER;
+        return t.lastRun ? Date.parse(t.lastRun) : null;
+      },
+      desc: true,
+    },
     duration: { value: t => t.lastDurationSeconds, desc: true },
     nextRun: t => t.isRunning || !t.nextRun ? null : Date.parse(t.nextRun),
   });
@@ -193,20 +193,23 @@ export class SettingsPage implements OnInit {
   /** Ticks so relative times ("in 4m") stay current. */
   private readonly now = signal(Date.now());
 
-  async ngOnInit() {
+  ngOnInit() {
     // Each tab has its own URL, /settings/<tab>, so tabs can be linked and bookmarked; /settings opens the first one.
     // The page stays alive while the tab changes (one route matches both), so unsaved edits on other tabs survive.
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(params => {
       const wanted = params.get('tab');
-      if (!wanted) this.tab.set(this.defaultTab);
-      else if (this.tabs().some(t => t.id === wanted)) this.tab.set(wanted as Tab);
-      else void this.router.navigate(['/settings'], { replaceUrl: true }); // unknown, or not for this role
+      if (!wanted) this.tab.set('media');
+      else if (this.tabs.some(t => t.id === wanted)) this.tab.set(wanted as Tab);
+      else void this.router.navigate(['/settings'], { replaceUrl: true });
     });
-    if (!this.auth.isAdmin()) return;
     this.events.taskUpdated.pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(t => this.tasks.update(list => list.map(x => (x.id === t.id ? t : x))));
     const tick = setInterval(() => this.now.set(Date.now()), 15_000);
     this.destroyRef.onDestroy(() => clearInterval(tick));
+    void this.load();
+  }
+
+  private async load() {
     this.api.tasks().then(t => this.tasks.set(t), () => {});
     this.api.customFormats().then(f => this.customFormats.set(f), () => {});
     const [roots, profiles, qualities, media, downloads, automation, metadata, general, status] = await Promise.all([
@@ -442,6 +445,6 @@ export class SettingsPage implements OnInit {
   }
 
   copy(text: string) {
-    navigator.clipboard?.writeText(text).then(() => this.toasts.success('Copied'));
+    navigator.clipboard?.writeText(text).then(() => this.toasts.success('Copied'), () => {});
   }
 }

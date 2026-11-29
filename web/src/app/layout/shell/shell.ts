@@ -70,15 +70,12 @@ export class Shell implements OnInit, OnDestroy {
     { path: '/indexers', label: 'Indexers', icon: 'server', access: 'admin' },
     { path: '/downloads', label: 'Downloads', icon: 'download', access: 'staff' },
     { path: '/activity', label: 'Activity', icon: 'clock', section: 'System', access: 'staff' },
-    { path: '/settings', label: 'Settings', icon: 'cog' },
+    { path: '/settings', label: 'Settings', icon: 'cog', access: 'admin' },
   ];
 
-  /** Navigation for the signed-in role; non-admins only reach their own account under /settings. */
-  protected readonly nav = computed<NavItem[]>(() => {
-    const items = this.allNav.filter(n => !n.access || (n.access === 'admin' ? this.auth.isAdmin() : this.auth.isStaff()));
-    if (this.auth.isAdmin()) return items;
-    return items.map(n => n.path === '/settings' ? { ...n, label: 'Account', section: this.auth.isStaff() ? n.section : 'You' } : n);
-  });
+  /** Navigation for the signed-in role. */
+  protected readonly nav = computed<NavItem[]>(() =>
+    this.allNav.filter(n => !n.access || (n.access === 'admin' ? this.auth.isAdmin() : this.auth.isStaff())));
 
   /** Primary destinations shown in the mobile tab bar; everything else lives behind "More". */
   protected readonly tabs = computed(() => {
@@ -102,7 +99,7 @@ export class Shell implements OnInit, OnDestroy {
   private readonly destroyRef = inject(DestroyRef);
 
   ngOnInit() {
-    this.events.start();
+    void this.events.start();
     this.notifications.start();
     this.backgroundTasks.start();
     this.pushNavigation.listen(this.destroyRef);
@@ -110,7 +107,7 @@ export class Shell implements OnInit, OnDestroy {
   ngOnDestroy() {
     this.notifications.stop();
     this.backgroundTasks.stop();
-    this.events.stop();
+    void this.events.stop();
   }
 
   protected closeMenus() {
@@ -129,6 +126,6 @@ export class Shell implements OnInit, OnDestroy {
     this.notifications.stop();
     this.backgroundTasks.stop();
     await this.events.stop();
-    this.router.navigateByUrl('/login');
+    void this.router.navigateByUrl('/login');
   }
 }

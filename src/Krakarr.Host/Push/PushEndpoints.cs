@@ -114,7 +114,7 @@ public static class PushEndpoints
             if (target is null) return Results.NotFound();
 
             var (vapid, subject) = await keys.GetAsync(settings, ct);
-            var payload = WebPushSender.Payload("Krakarr", "Push notifications work on this device.", "/settings/account", "test");
+            var payload = WebPushSender.Payload("Krakarr", "Push notifications work on this device.", "/account", "test");
             var result = await sender.SendAsync(target, payload, vapid, subject, ct);
             if (result == PushDelivery.Gone) await db.PushSubscriptions.Where(s => s.Id == id).ExecuteDeleteAsync(ct);
             return Results.Ok(result switch
