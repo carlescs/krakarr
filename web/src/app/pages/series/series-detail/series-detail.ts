@@ -24,6 +24,7 @@ import { LibraryCredits } from '../../../shared/library-credits/library-credits'
 import { RelatedTitles } from '../../../shared/related-titles/related-titles';
 import { Progress } from '../../../shared/progress/progress';
 import { SubtitleManager } from '../../../shared/subtitle-manager/subtitle-manager';
+import { BestMatchItem, SubtitleBestMatch } from '../../../shared/subtitle-best-match/subtitle-best-match';
 import { SubtitleLanguages } from '../../../core/subtitles';
 import { MoreMenu } from '../../../shared/more-menu/more-menu';
 import { SubscribeButton } from '../../../shared/subscribe-button/subscribe-button';
@@ -62,7 +63,7 @@ export function episodeCodes(episodes: readonly Pick<Episode, 'seasonNumber' | '
 
 @Component({
   selector: 'kr-series-detail',
-  imports: [DeleteFilesDialog, MoreMenu, MediaDownloads, RouterLink, ExternalLinks, OmdbFacts, EpisodeDetailsDialog, SubscribeButton, LibraryCredits, RelatedTitles, LanguageOverride, AlternateTitles, FormsModule, DatePipe, NgTemplateOutlet, Poster, Overview, Progress, Modal, IndexerProgress, BytesPipe, AgoPipe, SubtitleManager, SortHeader],
+  imports: [DeleteFilesDialog, MoreMenu, MediaDownloads, RouterLink, ExternalLinks, OmdbFacts, EpisodeDetailsDialog, SubscribeButton, LibraryCredits, RelatedTitles, LanguageOverride, AlternateTitles, FormsModule, DatePipe, NgTemplateOutlet, Poster, Overview, Progress, Modal, IndexerProgress, BytesPipe, AgoPipe, SubtitleManager, SubtitleBestMatch, SortHeader],
   templateUrl: './series-detail.html',
   styleUrl: './series-detail.scss',
 })
@@ -82,6 +83,8 @@ export class SeriesDetailPage implements OnInit {
   protected readonly subtitleEpisode = signal<Episode | null>(null);
   /** Language the subtitle dialog searches first (a missing one that was clicked); null = every missing language. */
   protected readonly subtitleLanguage = signal<string | null>(null);
+  /** Episodes of a season to review best-match subtitles for, one dialog step per file. */
+  protected readonly bestMatch = signal<BestMatchItem[] | null>(null);
   /** Episode files waiting for the delete confirmation. */
   protected readonly fileDeletion = signal<{ title: string; unmonitorLabel: string; fileIds: number[]; paths: string[] } | null>(null);
   protected readonly subtitlesByFile = computed(() => {
@@ -239,6 +242,7 @@ export class SeriesDetailPage implements OnInit {
     this.history.set([]);
     this.subtitles.set([]);
     this.subtitleEpisode.set(null);
+    this.bestMatch.set(null);
     this.fileDeletion.set(null);
     this.detailEpisodeId.set(null);
     this.expanded.set(new Set<number>());
@@ -375,6 +379,18 @@ export class SeriesDetailPage implements OnInit {
     if (action === 'interactive') this.interactive({ label: this.code(e), episodeId: e.id });
     else if (action === 'delete') this.confirmDeleteEpisodeFile(e);
     else this.openSubtitles(e, language);
+  }
+
+  /** Walks through a season's downloaded episodes missing a wanted subtitle language, in episode order, confirming the best match for each. */
+  protected reviewSeasonSubtitles(seasonNumber: number) {
+    const missing = this.missingSubtitles();
+    const items = new Map<number, BestMatchItem>(); // a multi-episode file is reviewed once, under its first episode
+    for (const e of [...this.episodes()].sort((a, b) => a.episodeNumber - b.episodeNumber)) {
+      const fileId = e.episodeFile?.id;
+      if (e.seasonNumber !== seasonNumber || fileId == null || !missing.has(fileId) || items.has(fileId)) continue;
+      items.set(fileId, { episodeFileId: fileId, label: this.code(e) + (e.title ? ' · ' + e.title : '') });
+    }
+    if (items.size > 0) this.bestMatch.set([...items.values()]);
   }
 
   /** Opens an episode's subtitle dialog, searching `language` first (or every missing language). */

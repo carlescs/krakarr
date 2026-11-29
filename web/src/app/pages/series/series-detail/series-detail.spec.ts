@@ -132,6 +132,49 @@ describe('SeriesDetailPage', () => {
     expect(page.seasonSubtitleGaps().get(1)).toBe(1);
   });
 
+  it('reviews the best subtitle match for each episode file of a season missing a language, once per file', async () => {
+    const api = {
+      series: vi.fn(async (id: number) => ({ id, title: 'Show', monitored: true, seasonFolder: true, qualityProfileId: 1, seasons: [{ seasonNumber: 1 }, { seasonNumber: 2 }] })),
+      episodes: vi.fn(async () => [
+        { id: 4, seriesId: 3, seasonNumber: 1, episodeNumber: 4, title: 'Last', episodeFile: { id: 13 } },
+        { id: 1, seriesId: 3, seasonNumber: 1, episodeNumber: 1, title: 'Pilot', episodeFile: { id: 10 } },
+        { id: 2, seriesId: 3, seasonNumber: 1, episodeNumber: 2, episodeFile: { id: 11 } },
+        { id: 3, seriesId: 3, seasonNumber: 1, episodeNumber: 3, episodeFile: { id: 11 } },
+        { id: 5, seriesId: 3, seasonNumber: 1, episodeNumber: 5, episodeFile: { id: 14 } },
+        { id: 6, seriesId: 3, seasonNumber: 2, episodeNumber: 1, episodeFile: { id: 20 } },
+      ]),
+      qualityProfiles: vi.fn(async () => []),
+      history: vi.fn(async () => ({ items: [] })),
+      subtitleFiles: vi.fn(async () => [{ id: 1, episodeFileId: 14, language: 'en', forced: false, provider: 'opensubtitles' }]),
+      languages: vi.fn(async () => ({ all: [], preferred: [] })),
+      wantedSubtitleLanguages: vi.fn(async () => ({ enabled: true, useEmbeddedSubtitles: true, languages: ['en'] })),
+      subtitleLanguages: vi.fn(async () => []),
+    };
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: Api, useValue: api },
+        { provide: Auth, useValue: { isStaff: () => true } },
+        { provide: Events, useValue: { downloads: signal([]), seriesUpdated: new Subject(), historyAdded: new Subject(), subtitlesUpdated: new Subject() } },
+        { provide: Toasts, useValue: { error: vi.fn(), show: vi.fn(), success: vi.fn() } },
+        { provide: Router, useValue: { navigateByUrl: vi.fn() } },
+      ],
+    });
+    TestBed.overrideComponent(SeriesDetailPage, { set: { template: '', imports: [] } });
+
+    const fixture = TestBed.createComponent(SeriesDetailPage);
+    const page = fixture.componentInstance as unknown as { reviewSeasonSubtitles(season: number): void; bestMatch: () => unknown[] | null };
+    fixture.componentRef.setInput('id', 3);
+    await fixture.whenStable();
+    await new Promise(resolve => setTimeout(resolve));
+
+    page.reviewSeasonSubtitles(1);
+    expect(page.bestMatch()).toEqual([
+      { episodeFileId: 10, label: 'S01E01 · Pilot' },
+      { episodeFileId: 11, label: 'S01E02' },
+      { episodeFileId: 13, label: 'S01E04 · Last' },
+    ]);
+  });
+
   it('reads which episodes were watched, per server', async () => {
     const api = {
       series: vi.fn(async (id: number) => ({ id, title: 'Show', monitored: true, seasonFolder: true, qualityProfileId: 1, seasons: [{ seasonNumber: 1 }], episodeFileCount: 2 })),
