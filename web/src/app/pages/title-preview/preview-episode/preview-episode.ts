@@ -29,8 +29,9 @@ export class PreviewEpisodeDialog {
   protected readonly loading = signal(true);
   protected readonly error = signal<string | null>(null);
 
+  private readonly episodeNumber = computed(() => this.episode().episodeNumber);
   protected readonly code = computed(() =>
-    `S${String(this.seasonNumber()).padStart(2, '0')}E${String(this.episode().episodeNumber).padStart(2, '0')}`);
+    `S${String(this.seasonNumber()).padStart(2, '0')}E${String(this.episodeNumber()).padStart(2, '0')}`);
   protected readonly title = computed(() => this.episode().title || this.details()?.title || 'TBA');
   protected readonly overview = computed(() => this.episode().overview || this.details()?.overview);
   protected readonly runtime = computed(() => this.episode().runtime || this.details()?.runtime || 0);
@@ -39,8 +40,8 @@ export class PreviewEpisodeDialog {
 
   constructor() {
     effect(() => {
-      const tmdbId = this.tmdbId(), season = this.seasonNumber(), episode = this.episode().episodeNumber;
-      untracked(() => this.load(tmdbId, season, episode));
+      const tmdbId = this.tmdbId(), season = this.seasonNumber(), episode = this.episodeNumber();
+      untracked(() => { void this.load(tmdbId, season, episode); });
     });
   }
 

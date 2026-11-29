@@ -115,4 +115,17 @@ describe('EpisodeDetailsDialog', () => {
     expect(user.root.querySelector('kr-more-menu')).toBeNull();
     expect(() => button(user.root, 'Delete file')).toThrow();
   });
+
+  it('does not reload TMDB details when the same episode is refreshed with updated download progress', async () => {
+    const { api, fixture, root } = create();
+    await settle(fixture);
+    expect(api.episodeDetails).toHaveBeenCalledTimes(1);
+
+    fixture.componentRef.setInput('episode', { ...episode, downloadProgress: 42 });
+    await settle(fixture);
+
+    expect(api.episodeDetails).toHaveBeenCalledTimes(1);
+    expect(root.querySelector('[data-still]')?.getAttribute('src')).toBe(details.stillUrl);
+    expect(text(root)).toContain('42%');
+  });
 });

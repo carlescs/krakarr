@@ -37,7 +37,7 @@ export class EpisodeDetailsDialog {
   readonly playStatus = input<PlayState[]>([]);
 
   readonly closed = output<void>();
-  readonly search = output<void>();
+  readonly searched = output<void>();
   readonly interactive = output<void>();
   /** Opens the subtitle dialog, searching the given missing language first (or every missing one). */
   readonly manageSubtitles = output<string | null>();
@@ -54,6 +54,7 @@ export class EpisodeDetailsDialog {
   /** The episode's page on Jellyfin, once it is downloaded and Jellyfin has scanned it. */
   private readonly jellyfin = new JellyfinLink();
   protected readonly jellyfinUrl = this.jellyfin.url;
+  private readonly episodeId = computed(() => this.episode().id);
   private readonly fileId = computed(() => this.episode().episodeFile?.id);
 
   protected readonly code = computed(() => {
@@ -68,15 +69,14 @@ export class EpisodeDetailsDialog {
     inject(DestroyRef).onDestroy(() => this.jellyfin.reset());
     // Reload only when another episode is shown, not when the same one is refreshed (download progress).
     effect(() => {
-      const seriesId = this.seriesId(), episodeId = this.episode().id;
-      untracked(() => this.load(seriesId, episodeId));
+      const seriesId = this.seriesId(), episodeId = this.episodeId();
+      untracked(() => { void this.load(seriesId, episodeId); });
     });
     // The file's media info, only when the file changes (a computed id ignores refreshes of the same episode).
     effect(() => {
-      const seriesId = this.seriesId(), fileId = this.fileId();
+      const seriesId = this.seriesId(), episodeId = this.episodeId(), fileId = this.fileId();
       untracked(() => {
-        this.loadMediaInfo(seriesId, fileId);
-        const episodeId = this.episode().id;
+        void this.loadMediaInfo(seriesId, fileId);
         this.jellyfin.watch(fileId == null ? null : `${seriesId}:${episodeId}:${fileId}`, () => this.api.episodeJellyfinLink(seriesId, episodeId));
       });
     });
