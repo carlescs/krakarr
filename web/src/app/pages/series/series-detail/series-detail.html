@@ -96,6 +96,12 @@
             <button class="btn-ghost btn-sm" title="Interactive search" (click)="interactive({ label: seasonLabel(season.seasonNumber), season: season.seasonNumber })">
               <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor"><path stroke-linecap="round" [attr.d]="icons.list" /></svg>
             </button>
+            @if (seasonSubtitleGaps().get(season.seasonNumber)) {
+              <button class="btn-ghost btn-sm" title="Review subtitles one by one: confirm the best subtitle for each episode missing a wanted language, even below the minimum score"
+                      (click)="reviewSeasonSubtitles(season.seasonNumber)" data-review-season-subtitles>
+                <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons.cc" /></svg>
+              </button>
+            }
             @if (season.episodeFileCount > 0) {
               <button class="btn-ghost btn-sm text-rose-300" title="Delete season files" (click)="confirmDeleteSeasonFiles(season.seasonNumber)" data-delete-season>
                 <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons.trash" /></svg>
@@ -290,6 +296,10 @@
   @if (subtitleEpisode(); as e) {
     <kr-subtitle-manager [fileRef]="{ episodeFileId: e.episodeFile!.id }" [label]="code(e) + (e.title ? ' · ' + e.title : '')"
                          [language]="subtitleLanguage()" (closed)="subtitleEpisode.set(null)" (changed)="loadSubtitles()" />
+  }
+
+  @if (bestMatch(); as items) {
+    <kr-subtitle-best-match [items]="items" (closed)="bestMatch.set(null); loadSubtitles()" (changed)="loadSubtitles()" />
   }
 
   @if (editing()) {
