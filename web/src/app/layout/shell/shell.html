@@ -90,22 +90,6 @@
                 </a>
               }
               <div class="my-1 border-t border-surface-800"></div>
-              <div class="px-3 py-1.5">
-                <div class="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Theme</div>
-                <div class="grid grid-cols-3 gap-0.5 rounded-lg bg-surface-800 p-0.5" role="group" aria-label="Theme">
-                  @for (t of themes; track t.id) {
-                    <button type="button" class="flex items-center justify-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium transition pointer-coarse:min-h-8"
-                            [class]="theme.mode() === t.id ? 'bg-surface-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'"
-                            [attr.aria-pressed]="theme.mode() === t.id" (click)="theme.set(t.id)">
-                      <svg class="size-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true">
-                        <path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons[t.icon]" />
-                      </svg>
-                      {{ t.label }}
-                    </button>
-                  }
-                </div>
-              </div>
-              <div class="my-1 border-t border-surface-800"></div>
               <button type="button" role="menuitem" class="menu-item text-rose-300 hover:text-rose-200" (click)="logout()">
                 <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons['signOut']" /></svg>
                 Sign out

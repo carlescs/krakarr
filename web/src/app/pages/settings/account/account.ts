@@ -3,14 +3,15 @@ import { FormsModule } from '@angular/forms';
 import { Api, errorMessage } from '../../../core/api';
 import { Auth } from '../../../core/auth';
 import { Toasts } from '../../../core/toast';
+import { AppearanceSettings } from '../appearance/appearance';
 import { PasskeySettings } from '../passkeys/passkeys';
 import { PushSettings } from '../push/push';
 import { ROLE_INFO } from '../users/users';
 
-/** The signed-in user's own username, password, passkeys and push notifications. */
+/** The signed-in user's own username, password, passkeys, push notifications and theme. */
 @Component({
   selector: 'kr-account-settings',
-  imports: [FormsModule, PasskeySettings, PushSettings],
+  imports: [FormsModule, AppearanceSettings, PasskeySettings, PushSettings],
   templateUrl: './account.html',
   styleUrl: './account.scss',
 })

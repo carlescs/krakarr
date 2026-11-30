@@ -1,0 +1,18 @@
+<section class="card max-w-2xl space-y-4 p-4 sm:p-5">
+  <div>
+    <h2 class="font-semibold text-white">Appearance</h2>
+    <p class="hint">Saved in this browser. System follows your device's light or dark setting.</p>
+  </div>
+  <div class="grid max-w-sm grid-cols-3 gap-1 rounded-lg bg-surface-800 p-1" role="group" aria-label="Theme">
+    @for (t of themes; track t.id) {
+      <button type="button" class="flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-medium transition pointer-coarse:min-h-10"
+              [class]="theme.mode() === t.id ? 'bg-surface-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'"
+              [attr.aria-pressed]="theme.mode() === t.id" (click)="theme.set(t.id)">
+        <svg class="size-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons[t.icon]" />
+        </svg>
+        {{ t.label }}
+      </button>
+    }
+  </div>
+</section>
