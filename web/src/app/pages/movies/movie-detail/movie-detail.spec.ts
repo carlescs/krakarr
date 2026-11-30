@@ -10,6 +10,10 @@ import { Toasts } from '../../../core/toast';
 import { MovieDetailPage } from './movie-detail';
 
 describe('MovieDetailPage', () => {
+  const mockEvents = (movieUpdated = new Subject<{ id: number }>()) => ({
+    downloads: signal([]), movieUpdated, historyAdded: new Subject(), subtitlesUpdated: new Subject(), requestsUpdated: new Subject(),
+  });
+
   it('reloads and resets per-title state when the id input changes', async () => {
     const api = {
       movie: vi.fn(async (id: number) => ({ id, title: `Movie ${id}`, monitored: true, qualityProfileId: 1, minimumAvailability: 'Released' })),
@@ -22,7 +26,7 @@ describe('MovieDetailPage', () => {
       providers: [
         { provide: Api, useValue: api },
         { provide: Auth, useValue: { isStaff: () => true } },
-        { provide: Events, useValue: { downloads: signal([]), movieUpdated: new Subject(), historyAdded: new Subject(), subtitlesUpdated: new Subject() } },
+        { provide: Events, useValue: mockEvents() },
         { provide: Toasts, useValue: { error: vi.fn(), show: vi.fn(), success: vi.fn() } },
         { provide: Router, useValue: { navigateByUrl: vi.fn() } },
       ],
@@ -59,7 +63,7 @@ describe('MovieDetailPage', () => {
       providers: [
         { provide: Api, useValue: api },
         { provide: Auth, useValue: { isStaff: () => true } },
-        { provide: Events, useValue: { downloads: signal([]), movieUpdated: new Subject(), historyAdded: new Subject(), subtitlesUpdated: new Subject() } },
+        { provide: Events, useValue: mockEvents() },
         { provide: Toasts, useValue: toasts },
         { provide: Router, useValue: { navigateByUrl: vi.fn() } },
       ],
@@ -91,7 +95,7 @@ describe('MovieDetailPage', () => {
       providers: [
         { provide: Api, useValue: api },
         { provide: Auth, useValue: { isStaff: () => true } },
-        { provide: Events, useValue: { downloads: signal([]), movieUpdated, historyAdded: new Subject(), subtitlesUpdated: new Subject() } },
+        { provide: Events, useValue: mockEvents(movieUpdated) },
         { provide: Toasts, useValue: { error: vi.fn(), show: vi.fn(), success: vi.fn() } },
         { provide: Router, useValue: { navigateByUrl: vi.fn() } },
       ],
@@ -118,5 +122,50 @@ describe('MovieDetailPage', () => {
     await fixture.whenStable();
     expect(api.movieJellyfinLink).toHaveBeenCalledTimes(1);
     expect(api.moviePlayStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets plain users request a download and tracks open library requests', async () => {
+    const downloadReq = { id: 42, kind: 'Download', mediaType: 'Movie', tmdbId: 603, libraryId: 5, title: 'The Matrix', year: 1999, status: 'Pending', requestedById: 2, requestedAt: '2026-01-01T00:00:00Z' };
+    const qualityReq = { id: 43, kind: 'Quality', mediaType: 'Movie', tmdbId: 603, libraryId: 5, title: 'The Matrix', year: 1999, status: 'Pending', requestedById: 2, requestedAt: '2026-01-01T00:00:00Z', qualityProfileId: 2, qualityProfileName: 'Ultra-HD' };
+    const api = {
+      movie: vi.fn(async (id: number) => ({ id, title: 'The Matrix', monitored: false, hasFile: false, qualityProfileId: 1, minimumAvailability: 'Released' })),
+      qualityProfiles: vi.fn(async () => [{ id: 1, name: 'HD-1080p' }, { id: 2, name: 'Ultra-HD' }]),
+      subtitleFiles: vi.fn(async () => []),
+      languages: vi.fn(async () => ({ all: [], preferred: [] })),
+      libraryRequests: vi.fn(async () => []),
+      requestDownload: vi.fn(async () => downloadReq),
+    };
+    const toasts = { error: vi.fn(), show: vi.fn(), success: vi.fn() };
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: Api, useValue: api },
+        { provide: Auth, useValue: { isStaff: () => false } },
+        { provide: Events, useValue: mockEvents() },
+        { provide: Toasts, useValue: toasts },
+        { provide: Router, useValue: { navigateByUrl: vi.fn() } },
+      ],
+    });
+    TestBed.overrideComponent(MovieDetailPage, { set: { template: '', imports: [] } });
+
+    const fixture = TestBed.createComponent(MovieDetailPage);
+    const page = fixture.componentInstance as unknown as {
+      pendingDownload: () => { id: number } | null;
+      pendingQuality: () => { id: number; qualityProfileName?: string } | null;
+      requestDownload(): Promise<void>;
+      onQualityRequested(req: unknown): void;
+    };
+    fixture.componentRef.setInput('id', 5);
+    await fixture.whenStable();
+
+    expect(api.libraryRequests).toHaveBeenCalledWith('Movie', 5);
+    expect(page.pendingDownload()).toBeNull();
+
+    await page.requestDownload();
+    expect(api.requestDownload).toHaveBeenCalledWith('Movie', 5);
+    expect(page.pendingDownload()?.id).toBe(42);
+    expect(toasts.success).toHaveBeenCalled();
+
+    page.onQualityRequested(qualityReq);
+    expect(page.pendingQuality()?.qualityProfileName).toBe('Ultra-HD');
   });
 });

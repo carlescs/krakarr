@@ -70,10 +70,10 @@ export class CalendarPage {
   protected readonly anchor = signal(parsePeriodParam(this.route.snapshot.paramMap.get('date')) ?? new Date());
   protected readonly filters = signal<CalendarFilters>({ ...DEFAULT_FILTERS, ...this.stored.filters });
   /**
-   * Staff start on the whole library they manage; plain users on the titles they follow. Titles only get followed
-   * when added or requested, so a library that predates following (or was imported) follows nothing yet.
+   * Staff start on the whole library they manage (and can switch to any user); plain users only ever see the titles
+   * they follow.
    */
-  protected readonly owner = signal<Owner>(this.stored.whose ?? (this.auth.isStaff() ? 'all' : 'me'));
+  protected readonly owner = signal<Owner>(this.auth.isStaff() ? (this.stored.whose ?? 'all') : 'me');
   /** Staff: users who follow titles, to view the calendar as them. */
   protected readonly subscribers = signal<Subscriber[]>([]);
   protected readonly entries = signal<CalendarEntry[]>([]);
@@ -194,7 +194,7 @@ export class CalendarPage {
   }
 
   private persist() {
-    const value: Stored = { view: this.view(), filters: this.filters(), feed: this.feed, whose: this.owner() };
+    const value: Stored = { view: this.view(), filters: this.filters(), feed: this.feed, ...(this.auth.isStaff() ? { whose: this.owner() } : {}) };
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(value)); } catch { /* storage unavailable */ }
   }
 

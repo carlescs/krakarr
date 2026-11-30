@@ -89,5 +89,15 @@
       </kr-more-menu>
       <button class="btn-primary" (click)="searched.emit()" title="Search the indexers and grab the best release">Search</button>
     </ng-container>
+  } @else if (!e.episodeFile && e.downloadProgress == null) {
+    <ng-container footer>
+      @if (downloadRequested()) {
+        <a routerLink="/requests" class="btn-secondary" (click)="closed.emit()" data-episode-requested>Download requested</a>
+      } @else {
+        <button class="btn-primary" [disabled]="requestingDownload()" (click)="requestDownload.emit()" data-request-episode>
+          {{ requestingDownload() ? 'Requesting…' : 'Request download' }}
+        </button>
+      }
+    </ng-container>
   }
 </kr-modal>

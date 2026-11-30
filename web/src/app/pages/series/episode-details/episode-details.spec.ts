@@ -128,4 +128,25 @@ describe('EpisodeDetailsDialog', () => {
     expect(root.querySelector('[data-still]')?.getAttribute('src')).toBe(details.stillUrl);
     expect(text(root)).toContain('42%');
   });
+
+  it('lets plain users request a download for an undownloaded episode', async () => {
+    const { fixture, root } = create(mockApi({ episodeDetails: async () => null }), 'User');
+    fixture.componentRef.setInput('episode', { ...episode, episodeFile: undefined });
+    await settle(fixture);
+
+    const requested = vi.fn();
+    fixture.componentInstance.requestDownload.subscribe(requested);
+    button(root, 'Request download').click();
+    expect(requested).toHaveBeenCalled();
+
+    fixture.componentRef.setInput('downloadRequested', true);
+    await settle(fixture);
+    expect(root.querySelector('[data-episode-requested]')?.textContent).toContain('Download requested');
+
+    // Downloaded episodes don't offer a download request.
+    fixture.componentRef.setInput('episode', episode);
+    await settle(fixture);
+    expect(root.querySelector('[data-request-episode]')).toBeNull();
+    expect(root.querySelector('[data-episode-requested]')).toBeNull();
+  });
 });

@@ -55,6 +55,12 @@
               <div class="my-1 border-t border-surface-700"></div>
               <button class="menu-item text-rose-300" role="menuitem" (click)="confirmDelete.set(true)">Delete…</button>
             </kr-more-menu>
+          } @else {
+            @if (pendingQuality(); as qr) {
+              <a routerLink="/requests" class="btn-secondary" data-request-quality>Quality requested{{ qr.qualityProfileName ? ' · ' + qr.qualityProfileName : '' }}</a>
+            } @else if (profiles().length > 1) {
+              <button class="btn-secondary" (click)="requestingQuality.set(true)" data-request-quality>Request quality…</button>
+            }
           }
           <kr-subscribe-button mediaType="Series" [libraryId]="s.id" [primary]="!auth.isStaff()" />
         </div>
@@ -105,6 +111,15 @@
             @if (season.episodeFileCount > 0) {
               <button class="btn-ghost btn-sm text-rose-300" title="Delete season files" (click)="confirmDeleteSeasonFiles(season.seasonNumber)" data-delete-season>
                 <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons.trash" /></svg>
+              </button>
+            }
+          } @else if (seasonHasMissing(season)) {
+            @if (pendingSeasonDownloads().has(season.seasonNumber)) {
+              <a routerLink="/requests" class="badge bg-amber-500/15 text-amber-300 hover:bg-amber-500/25" title="Season download requested" data-season-requested>Requested</a>
+            } @else {
+              <button class="btn-ghost btn-sm" title="Request season download" [disabled]="requestingKey() === 'season:' + season.seasonNumber"
+                      (click)="requestSeasonDownload(season.seasonNumber)" data-request-season>
+                <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons.download" /></svg>
               </button>
             }
           }
@@ -170,6 +185,15 @@
                         <button class="btn-ghost btn-sm" title="Interactive search" (click)="interactive({ label: code(e), episodeId: e.id })">
                           <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor"><path stroke-linecap="round" [attr.d]="icons.list" /></svg>
                         </button>
+                      } @else if (!e.episodeFile && e.downloadProgress == null) {
+                        @if (isEpisodeDownloadRequested(e)) {
+                          <a routerLink="/requests" class="badge bg-amber-500/15 text-amber-300 hover:bg-amber-500/25" title="Download requested" data-episode-requested>Requested</a>
+                        } @else {
+                          <button class="btn-ghost btn-sm" title="Request download" [disabled]="requestingKey() === 'ep:' + e.id"
+                                  (click)="requestEpisodeDownload(e)" data-request-episode>
+                            <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons.download" /></svg>
+                          </button>
+                        }
                       }
                     </td>
                   </tr>
@@ -284,7 +308,8 @@
 
   @if (detailEpisode(); as e) {
     <kr-episode-details [seriesId]="s.id" [episode]="e" [playStatus]="episodePlay().get(e.id) ?? []" [subtitles]="e.episodeFile ? (subtitlesByFile().get(e.episodeFile.id) ?? []) : []"
-                        (closed)="detailEpisodeId.set(null)" (searched)="searchEpisode(e)"
+                        [downloadRequested]="isEpisodeDownloadRequested(e)" [requestingDownload]="requestingKey() === 'ep:' + e.id"
+                        (closed)="detailEpisodeId.set(null)" (searched)="searchEpisode(e)" (requestDownload)="requestEpisodeDownload(e)"
                         (interactive)="fromDetails(e, 'interactive')" (manageSubtitles)="fromDetails(e, 'subtitles', $event)" (deleteFile)="fromDetails(e, 'delete')" (subtitlesChanged)="loadSubtitles()" />
   }
 
@@ -376,6 +401,11 @@
         <button class="btn-primary" (click)="organize()" [disabled]="!canOrganize()">Organize</button>
       </ng-container>
     </kr-modal>
+  }
+
+  @if (requestingQuality()) {
+    <kr-quality-request-modal mediaType="Series" [libraryId]="s.id" [title]="s.title" [currentProfileId]="s.qualityProfileId" [profiles]="profiles()"
+                              (closed)="requestingQuality.set(false)" (requested)="onQualityRequested($event)" />
   }
 
   @if (confirmDelete()) {

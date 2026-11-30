@@ -294,9 +294,11 @@ public static class CalendarEndpoints
     {
         var group = app.MapGroup("/api/v1/calendar").WithTags("Calendar");
 
-        // user: "me" for the caller's subscriptions, or (staff only) another user's id; omitted = the whole library.
+        // user: "me" for the caller's subscriptions, or (staff only) another user's id; omitted = the whole library for staff,
+        // and the caller's followed titles for plain users.
         group.MapGet("/", async (DateOnly? start, DateOnly? end, bool? unmonitored, string? user, HttpContext http, CalendarService calendar, CancellationToken ct) =>
         {
+            var isStaff = http.User.GetRole() is UserRole.Admin or UserRole.Manager;
             int? subscriber = null;
             if (!string.IsNullOrEmpty(user))
             {
@@ -307,7 +309,7 @@ public static class CalendarEndpoints
                 }
                 else if (int.TryParse(user, NumberStyles.None, CultureInfo.InvariantCulture, out var id))
                 {
-                    if (id != http.User.GetUserId() && http.User.GetRole() is not (UserRole.Admin or UserRole.Manager))
+                    if (id != http.User.GetUserId() && !isStaff)
                         return Results.Problem("You can only see your own titles.", statusCode: StatusCodes.Status403Forbidden);
                     subscriber = id;
                 }
@@ -315,6 +317,11 @@ public static class CalendarEndpoints
                 {
                     return Results.Problem("user must be \"me\" or a user id", statusCode: 400);
                 }
+            }
+            else if (!isStaff)
+            {
+                subscriber = http.User.GetUserId();
+                if (subscriber is null) return Results.Problem("A user account is required.", statusCode: 400);
             }
 
             var from = start ?? Today().AddDays(-7);
@@ -330,8 +337,19 @@ public static class CalendarEndpoints
 
         // iCalendar feed for external calendar apps; authenticate with ?apikey=. userId limits it to that user's titles.
         group.MapGet("/feed.ics", async (int? pastDays, int? futureDays, bool? movies, bool? series, string? releaseTypes, bool? unmonitored, int? userId,
-            CalendarService calendar, ISettingsService settings, CancellationToken ct) =>
+            HttpContext http, CalendarService calendar, ISettingsService settings, CancellationToken ct) =>
         {
+            var isStaff = http.User.GetRole() is UserRole.Admin or UserRole.Manager;
+            int? subscriber = userId;
+            if (!isStaff)
+            {
+                var callerId = http.User.GetUserId();
+                if (userId is not null && userId != callerId)
+                    return Results.Problem("You can only see your own titles.", statusCode: StatusCodes.Status403Forbidden);
+                if (callerId is null) return Results.Problem("A user account is required.", statusCode: 400);
+                subscriber = callerId;
+            }
+
             var types = ParseReleaseTypes(releaseTypes);
             if (types is null) return Results.Problem("releaseTypes must be a comma-separated list of theatrical, digital and physical", statusCode: 400);
             var today = Today();
@@ -343,7 +361,7 @@ public static class CalendarEndpoints
                 Series = series ?? true,
                 ReleaseTypes = types,
                 IncludeUnmonitored = unmonitored ?? false,
-                SubscriberId = userId,
+                SubscriberId = subscriber,
             }, ct);
             var name = (await settings.GetAsync<GeneralSettings>(ct)).InstanceName;
             var ics = ICalendarWriter.Write(entries, string.IsNullOrWhiteSpace(name) ? "Krakarr" : name, DateTimeOffset.UtcNow);

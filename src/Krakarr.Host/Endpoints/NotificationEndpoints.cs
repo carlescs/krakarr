@@ -178,8 +178,11 @@ public sealed class RequestNotificationSource(KrakarrDbContext db) : INotificati
         if (count == 0) return null;
 
         var latest = await unseen.OrderByDescending(r => r.ProcessedAt).ThenByDescending(r => r.Id)
-            .Select(r => new { r.Title, r.ProcessedAt }).Take(NamedTitles).ToListAsync(ct);
-        var titles = string.Join(", ", latest.Select(r => r.Title));
+            .Select(r => new { r.Title, r.Kind, r.SeasonNumber, r.EpisodeNumber, QualityProfileName = r.QualityProfile != null ? r.QualityProfile.Name : r.QualityProfileName, r.ProcessedAt })
+            .Take(NamedTitles).ToListAsync(ct);
+        var titles = string.Join(", ", latest.Select(r => RequestPush.ScopeLabel(r.Kind, r.SeasonNumber, r.EpisodeNumber, r.QualityProfileName) is { } scope
+            ? $"{r.Title} ({scope})"
+            : r.Title));
         var message = count > latest.Count ? $"{titles} and {count - latest.Count} more" : titles;
 
         return status == RequestStatus.Approved

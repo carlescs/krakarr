@@ -319,10 +319,18 @@ export class Api {
   requests(status?: RequestStatus, page = 1, sort: { sort?: RequestSortKey; desc?: boolean } = {}) {
     return this.get<MediaRequestPage>('requests', { status, page, ...sort });
   }
-  /** The open request for a TMDB title, or null. */
+  /** The open add request for a TMDB title, or null. */
   requestFor(mediaType: MediaType, tmdbId: number) { return this.get<MediaRequest | null>(`requests/tmdb/${mediaType}/${tmdbId}`); }
-  createRequest(mediaType: MediaType, tmdbId: number) { return this.post<MediaRequest>('requests', { mediaType, tmdbId }); }
-  approveRequest(id: number, options: ApproveRequestOptions) { return this.post<MediaRequest>(`requests/${id}/approve`, options); }
+  /** Open download and quality requests for a library movie or series. */
+  libraryRequests(mediaType: MediaType, libraryId: number) { return this.get<MediaRequest[]>(`requests/library/${mediaType}/${libraryId}`); }
+  createRequest(mediaType: MediaType, tmdbId: number) { return this.post<MediaRequest>('requests', { mediaType, tmdbId, kind: 'Add' }); }
+  requestDownload(mediaType: MediaType, libraryId: number, scope?: { seasonNumber?: number; episodeNumber?: number }) {
+    return this.post<MediaRequest>('requests', { mediaType, kind: 'Download', libraryId, ...scope });
+  }
+  requestQuality(mediaType: MediaType, libraryId: number, qualityProfileId: number) {
+    return this.post<MediaRequest>('requests', { mediaType, kind: 'Quality', libraryId, qualityProfileId });
+  }
+  approveRequest(id: number, options: ApproveRequestOptions = {}) { return this.post<MediaRequest>(`requests/${id}/approve`, options); }
   declineRequest(id: number, reason?: string) { return this.post<MediaRequest>(`requests/${id}/decline`, { reason: reason || null }); }
   deleteRequest(id: number) { return this.delete<void>(`requests/${id}`); }
   /** The caller has seen how their requests were handled: clears the approved/declined notifications. */

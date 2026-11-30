@@ -560,18 +560,21 @@ export interface TorrentDetails {
 }
 
 export type RequestStatus = 'Pending' | 'Approved' | 'Declined';
+export type RequestKind = 'Add' | 'Download' | 'Quality';
 /** How much of a requested title is in the library: Missing = added but nothing downloaded yet. */
 export type RequestAvailability = 'Missing' | 'Partial' | 'Available';
 export interface MediaRequest {
-  id: number; mediaType: MediaType; tmdbId: number; tvdbId?: number | null; title: string; year: number; posterUrl?: string | null;
+  id: number; kind?: RequestKind; mediaType: MediaType; tmdbId: number; tvdbId?: number | null; title: string; year: number; posterUrl?: string | null;
   status: RequestStatus; requestedById: number; requestedBy?: string | null; requestedAt: string; processedBy?: string | null;
   processedAt?: string | null; declineReason?: string | null; libraryId?: number | null; availability?: RequestAvailability | null;
+  seasonNumber?: number | null; episodeNumber?: number | null; episodeTitle?: string | null;
+  qualityProfileId?: number | null; qualityProfileName?: string | null;
 }
 export type RequestSortKey = 'requested' | 'title' | 'year';
 export interface MediaRequestPage { results: MediaRequest[]; page: number; totalPages: number; total: number; }
-/** Library options a manager picks when approving a request (movie and series fields are used as relevant). */
+/** Options a manager picks when approving a request (fields are used according to the request kind). */
 export interface ApproveRequestOptions {
-  qualityProfileId: number; rootFolderPath: string; searchNow: boolean;
+  qualityProfileId?: number; rootFolderPath?: string; searchNow?: boolean;
   monitored?: boolean; minimumAvailability?: MinimumAvailability; monitor?: MonitorMode; seasonFolder?: boolean;
   /** Series only: title to use instead of the metadata one; blank = the metadata title. */
   title?: string;

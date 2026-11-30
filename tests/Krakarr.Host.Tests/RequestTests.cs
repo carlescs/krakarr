@@ -258,10 +258,13 @@ public sealed class RequestTests(RequestsFactory factory) : IClassFixture<Reques
         {
             var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
             var profile = await db.QualityProfiles.MinAsync(p => p.Id, Ct);
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
             var movie = new Movie { TmdbId = 5001, Title = "Followed Movie", Year = 2031, Path = "/m/followed", QualityProfileId = profile,
-                InCinemas = new DateOnly(2031, 2, 3), ReleaseDates = [new("US", ReleaseDateType.Theatrical, new DateOnly(2031, 2, 3))] };
+                InCinemas = new DateOnly(2031, 2, 3), DigitalRelease = today.AddDays(1),
+                ReleaseDates = [new("US", ReleaseDateType.Theatrical, new DateOnly(2031, 2, 3)), new("US", ReleaseDateType.Digital, today.AddDays(1))] };
             var other = new Movie { TmdbId = 5002, Title = "Other Movie", Year = 2031, Path = "/m/other", QualityProfileId = profile,
-                InCinemas = new DateOnly(2031, 2, 4), ReleaseDates = [new("US", ReleaseDateType.Theatrical, new DateOnly(2031, 2, 4))] };
+                InCinemas = new DateOnly(2031, 2, 4), DigitalRelease = today.AddDays(2),
+                ReleaseDates = [new("US", ReleaseDateType.Theatrical, new DateOnly(2031, 2, 4)), new("US", ReleaseDateType.Digital, today.AddDays(2))] };
             var show = new Krakarr.Core.Domain.Series { TmdbId = 5003, Title = "Followed Show", Year = 2031, Path = "/tv/followed", QualityProfileId = profile };
             show.Episodes.Add(new Episode { SeasonNumber = 1, EpisodeNumber = 1, Title = "Pilot", AirDate = new DateOnly(2031, 2, 5) });
             db.AddRange(movie, other, show);
@@ -282,14 +285,16 @@ public sealed class RequestTests(RequestsFactory factory) : IClassFixture<Reques
         Assert.False(staffState.GetProperty("subscribed").GetBoolean());
         Assert.Equal(["dave"], staffState.GetProperty("subscribers").EnumerateArray().Select(x => x.GetString()));
 
-        // "My titles" calendar: only what the caller follows.
+        // Plain users always see only the titles they follow in the calendar; staff see the whole library unless scoped.
         const string range = "/api/v1/calendar?start=2031-02-01&end=2031-02-28";
         var mine = await dave.GetFromJsonAsync<JsonElement[]>(range + "&user=me", Ct);
         Assert.Equal(["Followed Movie", "Followed Show"], mine!.Select(e => e.GetProperty("title").GetString()));
-        var everything = await dave.GetFromJsonAsync<JsonElement[]>(range, Ct);
+        var daveDefault = await dave.GetFromJsonAsync<JsonElement[]>(range, Ct);
+        Assert.Equal(["Followed Movie", "Followed Show"], daveDefault!.Select(e => e.GetProperty("title").GetString()));
+        var everything = await manager.GetFromJsonAsync<JsonElement[]>(range, Ct);
         Assert.Equal(3, everything!.Length);
 
-        // Staff can look at anyone's titles; plain users only at their own.
+        // Staff can look at anyone's titles; plain users only at their own (including in the iCal feed).
         var erinId = (await manager.GetFromJsonAsync<JsonElement[]>("/api/v1/subscriptions/users", Ct))!
             .Single(u => u.GetProperty("username").GetString() == "erin").GetProperty("id").GetInt32();
         var erins = await manager.GetFromJsonAsync<JsonElement[]>(range + $"&user={erinId}", Ct);
@@ -298,12 +303,257 @@ public sealed class RequestTests(RequestsFactory factory) : IClassFixture<Reques
         Assert.Equal(HttpStatusCode.Forbidden, (await dave.GetAsync("/api/v1/subscriptions/users", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await dave.GetAsync(range + "&user=someone", Ct)).StatusCode);
 
+        var ics = await dave.GetStringAsync("/api/v1/calendar/feed.ics?pastDays=7&futureDays=14", Ct);
+        Assert.Contains("Followed Movie", ics);
+        Assert.DoesNotContain("Other Movie", ics);
+        Assert.Equal(HttpStatusCode.Forbidden, (await dave.GetAsync($"/api/v1/calendar/feed.ics?userId={erinId}", Ct)).StatusCode);
+
         // Unsubscribing, and removing a title, drop the subscription.
         Assert.Equal(HttpStatusCode.NoContent, (await dave.DeleteAsync($"/api/v1/subscriptions/Series/{seriesId}", Ct)).StatusCode);
         var admin = await AdminAsync();
         Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/v1/movies/{movieId}", Ct)).StatusCode);
         Assert.Empty((await dave.GetFromJsonAsync<JsonElement[]>("/api/v1/subscriptions", Ct))!);
         Assert.Empty((await dave.GetFromJsonAsync<JsonElement[]>(range + "&user=me", Ct))!);
+    }
+
+    [Fact]
+    public async Task Users_request_downloads_for_undownloaded_movies_and_staff_approve_them()
+    {
+        var user = await UserAsync("dl-movie-user");
+        var manager = await UserAsync("dl-movie-mgr", "Manager");
+        int missingMovieId, downloadedMovieId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            var profile = await db.QualityProfiles.MinAsync(p => p.Id, Ct);
+            var missing = new Movie { TmdbId = 6101, Title = "Missing Film", Year = 2024, Path = "/m/missing", Monitored = false, QualityProfileId = profile };
+            var downloaded = new Movie
+            {
+                TmdbId = 6102, Title = "Downloaded Film", Year = 2024, Path = "/m/done", Monitored = true, QualityProfileId = profile,
+                MovieFile = new MovieFile { RelativePath = "done.mkv", Size = 1000, QualityId = Qualities.Bluray1080.Id },
+            };
+            db.AddRange(missing, downloaded);
+            await db.SaveChangesAsync(Ct);
+            (missingMovieId, downloadedMovieId) = (missing.Id, downloaded.Id);
+        }
+
+        // Cannot request a download for an already-downloaded movie.
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await user.PostAsJsonAsync("/api/v1/requests", new { kind = "Download", mediaType = "Movie", libraryId = downloadedMovieId }, Ct)).StatusCode);
+
+        var createdRes = await user.PostAsJsonAsync("/api/v1/requests", new { kind = "Download", mediaType = "Movie", libraryId = missingMovieId }, Ct);
+        Assert.Equal(HttpStatusCode.Created, createdRes.StatusCode);
+        var created = await createdRes.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        var reqId = created.GetProperty("id").GetInt32();
+        Assert.Equal("Download", created.GetProperty("kind").GetString());
+        Assert.Equal(missingMovieId, created.GetProperty("libraryId").GetInt32());
+
+        // Duplicate download request is refused.
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await user.PostAsJsonAsync("/api/v1/requests", new { kind = "Download", mediaType = "Movie", libraryId = missingMovieId }, Ct)).StatusCode);
+
+        // Library open-requests endpoint returns it, while the TMDB Add-request lookup ignores Download requests.
+        var open = await user.GetFromJsonAsync<JsonElement[]>($"/api/v1/requests/library/Movie/{missingMovieId}", Ct);
+        Assert.Equal(reqId, Assert.Single(open!).GetProperty("id").GetInt32());
+        Assert.Equal(HttpStatusCode.NoContent, (await user.GetAsync("/api/v1/requests/tmdb/Movie/6101", Ct)).StatusCode);
+
+        // Approving monitors the movie, subscribes the requester, and notifies them.
+        var approvedRes = await manager.PostAsJsonAsync($"/api/v1/requests/{reqId}/approve", new { searchNow = false }, Ct);
+        Assert.Equal(HttpStatusCode.OK, approvedRes.StatusCode);
+        var approved = await approvedRes.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal("Approved", approved.GetProperty("status").GetString());
+        Assert.Equal("Missing", approved.GetProperty("availability").GetString());
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            var movie = await db.Movies.SingleAsync(m => m.Id == missingMovieId, Ct);
+            Assert.True(movie.Monitored);
+        }
+
+        var subs = await user.GetFromJsonAsync<JsonElement[]>("/api/v1/subscriptions", Ct);
+        Assert.Contains(subs!, s => s.GetProperty("mediaType").GetString() == "Movie" && s.GetProperty("libraryId").GetInt32() == missingMovieId);
+        Assert.Contains(Pushes("Missing Film (2024)"), p => p.Kind == Krakarr.Core.Push.PushKind.RequestCreated && p.Body?.Contains("download") == true);
+        Assert.Contains(Pushes("Missing Film (2024)"), p => p.Kind == Krakarr.Core.Push.PushKind.RequestResult && p.Link == $"/movies/{missingMovieId}");
+    }
+
+    [Fact]
+    public async Task Users_request_episode_and_season_downloads_and_staff_approve_them()
+    {
+        var user = await UserAsync("dl-series-user");
+        var manager = await UserAsync("dl-series-mgr", "Manager");
+        int seriesId, singleEpSeriesId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            var profile = await db.QualityProfiles.MinAsync(p => p.Id, Ct);
+            var show = new Krakarr.Core.Domain.Series
+            {
+                TmdbId = 6201, Title = "Missing Show", Year = 2023, Path = "/tv/missing-show", Monitored = false, QualityProfileId = profile,
+                Seasons =
+                [
+                    new Season { SeasonNumber = 1, Monitored = false },
+                    new Season { SeasonNumber = 2, Monitored = true },
+                ],
+                Episodes =
+                [
+                    new Episode { SeasonNumber = 1, EpisodeNumber = 1, Title = "Ep 1", Monitored = true },
+                    new Episode { SeasonNumber = 1, EpisodeNumber = 2, Title = "Ep 2", Monitored = false },
+                    new Episode { SeasonNumber = 1, EpisodeNumber = 3, Title = "Ep 3", Monitored = false },
+                    new Episode { SeasonNumber = 2, EpisodeNumber = 1, Title = "S2 Ep 1", Monitored = true },
+                ],
+            };
+            var single = new Krakarr.Core.Domain.Series
+            {
+                TmdbId = 6202, Title = "Single Ep Show", Year = 2023, Path = "/tv/single-ep", Monitored = false, QualityProfileId = profile,
+                Seasons = [new Season { SeasonNumber = 1, Monitored = false }],
+                Episodes =
+                [
+                    new Episode { SeasonNumber = 1, EpisodeNumber = 1, Title = "One", Monitored = false },
+                    new Episode { SeasonNumber = 1, EpisodeNumber = 2, Title = "Two", Monitored = false },
+                ],
+            };
+            db.AddRange(show, single);
+            await db.SaveChangesAsync(Ct);
+
+            var f1 = new EpisodeFile { SeriesId = show.Id, SeasonNumber = 1, RelativePath = "s1e1.mkv", Size = 500, QualityId = Qualities.Hdtv720.Id };
+            var f2 = new EpisodeFile { SeriesId = show.Id, SeasonNumber = 2, RelativePath = "s2e1.mkv", Size = 500, QualityId = Qualities.Hdtv720.Id };
+            db.EpisodeFiles.AddRange(f1, f2);
+            await db.SaveChangesAsync(Ct);
+            show.Episodes.Single(e => e.SeasonNumber == 1 && e.EpisodeNumber == 1).EpisodeFileId = f1.Id;
+            show.Episodes.Single(e => e.SeasonNumber == 2 && e.EpisodeNumber == 1).EpisodeFileId = f2.Id;
+            await db.SaveChangesAsync(Ct);
+            (seriesId, singleEpSeriesId) = (show.Id, single.Id);
+        }
+
+        // Already-downloaded episode or fully-downloaded season cannot be requested.
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await user.PostAsJsonAsync("/api/v1/requests", new { kind = "Download", mediaType = "Series", libraryId = seriesId, seasonNumber = 1, episodeNumber = 1 }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await user.PostAsJsonAsync("/api/v1/requests", new { kind = "Download", mediaType = "Series", libraryId = seriesId, seasonNumber = 2 }, Ct)).StatusCode);
+
+        // Request an individual missing episode, then the whole season.
+        var epRes = await user.PostAsJsonAsync("/api/v1/requests", new { kind = "Download", mediaType = "Series", libraryId = seriesId, seasonNumber = 1, episodeNumber = 2 }, Ct);
+        Assert.Equal(HttpStatusCode.Created, epRes.StatusCode);
+        var epReq = await epRes.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        var epReqId = epReq.GetProperty("id").GetInt32();
+        Assert.Equal("Ep 2", epReq.GetProperty("episodeTitle").GetString());
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await user.PostAsJsonAsync("/api/v1/requests", new { kind = "Download", mediaType = "Series", libraryId = seriesId, seasonNumber = 1, episodeNumber = 2 }, Ct)).StatusCode);
+
+        var seasonRes = await user.PostAsJsonAsync("/api/v1/requests", new { kind = "Download", mediaType = "Series", libraryId = seriesId, seasonNumber = 1 }, Ct);
+        Assert.Equal(HttpStatusCode.Created, seasonRes.StatusCode);
+        var seasonReqId = (await seasonRes.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetInt32();
+
+        // Once the whole season is requested, individual episodes in that season are already covered.
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await user.PostAsJsonAsync("/api/v1/requests", new { kind = "Download", mediaType = "Series", libraryId = seriesId, seasonNumber = 1, episodeNumber = 3 }, Ct)).StatusCode);
+
+        // Approving the season monitors series + season + missing episodes and auto-approves the covered episode request.
+        var approvedSeason = await manager.PostAsJsonAsync($"/api/v1/requests/{seasonReqId}/approve", new { searchNow = false }, Ct);
+        Assert.Equal(HttpStatusCode.OK, approvedSeason.StatusCode);
+        var seasonDto = await approvedSeason.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal("Approved", seasonDto.GetProperty("status").GetString());
+        Assert.Equal("Partial", seasonDto.GetProperty("availability").GetString());
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            var show = await db.Series.Include(s => s.Seasons).Include(s => s.Episodes).SingleAsync(s => s.Id == seriesId, Ct);
+            Assert.True(show.Monitored);
+            Assert.True(show.Seasons.Single(s => s.SeasonNumber == 1).Monitored);
+            Assert.All(show.Episodes.Where(e => e.SeasonNumber == 1), e => Assert.True(e.Monitored));
+            var covered = await db.MediaRequests.SingleAsync(r => r.Id == epReqId, Ct);
+            Assert.Equal(RequestStatus.Approved, covered.Status);
+        }
+
+        // Approving a single-episode request monitors only the series and that episode, not siblings.
+        var singleReq = await (await user.PostAsJsonAsync("/api/v1/requests",
+            new { kind = "Download", mediaType = "Series", libraryId = singleEpSeriesId, seasonNumber = 1, episodeNumber = 1 }, Ct))
+            .Content.ReadFromJsonAsync<JsonElement>(Ct);
+        var singleApprove = await manager.PostAsJsonAsync($"/api/v1/requests/{singleReq.GetProperty("id").GetInt32()}/approve", new { searchNow = false }, Ct);
+        Assert.Equal(HttpStatusCode.OK, singleApprove.StatusCode);
+        Assert.Equal("Missing", (await singleApprove.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("availability").GetString());
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            var show = await db.Series.Include(s => s.Episodes).SingleAsync(s => s.Id == singleEpSeriesId, Ct);
+            Assert.True(show.Monitored);
+            Assert.True(show.Episodes.Single(e => e.EpisodeNumber == 1).Monitored);
+            Assert.False(show.Episodes.Single(e => e.EpisodeNumber == 2).Monitored);
+        }
+    }
+
+    [Fact]
+    public async Task Users_request_another_quality_profile_and_staff_approve_them()
+    {
+        var user = await UserAsync("qual-user");
+        var manager = await UserAsync("qual-mgr", "Manager");
+        int profileA, profileB, movieId, seriesId;
+        string profileBName;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            var profiles = await db.QualityProfiles.OrderBy(p => p.Id).ToListAsync(Ct);
+            profileA = profiles[0].Id;
+            if (profiles.Count < 2)
+            {
+                var added = new QualityProfile { Name = "Ultra-HD Test", CutoffQualityId = Qualities.Bluray2160.Id, UpgradeAllowed = true, AllowedQualityIds = [Qualities.Bluray2160.Id] };
+                db.QualityProfiles.Add(added);
+                await db.SaveChangesAsync(Ct);
+                profiles.Add(added);
+            }
+            profileB = profiles[1].Id;
+            profileBName = profiles[1].Name;
+
+            var movie = new Movie { TmdbId = 6301, Title = "Upgrade Movie", Year = 2022, Path = "/m/upgrade", QualityProfileId = profileA };
+            var show = new Krakarr.Core.Domain.Series { TmdbId = 6302, Title = "Upgrade Show", Year = 2022, Path = "/tv/upgrade", QualityProfileId = profileA };
+            db.AddRange(movie, show);
+            await db.SaveChangesAsync(Ct);
+            (movieId, seriesId) = (movie.Id, show.Id);
+        }
+
+        // Same profile or unknown profile are refused.
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await user.PostAsJsonAsync("/api/v1/requests", new { kind = "Quality", mediaType = "Movie", libraryId = movieId, qualityProfileId = profileA }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await user.PostAsJsonAsync("/api/v1/requests", new { kind = "Quality", mediaType = "Movie", libraryId = movieId, qualityProfileId = 999_999 }, Ct)).StatusCode);
+
+        var movieReqRes = await user.PostAsJsonAsync("/api/v1/requests", new { kind = "Quality", mediaType = "Movie", libraryId = movieId, qualityProfileId = profileB }, Ct);
+        Assert.Equal(HttpStatusCode.Created, movieReqRes.StatusCode);
+        var movieReq = await movieReqRes.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        var movieReqId = movieReq.GetProperty("id").GetInt32();
+        Assert.Equal("Quality", movieReq.GetProperty("kind").GetString());
+        Assert.Equal(profileB, movieReq.GetProperty("qualityProfileId").GetInt32());
+        Assert.Equal(profileBName, movieReq.GetProperty("qualityProfileName").GetString());
+
+        // Only one open quality change request per title.
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await user.PostAsJsonAsync("/api/v1/requests", new { kind = "Quality", mediaType = "Movie", libraryId = movieId, qualityProfileId = profileB }, Ct)).StatusCode);
+
+        // Staff approve updates the movie's quality profile and subscribes the requester.
+        var approvedMovie = await manager.PostAsJsonAsync($"/api/v1/requests/{movieReqId}/approve", new { searchNow = false }, Ct);
+        Assert.Equal(HttpStatusCode.OK, approvedMovie.StatusCode);
+        var approvedMovieDto = await approvedMovie.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal("Approved", approvedMovieDto.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, approvedMovieDto.GetProperty("availability").ValueKind);
+
+        var seriesReqRes = await user.PostAsJsonAsync("/api/v1/requests", new { kind = "Quality", mediaType = "Series", libraryId = seriesId, qualityProfileId = profileB }, Ct);
+        Assert.Equal(HttpStatusCode.Created, seriesReqRes.StatusCode);
+        var seriesReqId = (await seriesReqRes.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetInt32();
+        Assert.Equal(HttpStatusCode.OK, (await manager.PostAsJsonAsync($"/api/v1/requests/{seriesReqId}/approve", new { qualityProfileId = profileB, searchNow = false }, Ct)).StatusCode);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            Assert.Equal(profileB, (await db.Movies.SingleAsync(m => m.Id == movieId, Ct)).QualityProfileId);
+            Assert.Equal(profileB, (await db.Series.SingleAsync(s => s.Id == seriesId, Ct)).QualityProfileId);
+        }
+
+        var bell = (await BellAsync(user, "requests.approved"))!.Value;
+        Assert.Equal(2, bell.GetProperty("count").GetInt32());
+        Assert.Contains(Pushes("Upgrade Movie (2022)"), p => p.Kind == Krakarr.Core.Push.PushKind.RequestCreated && p.Body?.Contains(profileBName) == true);
     }
 
     [Fact]

@@ -1,0 +1,24 @@
+<kr-modal [title]="'Request quality · ' + title()" (closed)="closed.emit()">
+  <div class="space-y-4 text-sm">
+    <p class="text-slate-300">
+      Currently using <span class="font-medium text-white">{{ currentProfileName() }}</span>.
+      An admin or manager will review your request; once approved, the quality profile is updated and upgrades are searched automatically.
+    </p>
+    @if (availableProfiles().length > 0) {
+      <div>
+        <label class="label" for="request-quality-profile">Quality profile</label>
+        <select id="request-quality-profile" class="input" [ngModel]="selectedProfileId()" (ngModelChange)="selectedProfileId.set(+$event)">
+          @for (p of availableProfiles(); track p.id) {
+            <option [ngValue]="p.id">{{ p.name }}</option>
+          }
+        </select>
+      </div>
+    } @else {
+      <p class="text-slate-400">No other quality profiles are configured.</p>
+    }
+  </div>
+  <ng-container footer>
+    <button class="btn-ghost" (click)="closed.emit()">Cancel</button>
+    <button class="btn-primary" [disabled]="sending() || !selectedProfileId()" (click)="send()">{{ sending() ? 'Requesting…' : 'Request' }}</button>
+  </ng-container>
+</kr-modal>

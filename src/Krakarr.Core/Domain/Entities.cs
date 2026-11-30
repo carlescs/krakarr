@@ -654,18 +654,47 @@ public enum RequestStatus
     Declined = 2,
 }
 
+public enum RequestKind
+{
+    /// <summary>Add a movie or series that is not yet in the library.</summary>
+    Add = 0,
+    /// <summary>Download an already-added movie, season or episode that is not downloaded yet.</summary>
+    Download = 1,
+    /// <summary>Switch an already-added movie or series to another quality profile.</summary>
+    Quality = 2,
+}
+
 /// <summary>
-/// A user's request to add a movie or series to the library (Seerr-style). Plain users create them; admins and
-/// managers approve (which adds the title) or decline them. Title, year and poster are a snapshot for the list.
+/// A user's request: add a title to the library, download an undownloaded library movie/season/episode, or switch a
+/// library title to another quality profile. Plain users create them; admins and managers approve or decline them.
+/// Title, year and poster are a snapshot for the list.
 /// </summary>
 public class MediaRequest
 {
     public int Id { get; set; }
+    public RequestKind Kind { get; set; } = RequestKind.Add;
     public MediaType MediaType { get; set; }
-    /// <summary>TMDB id of the movie or show; requests come from TMDB discovery and detail pages.</summary>
+    /// <summary>TMDB id of the movie or show (0 when a library series has only a TheTVDB id).</summary>
     public int TmdbId { get; set; }
-    /// <summary>TheTVDB id of a show, when TMDB knows it.</summary>
+    /// <summary>TheTVDB id of a show, when known.</summary>
     public int? TvdbId { get; set; }
+    /// <summary>Library movie id for <see cref="RequestKind.Download"/> and <see cref="RequestKind.Quality"/> requests; null for <see cref="RequestKind.Add"/> or once removed.</summary>
+    public int? MovieId { get; set; }
+    public Movie? Movie { get; set; }
+    /// <summary>Library series id for <see cref="RequestKind.Download"/> and <see cref="RequestKind.Quality"/> requests; null for <see cref="RequestKind.Add"/> or once removed.</summary>
+    public int? SeriesId { get; set; }
+    public Series? Series { get; set; }
+    /// <summary>Season number for a series <see cref="RequestKind.Download"/> request (whole season, or the episode's season).</summary>
+    public int? SeasonNumber { get; set; }
+    /// <summary>Episode number for a single-episode <see cref="RequestKind.Download"/> request; null for a movie or whole season.</summary>
+    public int? EpisodeNumber { get; set; }
+    /// <summary>Episode title snapshot for a single-episode <see cref="RequestKind.Download"/> request.</summary>
+    public string? EpisodeTitle { get; set; }
+    /// <summary>Target quality profile for a <see cref="RequestKind.Quality"/> request.</summary>
+    public int? QualityProfileId { get; set; }
+    public QualityProfile? QualityProfile { get; set; }
+    /// <summary>Quality profile name snapshot so deleted profiles still read cleanly in request history.</summary>
+    public string? QualityProfileName { get; set; }
     public required string Title { get; set; }
     public int Year { get; set; }
     public string? PosterUrl { get; set; }

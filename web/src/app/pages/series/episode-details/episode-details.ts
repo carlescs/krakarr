@@ -35,6 +35,10 @@ export class EpisodeDetailsDialog {
   readonly subtitles = input<SubtitleFile[]>([]);
   /** The episode's watched state on the media servers that report it (only watched or part-way watched episodes have one). */
   readonly playStatus = input<PlayState[]>([]);
+  /** Plain users: whether a download request is already pending for this episode (or its season). */
+  readonly downloadRequested = input(false);
+  /** Plain users: whether a download request for this episode is currently being submitted. */
+  readonly requestingDownload = input(false);
 
   readonly closed = output<void>();
   readonly searched = output<void>();
@@ -45,6 +49,8 @@ export class EpisodeDetailsDialog {
   readonly deleteFile = output<void>();
   /** A subtitle was deleted from the dialog. */
   readonly subtitlesChanged = output<void>();
+  /** Plain users: asks to download this undownloaded episode. */
+  readonly requestDownload = output<void>();
 
   protected readonly details = signal<EpisodeDetails | null>(null);
   protected readonly loading = signal(true);

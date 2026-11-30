@@ -6,8 +6,8 @@ import { RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../core/api';
 import { Auth } from '../../core/auth';
 import { Events } from '../../core/events';
-import { MediaRequest, RequestSortKey, RequestStatus } from '../../core/models';
-import { canDeleteRequest, requestBadge, requestRoute } from '../../core/requests';
+import { MediaRequest, QualityProfile, RequestSortKey, RequestStatus } from '../../core/models';
+import { canDeleteRequest, requestBadge, requestDownloadScope, requestKindBadge, requestRoute } from '../../core/requests';
 import { Toasts } from '../../core/toast';
 import { AddMovieModal } from '../../shared/add-movie-modal/add-movie-modal';
 import { AddSeriesModal } from '../../shared/add-series-modal/add-series-modal';
@@ -17,8 +17,8 @@ import { Poster } from '../../shared/poster/poster';
 type Filter = RequestStatus | 'All';
 
 /**
- * Requests for movies and shows. Plain users see and withdraw their own; admins and managers see everyone's and
- * approve (choosing root folder, profile and monitoring) or decline them.
+ * Requests for movies and shows (add to library, download missing titles/seasons/episodes, or switch quality profile).
+ * Plain users see and withdraw their own; admins and managers see everyone's and approve or decline them.
  */
 @Component({
   selector: 'kr-requests',
@@ -47,19 +47,31 @@ export class RequestsPage implements OnInit {
   protected readonly pageNumber = signal(1);
   protected readonly page = signal<{ results: MediaRequest[]; totalPages: number } | null>(null);
   protected readonly items = computed(() => this.page()?.results ?? []);
+  protected readonly profiles = signal<QualityProfile[]>([]);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal<number | null>(null);
   protected readonly approving = signal<MediaRequest | null>(null);
   protected readonly declining = signal<MediaRequest | null>(null);
+  protected approveSearchNow = true;
+  protected approveProfileId = 0;
   protected declineReason = '';
 
   protected readonly badgeFor = requestBadge;
+  protected readonly kindBadgeFor = requestKindBadge;
+  protected readonly downloadScope = requestDownloadScope;
   protected readonly route = requestRoute;
   protected canDelete(r: MediaRequest) { return canDeleteRequest(r, this.staff()); }
+  protected canApprove(r: MediaRequest) {
+    if (!this.staff() || r.status === 'Approved') return false;
+    return !r.kind || r.kind === 'Add' || r.libraryId != null;
+  }
 
   ngOnInit() {
     this.load();
     this.markSeen();
+    if (this.staff()) {
+      this.api.qualityProfiles().then(p => this.profiles.set(p)).catch(() => undefined);
+    }
     this.events.requestsUpdated.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       this.load();
       this.markSeen();
@@ -101,6 +113,32 @@ export class RequestsPage implements OnInit {
       this.error.set(null);
     } catch (e) {
       this.error.set(errorMessage(e));
+    }
+  }
+
+  protected startApprove(r: MediaRequest) {
+    this.approveSearchNow = true;
+    const profiles = this.profiles();
+    this.approveProfileId = (r.qualityProfileId && profiles.some(p => p.id === r.qualityProfileId))
+      ? r.qualityProfileId
+      : (r.qualityProfileId ?? profiles[0]?.id ?? 0);
+    this.approving.set(r);
+  }
+
+  async confirmApprove(r: MediaRequest) {
+    this.busy.set(r.id);
+    try {
+      const options = r.kind === 'Quality'
+        ? { qualityProfileId: this.approveProfileId || r.qualityProfileId || undefined, searchNow: this.approveSearchNow }
+        : { searchNow: this.approveSearchNow };
+      await this.api.approveRequest(r.id, options);
+      this.toasts.success(r.kind === 'Quality' ? `Updated quality for ${r.title}` : `Approved download for ${r.title}`);
+      this.approving.set(null);
+      await this.load();
+    } catch (e) {
+      this.toasts.error(errorMessage(e));
+    } finally {
+      this.busy.set(null);
     }
   }
 

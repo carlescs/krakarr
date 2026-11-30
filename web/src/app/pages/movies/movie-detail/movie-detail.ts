@@ -2,13 +2,13 @@ import { Component, DestroyRef, OnInit, computed, effect, inject, input, numberA
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../../core/api';
 import { Auth } from '../../../core/auth';
 import { Events } from '../../../core/events';
 import { AgoPipe, BytesPipe, scoreClass } from '../../../core/format';
 import { AVAILABILITY_OPTIONS } from '../../../core/calendar';
-import { HistoryItem, MinimumAvailability, Movie, PlayState, QualityProfile, ReleaseDecision, SubtitleFile } from '../../../core/models';
+import { HistoryItem, MediaRequest, MinimumAvailability, Movie, PlayState, QualityProfile, ReleaseDecision, SubtitleFile } from '../../../core/models';
 import { Toasts } from '../../../core/toast';
 import { ReleaseSearch } from '../../../core/indexer-search';
 import { Languages } from '../../../core/languages';
@@ -35,10 +35,11 @@ import { MovieReleases } from '../../../shared/movie-releases/movie-releases';
 import { MediaDownloads } from '../../../shared/media-downloads/media-downloads';
 import { DeleteFilesDialog } from '../../../shared/delete-files/delete-files';
 import { PlayStatus } from '../../../shared/play-status/play-status';
+import { QualityRequestModal } from '../../../shared/quality-request-modal/quality-request-modal';
 
 @Component({
   selector: 'kr-movie-detail',
-  imports: [DeleteFilesDialog, PlayStatus, MoreMenu, MediaDownloads, ExternalLinks, OmdbFacts, SubscribeButton, LibraryCredits, RelatedTitles, LanguageOverride, AlternateTitles, MovieReleases, FormsModule, DatePipe, Poster, Overview, Modal, IndexerProgress, SubtitleManager, SubtitleList, MediaInfoView, SortHeader, BytesPipe, AgoPipe],
+  imports: [RouterLink, DeleteFilesDialog, PlayStatus, MoreMenu, MediaDownloads, ExternalLinks, OmdbFacts, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, LanguageOverride, AlternateTitles, MovieReleases, FormsModule, DatePipe, Poster, Overview, Modal, IndexerProgress, SubtitleManager, SubtitleList, MediaInfoView, SortHeader, BytesPipe, AgoPipe],
   templateUrl: './movie-detail.html',
   styleUrl: './movie-detail.scss',
 })
@@ -46,7 +47,10 @@ export class MovieDetailPage implements OnInit {
   readonly id = input.required({ transform: numberAttribute });
 
   protected readonly auth = inject(Auth);
-  protected readonly icons = { search: 'm21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z' };
+  protected readonly icons = {
+    search: 'm21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z',
+    download: 'M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3',
+  };
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
   private readonly events = inject(Events);
@@ -58,6 +62,11 @@ export class MovieDetailPage implements OnInit {
   protected readonly omdb = new OmdbState(() => this.movie());
   protected readonly history = signal<HistoryItem[]>([]);
   protected readonly profiles = signal<QualityProfile[]>([]);
+  protected readonly openRequests = signal<MediaRequest[]>([]);
+  protected readonly pendingDownload = computed(() => this.openRequests().find(r => r.kind === 'Download') ?? null);
+  protected readonly pendingQuality = computed(() => this.openRequests().find(r => r.kind === 'Quality') ?? null);
+  protected readonly requestingDownload = signal(false);
+  protected readonly requestingQuality = signal(false);
   protected readonly releaseSearch = new ReleaseSearch<ReleaseDecision>();
   /** Best first, re-ranked as indexers answer. */
   protected readonly releases = this.releaseSearch.results;
@@ -121,6 +130,7 @@ export class MovieDetailPage implements OnInit {
     this.events.movieUpdated.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(e => { if (e.id === this.id()) this.load(); });
     this.events.historyAdded.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(h => { if (h.movieId === this.id()) this.loadHistory(); });
     this.events.subtitlesUpdated.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(e => { if (e.movieId === this.id()) this.loadSubtitles(); });
+    this.events.requestsUpdated.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => { void this.loadRequests(); });
   }
 
   protected availabilityLabel(value: MinimumAvailability) { return AVAILABILITY_OPTIONS.find(o => o.value === value)?.label ?? value; }
@@ -136,6 +146,9 @@ export class MovieDetailPage implements OnInit {
     this.movie.set(null);
     this.history.set([]);
     this.subtitles.set([]);
+    this.openRequests.set([]);
+    this.requestingDownload.set(false);
+    this.requestingQuality.set(false);
     this.releaseSearch.reset();
     this.releasesOpen.set(false);
     this.grabbing.set(null);
@@ -160,10 +173,40 @@ export class MovieDetailPage implements OnInit {
       this.editLanguages = m.languages ? [...m.languages] : null;
       this.jellyfin.watch(m.movieFile ? `${id}:${m.movieFile.id}` : null, () => this.api.movieJellyfinLink(id));
       this.loadPlayStatus(id, m.movieFile ? `${id}:${m.movieFile.id}` : null);
-      await Promise.all([this.loadHistory(), this.loadSubtitles()]);
+      await Promise.all([this.loadHistory(), this.loadSubtitles(), this.loadRequests(id)]);
     } catch (e) {
       this.toasts.error(errorMessage(e));
     }
+  }
+
+  private async loadRequests(id = this.id()) {
+    if (this.auth.isStaff()) return;
+    try {
+      const list = await this.api.libraryRequests('Movie', id);
+      if (id === this.id()) this.openRequests.set(list ?? []);
+    } catch {
+      // Non-critical: the page still works without open-request badges.
+    }
+  }
+
+  async requestDownload() {
+    const m = this.movie();
+    if (!m || m.hasFile || this.requestingDownload()) return;
+    this.requestingDownload.set(true);
+    try {
+      const req = await this.api.requestDownload('Movie', m.id);
+      this.openRequests.update(list => [req, ...list.filter(r => r.id !== req.id)]);
+      this.toasts.success(`Requested download for ${m.title}`);
+    } catch (e) {
+      this.toasts.error(errorMessage(e));
+    } finally {
+      this.requestingDownload.set(false);
+    }
+  }
+
+  protected onQualityRequested(req: MediaRequest) {
+    this.openRequests.update(list => [req, ...list.filter(r => r.id !== req.id)]);
+    this.requestingQuality.set(false);
   }
 
   private async loadPlayStatus(id: number, key: string | null) {

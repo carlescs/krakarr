@@ -25,7 +25,7 @@ describe('SeriesDetailPage', () => {
       providers: [
         { provide: Api, useValue: api },
         { provide: Auth, useValue: { isStaff: () => true } },
-        { provide: Events, useValue: { downloads: signal([]), seriesUpdated: new Subject(), historyAdded: new Subject(), subtitlesUpdated: new Subject() } },
+        { provide: Events, useValue: { downloads: signal([]), seriesUpdated: new Subject(), historyAdded: new Subject(), subtitlesUpdated: new Subject(), requestsUpdated: new Subject() } },
         { provide: Toasts, useValue: { error: vi.fn(), show: vi.fn(), success: vi.fn() } },
         { provide: Router, useValue: { navigateByUrl: vi.fn() } },
       ],
@@ -71,7 +71,7 @@ describe('SeriesDetailPage', () => {
       providers: [
         { provide: Api, useValue: api },
         { provide: Auth, useValue: { isStaff: () => true } },
-        { provide: Events, useValue: { downloads: signal([]), seriesUpdated: new Subject(), historyAdded: new Subject(), subtitlesUpdated: new Subject() } },
+        { provide: Events, useValue: { downloads: signal([]), seriesUpdated: new Subject(), historyAdded: new Subject(), subtitlesUpdated: new Subject(), requestsUpdated: new Subject() } },
         { provide: Toasts, useValue: { error: vi.fn(), show: vi.fn(), success: vi.fn() } },
         { provide: Router, useValue: { navigateByUrl: vi.fn() } },
       ],
@@ -116,7 +116,7 @@ describe('SeriesDetailPage', () => {
       providers: [
         { provide: Api, useValue: api },
         { provide: Auth, useValue: { isStaff: () => true } },
-        { provide: Events, useValue: { downloads: signal([]), seriesUpdated: new Subject(), historyAdded: new Subject(), subtitlesUpdated: new Subject() } },
+        { provide: Events, useValue: { downloads: signal([]), seriesUpdated: new Subject(), historyAdded: new Subject(), subtitlesUpdated: new Subject(), requestsUpdated: new Subject() } },
         { provide: Toasts, useValue: { error: vi.fn(), show: vi.fn(), success: vi.fn() } },
         { provide: Router, useValue: { navigateByUrl: vi.fn() } },
       ],
@@ -154,7 +154,7 @@ describe('SeriesDetailPage', () => {
       providers: [
         { provide: Api, useValue: api },
         { provide: Auth, useValue: { isStaff: () => true } },
-        { provide: Events, useValue: { downloads: signal([]), seriesUpdated: new Subject(), historyAdded: new Subject(), subtitlesUpdated: new Subject() } },
+        { provide: Events, useValue: { downloads: signal([]), seriesUpdated: new Subject(), historyAdded: new Subject(), subtitlesUpdated: new Subject(), requestsUpdated: new Subject() } },
         { provide: Toasts, useValue: { error: vi.fn(), show: vi.fn(), success: vi.fn() } },
         { provide: Router, useValue: { navigateByUrl: vi.fn() } },
       ],
@@ -195,7 +195,7 @@ describe('SeriesDetailPage', () => {
       providers: [
         { provide: Api, useValue: api },
         { provide: Auth, useValue: { isStaff: () => true } },
-        { provide: Events, useValue: { downloads: signal([]), seriesUpdated: new Subject(), historyAdded: new Subject(), subtitlesUpdated: new Subject() } },
+        { provide: Events, useValue: { downloads: signal([]), seriesUpdated: new Subject(), historyAdded: new Subject(), subtitlesUpdated: new Subject(), requestsUpdated: new Subject() } },
         { provide: Toasts, useValue: { error: vi.fn(), show: vi.fn(), success: vi.fn() } },
         { provide: Router, useValue: { navigateByUrl: vi.fn() } },
       ],
@@ -235,7 +235,7 @@ describe('SeriesDetailPage', () => {
       providers: [
         { provide: Api, useValue: api },
         { provide: Auth, useValue: { isStaff: () => true } },
-        { provide: Events, useValue: { downloads: signal([]), seriesUpdated: new Subject(), historyAdded: new Subject(), subtitlesUpdated: new Subject() } },
+        { provide: Events, useValue: { downloads: signal([]), seriesUpdated: new Subject(), historyAdded: new Subject(), subtitlesUpdated: new Subject(), requestsUpdated: new Subject() } },
         { provide: Toasts, useValue: toasts },
         { provide: Router, useValue: { navigateByUrl: vi.fn() } },
       ],
@@ -264,6 +264,75 @@ describe('SeriesDetailPage', () => {
     await page.filesDeleted();
     expect(page.fileDeletion()).toBeNull();
     expect(api.series).toHaveBeenCalledWith(1);
+  });
+
+  it('lets plain users request episode and season downloads and quality changes', async () => {
+    const ep1 = { id: 101, seriesId: 9, seasonNumber: 1, episodeNumber: 1, title: 'Pilot', monitored: false, hasAired: true };
+    const ep2 = { id: 102, seriesId: 9, seasonNumber: 1, episodeNumber: 2, title: 'Second', monitored: false, hasAired: true };
+    const ep3 = { id: 103, seriesId: 9, seasonNumber: 2, episodeNumber: 1, title: 'Next', monitored: true, hasAired: true, episodeFile: { id: 50 } };
+    const api = {
+      series: vi.fn(async (id: number) => ({
+        id, title: 'Show', monitored: true, seasonFolder: true, qualityProfileId: 1,
+        seasons: [
+          { seasonNumber: 1, monitored: false, episodeCount: 2, episodeFileCount: 0 },
+          { seasonNumber: 2, monitored: true, episodeCount: 1, episodeFileCount: 1 },
+        ],
+      })),
+      episodes: vi.fn(async () => [ep1, ep2, ep3]),
+      qualityProfiles: vi.fn(async () => [{ id: 1, name: 'HD-1080p' }, { id: 2, name: 'Ultra-HD' }]),
+      subtitleFiles: vi.fn(async () => []),
+      languages: vi.fn(async () => ({ all: [], preferred: [] })),
+      wantedSubtitleLanguages: vi.fn(async () => ({ enabled: false, useEmbeddedSubtitles: true, languages: [] })),
+      subtitleLanguages: vi.fn(async () => []),
+      libraryRequests: vi.fn(async () => []),
+      requestDownload: vi.fn(async (_mediaType: string, _id: number, scope?: { seasonNumber?: number; episodeNumber?: number }) => ({
+        id: scope?.episodeNumber ? 51 : 52, kind: 'Download', mediaType: 'Series', tmdbId: 100, libraryId: 9, title: 'Show',
+        year: 2020, status: 'Pending', requestedById: 2, requestedAt: '2026-01-01T00:00:00Z',
+        seasonNumber: scope?.seasonNumber, episodeNumber: scope?.episodeNumber,
+      })),
+    };
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: Api, useValue: api },
+        { provide: Auth, useValue: { isStaff: () => false } },
+        { provide: Events, useValue: { downloads: signal([]), seriesUpdated: new Subject(), historyAdded: new Subject(), subtitlesUpdated: new Subject(), requestsUpdated: new Subject() } },
+        { provide: Toasts, useValue: { error: vi.fn(), show: vi.fn(), success: vi.fn() } },
+        { provide: Router, useValue: { navigateByUrl: vi.fn() } },
+      ],
+    });
+    TestBed.overrideComponent(SeriesDetailPage, { set: { template: '', imports: [] } });
+
+    type Page = {
+      seasonHasMissing(s: { seasonNumber: number; episodeCount: number; episodeFileCount: number }): boolean;
+      isEpisodeDownloadRequested(e: typeof ep1): boolean;
+      requestEpisodeDownload(e: typeof ep1): Promise<void>;
+      requestSeasonDownload(season: number): Promise<void>;
+      pendingSeasonDownloads: () => Set<number>;
+      pendingQuality: () => { qualityProfileName?: string } | null;
+      onQualityRequested(req: unknown): void;
+    };
+    const fixture = TestBed.createComponent(SeriesDetailPage);
+    const page = fixture.componentInstance as unknown as Page;
+    fixture.componentRef.setInput('id', 9);
+    await fixture.whenStable();
+
+    expect(api.libraryRequests).toHaveBeenCalledWith('Series', 9);
+    expect(page.seasonHasMissing({ seasonNumber: 1, episodeCount: 2, episodeFileCount: 0 })).toBe(true);
+    expect(page.seasonHasMissing({ seasonNumber: 2, episodeCount: 1, episodeFileCount: 1 })).toBe(false);
+
+    await page.requestEpisodeDownload(ep1);
+    expect(api.requestDownload).toHaveBeenLastCalledWith('Series', 9, { seasonNumber: 1, episodeNumber: 1 });
+    expect(page.isEpisodeDownloadRequested(ep1)).toBe(true);
+    expect(page.isEpisodeDownloadRequested(ep2)).toBe(false);
+
+    // Requesting the whole season marks every episode in that season as requested.
+    await page.requestSeasonDownload(1);
+    expect(api.requestDownload).toHaveBeenLastCalledWith('Series', 9, { seasonNumber: 1 });
+    expect(page.pendingSeasonDownloads().has(1)).toBe(true);
+    expect(page.isEpisodeDownloadRequested(ep2)).toBe(true);
+
+    page.onQualityRequested({ id: 53, kind: 'Quality', mediaType: 'Series', qualityProfileId: 2, qualityProfileName: 'Ultra-HD' });
+    expect(page.pendingQuality()?.qualityProfileName).toBe('Ultra-HD');
   });
 
   it('collapses consecutive episodes into ranges, per season', () => {

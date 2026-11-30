@@ -15,7 +15,7 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261128182303_LinkMediaServerUsers";
+    public override string LastMigrationId => "20261130162603_DownloadAndQualityRequests";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -467,7 +467,20 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(500)
                     .HasColumnType("TEXT");
 
+                b.Property<int?>("EpisodeNumber")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("EpisodeTitle")
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Kind")
+                    .HasColumnType("INTEGER");
+
                 b.Property<int>("MediaType")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("MovieId")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("PosterUrl")
@@ -480,6 +493,13 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.Property<int?>("ProcessedById")
                     .HasColumnType("INTEGER");
 
+                b.Property<int?>("QualityProfileId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("QualityProfileName")
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
                 b.Property<long>("RequestedAt")
                     .HasColumnType("INTEGER");
 
@@ -487,6 +507,12 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER");
 
                 b.Property<bool>("ResultUnseen")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("SeasonNumber")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("SeriesId")
                     .HasColumnType("INTEGER");
 
                 b.Property<int>("Status")
@@ -508,7 +534,13 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("MovieId");
+
                 b.HasIndex("ProcessedById");
+
+                b.HasIndex("QualityProfileId");
+
+                b.HasIndex("SeriesId");
 
                 b.HasIndex("MediaType", "TmdbId");
 
@@ -1295,9 +1327,19 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Krakarr.Core.Domain.MediaRequest", b =>
             {
+                b.HasOne("Krakarr.Core.Domain.Movie", "Movie")
+                    .WithMany()
+                    .HasForeignKey("MovieId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
                 b.HasOne("Krakarr.Core.Domain.User", "ProcessedBy")
                     .WithMany()
                     .HasForeignKey("ProcessedById")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Krakarr.Core.Domain.QualityProfile", "QualityProfile")
+                    .WithMany()
+                    .HasForeignKey("QualityProfileId")
                     .OnDelete(DeleteBehavior.SetNull);
 
                 b.HasOne("Krakarr.Core.Domain.User", "RequestedBy")
@@ -1306,9 +1348,20 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
 
+                b.HasOne("Krakarr.Core.Domain.Series", "Series")
+                    .WithMany()
+                    .HasForeignKey("SeriesId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.Navigation("Movie");
+
                 b.Navigation("ProcessedBy");
 
+                b.Navigation("QualityProfile");
+
                 b.Navigation("RequestedBy");
+
+                b.Navigation("Series");
             });
 
         modelBuilder.Entity("Krakarr.Core.Domain.MediaSubscription", b =>

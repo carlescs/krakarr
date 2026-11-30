@@ -52,8 +52,24 @@
               <div class="my-1 border-t border-surface-700"></div>
               <button class="menu-item text-rose-300" role="menuitem" (click)="confirmDelete.set(true)">Delete…</button>
             </kr-more-menu>
+          } @else {
+            @if (!m.hasFile) {
+              @if (pendingDownload()) {
+                <a routerLink="/requests" class="btn-secondary" data-request-download>Download requested</a>
+              } @else {
+                <button class="btn-primary" [disabled]="requestingDownload()" (click)="requestDownload()" data-request-download>
+                  <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons.download" /></svg>
+                  {{ requestingDownload() ? 'Requesting…' : 'Request download' }}
+                </button>
+              }
+            }
+            @if (pendingQuality(); as qr) {
+              <a routerLink="/requests" class="btn-secondary" data-request-quality>Quality requested{{ qr.qualityProfileName ? ' · ' + qr.qualityProfileName : '' }}</a>
+            } @else if (profiles().length > 1) {
+              <button class="btn-secondary" (click)="requestingQuality.set(true)" data-request-quality>Request quality…</button>
+            }
           }
-          <kr-subscribe-button mediaType="Movie" [libraryId]="m.id" [primary]="!auth.isStaff()" />
+          <kr-subscribe-button mediaType="Movie" [libraryId]="m.id" [primary]="!auth.isStaff() && (m.hasFile || !!pendingDownload())" />
         </div>
         @if (auth.isStaff()) {
           <p class="mt-3 break-all font-mono text-xs text-slate-500">{{ m.path }}</p>
@@ -235,6 +251,11 @@
         <button class="btn-primary" (click)="saveEdit()">Save</button>
       </ng-container>
     </kr-modal>
+  }
+
+  @if (requestingQuality()) {
+    <kr-quality-request-modal mediaType="Movie" [libraryId]="m.id" [title]="m.title" [currentProfileId]="m.qualityProfileId" [profiles]="profiles()"
+                              (closed)="requestingQuality.set(false)" (requested)="onQualityRequested($event)" />
   }
 
   @if (confirmDelete()) {

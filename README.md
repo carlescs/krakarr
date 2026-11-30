@@ -191,8 +191,8 @@ TheTVDB is the series metadata source.
 - **Episodes** appear on their air date; several episodes of a show on the same day are grouped (`S01E01–E08`).
 - **Filters:** series, movies, each movie release type, unmonitored items and download status (any / not downloaded /
   downloaded). The view and filters are remembered per browser.
-- **Whose titles:** *Everything* (the whole library) or *My titles* (what you follow, see [Following titles](#following-titles));
-  the calendar starts on *My titles*. Admins and managers can also pick any user who follows titles to see their calendar.
+- **Whose titles:** normal users always see only the titles they follow (see [Following titles](#following-titles)). Admins
+  and managers can switch between *Everything* (the whole library), *My titles*, or any user who follows titles.
 - **iCal feed:** *iCal* gives a URL (`/api/v1/calendar/feed.ics?apikey=…`) for Google Calendar, Apple Calendar or Outlook,
   with its own filters and day range. It carries the API key, so treat it like a password. Only admins see it. With
   another user picked under *Whose titles*, the feed is limited to that user's titles (`userId=`).
@@ -356,7 +356,7 @@ in *Settings → Users* and give each a role:
 | --- | --- |
 | **Admin** | Everything: settings, indexers, download client, API key and users |
 | **Manager** | Add, search, grab and delete movies and series; approve or decline requests; manage downloads, subtitles and library imports |
-| **User** | Browse Discover, the library and the calendar; search TMDB/TheTVDB and request movies and series; follow library titles |
+| **User** | Browse Discover, the library and a calendar of titles they follow; search TMDB/TheTVDB and request movies, series, missing downloads (movies, seasons, episodes) and quality changes; follow library titles |
 
 Everyone changes their own username and password under *Account* (the current password is required). Changing a role
 takes effect immediately; resetting or changing a password, or deleting an account, signs that user out everywhere.
@@ -377,19 +377,27 @@ Krakarr keeps only their public keys.
 
 ### Requests
 
-Users can't add titles themselves, so wherever an admin or manager sees *+ Add* (Discover, a title's page, a person's
-credits, search results) they see *Request* instead. Users reach the search from Discover (*Search*) or *Search &
-request* on the library lists. Requests are listed under **Requests**:
+Users can't add titles or trigger searches themselves, so wherever an admin or manager sees *+ Add* (Discover, a title's
+page, a person's credits, search results) they see *Request* instead. Users reach the search from Discover (*Search*) or
+*Search & request* on the library lists. On movies and series already in the library, users can also request:
+
+- **Downloads** for a movie, season or individual episode that isn't downloaded yet.
+- **Another quality profile** for a movie or series.
+
+All requests are listed under **Requests**:
 
 - **Users** see their own requests and can withdraw them while pending.
-- **Admins and managers** see everyone's. *Approve* opens the usual add dialog (root
-  folder, quality profile, monitoring, search) and adds the title; *Decline* takes an optional reason that the requester
-  sees. Adding a requested title directly (or importing it) approves its request too.
+- **Admins and managers** see everyone's. *Approve* opens the usual add dialog for new titles (root folder, quality
+  profile, monitoring, search), monitors and optionally searches for download requests, or switches the quality profile
+  and searches for upgrades for quality requests; *Decline* takes an optional reason that the requester sees. Adding a
+  requested title directly (or importing it) approves its add request too.
 - The notification bell in the top bar lists pending requests (those waiting for approval for admins and managers,
   your own open ones for users) and links to the Requests page.
-- A title has at most one pending request. Once approved, each request shows whether the title is downloading,
-  partially available (series) or available.
-- Once a requested title is in the library, its requesters follow it automatically.
+- Each target (a new title, an un-downloaded movie/season/episode, or a title's quality change) has at most one pending
+  request at a time. Once approved, add and download requests show whether the title is downloading, partially available
+  (series) or available.
+- Once a requested title is in the library (or a download/quality request is approved), its requester follows it
+  automatically.
 
 ### Following titles
 

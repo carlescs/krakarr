@@ -53,13 +53,15 @@ describe('CalendarPage', () => {
     expect(JSON.parse(localStorage.getItem('krakarr.calendar')!).filters.series).toBe(false);
   });
 
-  it('shows staff the whole library and plain users the titles they follow', async () => {
+  it('shows staff the whole library and plain users only the titles they follow', async () => {
     const admin = await render('agenda');
     expect(admin.api.calendar.mock.calls[0][2]).toBeNull();
+    expect(admin.el.querySelector('select[aria-label="Whose titles"]')).not.toBeNull();
     TestBed.resetTestingModule();
     localStorage.clear();
-    const user = await render('agenda', {}, 'User');
+    const user = await render('agenda', {}, 'User', { whose: 'all' });
     expect(user.api.calendar.mock.calls[0][2]).toBe('me');
+    expect(user.el.querySelector('select[aria-label="Whose titles"]')).toBeNull();
   });
 
   it('ignores the "my titles" default saved by earlier versions', async () => {
@@ -67,12 +69,18 @@ describe('CalendarPage', () => {
     expect(api.calendar.mock.calls[0][2]).toBeNull();
   });
 
-  it('offers to show everything when nothing followed is in the month', async () => {
-    const { api, fixture, el } = await render('month', { calendar: async () => [] }, 'User');
-    expect(text(el)).toContain('Nothing you follow in');
-    button(el, 'show everything').click();
-    await settle(fixture);
-    expect(api.calendar.mock.calls.at(-1)![2]).toBeNull();
+  it('offers staff to show everything when nothing followed is in the month, but not plain users', async () => {
+    const staff = await render('month', { calendar: async () => [] }, 'Admin', { whose: 'me' });
+    expect(text(staff.el)).toContain('Nothing you follow in');
+    button(staff.el, 'show everything').click();
+    await settle(staff.fixture);
+    expect(staff.api.calendar.mock.calls.at(-1)![2]).toBeNull();
+
+    TestBed.resetTestingModule();
+    localStorage.clear();
+    const user = await render('month', { calendar: async () => [] }, 'User');
+    expect(text(user.el)).toContain('Nothing you follow in');
+    expect(() => button(user.el, 'show everything')).toThrow();
   });
 
   it('moves between periods and views', async () => {

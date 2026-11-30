@@ -7,7 +7,7 @@ import { Api, errorMessage } from '../../../core/api';
 import { Auth } from '../../../core/auth';
 import { Events } from '../../../core/events';
 import { AgoPipe, BytesPipe, airsOn, scoreClass } from '../../../core/format';
-import { Episode, EpisodeRelease, HistoryItem, OrganizePreview, PlayState, QualityProfile, SeasonInfo, Series, SeriesPlayStatus, SubtitleFile } from '../../../core/models';
+import { Episode, EpisodeRelease, HistoryItem, MediaRequest, OrganizePreview, PlayState, QualityProfile, SeasonInfo, Series, SeriesPlayStatus, SubtitleFile } from '../../../core/models';
 import { Toasts } from '../../../core/toast';
 import { ReleaseSearch } from '../../../core/indexer-search';
 import { Languages } from '../../../core/languages';
@@ -34,12 +34,14 @@ import { OmdbState } from '../../../core/omdb';
 import { EpisodeDetailsDialog } from '../episode-details/episode-details';
 import { DeleteFilesDialog } from '../../../shared/delete-files/delete-files';
 import { MediaDownloads } from '../../../shared/media-downloads/media-downloads';
+import { QualityRequestModal } from '../../../shared/quality-request-modal/quality-request-modal';
 
 const ICON_SEARCH = 'm21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z';
 const ICON_LIST = 'M8.25 6.75h12M8.25 12h12m-12 5.25h12M3.75 6.75h.007v.008H3.75V6.75Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0ZM3.75 12h.007v.008H3.75V12Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm-.375 5.25h.007v.008H3.75v-.008Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z';
 const ICON_TRASH = 'm14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0';
 const ICON_CC = 'M7.5 8.25h9m-9 3H12m-9.75 1.51c0 1.6 1.123 2.994 2.707 3.227 1.129.166 2.27.293 3.423.379.35.026.67.21.865.501L12 21l2.755-4.133a1.14 1.14 0 0 1 .865-.501 48.172 48.172 0 0 0 3.423-.379c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0 0 12 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018Z';
 const ICON_BOOKMARK = 'M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z';
+const ICON_DOWNLOAD = 'M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3';
 
 interface ReleaseTarget { label: string; season?: number; episodeId?: number; }
 
@@ -63,7 +65,7 @@ export function episodeCodes(episodes: readonly Pick<Episode, 'seasonNumber' | '
 
 @Component({
   selector: 'kr-series-detail',
-  imports: [DeleteFilesDialog, MoreMenu, MediaDownloads, RouterLink, ExternalLinks, OmdbFacts, EpisodeDetailsDialog, SubscribeButton, LibraryCredits, RelatedTitles, LanguageOverride, AlternateTitles, FormsModule, DatePipe, NgTemplateOutlet, Poster, Overview, Progress, Modal, IndexerProgress, BytesPipe, AgoPipe, SubtitleManager, SubtitleBestMatch, SortHeader],
+  imports: [DeleteFilesDialog, MoreMenu, MediaDownloads, RouterLink, ExternalLinks, OmdbFacts, EpisodeDetailsDialog, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, LanguageOverride, AlternateTitles, FormsModule, DatePipe, NgTemplateOutlet, Poster, Overview, Progress, Modal, IndexerProgress, BytesPipe, AgoPipe, SubtitleManager, SubtitleBestMatch, SortHeader],
   templateUrl: './series-detail.html',
   styleUrl: './series-detail.scss',
 })
@@ -77,7 +79,7 @@ export class SeriesDetailPage implements OnInit {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
-  protected readonly icons = { search: ICON_SEARCH, list: ICON_LIST, bookmark: ICON_BOOKMARK, cc: ICON_CC, trash: ICON_TRASH };
+  protected readonly icons = { search: ICON_SEARCH, list: ICON_LIST, bookmark: ICON_BOOKMARK, cc: ICON_CC, trash: ICON_TRASH, download: ICON_DOWNLOAD };
   protected readonly airsOn = airsOn;
   protected readonly subtitles = signal<SubtitleFile[]>([]);
   protected readonly subtitleEpisode = signal<Episode | null>(null);
@@ -155,6 +157,16 @@ export class SeriesDetailPage implements OnInit {
   });
   protected readonly history = signal<HistoryItem[]>([]);
   protected readonly profiles = signal<QualityProfile[]>([]);
+  protected readonly openRequests = signal<MediaRequest[]>([]);
+  protected readonly pendingQuality = computed(() => this.openRequests().find(r => r.kind === 'Quality') ?? null);
+  protected readonly pendingSeasonDownloads = computed(() => new Set(
+    this.openRequests().filter(r => r.kind === 'Download' && r.seasonNumber != null && r.episodeNumber == null).map(r => r.seasonNumber!),
+  ));
+  protected readonly pendingEpisodeDownloads = computed(() => new Set(
+    this.openRequests().filter(r => r.kind === 'Download' && r.seasonNumber != null && r.episodeNumber != null).map(r => `${r.seasonNumber}:${r.episodeNumber}`),
+  ));
+  protected readonly requestingKey = signal<string | null>(null);
+  protected readonly requestingQuality = signal(false);
   protected readonly expanded = signal(new Set<number>());
   protected readonly releaseTarget = signal<ReleaseTarget | null>(null);
   protected readonly releaseSearch = new ReleaseSearch<EpisodeRelease>();
@@ -224,6 +236,7 @@ export class SeriesDetailPage implements OnInit {
     this.events.seriesUpdated.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(e => { if (e.id === this.id()) this.load(); });
     this.events.historyAdded.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(h => { if (h.seriesId === this.id()) this.loadHistory(); });
     this.events.subtitlesUpdated.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(e => { if (e.seriesId === this.id()) this.loadSubtitles(); });
+    this.events.requestsUpdated.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => { void this.loadRequests(); });
   }
 
   async loadSubtitles() {
@@ -241,6 +254,9 @@ export class SeriesDetailPage implements OnInit {
     this.episodes.set([]);
     this.history.set([]);
     this.subtitles.set([]);
+    this.openRequests.set([]);
+    this.requestingKey.set(null);
+    this.requestingQuality.set(false);
     this.subtitleEpisode.set(null);
     this.bestMatch.set(null);
     this.fileDeletion.set(null);
@@ -259,6 +275,7 @@ export class SeriesDetailPage implements OnInit {
 
   private async load(id = this.id()) {
     try {
+      void this.loadRequests(id);
       const [s] = await Promise.all([this.api.series(id), this.loadEpisodes(), this.loadHistory(), this.loadSubtitles()]);
       if (id !== this.id()) return; // navigated to another series meanwhile
       this.series.set(s);
@@ -278,6 +295,64 @@ export class SeriesDetailPage implements OnInit {
     } catch (e) {
       this.toasts.error(errorMessage(e));
     }
+  }
+
+  private async loadRequests(id = this.id()) {
+    if (this.auth.isStaff()) return;
+    try {
+      const list = await this.api.libraryRequests('Series', id);
+      if (id === this.id()) this.openRequests.set(list ?? []);
+    } catch {
+      // Non-critical: the page still works without open-request badges.
+    }
+  }
+
+  protected seasonHasMissing(season: SeasonInfo): boolean {
+    const eps = this.episodes().filter(e => e.seasonNumber === season.seasonNumber);
+    if (eps.length > 0) return eps.some(e => !e.episodeFile);
+    return season.episodeFileCount < season.episodeCount;
+  }
+
+  protected isEpisodeDownloadRequested(e: Episode): boolean {
+    return this.pendingSeasonDownloads().has(e.seasonNumber)
+      || this.pendingEpisodeDownloads().has(`${e.seasonNumber}:${e.episodeNumber}`);
+  }
+
+  async requestSeasonDownload(seasonNumber: number) {
+    const s = this.series();
+    const key = `season:${seasonNumber}`;
+    if (!s || this.requestingKey() === key) return;
+    this.requestingKey.set(key);
+    try {
+      const req = await this.api.requestDownload('Series', s.id, { seasonNumber });
+      this.openRequests.update(list => [req, ...list.filter(r => r.id !== req.id)]);
+      this.toasts.success(`Requested download for ${s.title} · ${this.seasonLabel(seasonNumber)}`);
+    } catch (e) {
+      this.toasts.error(errorMessage(e));
+    } finally {
+      if (this.requestingKey() === key) this.requestingKey.set(null);
+    }
+  }
+
+  async requestEpisodeDownload(e: Episode) {
+    const s = this.series();
+    const key = `ep:${e.id}`;
+    if (!s || e.episodeFile || this.requestingKey() === key) return;
+    this.requestingKey.set(key);
+    try {
+      const req = await this.api.requestDownload('Series', s.id, { seasonNumber: e.seasonNumber, episodeNumber: e.episodeNumber });
+      this.openRequests.update(list => [req, ...list.filter(r => r.id !== req.id)]);
+      this.toasts.success(`Requested download for ${s.title} · ${this.code(e)}`);
+    } catch (err) {
+      this.toasts.error(errorMessage(err));
+    } finally {
+      if (this.requestingKey() === key) this.requestingKey.set(null);
+    }
+  }
+
+  protected onQualityRequested(req: MediaRequest) {
+    this.openRequests.update(list => [req, ...list.filter(r => r.id !== req.id)]);
+    this.requestingQuality.set(false);
   }
 
   private async loadPlayStatus(id: number, key: string | null) {

@@ -227,12 +227,20 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.Property(x => x.Title).HasMaxLength(500);
             e.Property(x => x.PosterUrl).HasMaxLength(500);
             e.Property(x => x.DeclineReason).HasMaxLength(500);
+            e.Property(x => x.EpisodeTitle).HasMaxLength(500);
+            e.Property(x => x.QualityProfileName).HasMaxLength(200);
             e.HasIndex(x => new { x.MediaType, x.TmdbId });
             e.HasIndex(x => new { x.Status, x.RequestedAt });
             e.HasIndex(x => new { x.RequestedById, x.ResultUnseen });
-            // Deleting a user deletes their requests; deleting whoever processed one keeps it.
+            e.HasIndex(x => x.MovieId);
+            e.HasIndex(x => x.SeriesId);
+            e.HasIndex(x => x.QualityProfileId);
+            // Deleting a user deletes their requests; deleting whoever processed one, the title, or the profile keeps history.
             e.HasOne(x => x.RequestedBy).WithMany().HasForeignKey(x => x.RequestedById).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.ProcessedBy).WithMany().HasForeignKey(x => x.ProcessedById).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.Movie).WithMany().HasForeignKey(x => x.MovieId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.Series).WithMany().HasForeignKey(x => x.SeriesId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.QualityProfile).WithMany().HasForeignKey(x => x.QualityProfileId).OnDelete(DeleteBehavior.SetNull);
         });
 
         b.Entity<MediaSubscription>(e =>
