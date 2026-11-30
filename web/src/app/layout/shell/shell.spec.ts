@@ -23,7 +23,7 @@ describe('Shell', () => {
   it('shows admins every section', async () => {
     const { el, events } = await render('Admin');
     expect(events.start).toHaveBeenCalled();
-    expect(navLabels(el)).toEqual(['Dashboard', 'Discover', 'Movies', 'Series', 'Calendar', 'Requests', 'Subtitles', 'Search', 'Indexers', 'Downloads', 'Activity', 'Settings']);
+    expect(navLabels(el)).toEqual(['Dashboard', 'Discover', 'Movies', 'Series', 'Calendar', 'Requests', 'Subtitles', 'Search', 'Indexers', 'Downloads', 'Activity']);
   });
 
   it('hides admin and staff pages from plain users', async () => {
@@ -52,18 +52,28 @@ describe('Shell', () => {
     });
   }
 
-  it('signs out from the account menu', async () => {
+  it('shows Settings only in the account menu for admins and signs out', async () => {
     const api = mockApi({ logout: async () => undefined });
     const { fixture, el, events } = await render('Admin', api);
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    expect(el.querySelector('aside a[href="/settings"]')).toBeNull();
     (el.querySelector('header button[aria-label="Account menu"]') as HTMLButtonElement).click();
     await settle(fixture);
     expect(el.querySelector('header a[href="/account"]')).not.toBeNull();
+    expect(el.querySelector('header a[href="/settings"]')).not.toBeNull();
     button(el, 'Sign out').click();
     await settle(fixture);
     expect(api.logout).toHaveBeenCalled();
     expect(events.stop).toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledWith('/login');
+  });
+
+  it('hides Settings from the account menu for non-admins', async () => {
+    const { fixture, el } = await render('Manager');
+    (el.querySelector('header button[aria-label="Account menu"]') as HTMLButtonElement).click();
+    await settle(fixture);
+    expect(el.querySelector('header a[href="/account"]')).not.toBeNull();
+    expect(el.querySelector('header a[href="/settings"]')).toBeNull();
   });
 
   it('surfaces a reconnecting badge in the top bar when the live connection drops', async () => {

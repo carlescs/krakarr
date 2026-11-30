@@ -70,7 +70,6 @@ export class Shell implements OnInit, OnDestroy {
     { path: '/indexers', label: 'Indexers', icon: 'server', access: 'admin' },
     { path: '/downloads', label: 'Downloads', icon: 'download', access: 'staff' },
     { path: '/activity', label: 'Activity', icon: 'clock', section: 'System', access: 'staff' },
-    { path: '/settings', label: 'Settings', icon: 'cog', access: 'admin' },
   ];
 
   /** Navigation for the signed-in role. */
