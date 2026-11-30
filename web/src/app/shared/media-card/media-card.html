@@ -6,9 +6,9 @@
   }
   <div class="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-1.5">
     <span class="badge text-[10px] uppercase tracking-wide backdrop-blur"
-          [class]="d.kind === 'movie' ? 'bg-sky-500/80 text-white' : 'bg-violet-500/80 text-white'">{{ d.kind === 'movie' ? 'Movie' : 'Series' }}</span>
+          [class]="d.kind === 'movie' ? 'bg-sky-500/80 text-[#fff]' : 'bg-violet-500/80 text-[#fff]'">{{ d.kind === 'movie' ? 'Movie' : 'Series' }}</span>
     @if (route()) {
-      <span class="badge bg-emerald-500/90 text-white" title="In library">✓</span>
+      <span class="badge bg-emerald-500/90 text-[#fff]" title="In library">✓</span>
     }
   </div>
   <!-- Hover / focus details (touch screens get the button under the title instead) -->

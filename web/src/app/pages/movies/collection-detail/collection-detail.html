@@ -18,7 +18,7 @@
         </p>
         <button type="button" role="switch" class="mt-4 inline-flex items-center gap-3 text-sm text-slate-200" [attr.aria-checked]="showMissing()" (click)="toggleMissing()">
           <span class="relative h-6 w-10 shrink-0 rounded-full transition" [class]="showMissing() ? 'bg-accent-500' : 'bg-surface-700'">
-            <span class="absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform" [class.translate-x-4]="showMissing()"></span>
+            <span class="absolute top-0.5 left-0.5 size-5 rounded-full bg-[#fff] shadow transition-transform" [class.translate-x-4]="showMissing()"></span>
           </span>
           Show missing movies
         </button>

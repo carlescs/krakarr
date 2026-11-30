@@ -146,7 +146,7 @@
                 }
                 @if (selecting()) {
                   <span class="absolute top-1.5 left-1.5 flex size-6 items-center justify-center rounded-full border-2 text-sm font-bold sm:top-2 sm:left-2"
-                        [class]="checked ? 'border-accent-400 bg-accent-500 text-slate-950' : 'border-white/70 bg-black/40 text-transparent'" aria-hidden="true">✓</span>
+                        [class]="checked ? 'border-accent-400 bg-accent-500 text-slate-950' : 'border-[#fff]/70 bg-black/40 text-transparent'" aria-hidden="true">✓</span>
                 }
               </div>
               <kr-progress class="mt-2" [value]="percent(s)" [color]="progressColor(s)" />
