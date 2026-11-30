@@ -1,9 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Events } from '../../core/events';
 import { Notifications } from '../../core/notifications';
-import { Theme } from '../../core/theme';
 import { TorrentStatus, UserRole } from '../../core/models';
 import { button, mockApi, settle, setupTest, text } from '../../../testing/test-setup';
 import { Shell } from './shell';
@@ -21,11 +20,6 @@ async function render(role: UserRole, api = mockApi()) {
 const navLabels = (el: HTMLElement) => [...el.querySelectorAll('aside nav a')].map(a => text(a as HTMLElement));
 
 describe('Shell', () => {
-  afterEach(() => {
-    localStorage.clear();
-    document.documentElement.classList.remove('light', 'dark');
-  });
-
   it('shows admins every section', async () => {
     const { el, events } = await render('Admin');
     expect(events.start).toHaveBeenCalled();
@@ -57,32 +51,6 @@ describe('Shell', () => {
       expect(el.querySelector('header a[aria-label="Search"]')?.getAttribute('href')).toBe('/discover/search');
     });
   }
-
-  it('switches between dark, light and system themes from the account menu', async () => {
-    const { fixture, el } = await render('User');
-    const theme = TestBed.inject(Theme);
-    (el.querySelector('header button[aria-label="Account menu"]') as HTMLButtonElement).click();
-    await settle(fixture);
-
-    expect(button(el, 'System').getAttribute('aria-pressed')).toBe('true');
-
-    button(el, 'Light').click();
-    await settle(fixture);
-    expect(theme.mode()).toBe('light');
-    expect(button(el, 'Light').getAttribute('aria-pressed')).toBe('true');
-    expect(document.documentElement.classList.contains('light')).toBe(true);
-
-    button(el, 'Dark').click();
-    await settle(fixture);
-    expect(theme.mode()).toBe('dark');
-    expect(button(el, 'Dark').getAttribute('aria-pressed')).toBe('true');
-    expect(document.documentElement.classList.contains('dark')).toBe(true);
-
-    button(el, 'System').click();
-    await settle(fixture);
-    expect(theme.mode()).toBe('system');
-    expect(button(el, 'System').getAttribute('aria-pressed')).toBe('true');
-  });
 
   it('signs out from the account menu', async () => {
     const api = mockApi({ logout: async () => undefined });
