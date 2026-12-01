@@ -169,7 +169,7 @@ public sealed class SeriesImportTests : IAsyncLifetime
         await scope.ServiceProvider.GetRequiredService<ISettingsService>().SaveAsync(new MediaManagementSettings { MinimumVideoFileSizeMb = 0 }, ct);
         await db.Episodes.ExecuteUpdateAsync(s => s.SetProperty(e => e.AbsoluteNumber, e => e.EpisodeNumber), ct);
         if (!anime) return;
-        var library = new Library { Name = "Anime", MediaType = MediaType.Series, Icon = "torii", Anime = true };
+        var library = new Library { Name = "Anime", MediaType = MediaType.Series, Icon = "torii", DefaultNumbering = EpisodeNumbering.Absolute };
         db.Libraries.Add(library);
         await db.SaveChangesAsync(ct);
         await db.Series.ExecuteUpdateAsync(s => s.SetProperty(x => x.LibraryId, library.Id), ct);

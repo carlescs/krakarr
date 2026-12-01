@@ -8,7 +8,7 @@ namespace Krakarr.Host.Endpoints;
 
 public sealed record RootFolderDto(int Id, string Path, MediaType MediaType, int LibraryId, bool Accessible, long? FreeSpace);
 
-/// <param name="LibraryId">Library the folder belongs to (its type wins over <paramref name="MediaType"/>); null = the built-in library for <paramref name="MediaType"/>.</param>
+/// <param name="LibraryId">Library the folder belongs to (its type wins over <paramref name="MediaType"/>); null = the first library of <paramref name="MediaType"/>.</param>
 public sealed record AddRootFolderRequest(string Path, MediaType MediaType = MediaType.Movie, int? LibraryId = null);
 
 public static class SettingsEndpoints
@@ -154,7 +154,9 @@ public static class SettingsEndpoints
                 return Results.Problem($"Cannot create folder: {ex.Message}", statusCode: StatusCodes.Status400BadRequest);
             }
 
-            var library = await db.Libraries.AsNoTracking().FirstOrDefaultAsync(l => l.Id == (req.LibraryId ?? Library.DefaultFor(req.MediaType)), ct);
+            var library = req.LibraryId is { } libraryId
+                ? await db.Libraries.AsNoTracking().FirstOrDefaultAsync(l => l.Id == libraryId, ct)
+                : await db.Libraries.AsNoTracking().Where(l => l.MediaType == req.MediaType).OrderBy(l => l.SortOrder).ThenBy(l => l.Id).FirstOrDefaultAsync(ct);
             if (library is null) return Results.Problem("Library does not exist", statusCode: StatusCodes.Status400BadRequest);
             var folder = new RootFolder { Path = path, MediaType = library.MediaType, LibraryId = library.Id };
             db.RootFolders.Add(folder);

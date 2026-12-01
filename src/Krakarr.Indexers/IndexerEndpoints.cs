@@ -66,7 +66,6 @@ public static class IndexerEndpoints
             existing.ApiKey = input.ApiKey;
             existing.MovieCategories = input.MovieCategories;
             existing.TvCategories = input.TvCategories;
-            existing.AnimeCategories = input.AnimeCategories ?? [];
             existing.Enabled = input.Enabled;
             existing.EnableRss = input.EnableRss;
             existing.Priority = input.Priority;
@@ -179,7 +178,6 @@ public static class IndexerEndpoints
                     ApiKey = connection.ApiKey,
                     MovieCategories = ProwlarrClient.SuggestCategories(p.Categories, 2000, 2999, 2000),
                     TvCategories = ProwlarrClient.SuggestCategories(p.Categories, 5000, 5999, 5000),
-                    AnimeCategories = ProwlarrClient.SuggestCategories(p.Categories, 5070, 5070, 5070),
                     Enabled = p.Enabled,
                     EnableRss = p.Enabled && p.SupportsRss,
                     Priority = p.Priority,

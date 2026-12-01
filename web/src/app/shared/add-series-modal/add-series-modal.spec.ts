@@ -12,12 +12,12 @@ const folders = [
   { id: 3, path: '/anime', mediaType: 'Series', libraryId: 3, accessible: true },
 ];
 const library = (id: number, name: string, mediaType: MediaType, extra: Partial<Library> = {}): Library => ({
-  id, name, mediaType, icon: 'tv', sortOrder: id, anime: false, defaultQualityProfileId: null, defaultMonitor: 'All', builtIn: id <= 2, itemCount: 0,
+  id, name, mediaType, icon: 'tv', sortOrder: id, defaultNumbering: 'Standard', searchCategories: [], defaultQualityProfileId: null, defaultMonitor: 'All', itemCount: 0,
   rootFolderIds: [], ...extra,
 });
 const LIBRARIES = [
   library(1, 'Movies', 'Movie'), library(2, 'Series', 'Series'),
-  library(3, 'Anime', 'Series', { anime: true, defaultQualityProfileId: 5, defaultMonitor: 'Future' }),
+  library(3, 'Anime', 'Series', { defaultNumbering: 'Standard', searchCategories: [], defaultQualityProfileId: 5, defaultMonitor: 'Future' }),
 ];
 
 describe('AddSeriesModal', () => {

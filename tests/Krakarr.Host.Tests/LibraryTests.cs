@@ -28,14 +28,17 @@ public abstract class LibraryTests(KrakarrFactory factory)
         return await work(scope.ServiceProvider.GetRequiredService<KrakarrDbContext>());
     }
 
-    /// <summary>Removes what a previous test of the class added, keeping the built-in libraries.</summary>
+    /// <summary>Removes what a previous test of the class did: back to the two libraries a new database starts with.</summary>
     private Task ResetAsync() => WithDbAsync(async db =>
     {
         await db.Movies.ExecuteDeleteAsync(Ct);
         await db.Series.ExecuteDeleteAsync(Ct);
         await db.RootFolders.ExecuteDeleteAsync(Ct);
-        await db.Libraries.Where(l => l.Id > Library.DefaultSeries).ExecuteDeleteAsync(Ct);
-        await db.Libraries.ExecuteUpdateAsync(s => s.SetProperty(l => l.SortOrder, l => l.Id - 1).SetProperty(l => l.Name, l => l.Id == 1 ? "Movies" : "Series"), Ct);
+        await db.Libraries.ExecuteDeleteAsync(Ct);
+        db.Libraries.AddRange(
+            new Library { Id = Library.SeededMovies, Name = "Movies", MediaType = MediaType.Movie, Icon = "film", SortOrder = 0 },
+            new Library { Id = Library.SeededSeries, Name = "Series", MediaType = MediaType.Series, Icon = "tv", SortOrder = 1 });
+        await db.SaveChangesAsync(Ct);
         return 0;
     });
 
@@ -48,22 +51,65 @@ public abstract class LibraryTests(KrakarrFactory factory)
     private static string[] Names(JsonElement libraries) => libraries.EnumerateArray().Select(l => l.GetProperty("name").GetString()!).ToArray();
 
     [Fact]
-    public async Task New_databases_have_the_built_in_movie_and_series_libraries()
+    public async Task Every_library_can_be_reconfigured_retyped_while_empty_and_deleted()
     {
         await ResetAsync();
         var client = await AdminAsync();
         var libraries = await client.GetFromJsonAsync<JsonElement>("/api/v1/libraries", Ct);
         Assert.Equal(["Movies", "Series"], Names(libraries));
         Assert.Equal(["Movie", "Series"], libraries.EnumerateArray().Select(l => l.GetProperty("mediaType").GetString()));
-        Assert.All(libraries.EnumerateArray(), l => Assert.True(l.GetProperty("builtIn").GetBoolean()));
 
-        // The built-in ones can be renamed, not deleted.
-        Assert.Equal(HttpStatusCode.Conflict, (await client.DeleteAsync($"/api/v1/libraries/{Library.DefaultSeries}", Ct)).StatusCode);
-        var renamed = await ReadAsync(await client.PutAsJsonAsync($"/api/v1/libraries/{Library.DefaultSeries}",
-            new { name = "TV shows", mediaType = "Movie", icon = "tv", anime = true }, Ct));
-        Assert.Equal("TV shows", renamed.GetProperty("name").GetString());
-        Assert.Equal("Series", renamed.GetProperty("mediaType").GetString()); // the type never changes
-        Assert.True(renamed.GetProperty("anime").GetBoolean());
+        // The seeded Series library becomes an anime one: settings, not a special kind of library.
+        var anime = await ReadAsync(await client.PutAsJsonAsync($"/api/v1/libraries/{Library.SeededSeries}",
+            new { name = "Anime", mediaType = "Series", icon = "torii", defaultNumbering = "Absolute", searchCategories = new[] { 5070, 5070 } }, Ct));
+        Assert.Equal(("Anime", "Absolute"), (anime.GetProperty("name").GetString(), anime.GetProperty("defaultNumbering").GetString()));
+        Assert.Equal([5070], anime.GetProperty("searchCategories").EnumerateArray().Select(c => c.GetInt32()));
+
+        // An empty library can change type, its root folders with it.
+        var path = Path.Combine(Path.GetTempPath(), "krakarr-retype-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            await ReadAsync(await client.PostAsJsonAsync("/api/v1/rootfolders", new { path, libraryId = Library.SeededMovies }, Ct));
+            var retyped = await ReadAsync(await client.PutAsJsonAsync($"/api/v1/libraries/{Library.SeededMovies}",
+                new { name = "Cartoons", mediaType = "Series", icon = "face-smile" }, Ct));
+            Assert.Equal("Series", retyped.GetProperty("mediaType").GetString());
+            var folder = (await client.GetFromJsonAsync<JsonElement>("/api/v1/rootfolders", Ct)).EnumerateArray().Single();
+            Assert.Equal("Series", folder.GetProperty("mediaType").GetString());
+        }
+        finally
+        {
+            if (Directory.Exists(path)) Directory.Delete(path, true);
+        }
+
+        // Absolute numbering only means something for series; "Library" is a per-series choice.
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"/api/v1/libraries/{Library.SeededSeries}",
+            new { name = "Anime", mediaType = "Series", icon = "torii", defaultNumbering = "Library" }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"/api/v1/libraries/{Library.SeededSeries}",
+            new { name = "Anime", mediaType = "Series", icon = "torii", searchCategories = new[] { -1 } }, Ct)).StatusCode);
+
+        // Any empty library can go, including the seeded ones.
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/libraries/{Library.SeededMovies}", Ct)).StatusCode);
+        Assert.Equal(["Anime"], Names(await client.GetFromJsonAsync<JsonElement>("/api/v1/libraries", Ct)));
+    }
+
+    [Fact]
+    public async Task A_library_with_titles_keeps_its_type()
+    {
+        await ResetAsync();
+        var client = await AdminAsync();
+        await WithDbAsync(async db =>
+        {
+            var profile = await db.QualityProfiles.FirstAsync(Ct);
+            db.Movies.Add(new Movie { Title = "Alien", TmdbId = 348, Path = "/movies/Alien", QualityProfileId = profile.Id });
+            return await db.SaveChangesAsync(Ct);
+        });
+        var retype = await client.PutAsJsonAsync($"/api/v1/libraries/{Library.SeededMovies}", new { name = "Movies", mediaType = "Series", icon = "film" }, Ct);
+        Assert.Equal(HttpStatusCode.Conflict, retype.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.DeleteAsync($"/api/v1/libraries/{Library.SeededMovies}", Ct)).StatusCode);
+        // Other settings still change.
+        var renamed = await ReadAsync(await client.PutAsJsonAsync($"/api/v1/libraries/{Library.SeededMovies}",
+            new { name = "Films", mediaType = "Movie", icon = "film", searchCategories = new[] { 2040 } }, Ct));
+        Assert.Equal(1, renamed.GetProperty("itemCount").GetInt32());
     }
 
     [Fact]
@@ -72,12 +118,11 @@ public abstract class LibraryTests(KrakarrFactory factory)
         await ResetAsync();
         var client = await AdminAsync();
         var anime = await ReadAsync(await client.PostAsJsonAsync("/api/v1/libraries",
-            new { name = "Anime", mediaType = "Series", icon = "torii", anime = true, defaultMonitor = "Future" }, Ct));
+            new { name = "Anime", mediaType = "Series", icon = "torii", defaultNumbering = "Absolute", searchCategories = new[] { 5070 }, defaultMonitor = "Future" }, Ct));
         var id = anime.GetProperty("id").GetInt32();
-        Assert.True(id > Library.DefaultSeries);
+        Assert.True(id > Library.SeededSeries);
         Assert.Equal("torii", anime.GetProperty("icon").GetString());
         Assert.Equal("Future", anime.GetProperty("defaultMonitor").GetString());
-        Assert.False(anime.GetProperty("builtIn").GetBoolean());
 
         var path = Path.Combine(Path.GetTempPath(), "krakarr-anime-" + Guid.NewGuid().ToString("N"));
         try
@@ -93,9 +138,9 @@ public abstract class LibraryTests(KrakarrFactory factory)
             var nested = await client.PostAsJsonAsync("/api/v1/rootfolders", new { path = Path.Combine(path, "inner"), libraryId = id }, Ct);
             Assert.Equal(HttpStatusCode.Conflict, nested.StatusCode);
 
-            // Without a library, folders join the built-in one of their type, as before.
+            // Without a library, folders join the first library of their type, as before.
             var plain = await ReadAsync(await client.PostAsJsonAsync("/api/v1/rootfolders", new { path = path + "-movies", mediaType = "Movie" }, Ct));
-            Assert.Equal(Library.DefaultMovies, plain.GetProperty("libraryId").GetInt32());
+            Assert.Equal(Library.SeededMovies, plain.GetProperty("libraryId").GetInt32());
         }
         finally
         {
@@ -113,7 +158,7 @@ public abstract class LibraryTests(KrakarrFactory factory)
     {
         await ResetAsync();
         var client = await AdminAsync();
-        var animeId = (await ReadAsync(await client.PostAsJsonAsync("/api/v1/libraries", new { name = "Anime", mediaType = "Series", icon = "torii", anime = true }, Ct)))
+        var animeId = (await ReadAsync(await client.PostAsJsonAsync("/api/v1/libraries", new { name = "Anime", mediaType = "Series", icon = "torii", defaultNumbering = "Absolute" }, Ct)))
             .GetProperty("id").GetInt32();
         var (frieren, office) = await WithDbAsync(async db =>
         {
@@ -130,7 +175,7 @@ public abstract class LibraryTests(KrakarrFactory factory)
                 .Select(s => s.GetProperty("title").GetString()!).ToArray();
 
         Assert.Equal(["Frieren"], await Titles($"library={animeId}"));
-        Assert.Equal(["The Office"], await Titles($"library={Library.DefaultSeries}"));
+        Assert.Equal(["The Office"], await Titles($"library={Library.SeededSeries}"));
         Assert.Equal(["Frieren", "The Office"], await Titles(""));
         Assert.Equal([frieren], (await client.GetFromJsonAsync<int[]>($"/api/v1/series/ids?library={animeId}", Ct))!);
         // LibraryTotal counts the library, not the whole collection.
@@ -146,16 +191,16 @@ public abstract class LibraryTests(KrakarrFactory factory)
         var bulk = await client.PutAsJsonAsync("/api/v1/series/bulk", new { ids = new[] { office }, libraryId = animeId }, Ct);
         Assert.Equal(HttpStatusCode.OK, bulk.StatusCode);
         Assert.Equal(["Frieren", "The Office"], await Titles($"library={animeId}"));
-        var wrongType = await client.PutAsJsonAsync("/api/v1/series/bulk", new { ids = new[] { office }, libraryId = Library.DefaultMovies }, Ct);
+        var wrongType = await client.PutAsJsonAsync("/api/v1/series/bulk", new { ids = new[] { office }, libraryId = Library.SeededMovies }, Ct);
         Assert.Equal(HttpStatusCode.BadRequest, wrongType.StatusCode);
 
         // And back with the edit form.
         var series = await client.GetFromJsonAsync<JsonElement>($"/api/v1/series/{office}", Ct);
         Assert.Equal(animeId, series.GetProperty("libraryId").GetInt32());
         var update = await client.PutAsJsonAsync($"/api/v1/series/{office}",
-            new { monitored = true, qualityProfileId = series.GetProperty("qualityProfileId").GetInt32(), seasonFolder = true, libraryId = Library.DefaultSeries }, Ct);
+            new { monitored = true, qualityProfileId = series.GetProperty("qualityProfileId").GetInt32(), seasonFolder = true, libraryId = Library.SeededSeries }, Ct);
         Assert.Equal(HttpStatusCode.NoContent, update.StatusCode);
-        Assert.Equal(["The Office"], await Titles($"library={Library.DefaultSeries}"));
+        Assert.Equal(["The Office"], await Titles($"library={Library.SeededSeries}"));
 
         // Numbering is the library's unless the series sets its own.
         var frierenDto = await client.GetFromJsonAsync<JsonElement>($"/api/v1/series/{frieren}", Ct);
@@ -167,10 +212,10 @@ public abstract class LibraryTests(KrakarrFactory factory)
         Assert.Equal(HttpStatusCode.NoContent, absolute.StatusCode);
         officeDto = await client.GetFromJsonAsync<JsonElement>($"/api/v1/series/{office}", Ct);
         Assert.Equal(("Absolute", true), (officeDto.GetProperty("numbering").GetString(), officeDto.GetProperty("absoluteNumbering").GetBoolean()));
-        Assert.Equal(Library.DefaultSeries, officeDto.GetProperty("libraryId").GetInt32()); // left out = kept
+        Assert.Equal(Library.SeededSeries, officeDto.GetProperty("libraryId").GetInt32()); // left out = kept
 
         // Once empty, it can go, with its root folders.
-        await client.PutAsJsonAsync("/api/v1/series/bulk", new { ids = new[] { frieren }, libraryId = Library.DefaultSeries }, Ct);
+        await client.PutAsJsonAsync("/api/v1/series/bulk", new { ids = new[] { frieren }, libraryId = Library.SeededSeries }, Ct);
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/libraries/{animeId}", Ct)).StatusCode);
         Assert.Equal(["Movies", "Series"], Names(await client.GetFromJsonAsync<JsonElement>("/api/v1/libraries", Ct)));
     }
@@ -183,7 +228,7 @@ public abstract class LibraryTests(KrakarrFactory factory)
         var anime = (await ReadAsync(await client.PostAsJsonAsync("/api/v1/libraries", new { name = "Anime", mediaType = "Series", icon = "torii" }, Ct)))
             .GetProperty("id").GetInt32();
         Assert.Equal(["Movies", "Series", "Anime"], Names(await client.GetFromJsonAsync<JsonElement>("/api/v1/libraries", Ct)));
-        var reordered = await ReadAsync(await client.PutAsJsonAsync("/api/v1/libraries/order", new { ids = new[] { anime, Library.DefaultMovies } }, Ct));
+        var reordered = await ReadAsync(await client.PutAsJsonAsync("/api/v1/libraries/order", new { ids = new[] { anime, Library.SeededMovies } }, Ct));
         Assert.Equal(["Anime", "Movies", "Series"], Names(reordered));
     }
 }

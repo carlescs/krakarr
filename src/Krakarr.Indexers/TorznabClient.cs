@@ -31,8 +31,8 @@ public sealed record SearchCriteria
     /// by id is also queried with the ones in its default language (see <see cref="TorznabClient.MaxAlternateQueries"/>).
     /// </summary>
     public IReadOnlyList<AlternateTitleInfo> AlternateTitles { get; init; } = [];
-    /// <summary>TV searches for anime: the indexers' <see cref="Indexer.AnimeCategories"/> are searched too.</summary>
-    public bool Anime { get; init; }
+    /// <summary>Categories searched on top of the indexer's movie or TV ones (the library's <c>SearchCategories</c>, e.g. 5070 TV/Anime).</summary>
+    public IReadOnlyList<int> ExtraCategories { get; init; } = [];
     /// <summary>
     /// Absolute number of the wanted episode (anime): also searched as the text query "Title 05", since fansub releases
     /// name no season.
@@ -172,10 +172,13 @@ public sealed class TorznabClient(IHttpClientFactory httpClientFactory, ILogger<
         var categories = criteria.Type switch
         {
             SearchType.Movie => indexer.MovieCategories,
-            SearchType.Tv when criteria.Anime => indexer.TvCategories.Union(indexer.AnimeCategories).ToList(),
             SearchType.Tv => indexer.TvCategories,
             _ => [],
         };
+        if (criteria.ExtraCategories.Count > 0 && categories.Count > 0)
+        {
+            categories = categories.Union(criteria.ExtraCategories).ToList();
+        }
 
         var (mode, supported) = SearchMode(criteria, caps);
 

@@ -77,7 +77,7 @@ export class SeriesDetailPage implements OnInit {
   private readonly api = inject(Api);
   /** What "Library default" means for the library picked in the edit dialog. */
   protected readonly libraryNumbering = (libraryId: number) =>
-    this.libraryList.byId(libraryId)?.anime ? 'absolute, anime library' : 'season and episode';
+    this.libraryList.byId(libraryId)?.defaultNumbering === 'Absolute' ? 'absolute' : 'season and episode';
   /** Series libraries, for moving the series to another one in the edit dialog. */
   protected readonly libraries = computed(() => this.libraryList.series());
   private readonly libraryList = inject(Libraries);

@@ -4,7 +4,7 @@ using static Krakarr.Series.Tests.TestData;
 
 namespace Krakarr.Series.Tests;
 
-/// <summary>Series of anime libraries map releases numbered by absolute episode ("Show - 05").</summary>
+/// <summary>Series numbered absolutely (by their library or their own setting) map releases like "Show - 05".</summary>
 public class AnimeDecisionTests
 {
     /// <summary>"Frieren": season 1 with episodes 1-4 aired (absolute 1-4), season 2 episode 1 aired (absolute 5), one special.</summary>
@@ -13,8 +13,12 @@ public class AnimeDecisionTests
         var series = new Core.Domain.Series
         {
             Id = 7, Title = "Sousou no Frieren", Numbering = numbering, Year = 2023, Path = "/media/anime/Frieren", QualityProfileId = 1, QualityProfile = Hd1080,
-            LibraryId = anime ? 3 : Library.DefaultSeries,
-            Library = new Library { Id = anime ? 3 : Library.DefaultSeries, Name = anime ? "Anime" : "Series", MediaType = MediaType.Series, Anime = anime },
+            LibraryId = anime ? 3 : Library.SeededSeries,
+            Library = new Library
+            {
+                Id = anime ? 3 : Library.SeededSeries, Name = anime ? "Anime" : "Series", MediaType = MediaType.Series,
+                DefaultNumbering = anime ? EpisodeNumbering.Absolute : EpisodeNumbering.Standard, SearchCategories = anime ? [5070] : [],
+            },
         };
         var id = 1;
         var absolute = 0;
@@ -88,37 +92,37 @@ public class AnimeDecisionTests
     }
 
     [Fact]
-    public void Searches_anime_categories_and_the_absolute_number()
+    public void Searches_the_library_categories_and_the_absolute_number()
     {
         var series = Frieren();
         var episode = series.Episodes.First(e => e.AbsoluteNumber == 5);
         var criteria = SeriesService.Criteria(series, null, episode);
-        Assert.True(criteria.Anime);
+        Assert.Equal([5070], criteria.ExtraCategories);
         Assert.Equal(5, criteria.AbsoluteEpisode);
         Assert.Equal((2, 1), (criteria.Season, criteria.Episode));
 
         var plain = SeriesService.Criteria(Frieren(anime: false), null, episode);
-        Assert.False(plain.Anime);
+        Assert.Empty(plain.ExtraCategories);
         Assert.Null(plain.AbsoluteEpisode);
     }
 
     [Fact]
     public void A_series_can_override_its_library_numbering()
     {
-        // Absolute in a regular library: absolute numbers map, and anime categories are searched.
+        // Absolute in a regular library: absolute numbers map; the categories stay the library's.
         var absolute = Frieren(anime: false, numbering: EpisodeNumbering.Absolute);
         var decision = Eval(absolute, "[SubsPlease] Sousou no Frieren - 05 (1080p)");
         Assert.True(decision.Approved, string.Join(", ", decision.Rejections));
         var criteria = SeriesService.Criteria(absolute, null, absolute.Episodes.First(e => e.AbsoluteNumber == 5));
-        Assert.True(criteria.Anime);
+        Assert.Empty(criteria.ExtraCategories);
         Assert.Equal(5, criteria.AbsoluteEpisode);
 
-        // Standard in an anime library: absolute numbers are ignored, but it is still searched as anime.
+        // Standard in an anime library: absolute numbers are ignored, the library's categories are still searched.
         var standard = Frieren(anime: true, numbering: EpisodeNumbering.Standard);
         Assert.Contains("Not a TV episode or season release", Eval(standard, "[SubsPlease] Sousou no Frieren - 05 (1080p)").Rejections);
         Assert.True(Eval(standard, "Sousou.no.Frieren.S02E01.1080p.WEB-DL.AAC2.0.H.264-VARYG").Approved);
         var standardCriteria = SeriesService.Criteria(standard, null, standard.Episodes.First(e => e.AbsoluteNumber == 5));
-        Assert.True(standardCriteria.Anime);
+        Assert.Equal([5070], standardCriteria.ExtraCategories);
         Assert.Null(standardCriteria.AbsoluteEpisode);
     }
 }

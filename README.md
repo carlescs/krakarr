@@ -140,23 +140,26 @@ Then open <http://localhost:8787>:
 
 ### Libraries
 
-The navigation lists **libraries**: *Movies* and *Series* are built in, and *Settings → Libraries* adds more, such as
-*Anime*, *Kids* or *Documentaries*. Each library holds either movies or series and has its own name, icon (picked from
-a list), root folders, default quality profile and, for series, default monitoring. The order can be changed there too.
+The navigation lists **libraries**. A new install has *Movies* and *Series*; *Settings → Libraries* adds more, such as
+*Anime*, *Kids* or *Documentaries*. Libraries are all alike: what sets one apart is only its settings, so any library
+can be configured as any other.
 
+- **Settings:** name, icon (picked from a list), what it holds (movies or series), root folders, default quality profile,
+  extra indexer categories and, for series, default monitoring and episode numbering. The navigation order can be
+  changed too. The quick-add buttons (Anime, Kids, …) only fill these in.
 - **The root folder decides the library.** The add dialog asks for a library (the one you were browsing is preselected)
-  and offers its root folders; library import puts titles in the library of the scanned folder. Root folders can't be
-  nested in one another.
-- **Moving titles:** the edit dialog, and the bulk *Edit* of the tables, move titles to another library of the same type.
-  Their files stay where they are.
-- Libraries are deleted once empty, together with their root folders (never the files). *Movies* and *Series* can be
-  renamed but not deleted; titles and root folders added without a library go there.
-- **Anime** (series libraries): releases and files numbered by absolute episode, without a season
-  (`[SubsPlease] Show - 1071 (1080p)`, `Show - 01-12`), map to the episodes with that absolute number, and episode
-  searches also query `Title 1071`. Indexers are searched in their *Anime categories* too (5070 by default, per indexer
-  in *Indexers*), for searches and RSS. Season-numbered releases keep working. Other libraries ignore absolute numbers.
-- **Per show:** *Episode numbering* in a series' edit dialog overrides its library: *Season and episode* ignores absolute
-  numbers even in an anime library, *Absolute* maps them (and searches the anime categories) in any library.
+  and offers its root folders and defaults; library import puts titles in the library of the scanned folder. Root
+  folders can't be nested in one another.
+- **Moving titles:** the edit dialog, and *Move to library…* in the tables' bulk actions, move titles to another library
+  of the same type. Their files stay where they are.
+- A library can change type, or be deleted (with its root folders, never the files), while it holds no titles.
+- **Extra indexer categories** are searched on top of each indexer's movie or TV categories, for searches and RSS
+  (e.g. 5070, TV/Anime).
+- **Episode numbering** (series): *Season and episode*, or *Absolute*, where releases and files numbered by absolute
+  episode without a season (`[SubsPlease] Show - 1071 (1080p)`, `Show - 01-12`) map to the episodes with that absolute
+  number, and episode searches also query `Title 1071`. Season-numbered releases keep working with absolute numbering.
+  Each series can override its library's numbering in its edit dialog.
+- The *Anime* quick-add makes a series library with absolute numbering and category 5070.
 
 ### TV series
 
@@ -177,7 +180,7 @@ a list), root folders, default quality profile and, for series, default monitori
 - **Import:** each video file is matched to its episode(s) (multi-episode files included). It is renamed with
   *Settings → Media management* formats (default `{Series Title} - S{Season}E{Episode} - {Episode Title} [{Quality}]`
   in `Season {Season}` folders) and hardlinked. Samples and extras are skipped.
-- Anime absolute numbering works in anime libraries (see [Libraries](#libraries)). Not yet supported: daily shows
+- Anime absolute numbering is a library or series setting (see [Libraries](#libraries)). Not yet supported: daily shows
   (date-based numbering).
 
 ### Discover

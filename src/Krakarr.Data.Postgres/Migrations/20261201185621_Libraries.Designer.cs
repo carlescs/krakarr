@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Krakarr.Data.Postgres.Migrations;
 
 [DbContext(typeof(KrakarrDbContext))]
-[Migration("20261201160926_Libraries")]
-partial class _20261201160926_Libraries
+[Migration("20261201185621_Libraries")]
+partial class _20261201185621_Libraries
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -428,10 +428,6 @@ partial class _20261201160926_Libraries
                 b.Property<DateTimeOffset>("Added")
                     .HasColumnType("timestamp with time zone");
 
-                b.PrimitiveCollection<List<int>>("AnimeCategories")
-                    .IsRequired()
-                    .HasColumnType("integer[]");
-
                 b.Property<string>("ApiKey")
                     .HasColumnType("text");
 
@@ -489,10 +485,10 @@ partial class _20261201160926_Libraries
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
-                b.Property<bool>("Anime")
-                    .HasColumnType("boolean");
-
                 b.Property<int>("DefaultMonitor")
+                    .HasColumnType("integer");
+
+                b.Property<int>("DefaultNumbering")
                     .HasColumnType("integer");
 
                 b.Property<int?>("DefaultQualityProfileId")
@@ -511,6 +507,10 @@ partial class _20261201160926_Libraries
                     .HasMaxLength(50)
                     .HasColumnType("character varying(50)");
 
+                b.Property<string>("SearchCategories")
+                    .IsRequired()
+                    .HasColumnType("text");
+
                 b.Property<int>("SortOrder")
                     .HasColumnType("integer");
 
@@ -527,21 +527,23 @@ partial class _20261201160926_Libraries
                     new
                     {
                         Id = 1,
-                        Anime = false,
                         DefaultMonitor = 0,
+                        DefaultNumbering = 1,
                         Icon = "film",
                         MediaType = 1,
                         Name = "Movies",
+                        SearchCategories = "[]",
                         SortOrder = 0
                     },
                     new
                     {
                         Id = 2,
-                        Anime = false,
                         DefaultMonitor = 0,
+                        DefaultNumbering = 1,
                         Icon = "tv",
                         MediaType = 2,
                         Name = "Series",
+                        SearchCategories = "[]",
                         SortOrder = 1
                     });
             });
@@ -1164,6 +1166,9 @@ partial class _20261201160926_Libraries
 
                 b.Property<string>("Network")
                     .HasColumnType("text");
+
+                b.Property<int>("Numbering")
+                    .HasColumnType("integer");
 
                 b.Property<string>("OmdbPlot")
                     .HasMaxLength(2048)

@@ -8,18 +8,26 @@ import { Toasts } from '../../../core/toast';
 import { FolderBrowser } from '../../../shared/folder-browser/folder-browser';
 import { Modal } from '../../../shared/modal/modal';
 
-/** The library editor: an existing library (`id`) or a new one, which may come with its first root folder. */
-interface LibraryForm extends SaveLibrary { id: number | null; folder: string; }
+/**
+ * The library editor: an existing library (`id`) or a new one, which may come with its first root folder.
+ * `categories` is the text of the extra categories field ("5070, 5080").
+ */
+interface LibraryForm extends Omit<SaveLibrary, 'searchCategories'> { id: number | null; folder: string; categories: string; itemCount: number; }
 
-/** Starting points for a new library. */
-interface LibraryPreset { label: string; form: Omit<SaveLibrary, 'defaultQualityProfileId' | 'defaultMonitor'>; }
+/** Starting points for a new library: nothing but settings, which stay editable. */
+interface LibraryPreset { label: string; form: Pick<LibraryForm, 'name' | 'mediaType' | 'icon' | 'defaultNumbering' | 'categories'>; }
 
 export const LIBRARY_PRESETS: readonly LibraryPreset[] = [
-  { label: 'Anime', form: { name: 'Anime', mediaType: 'Series', icon: 'torii', anime: true } },
-  { label: 'Anime movies', form: { name: 'Anime movies', mediaType: 'Movie', icon: 'torii', anime: false } },
-  { label: 'Kids', form: { name: 'Kids', mediaType: 'Movie', icon: 'face-smile', anime: false } },
-  { label: 'Documentaries', form: { name: 'Documentaries', mediaType: 'Movie', icon: 'academic-cap', anime: false } },
+  { label: 'Anime', form: { name: 'Anime', mediaType: 'Series', icon: 'torii', defaultNumbering: 'Absolute', categories: '5070' } },
+  { label: 'Anime movies', form: { name: 'Anime movies', mediaType: 'Movie', icon: 'torii', defaultNumbering: 'Standard', categories: '' } },
+  { label: 'Kids', form: { name: 'Kids', mediaType: 'Movie', icon: 'face-smile', defaultNumbering: 'Standard', categories: '' } },
+  { label: 'Documentaries', form: { name: 'Documentaries', mediaType: 'Movie', icon: 'academic-cap', defaultNumbering: 'Standard', categories: '' } },
 ];
+
+/** "5070, 5080" → [5070, 5080]; anything that isn't a positive number is dropped. */
+export function parseCategories(text: string): number[] {
+  return [...new Set(text.split(/[\s,;]+/).map(Number).filter(n => Number.isInteger(n) && n > 0))];
+}
 
 /** Settings → Libraries: the navigation's library sections, with their icon, root folders and defaults. */
 @Component({
@@ -86,15 +94,15 @@ export class LibrarySettings implements OnInit {
 
   protected create(preset?: LibraryPreset) {
     this.form.set({
-      id: null, folder: '', defaultQualityProfileId: null, defaultMonitor: 'All',
-      ...(preset?.form ?? { name: '', mediaType: 'Series', icon: 'tv', anime: false }),
+      id: null, folder: '', defaultQualityProfileId: null, defaultMonitor: 'All', itemCount: 0,
+      ...(preset?.form ?? { name: '', mediaType: 'Series', icon: 'tv', defaultNumbering: 'Standard', categories: '' }),
     });
   }
 
   protected edit(l: Library) {
     this.form.set({
-      id: l.id, name: l.name, mediaType: l.mediaType, icon: l.icon, anime: l.anime,
-      defaultQualityProfileId: l.defaultQualityProfileId, defaultMonitor: l.defaultMonitor, folder: '',
+      id: l.id, name: l.name, mediaType: l.mediaType, icon: l.icon, defaultNumbering: l.defaultNumbering, categories: l.searchCategories.join(', '),
+      defaultQualityProfileId: l.defaultQualityProfileId, defaultMonitor: l.defaultMonitor, folder: '', itemCount: l.itemCount,
     });
   }
 
@@ -105,9 +113,10 @@ export class LibrarySettings implements OnInit {
   async save(f: LibraryForm) {
     this.saving.set(true);
     try {
+      const series = f.mediaType === 'Series';
       const body: SaveLibrary = {
-        name: f.name.trim(), mediaType: f.mediaType, icon: f.icon, anime: f.mediaType === 'Series' && f.anime,
-        defaultQualityProfileId: f.defaultQualityProfileId, defaultMonitor: f.defaultMonitor,
+        name: f.name.trim(), mediaType: f.mediaType, icon: f.icon, defaultNumbering: series ? f.defaultNumbering : 'Standard',
+        searchCategories: parseCategories(f.categories), defaultQualityProfileId: f.defaultQualityProfileId, defaultMonitor: series ? f.defaultMonitor : 'All',
       };
       const saved = f.id === null ? await this.api.addLibrary(body) : await this.api.updateLibrary(f.id, body);
       this.form.set(null);

@@ -36,7 +36,7 @@ public sealed class SeriesDownloadLinker(KrakarrDbContext db, IEventHub eventHub
 
         IReadOnlyList<Episode> episodes = [];
         if (parsed.IsAbsolute && await db.Series.AnyAsync(s => s.Id == seriesId
-                && (s.Numbering == EpisodeNumbering.Absolute || (s.Numbering == EpisodeNumbering.Library && s.Library!.Anime)), ct))
+                && (s.Numbering == EpisodeNumbering.Absolute || (s.Numbering == EpisodeNumbering.Library && s.Library!.DefaultNumbering == EpisodeNumbering.Absolute)), ct))
         {
             // Anime releases without a season ("Show - 05"): the episodes with those absolute numbers.
             var numbers = parsed.AbsoluteEpisodeNumbers.ToList();

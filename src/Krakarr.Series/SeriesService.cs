@@ -110,7 +110,7 @@ public sealed class SeriesService(
         series.Path = LibraryPaths.ResolveItemFolder(roots.Select(r => r.Path).ToList(), request.RootFolderPath, request.ExistingPath,
             () => SeriesNaming.BuildSeriesFolder(series, media.SeriesFolderFormat));
         // The root folder decides the library the series is listed in.
-        series.LibraryId = LibraryPaths.LibraryOf(roots.Select(r => (r.Path, r.LibraryId)), series.Path) ?? Library.DefaultSeries;
+        series.LibraryId = LibraryPaths.LibraryOf(roots.Select(r => (r.Path, r.LibraryId)), series.Path) ?? throw new InvalidOperationException($"{series.Path} is not in a library's root folder");
         if (await db.Series.AnyAsync(s => s.Path == series.Path, ct))
             throw new InvalidOperationException($"Another series already uses {series.Path}. Give this one a different title, e.g. \"{series.Title} ({series.Year})\".");
 
@@ -554,7 +554,7 @@ public sealed class SeriesService(
             AlternateTitles = series.AlternateTitles
                 .Select(t => new AlternateTitleInfo(SeriesNaming.BaseTitle(t.Title), t.Language))
                 .ToList(),
-            Anime = series.IsAnime,
+            ExtraCategories = series.Library?.SearchCategories ?? [],
             AbsoluteEpisode = absolute ? episode?.AbsoluteNumber : null,
         };
     }

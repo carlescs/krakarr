@@ -59,17 +59,27 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
         return result;
     }
 
-    /// <summary>New rows saved without a library go to the built-in library of their media type.</summary>
+    /// <summary>New rows saved without a library go to the first library of their media type.</summary>
     private void AssignDefaultLibraries()
     {
+        Dictionary<MediaType, int>? first = null;
+        int FirstLibrary(MediaType type)
+        {
+            first ??= [];
+            if (first.TryGetValue(type, out var id)) return id;
+            id = Libraries.AsNoTracking().Where(l => l.MediaType == type).OrderBy(l => l.SortOrder).ThenBy(l => l.Id).Select(l => l.Id).FirstOrDefault();
+            if (id == 0) throw new InvalidOperationException($"There is no {(type == MediaType.Series ? "series" : "movie")} library; add one in Settings → Libraries");
+            return first[type] = id;
+        }
+
         foreach (var entry in ChangeTracker.Entries())
         {
             if (entry.State != EntityState.Added) continue;
             switch (entry.Entity)
             {
-                case RootFolder { LibraryId: 0, Library: null } r: r.LibraryId = Library.DefaultFor(r.MediaType); break;
-                case Movie { LibraryId: 0, Library: null } m: m.LibraryId = Library.DefaultMovies; break;
-                case Series { LibraryId: 0, Library: null } s: s.LibraryId = Library.DefaultSeries; break;
+                case RootFolder { LibraryId: 0, Library: null } r: r.LibraryId = FirstLibrary(r.MediaType); break;
+                case Movie { LibraryId: 0, Library: null } m: m.LibraryId = FirstLibrary(MediaType.Movie); break;
+                case Series { LibraryId: 0, Library: null } x: x.LibraryId = FirstLibrary(MediaType.Series); break;
             }
         }
     }
@@ -127,10 +137,11 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.Property(x => x.Icon).HasMaxLength(Library.MaxIconLength);
             e.HasOne<QualityProfile>().WithMany().HasForeignKey(x => x.DefaultQualityProfileId).OnDelete(DeleteBehavior.SetNull);
             e.HasMany(x => x.RootFolders).WithOne(x => x.Library).HasForeignKey(x => x.LibraryId).OnDelete(DeleteBehavior.Cascade);
-            // The built-in libraries; they can be renamed but not deleted.
+            e.Property(x => x.SearchCategories).HasConversion(JsonListConverter<int>(), JsonListComparer<int>());
+            // Every new database starts with a movie and a series library; they are ordinary libraries after that.
             e.HasData(
-                new Library { Id = Library.DefaultMovies, Name = "Movies", MediaType = MediaType.Movie, Icon = "film", SortOrder = 0 },
-                new Library { Id = Library.DefaultSeries, Name = "Series", MediaType = MediaType.Series, Icon = "tv", SortOrder = 1 });
+                new Library { Id = Library.SeededMovies, Name = "Movies", MediaType = MediaType.Movie, Icon = "film", SortOrder = 0 },
+                new Library { Id = Library.SeededSeries, Name = "Series", MediaType = MediaType.Series, Icon = "tv", SortOrder = 1 });
         });
 
         b.Entity<RootFolder>(e => e.HasIndex(x => x.Path).IsUnique());

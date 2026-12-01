@@ -58,27 +58,27 @@ export interface RootFolder { id: number; path: string; mediaType: MediaType; li
 /** A section of the library with its own navigation entry, icon and root folders. Holds movies or series. */
 export interface Library {
   id: number; name: string; mediaType: MediaType; icon: string; sortOrder: number;
-  /** Series libraries: absolute episode numbers ("Show - 05") and the indexers' anime categories. */
-  anime: boolean;
+  /** Series libraries: how releases number its series' episodes, unless a series sets its own. */
+  defaultNumbering: LibraryNumbering;
+  /** Indexer categories searched on top of each indexer's movie or TV ones (e.g. 5070 TV/Anime). */
+  searchCategories: number[];
   /** Quality profile preselected when adding to this library; null = the first one. */
   defaultQualityProfileId: number | null;
   /** Series libraries: episodes monitored by default when adding a series. */
   defaultMonitor: MonitorMode;
-  /** Movies and Series: can be renamed but not deleted. */
-  builtIn: boolean;
+  /** Titles in it; its type can only change while this is 0. */
   itemCount: number;
   rootFolderIds: number[];
 }
+export type LibraryNumbering = Exclude<EpisodeNumbering, 'Library'>;
 export interface SaveLibrary {
-  name: string; mediaType: MediaType; icon: string; anime: boolean; defaultQualityProfileId: number | null; defaultMonitor: MonitorMode;
+  name: string; mediaType: MediaType; icon: string; defaultNumbering: LibraryNumbering; searchCategories: number[];
+  defaultQualityProfileId: number | null; defaultMonitor: MonitorMode;
 }
 
 export interface Indexer {
   id: number; name: string; protocol: 'Torznab' | 'Newznab'; baseUrl: string; apiPath: string; apiKey?: string | null;
-  movieCategories: number[]; tvCategories: number[];
-  /** Also searched for series of anime libraries (5070 = TV/Anime). */
-  animeCategories: number[];
-  enabled: boolean; enableRss: boolean; priority: number; minimumSeeders: number;
+  movieCategories: number[]; tvCategories: number[]; enabled: boolean; enableRss: boolean; priority: number; minimumSeeders: number;
   /** Audio language assumed for untagged releases from this indexer; null = English. */
   defaultLanguage?: string | null;
 }
@@ -263,7 +263,7 @@ export interface Series {
   metadataTitle: string;
   network?: string; runtime: number; status: SeriesStatus; monitored: boolean; seasonFolder: boolean; qualityProfileId: number; path: string;
   libraryId: number;
-  /** The series' own episode numbering; 'Library' follows its library (absolute in anime libraries). */
+  /** The series' own episode numbering; 'Library' follows its library's default. */
   numbering: EpisodeNumbering;
   /** Whether absolute episode numbers ("Show - 05") map to this series, from `numbering` or its library. */
   absoluteNumbering: boolean;

@@ -6,12 +6,12 @@ import { button, mockApi, settle, setupTest, text, type } from '../../../../test
 import { LibrarySettings } from './libraries';
 
 const library = (id: number, name: string, mediaType: 'Movie' | 'Series', extra: Partial<Library> = {}): Library => ({
-  id, name, mediaType, icon: mediaType === 'Movie' ? 'film' : 'tv', sortOrder: id, anime: false, defaultQualityProfileId: null, defaultMonitor: 'All',
-  builtIn: id <= 2, itemCount: 0, rootFolderIds: [], ...extra,
+  id, name, mediaType, icon: mediaType === 'Movie' ? 'film' : 'tv', sortOrder: id, defaultNumbering: 'Standard', searchCategories: [], defaultQualityProfileId: null, defaultMonitor: 'All',
+  itemCount: 0, rootFolderIds: [], ...extra,
 });
 const movies = library(1, 'Movies', 'Movie', { itemCount: 12 });
 const series = library(2, 'Series', 'Series', { itemCount: 3 });
-const anime = library(3, 'Anime', 'Series', { icon: 'torii', anime: true });
+const anime = library(3, 'Anime', 'Series', { icon: 'torii', defaultNumbering: 'Absolute', searchCategories: [5070] });
 const folders: RootFolder[] = [
   { id: 1, path: '/data/movies', mediaType: 'Movie', libraryId: 1, accessible: true, freeSpace: 1024 },
   { id: 2, path: '/data/tv', mediaType: 'Series', libraryId: 2, accessible: false },
@@ -30,15 +30,15 @@ describe('LibrarySettings', () => {
     expect(text(m)).toContain('12 movies');
     expect(text(m)).toContain('/data/movies');
     expect(text(s)).toContain('Not accessible');
-    expect([...a.querySelectorAll('.badge')].map(b => text(b as HTMLElement))).toEqual(['Series', 'Anime']);
+    expect([...a.querySelectorAll('.badge')].map(b => text(b as HTMLElement))).toEqual(['Series', 'Absolute', '+ 5070']);
     expect(text(a)).toContain('No root folder yet');
     expect(a.querySelector('svg path')?.getAttribute('d')).toBe(libraryIconPath('torii'));
-    // Built-in libraries can't be deleted; others can once empty.
-    expect(text(m)).not.toContain('Delete');
-    expect(text(a)).toContain('Delete');
+    // Any library can be deleted once empty.
+    expect(button(m, 'Delete').disabled).toBe(true);
+    expect(button(a, 'Delete').disabled).toBe(false);
   });
 
-  it('adds an anime library from the preset with its first root folder', async () => {
+  it('adds an anime library from the preset: plain settings, with its first root folder', async () => {
     const created = { ...anime, id: 7 };
     const api = setupTest({
       api: mockApi({
@@ -55,23 +55,27 @@ describe('LibrarySettings', () => {
     button(el, 'Anime').click();
     await settle(fixture);
     expect((el.querySelector('#library-name') as HTMLInputElement).value).toBe('Anime');
-    expect(el.querySelector('[role="radio"][aria-checked="true"]')?.getAttribute('aria-label')).toBe('Torii (anime)');
+    expect(el.querySelector('[role="radio"][aria-checked="true"]')?.getAttribute('aria-label')).toBe('Torii');
+    expect((el.querySelector('#library-numbering') as HTMLSelectElement).value).toBe('Absolute');
+    expect((el.querySelector('#library-categories') as HTMLInputElement).value).toBe('5070');
 
     type(el, '#library-folder', '/data/anime');
+    type(el, '#library-categories', '5070, 5080 x');
     type(el, '#library-profile', '2: 5');
     type(el, '#library-monitor', 'Future');
     await settle(fixture);
     button(el, 'Add library').click();
     await settle(fixture);
     expect(api.addLibrary).toHaveBeenCalledWith({
-      name: 'Anime', mediaType: 'Series', icon: 'torii', anime: true, defaultQualityProfileId: 5, defaultMonitor: 'Future',
+      name: 'Anime', mediaType: 'Series', icon: 'torii', defaultNumbering: 'Absolute', searchCategories: [5070, 5080], defaultQualityProfileId: 5,
+      defaultMonitor: 'Future',
     });
     expect(api.addRootFolder).toHaveBeenCalledWith('/data/anime', 'Series', 7);
     expect(el.querySelector('#library-name')).toBeNull();
     expect(api.libraries).toHaveBeenCalledTimes(3); // first load, then the tab and the navigation reload
   });
 
-  it('edits a library with another icon; its type stays', async () => {
+  it('reconfigures any library, and changes its type only while empty', async () => {
     const api = setupTest({
       api: mockApi({
         libraries: async () => [movies, series],
@@ -85,14 +89,17 @@ describe('LibrarySettings', () => {
     const el = fixture.nativeElement as HTMLElement;
     button(cards(el)[1], 'Edit').click();
     await settle(fixture);
-    expect(text(el)).toContain("Series (can't be changed)");
+    // Series holds titles: its type is locked.
+    expect([...el.querySelectorAll<HTMLInputElement>('input[name="library-type"]')].every(r => r.disabled)).toBe(true);
     type(el, '#library-name', 'TV shows');
+    type(el, '#library-numbering', 'Absolute');
     button(el, 'Star').click();
     await settle(fixture);
     button(el, 'Save').click();
     await settle(fixture);
     expect(api.updateLibrary).toHaveBeenCalledWith(2, {
-      name: 'TV shows', mediaType: 'Series', icon: 'star', anime: false, defaultQualityProfileId: null, defaultMonitor: 'All',
+      name: 'TV shows', mediaType: 'Series', icon: 'star', defaultNumbering: 'Absolute', searchCategories: [], defaultQualityProfileId: null,
+      defaultMonitor: 'All',
     });
   });
 
@@ -123,5 +130,29 @@ describe('LibrarySettings', () => {
     button(cards(el).find(c => c.getAttribute('aria-label') === 'Series')!, 'Remove').click();
     await settle(fixture);
     expect(api.deleteRootFolder).toHaveBeenCalledWith(2);
+  });
+
+  it('turns an empty movie library into a series one', async () => {
+    const api = setupTest({
+      api: mockApi({
+        libraries: async () => [library(1, 'Movies', 'Movie')],
+        rootFolders: async () => [],
+        qualityProfiles: async () => [],
+        updateLibrary: async () => library(1, 'Cartoons', 'Series'),
+      }),
+    });
+    const fixture = TestBed.createComponent(LibrarySettings);
+    await settle(fixture);
+    const el = fixture.nativeElement as HTMLElement;
+    button(el, 'Edit').click();
+    await settle(fixture);
+    expect(el.querySelector('#library-numbering')).toBeNull(); // movies have no episodes
+    el.querySelectorAll<HTMLInputElement>('input[name="library-type"]')[1].click();
+    await settle(fixture);
+    type(el, '#library-name', 'Cartoons');
+    await settle(fixture);
+    button(el, 'Save').click();
+    await settle(fixture);
+    expect(api.updateLibrary).toHaveBeenCalledWith(1, expect.objectContaining({ name: 'Cartoons', mediaType: 'Series', defaultNumbering: 'Standard' }));
   });
 });

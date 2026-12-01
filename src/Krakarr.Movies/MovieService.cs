@@ -82,7 +82,7 @@ public sealed class MovieService(
         movie.Path = LibraryPaths.ResolveItemFolder(roots.Select(r => r.Path).ToList(), request.RootFolderPath, request.ExistingPath,
             () => MovieNaming.BuildFolderName(movie, media.MovieFolderFormat));
         // The root folder decides the library the movie is listed in.
-        movie.LibraryId = LibraryPaths.LibraryOf(roots.Select(r => (r.Path, r.LibraryId)), movie.Path) ?? Library.DefaultMovies;
+        movie.LibraryId = LibraryPaths.LibraryOf(roots.Select(r => (r.Path, r.LibraryId)), movie.Path) ?? throw new InvalidOperationException($"{movie.Path} is not in a library's root folder");
         if (await db.Movies.AnyAsync(m => m.Path == movie.Path, ct))
         {
             throw new InvalidOperationException($"Another movie already uses {movie.Path}");
@@ -337,7 +337,7 @@ public sealed class MovieService(
         var (existing, existingScore) = await ExistingFileAsync(movie, profile, formats, ct);
         await EnsureAlternateTitlesAsync(movie, ct);
 
-        var result = await indexerSearch.SearchAsync(Criteria(movie), ct: ct);
+        var result = await indexerSearch.SearchAsync(Criteria(movie, await SearchCategoriesAsync(movie, ct)), ct: ct);
 
         movie.LastSearched = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
@@ -357,7 +357,7 @@ public sealed class MovieService(
         var blocklist = await FailedDownloads.ForMovieAsync(db, movie.Id, ct);
         await EnsureAlternateTitlesAsync(movie, ct);
 
-        var run = await indexerSearch.StartAsync(Criteria(movie), ct: ct);
+        var run = await indexerSearch.StartAsync(Criteria(movie, await SearchCategoriesAsync(movie, ct)), ct: ct);
         movie.LastSearched = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
 
@@ -367,9 +367,16 @@ public sealed class MovieService(
         await foreach (var e in events) yield return e;
     }
 
-    internal static SearchCriteria Criteria(Movie movie) => new()
+    /// <summary>Extra indexer categories the movie's library searches.</summary>
+    private async Task<IReadOnlyList<int>> SearchCategoriesAsync(Movie movie, CancellationToken ct) =>
+        movie.Library?.SearchCategories
+        ?? await db.Libraries.AsNoTracking().Where(l => l.Id == movie.LibraryId).Select(l => l.SearchCategories).FirstOrDefaultAsync(ct)
+        ?? [];
+
+    internal static SearchCriteria Criteria(Movie movie, IReadOnlyList<int>? extraCategories = null) => new()
     {
         Type = SearchType.Movie,
+        ExtraCategories = extraCategories ?? [],
         Query = WithYear(movie.Title, movie.Year),
         ImdbId = movie.ImdbId,
         TmdbId = movie.TmdbId,

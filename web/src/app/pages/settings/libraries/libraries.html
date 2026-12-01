@@ -5,8 +5,8 @@
       <button class="btn-primary btn-sm" (click)="create()">+ Add library</button>
     </div>
     <p class="mb-4 text-sm text-slate-400">
-      Each library is an entry in the navigation with its own icon and root folders, and holds either movies or series.
-      The root folder you add a title to decides its library.
+      Each library is an entry in the navigation with its own icon, root folders and settings, and holds either movies or
+      series. The root folder you add a title to decides its library. Any library can be configured like any other.
     </p>
     @if (loaded()) {
       <div class="mb-4 flex flex-wrap items-center gap-2 text-sm">
@@ -28,16 +28,15 @@
             </svg>
             <span class="font-medium text-white">{{ l.name }}</span>
             <span class="badge" [class]="l.mediaType === 'Series' ? 'bg-violet-500/15 text-violet-300' : 'bg-accent-500/15 text-accent-300'">{{ typeLabel(l.mediaType) }}</span>
-            @if (l.anime) { <span class="badge bg-rose-500/15 text-rose-300" title="Absolute episode numbers and anime indexer categories">Anime</span> }
+            @if (l.mediaType === 'Series' && l.defaultNumbering === 'Absolute') { <span class="badge bg-rose-500/15 text-rose-300" title="Releases numbered by absolute episode map to its series">Absolute</span> }
+            @if (l.searchCategories.length) { <span class="badge bg-surface-700 text-slate-300" title="Indexer categories searched on top of each indexer's own">+ {{ l.searchCategories.join(', ') }}</span> }
             <span class="text-sm text-slate-400">{{ l.itemCount }} {{ l.mediaType === 'Series' ? 'series' : (l.itemCount === 1 ? 'movie' : 'movies') }}</span>
             <span class="ml-auto flex items-center gap-1">
               <button class="btn-ghost btn-sm" [disabled]="first" (click)="move(l, -1)" [attr.aria-label]="'Move ' + l.name + ' up'" title="Move up">↑</button>
               <button class="btn-ghost btn-sm" [disabled]="last" (click)="move(l, 1)" [attr.aria-label]="'Move ' + l.name + ' down'" title="Move down">↓</button>
               <button class="btn-secondary btn-sm" (click)="edit(l)">Edit</button>
-              @if (!l.builtIn) {
-                <button class="btn-ghost btn-sm text-rose-300" [disabled]="l.itemCount > 0" (click)="remove(l)"
-                        [title]="l.itemCount > 0 ? 'Move or delete its titles first' : 'Delete the library'">Delete</button>
-              }
+              <button class="btn-ghost btn-sm text-rose-300" [disabled]="l.itemCount > 0" (click)="remove(l)"
+                      [title]="l.itemCount > 0 ? 'Move or delete its titles first' : 'Delete the library'">Delete</button>
             </span>
           </div>
           @if (profileName(l.defaultQualityProfileId); as profile) {
@@ -71,14 +70,11 @@
       </div>
       <div>
         <span class="label">Holds</span>
-        @if (f.id === null) {
-          <div class="flex gap-4 text-sm">
-            <label class="flex items-center gap-2"><input type="radio" name="library-type" class="accent-accent-500" [checked]="f.mediaType === 'Movie'" (change)="patch({ mediaType: 'Movie', anime: false })" /> Movies</label>
-            <label class="flex items-center gap-2"><input type="radio" name="library-type" class="accent-accent-500" [checked]="f.mediaType === 'Series'" (change)="patch({ mediaType: 'Series' })" /> Series</label>
-          </div>
-        } @else {
-          <p class="text-sm text-slate-300">{{ typeLabel(f.mediaType) }} <span class="text-slate-500">(can't be changed)</span></p>
-        }
+        <div class="flex gap-4 text-sm">
+          <label class="flex items-center gap-2"><input type="radio" name="library-type" class="accent-accent-500" [disabled]="f.itemCount > 0" [checked]="f.mediaType === 'Movie'" (change)="patch({ mediaType: 'Movie' })" /> Movies</label>
+          <label class="flex items-center gap-2"><input type="radio" name="library-type" class="accent-accent-500" [disabled]="f.itemCount > 0" [checked]="f.mediaType === 'Series'" (change)="patch({ mediaType: 'Series' })" /> Series</label>
+        </div>
+        @if (f.itemCount > 0) { <p class="hint">Only an empty library can change type.</p> }
       </div>
       <div>
         <span class="label">Icon</span>
@@ -103,11 +99,20 @@
         </div>
       }
       @if (f.mediaType === 'Series') {
-        <label class="flex items-start gap-2 text-sm">
-          <input type="checkbox" class="mt-0.5 accent-accent-500" [ngModel]="f.anime" (ngModelChange)="patch({ anime: $event })" />
-          <span>Anime<span class="block text-xs text-slate-400">Match releases numbered by absolute episode ("Show - 1071") and also search the indexers' anime categories.</span></span>
-        </label>
+        <div>
+          <label class="label" for="library-numbering">Episode numbering</label>
+          <select id="library-numbering" class="input" [ngModel]="f.defaultNumbering" (ngModelChange)="patch({ defaultNumbering: $event })">
+            <option value="Standard">Season and episode (S01E05)</option>
+            <option value="Absolute">Absolute, as anime (Show - 1071)</option>
+          </select>
+          <p class="hint">How releases number its series. Each series can override it. Absolute also matches season-numbered releases.</p>
+        </div>
       }
+      <div>
+        <label class="label" for="library-categories">Extra indexer categories</label>
+        <input id="library-categories" class="input font-mono" [ngModel]="f.categories" (ngModelChange)="patch({ categories: $event })" placeholder="e.g. 5070" />
+        <p class="hint">Searched on top of each indexer's {{ f.mediaType === 'Series' ? 'TV' : 'movie' }} categories, comma-separated. 5070 is TV/Anime.</p>
+      </div>
       <div>
         <label class="label" for="library-profile">Default quality profile</label>
         <select id="library-profile" class="input" [ngModel]="f.defaultQualityProfileId" (ngModelChange)="patch({ defaultQualityProfileId: $event })">

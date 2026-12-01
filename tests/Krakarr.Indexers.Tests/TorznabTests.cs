@@ -162,12 +162,12 @@ public class TorznabTests
     }
 
     [Fact]
-    public void Anime_searches_add_the_anime_categories()
+    public void Library_categories_are_searched_too()
     {
         var caps = new IndexerCapabilities { TvSearchAvailable = true, TvSearchParams = new HashSet<string> { "q", "season", "ep" } };
-        var anime = TorznabClient.BuildSearchParameters(Indexer, new SearchCriteria { Type = SearchType.Tv, Query = "Frieren", Anime = true }, caps);
+        var anime = TorznabClient.BuildSearchParameters(Indexer, new SearchCriteria { Type = SearchType.Tv, Query = "Frieren", ExtraCategories = [5070] }, caps);
         Assert.Contains(("cat", "5000,5070"), anime);
-        var rss = TorznabClient.BuildSearchParameters(Indexer, new SearchCriteria { Type = SearchType.Tv, Rss = true, Anime = true }, caps);
+        var rss = TorznabClient.BuildSearchParameters(Indexer, new SearchCriteria { Type = SearchType.Tv, Rss = true, ExtraCategories = [5070, 5000] }, caps);
         Assert.Contains(("cat", "5000,5070"), rss);
         var plain = TorznabClient.BuildSearchParameters(Indexer, new SearchCriteria { Type = SearchType.Tv, Query = "Frieren" }, caps);
         Assert.Contains(("cat", "5000"), plain);
@@ -177,7 +177,7 @@ public class TorznabTests
     public void Anime_episodes_are_also_searched_by_absolute_number()
     {
         var caps = new IndexerCapabilities { TvSearchAvailable = true, TvSearchParams = new HashSet<string> { "q", "season", "ep", "tvdbid" } };
-        var criteria = new SearchCriteria { Type = SearchType.Tv, Query = "Frieren", TvdbId = 424536, Season = 2, Episode = 1, Anime = true, AbsoluteEpisode = 5 };
+        var criteria = new SearchCriteria { Type = SearchType.Tv, Query = "Frieren", TvdbId = 424536, Season = 2, Episode = 1, ExtraCategories = [5070], AbsoluteEpisode = 5 };
         var extra = Assert.Single(TorznabClient.ExtraQueries(Indexer, criteria, caps));
         var p = TorznabClient.BuildSearchParameters(Indexer, extra, caps);
         // A text query with no id, season or episode: fansub releases name none of them.

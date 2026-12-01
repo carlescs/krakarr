@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Krakarr.Data.Sqlite.Migrations;
 
 /// <inheritdoc />
-public partial class _20261201160913_Libraries : Migration
+public partial class _20261201185617_Libraries : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -18,6 +18,13 @@ public partial class _20261201160913_Libraries : Migration
             type: "INTEGER",
             nullable: false,
             defaultValue: 2);
+
+        migrationBuilder.AddColumn<int>(
+            name: "Numbering",
+            table: "Series",
+            type: "INTEGER",
+            nullable: false,
+            defaultValue: 0);
 
         migrationBuilder.AddColumn<int>(
             name: "LibraryId",
@@ -33,13 +40,6 @@ public partial class _20261201160913_Libraries : Migration
             nullable: false,
             defaultValue: 1);
 
-        migrationBuilder.AddColumn<string>(
-            name: "AnimeCategories",
-            table: "Indexers",
-            type: "TEXT",
-            nullable: false,
-            defaultValue: "[5070]");
-
         migrationBuilder.CreateTable(
             name: "Libraries",
             columns: table => new
@@ -50,7 +50,8 @@ public partial class _20261201160913_Libraries : Migration
                 MediaType = table.Column<int>(type: "INTEGER", nullable: false),
                 Icon = table.Column<string>(type: "TEXT", maxLength: 30, nullable: false),
                 SortOrder = table.Column<int>(type: "INTEGER", nullable: false),
-                Anime = table.Column<bool>(type: "INTEGER", nullable: false),
+                DefaultNumbering = table.Column<int>(type: "INTEGER", nullable: false),
+                SearchCategories = table.Column<string>(type: "TEXT", nullable: false),
                 DefaultQualityProfileId = table.Column<int>(type: "INTEGER", nullable: true),
                 DefaultMonitor = table.Column<int>(type: "INTEGER", nullable: false)
             },
@@ -67,14 +68,15 @@ public partial class _20261201160913_Libraries : Migration
 
         migrationBuilder.InsertData(
             table: "Libraries",
-            columns: new[] { "Id", "Anime", "DefaultMonitor", "DefaultQualityProfileId", "Icon", "MediaType", "Name", "SortOrder" },
+            columns: new[] { "Id", "DefaultMonitor", "DefaultNumbering", "DefaultQualityProfileId", "Icon", "MediaType", "Name", "SearchCategories", "SortOrder" },
             values: new object[,]
             {
-                { 1, false, 0, null, "film", 1, "Movies", 0 },
-                { 2, false, 0, null, "tv", 2, "Series", 1 }
+                { 1, 0, 1, null, "film", 1, "Movies", "[]", 0 },
+                { 2, 0, 1, null, "tv", 2, "Series", "[]", 1 }
             });
 
-        // Existing root folders join the built-in library of their type (ids 1 = Movie and 2 = Series match MediaType).
+        // Existing root folders join the seeded library of their type (ids 1 = Movie and 2 = Series match MediaType);
+        // existing movies and series got theirs from the column defaults.
         migrationBuilder.Sql("UPDATE \"RootFolders\" SET \"LibraryId\" = \"MediaType\";");
 
         migrationBuilder.CreateIndex(
@@ -163,15 +165,15 @@ public partial class _20261201160913_Libraries : Migration
             table: "Series");
 
         migrationBuilder.DropColumn(
+            name: "Numbering",
+            table: "Series");
+
+        migrationBuilder.DropColumn(
             name: "LibraryId",
             table: "RootFolders");
 
         migrationBuilder.DropColumn(
             name: "LibraryId",
             table: "Movies");
-
-        migrationBuilder.DropColumn(
-            name: "AnimeCategories",
-            table: "Indexers");
     }
 }

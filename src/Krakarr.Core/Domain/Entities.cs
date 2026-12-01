@@ -79,36 +79,42 @@ public class SettingEntry
 /// <summary>
 /// A section of the library with its own navigation entry, icon and root folders ("Movies", "Series", "Anime"). Each library
 /// holds one <see cref="MediaType"/>: movie libraries list <see cref="Movie"/>s, series libraries <see cref="Series"/>.
+/// Libraries differ only by their settings: "Anime" is a series library numbered absolutely that also searches the
+/// anime category, and any library can be configured that way.
 /// </summary>
 public class Library
 {
     public const int MaxNameLength = 50;
     public const int MaxIconLength = 30;
-    /// <summary>The built-in movie library: movies and movie root folders saved without a library land here.</summary>
-    public const int DefaultMovies = 1;
-    /// <summary>The built-in series library: series and series root folders saved without a library land here.</summary>
-    public const int DefaultSeries = 2;
+    public const int MaxSearchCategories = 20;
+    /// <summary>The first movie library of a new database (seeded; can be changed or deleted like any other).</summary>
+    public const int SeededMovies = 1;
+    /// <summary>The first series library of a new database (seeded; can be changed or deleted like any other).</summary>
+    public const int SeededSeries = 2;
 
     public int Id { get; set; }
     public required string Name { get; set; }
+    /// <summary>What the library holds; it can only change while the library holds no titles.</summary>
     public MediaType MediaType { get; set; } = MediaType.Movie;
-    /// <summary>Icon key from the UI's icon catalogue ("film", "tv", "anime"...).</summary>
+    /// <summary>Icon key from the UI's icon catalogue ("film", "tv", "torii"...).</summary>
     public string Icon { get; set; } = "film";
     /// <summary>Position in the navigation, lowest first.</summary>
     public int SortOrder { get; set; }
     /// <summary>
-    /// Series libraries only: releases may use absolute episode numbers ("Show - 1071") and indexers are also searched
-    /// in their anime categories.
+    /// Series libraries: how releases number its series' episodes, unless a series sets its own (<see cref="Series.Numbering"/>).
+    /// Never <see cref="EpisodeNumbering.Library"/>.
     /// </summary>
-    public bool Anime { get; set; }
+    public EpisodeNumbering DefaultNumbering { get; set; } = EpisodeNumbering.Standard;
+    /// <summary>
+    /// Indexer categories searched for this library's titles on top of each indexer's movie or TV categories
+    /// (e.g. 5070 TV/Anime). Empty = only the indexer's.
+    /// </summary>
+    public List<int> SearchCategories { get; set; } = [];
     /// <summary>Quality profile preselected when adding a title to this library; null = the first profile.</summary>
     public int? DefaultQualityProfileId { get; set; }
     /// <summary>Series libraries only: which episodes are monitored by default when adding a series.</summary>
     public MonitorMode DefaultMonitor { get; set; } = MonitorMode.All;
     public List<RootFolder> RootFolders { get; set; } = [];
-
-    /// <summary>The built-in library for a media type.</summary>
-    public static int DefaultFor(MediaType type) => type == MediaType.Series ? DefaultSeries : DefaultMovies;
 }
 
 public class RootFolder
@@ -117,7 +123,7 @@ public class RootFolder
     public required string Path { get; set; }
     /// <summary>Always the <see cref="Library"/>'s media type; kept on the row so path lookups don't need a join.</summary>
     public MediaType MediaType { get; set; } = MediaType.Movie;
-    /// <summary>Library the folder belongs to; 0 on a new folder = the built-in library for <see cref="MediaType"/>.</summary>
+    /// <summary>Library the folder belongs to; 0 on a new folder = the first library of its <see cref="MediaType"/>.</summary>
     public int LibraryId { get; set; }
     public Library? Library { get; set; }
 }
@@ -241,8 +247,6 @@ public class Indexer
     public string? ApiKey { get; set; }
     public List<int> MovieCategories { get; set; } = [2000];
     public List<int> TvCategories { get; set; } = [5000];
-    /// <summary>Extra categories searched for series of anime libraries (Newznab 5070 is TV/Anime).</summary>
-    public List<int> AnimeCategories { get; set; } = [5070];
     public bool Enabled { get; set; } = true;
     public bool EnableRss { get; set; } = true;
     public int Priority { get; set; } = 25;
@@ -314,7 +318,7 @@ public class Movie : IOmdbFields
     public QualityProfile? QualityProfile { get; set; }
     /// <summary>Absolute path of the movie's folder.</summary>
     public required string Path { get; set; }
-    /// <summary>Library the movie is listed in; 0 on a new movie = <see cref="Library.DefaultMovies"/>.</summary>
+    /// <summary>Library the movie is listed in; 0 on a new movie = the first movie library.</summary>
     public int LibraryId { get; set; }
     public Library? Library { get; set; }
     public DateTimeOffset Added { get; set; } = DateTimeOffset.UtcNow;
@@ -418,7 +422,7 @@ public enum MonitorMode
 /// <summary>How releases and files number a series' episodes.</summary>
 public enum EpisodeNumbering
 {
-    /// <summary>Whatever the series' library uses: absolute numbers in anime libraries, else seasons and episodes.</summary>
+    /// <summary>Whatever the series' library uses (<see cref="Library.DefaultNumbering"/>). Only valid on a series.</summary>
     Library = 0,
     /// <summary>Season and episode only ("S01E05"); absolute numbers ("Show - 05") are ignored.</summary>
     Standard = 1,
@@ -456,7 +460,7 @@ public class Series : IOmdbFields
     public QualityProfile? QualityProfile { get; set; }
     /// <summary>Absolute path of the series folder.</summary>
     public required string Path { get; set; }
-    /// <summary>Library the series is listed in; 0 on a new series = <see cref="Library.DefaultSeries"/>.</summary>
+    /// <summary>Library the series is listed in; 0 on a new series = the first series library.</summary>
     public int LibraryId { get; set; }
     public Library? Library { get; set; }
     /// <summary>Episode numbering releases use for this series; <see cref="EpisodeNumbering.Library"/> follows the library.</summary>
@@ -464,17 +468,14 @@ public class Series : IOmdbFields
 
     /// <summary>
     /// True when releases numbered by absolute episode map to this series: its own <see cref="Numbering"/>, else its
-    /// library's (needs <see cref="Library"/> loaded).
+    /// library's default (needs <see cref="Library"/> loaded).
     /// </summary>
     public bool UsesAbsoluteNumbering => Numbering switch
     {
         EpisodeNumbering.Absolute => true,
         EpisodeNumbering.Standard => false,
-        _ => Library?.Anime == true,
+        _ => Library?.DefaultNumbering == EpisodeNumbering.Absolute,
     };
-
-    /// <summary>Anime: in an anime library or numbered absolutely. Its searches also cover the indexers' anime categories.</summary>
-    public bool IsAnime => Library?.Anime == true || Numbering == EpisodeNumbering.Absolute;
     public DateTimeOffset Added { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? LastRefreshed { get; set; }
     public DateTimeOffset? LastSearched { get; set; }

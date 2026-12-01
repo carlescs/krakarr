@@ -36,7 +36,10 @@ public sealed class MovieRssSyncTask(
             return;
         }
 
-        var feed = await indexerSearch.SearchAsync(new SearchCriteria { Type = SearchType.Movie, Rss = true }, ct: cancellationToken);
+        // The feed also covers the extra categories of the movie libraries.
+        var extraCategories = (await db.Libraries.AsNoTracking().Where(l => l.MediaType == MediaType.Movie).Select(l => l.SearchCategories).ToListAsync(cancellationToken))
+            .SelectMany(c => c).Distinct().ToList();
+        var feed = await indexerSearch.SearchAsync(new SearchCriteria { Type = SearchType.Movie, Rss = true, ExtraCategories = extraCategories }, ct: cancellationToken);
         logger.LogInformation("RSS sync: {Count} release(s) from indexers", feed.Releases.Count);
         var languageSettings = await settings.GetAsync<LanguageSettings>(cancellationToken);
         var formats = await movies.FormatsAsync(cancellationToken);

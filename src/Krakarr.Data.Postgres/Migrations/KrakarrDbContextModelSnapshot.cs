@@ -17,7 +17,7 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261201184252_SeriesEpisodeNumbering";
+    public override string LastMigrationId => "20261201185621_Libraries";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -430,10 +430,6 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("Added")
                     .HasColumnType("timestamp with time zone");
 
-                b.PrimitiveCollection<List<int>>("AnimeCategories")
-                    .IsRequired()
-                    .HasColumnType("integer[]");
-
                 b.Property<string>("ApiKey")
                     .HasColumnType("text");
 
@@ -491,10 +487,10 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
-                b.Property<bool>("Anime")
-                    .HasColumnType("boolean");
-
                 b.Property<int>("DefaultMonitor")
+                    .HasColumnType("integer");
+
+                b.Property<int>("DefaultNumbering")
                     .HasColumnType("integer");
 
                 b.Property<int?>("DefaultQualityProfileId")
@@ -513,6 +509,10 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(50)
                     .HasColumnType("character varying(50)");
 
+                b.Property<string>("SearchCategories")
+                    .IsRequired()
+                    .HasColumnType("text");
+
                 b.Property<int>("SortOrder")
                     .HasColumnType("integer");
 
@@ -529,21 +529,23 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     new
                     {
                         Id = 1,
-                        Anime = false,
                         DefaultMonitor = 0,
+                        DefaultNumbering = 1,
                         Icon = "film",
                         MediaType = 1,
                         Name = "Movies",
+                        SearchCategories = "[]",
                         SortOrder = 0
                     },
                     new
                     {
                         Id = 2,
-                        Anime = false,
                         DefaultMonitor = 0,
+                        DefaultNumbering = 1,
                         Icon = "tv",
                         MediaType = 2,
                         Name = "Series",
+                        SearchCategories = "[]",
                         SortOrder = 1
                     });
             });

@@ -9,7 +9,7 @@ const folders = [
   { id: 2, path: '/movies', mediaType: 'Movie', libraryId: 1, accessible: true },
 ];
 const library = (id: number, name: string, mediaType: 'Movie' | 'Series'): Library => ({
-  id, name, mediaType, icon: 'film', sortOrder: id, anime: false, defaultQualityProfileId: null, defaultMonitor: 'All', builtIn: true, itemCount: 0, rootFolderIds: [],
+  id, name, mediaType, icon: 'film', sortOrder: id, defaultNumbering: 'Standard', searchCategories: [], defaultQualityProfileId: null, defaultMonitor: 'All', itemCount: 0, rootFolderIds: [],
 });
 const LIBRARIES = [library(1, 'Movies', 'Movie'), library(2, 'Series', 'Series')];
 const profiles = [{ id: 7, name: 'HD' }];

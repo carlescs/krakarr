@@ -52,11 +52,11 @@ public sealed class LibraryMigrationTests(Postgres.PostgresServer postgres) : ID
         await using (var db = target.CreateContext())
         {
             var folders = await db.RootFolders.AsNoTracking().OrderBy(r => r.Path).Select(r => new { r.Path, r.LibraryId }).ToListAsync(ct);
-            Assert.Equal([("/data/movies", Library.DefaultMovies), ("/data/tv", Library.DefaultSeries)], folders.Select(f => (f.Path, f.LibraryId)));
+            Assert.Equal([("/data/movies", Library.SeededMovies), ("/data/tv", Library.SeededSeries)], folders.Select(f => (f.Path, f.LibraryId)));
             Assert.Equal(["Movies", "Series"], await db.Libraries.OrderBy(l => l.Id).Select(l => l.Name).ToListAsync(ct));
 
             // New libraries get fresh ids after the seeded ones (PostgreSQL's identity was moved past them).
-            var anime = new Library { Name = "Anime", MediaType = MediaType.Series, Icon = "torii", Anime = true };
+            var anime = new Library { Name = "Anime", MediaType = MediaType.Series, Icon = "torii", DefaultNumbering = EpisodeNumbering.Absolute, SearchCategories = [5070] };
             db.Libraries.Add(anime);
             await db.SaveChangesAsync(ct);
             Assert.Equal(3, anime.Id);

@@ -7,7 +7,7 @@ import { mockApi, settle, setupTest, text } from '../../../testing/test-setup';
 import { LibraryPage } from './library';
 
 const library = (id: number, name: string, mediaType: 'Movie' | 'Series'): Library => ({
-  id, name, mediaType, icon: 'tv', sortOrder: id, anime: id === 3, defaultQualityProfileId: null, defaultMonitor: 'All', builtIn: id <= 2, itemCount: 0, rootFolderIds: [],
+  id, name, mediaType, icon: 'tv', sortOrder: id, defaultNumbering: 'Standard', searchCategories: [], defaultQualityProfileId: null, defaultMonitor: 'All', itemCount: 0, rootFolderIds: [],
 });
 const LIBRARIES = [library(1, 'Movies', 'Movie'), library(2, 'Series', 'Series'), library(3, 'Anime', 'Series')];
 const emptyPage = { items: [], page: 1, pageSize: 60, total: 0, libraryTotal: 0 };

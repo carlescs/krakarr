@@ -17,7 +17,7 @@ class Host {
 }
 
 const library = (id: number, name: string, mediaType: MediaType): Library => ({
-  id, name, mediaType, icon: 'tv', sortOrder: id, anime: false, defaultQualityProfileId: null, defaultMonitor: 'All', builtIn: id <= 2, itemCount: 0, rootFolderIds: [],
+  id, name, mediaType, icon: 'tv', sortOrder: id, defaultNumbering: 'Standard', searchCategories: [], defaultQualityProfileId: null, defaultMonitor: 'All', itemCount: 0, rootFolderIds: [],
 });
 
 async function render(role: UserRole = 'Admin', mediaType: MediaType = 'Movie') {

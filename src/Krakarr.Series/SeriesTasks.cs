@@ -33,16 +33,19 @@ public sealed class SeriesRssSyncTask(
             .Select(s => new
             {
                 s.Id, s.Title, s.MetadataTitle, s.TvdbId, s.TmdbId,
-                Anime = s.Library!.Anime || s.Numbering == EpisodeNumbering.Absolute,
-                Absolute = s.Numbering == EpisodeNumbering.Absolute || (s.Numbering == EpisodeNumbering.Library && s.Library!.Anime),
+                s.LibraryId,
+                Absolute = s.Numbering == EpisodeNumbering.Absolute
+                    || (s.Numbering == EpisodeNumbering.Library && s.Library!.DefaultNumbering == EpisodeNumbering.Absolute),
             })
             .ToListAsync(cancellationToken);
         if (monitored.Count == 0) return;
 
-        // With anime series the feed also covers the indexers' anime categories.
-        var anime = monitored.Any(s => s.Anime);
+        // The feed also covers the extra categories of the libraries with monitored series.
+        var libraryIds = monitored.Select(s => s.LibraryId).Distinct().ToList();
+        var extraCategories = (await db.Libraries.AsNoTracking().Where(l => libraryIds.Contains(l.Id)).Select(l => l.SearchCategories).ToListAsync(cancellationToken))
+            .SelectMany(c => c).Distinct().ToList();
         var absoluteSeries = monitored.Any(s => s.Absolute);
-        var feed = await indexerSearch.SearchAsync(new SearchCriteria { Type = SearchType.Tv, Rss = true, Anime = anime }, ct: cancellationToken);
+        var feed = await indexerSearch.SearchAsync(new SearchCriteria { Type = SearchType.Tv, Rss = true, ExtraCategories = extraCategories }, ct: cancellationToken);
         logger.LogInformation("RSS sync (series): {Count} release(s) from indexers", feed.Releases.Count);
 
         // Group releases by the series they name, so each series is only loaded when it has candidates.

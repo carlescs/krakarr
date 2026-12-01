@@ -9,7 +9,7 @@ import { button, mockApi, settle, setupTest, text } from '../../../testing/test-
 import { Shell } from './shell';
 
 const library = (id: number, name: string, mediaType: 'Movie' | 'Series', icon: string): Library => ({
-  id, name, mediaType, icon, sortOrder: id, anime: icon === 'torii', defaultQualityProfileId: null, defaultMonitor: 'All', builtIn: id <= 2, itemCount: 0, rootFolderIds: [],
+  id, name, mediaType, icon, sortOrder: id, defaultNumbering: 'Standard', searchCategories: [], defaultQualityProfileId: null, defaultMonitor: 'All', itemCount: 0, rootFolderIds: [],
 });
 const LIBRARIES = [library(1, 'Movies', 'Movie', 'film'), library(2, 'Series', 'Series', 'tv'), library(3, 'Anime', 'Series', 'torii')];
 
