@@ -83,12 +83,6 @@
                 <svg class="size-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons['user']" /></svg>
                 Your account
               </a>
-              @if (auth.isAdmin()) {
-                <a routerLink="/settings" role="menuitem" class="menu-item" (click)="userMenuOpen.set(false)">
-                  <svg class="size-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons['cog']" /></svg>
-                  Settings
-                </a>
-              }
               <div class="my-1 border-t border-surface-800"></div>
               <button type="button" role="menuitem" class="menu-item text-rose-300 hover:text-rose-200" (click)="logout()">
                 <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons['signOut']" /></svg>
