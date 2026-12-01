@@ -57,6 +57,35 @@ public class SeriesMatcherTests
         Assert.Equal(episodes, id.Value.Episodes);
     }
 
+    [Fact]
+    public void Absolute_names_map_to_episodes_only_in_absolute_series()
+    {
+        var series = new Core.Domain.Series { Title = "Show", Path = "/anime/Show", QualityProfileId = 1 };
+        var absolute = 0;
+        foreach (var (season, count) in new[] { (0, 1), (1, 12), (2, 12) })
+        {
+            for (var n = 1; n <= count; n++)
+            {
+                series.Episodes.Add(new Episode { SeasonNumber = season, EpisodeNumber = n, AbsoluteNumber = season > 0 ? ++absolute : 1 });
+            }
+        }
+
+        string F(string relative) => Path.Combine(series.Path, relative);
+
+        // Standard numbering: an absolute name is not an episode number.
+        Assert.Null(SeriesLibraryImport.MatchEpisodes(series, F("[SubsPlease] Show - 13 (1080p) [ABCD1234].mkv")).Episodes);
+
+        series.Numbering = EpisodeNumbering.Absolute;
+        var e13 = Assert.Single(SeriesLibraryImport.MatchEpisodes(series, F("[SubsPlease] Show - 13 (1080p) [ABCD1234].mkv")).Episodes!);
+        Assert.Equal((2, 1), (e13.SeasonNumber, e13.EpisodeNumber));
+        var range = SeriesLibraryImport.MatchEpisodes(series, F("Season 1/Show - 11-14 [1080p].mkv")).Episodes!;
+        Assert.Equal([(1, 11), (1, 12), (2, 1), (2, 2)], range.Select(e => (e.SeasonNumber, e.EpisodeNumber)));
+        // Season/episode names still win.
+        var s01e05 = Assert.Single(SeriesLibraryImport.MatchEpisodes(series, F("Show.S01E05.1080p.mkv")).Episodes!);
+        Assert.Equal((1, 5), (s01e05.SeasonNumber, s01e05.EpisodeNumber));
+        Assert.Equal("absolute episode 99 unknown", SeriesLibraryImport.MatchEpisodes(series, F("Show - 99.mkv")).Problem);
+    }
+
     [Theory]
     [InlineData("random.mkv")]
     [InlineData("Extras/Making of.mkv")]
@@ -383,6 +412,34 @@ public sealed class SeriesLibraryImportTests : IAsyncLifetime
         Assert.Equal("Test Show", added.MetadataTitle);
         Assert.NotEqual(takenPath, added.Path);
         Assert.Contains("Test Show (US)", added.Path);
+    }
+
+    [Fact]
+    public async Task Rescan_links_absolute_numbered_files_once_the_series_uses_absolute_numbering()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var scope = _services.CreateScope();
+        var import = scope.ServiceProvider.GetRequiredService<SeriesLibraryImport>();
+        var service = scope.ServiceProvider.GetRequiredService<SeriesService>();
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        var showDir = Path.Combine(_root.FullName, "Anime Show");
+        Write(showDir, "[Group] Anime Show - 02 [1080p].mkv", 2000);
+        Write(showDir, "[Group] Anime Show - 03 [1080p].mkv", 2000);
+
+        var summary = await import.ImportAsync(new SeriesImportItem(showDir, 9001, null, 1), ct);
+        Assert.StartsWith("Test Show: 0 episode(s) linked", summary); // standard numbering
+
+        var series = (await service.LoadAsync((await db.Series.SingleAsync(ct)).Id, ct))!;
+        series.Numbering = EpisodeNumbering.Absolute;
+        foreach (var e in series.Episodes.Where(e => e.SeasonNumber > 0)) e.AbsoluteNumber = e.EpisodeNumber;
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+
+        await service.RescanDiskAsync((await service.LoadAsync(series.Id, ct))!, ct);
+        var linked = await db.Episodes.AsNoTracking().Where(e => e.SeriesId == series.Id && e.EpisodeFileId != null)
+            .OrderBy(e => e.EpisodeNumber).Select(e => e.EpisodeNumber).ToListAsync(ct);
+        Assert.Equal([2, 3], linked);
+        Assert.All(await db.EpisodeFiles.AsNoTracking().ToListAsync(ct), f => Assert.Equal(1, f.SeasonNumber));
     }
 
     [Fact]
