@@ -292,7 +292,7 @@ public static class SeriesEndpoints
             series.Languages = req.Languages is null ? null : MediaLanguages.Clean(req.Languages);
             if (req.LibraryId is { } libraryId && libraryId != series.LibraryId)
             {
-                if (!await db.Libraries.AnyAsync(l => l.Id == libraryId && l.MediaType == MediaType.Series, ct))
+                if (!await db.LibraryHoldsAsync(libraryId, MediaType.Series, ct))
                     return Results.Problem("Library does not exist", statusCode: 400);
                 series.LibraryId = libraryId;
             }
@@ -347,7 +347,7 @@ public static class SeriesEndpoints
         {
             if (BulkLimits.Clean(req.Ids) is not { } ids) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
             if (req.Monitored is null && req.QualityProfileId is null && req.LibraryId is null) return Results.Problem("Nothing to change", statusCode: 400);
-            if (req.LibraryId is { } targetLibrary && !await db.Libraries.AnyAsync(l => l.Id == targetLibrary && l.MediaType == MediaType.Series, ct))
+            if (req.LibraryId is { } targetLibrary && !await db.LibraryHoldsAsync(targetLibrary, MediaType.Series, ct))
                 return Results.Problem("Library does not exist", statusCode: 400);
             if (req.QualityProfileId is { } profileId && !await db.QualityProfiles.AnyAsync(p => p.Id == profileId, ct))
                 return Results.Problem("Quality profile does not exist", statusCode: 400);

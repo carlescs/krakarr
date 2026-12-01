@@ -1,10 +1,10 @@
-import { Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
+import { Component, OnInit, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../core/api';
 import { AVAILABILITY_OPTIONS } from '../../core/calendar';
-import { Libraries } from '../../core/libraries';
-import { Library, MediaRequest, MinimumAvailability, Movie, MovieLookup, QualityProfile, RootFolder } from '../../core/models';
+import { Libraries, LibraryChoice, LibraryDefaults } from '../../core/libraries';
+import { MediaRequest, MinimumAvailability, Movie, MovieLookup } from '../../core/models';
 import { Toasts } from '../../core/toast';
 import { Modal } from '../modal/modal';
 
@@ -28,12 +28,8 @@ export class AddMovieModal implements OnInit {
   readonly closed = output<void>();
 
   protected readonly adding = signal(false);
-  /** Movie libraries; the chosen one decides the root folders offered. */
-  protected readonly libraries = signal<Library[]>([]);
-  protected readonly libraryId = signal(0);
-  private readonly allFolders = signal<RootFolder[]>([]);
-  protected readonly rootFolders = computed(() => this.allFolders().filter(f => f.libraryId === this.libraryId()));
-  protected readonly profiles = signal<QualityProfile[]>([]);
+  /** Libraries of this type, the chosen one's root folders, and the quality profiles. */
+  protected readonly choice = new LibraryChoice('Movie');
   protected rootFolder = '';
   protected profileId = 0;
   protected readonly availabilityOptions = AVAILABILITY_OPTIONS;
@@ -42,19 +38,17 @@ export class AddMovieModal implements OnInit {
   protected minimumAvailability: MinimumAvailability = 'Released';
 
   async ngOnInit() {
-    const [folders, profiles] = await Promise.all([this.api.rootFolders(), this.api.qualityProfiles(), this.libraryList.load()]);
-    this.allFolders.set(folders.filter(f => f.mediaType === 'Movie'));
-    this.profiles.set(profiles);
-    this.libraries.set(this.libraryList.movies());
-    this.selectLibrary(this.libraryList.preferred('Movie')?.id ?? folders.find(f => f.mediaType === 'Movie')?.libraryId ?? 0);
+    this.apply(await this.choice.load(this.api, this.libraryList));
   }
 
-  /** Picks a library: its first root folder and its default quality profile. */
+  /** Picks a library: its first root folder and its defaults. */
   protected selectLibrary(id: number) {
-    this.libraryId.set(id);
-    this.rootFolder = this.rootFolders()[0]?.path ?? '';
-    const preferred = this.libraries().find(l => l.id === id)?.defaultQualityProfileId;
-    this.profileId = this.profiles().find(p => p.id === preferred)?.id ?? this.profiles()[0]?.id ?? 0;
+    this.apply(this.choice.select(id));
+  }
+
+  private apply(d: LibraryDefaults) {
+    this.rootFolder = d.rootFolder;
+    this.profileId = d.profileId;
   }
 
   async add() {

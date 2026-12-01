@@ -1,27 +1,27 @@
 <kr-modal [title]="(request() ? 'Approve ' : 'Add ') + movie().title" (closed)="closed.emit()">
   @if (request(); as r) { <p class="mb-4 text-sm text-slate-400">Requested by {{ r.requestedBy ?? 'a deleted user' }}. Approving adds it to the library.</p> }
   <div class="space-y-4">
-    @if (libraries().length > 1) {
+    @if (choice.libraries().length > 1) {
       <div>
         <label class="label" for="add-movie-library">Library</label>
-        <select id="add-movie-library" class="input" [ngModel]="libraryId()" (ngModelChange)="selectLibrary($event)">
-          @for (l of libraries(); track l.id) { <option [ngValue]="l.id">{{ l.name }}</option> }
+        <select id="add-movie-library" class="input" [ngModel]="choice.libraryId()" (ngModelChange)="selectLibrary($event)">
+          @for (l of choice.libraries(); track l.id) { <option [ngValue]="l.id">{{ l.name }}</option> }
         </select>
       </div>
     }
-    @if (rootFolders().length === 0) {
+    @if (choice.rootFolders().length === 0) {
       <p class="text-sm text-amber-300">This library has no root folder. <a routerLink="/settings/libraries" class="underline">Add one in Settings</a> first.</p>
     } @else {
       <div>
         <label class="label">Root folder</label>
         <select class="input" [(ngModel)]="rootFolder">
-          @for (f of rootFolders(); track f.id) { <option [value]="f.path">{{ f.path }}</option> }
+          @for (f of choice.rootFolders(); track f.id) { <option [value]="f.path">{{ f.path }}</option> }
         </select>
       </div>
       <div>
         <label class="label">Quality profile</label>
         <select class="input" [(ngModel)]="profileId">
-          @for (p of profiles(); track p.id) { <option [ngValue]="p.id">{{ p.name }}</option> }
+          @for (p of choice.profiles(); track p.id) { <option [ngValue]="p.id">{{ p.name }}</option> }
         </select>
       </div>
       <div>
@@ -37,6 +37,6 @@
   </div>
   <ng-container footer>
     <button class="btn-ghost" (click)="closed.emit()">Cancel</button>
-    <button class="btn-primary" [disabled]="adding() || rootFolders().length === 0" (click)="add()">{{ adding() ? 'Adding…' : request() ? 'Approve and add' : 'Add movie' }}</button>
+    <button class="btn-primary" [disabled]="adding() || choice.rootFolders().length === 0" (click)="add()">{{ adding() ? 'Adding…' : request() ? 'Approve and add' : 'Add movie' }}</button>
   </ng-container>
 </kr-modal>

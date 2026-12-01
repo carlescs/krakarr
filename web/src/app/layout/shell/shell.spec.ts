@@ -4,14 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { Events } from '../../core/events';
 import { libraryIconPath } from '../../core/libraries';
 import { Notifications } from '../../core/notifications';
-import { Library, TorrentStatus, UserRole } from '../../core/models';
-import { button, mockApi, settle, setupTest, text } from '../../../testing/test-setup';
+import { TorrentStatus, UserRole } from '../../core/models';
+import { button, mockApi, settle, setupTest, text, testLibrary } from '../../../testing/test-setup';
 import { Shell } from './shell';
 
-const library = (id: number, name: string, mediaType: 'Movie' | 'Series', icon: string): Library => ({
-  id, name, mediaType, icon, sortOrder: id, defaultNumbering: 'Standard', searchCategories: [], defaultQualityProfileId: null, defaultMonitor: 'All', itemCount: 0, rootFolderIds: [],
-});
-const LIBRARIES = [library(1, 'Movies', 'Movie', 'film'), library(2, 'Series', 'Series', 'tv'), library(3, 'Anime', 'Series', 'torii')];
+const LIBRARIES = [testLibrary(1, 'Movies', 'Movie'), testLibrary(2, 'Series', 'Series'), testLibrary(3, 'Anime', 'Series', { icon: 'torii' })];
 
 async function render(role: UserRole, api = mockApi({ libraries: async () => LIBRARIES })) {
   setupTest({ role, api });

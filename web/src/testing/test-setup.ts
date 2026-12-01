@@ -4,7 +4,7 @@ import { provideRouter } from '@angular/router';
 import { Mock, vi } from 'vitest';
 import { Api } from '../app/core/api';
 import { Auth } from '../app/core/auth';
-import { UserRole } from '../app/core/models';
+import { Library, MediaType, UserRole } from '../app/core/models';
 
 /** An `Api` whose methods are all `vi.fn()` mocks; the ones a test doesn't set never resolve, leaving the component loading. */
 export type MockApi = { [K in keyof Api]: Api[K] extends (...args: infer A) => infer R ? Mock<(...args: A) => R> : Api[K] };
@@ -66,4 +66,12 @@ export function type(root: HTMLElement, selector: string, value: string): void {
   if (!el) throw new Error(`No input "${selector}"`);
   el.value = value;
   el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input'));
+}
+
+/** A library for tests: an empty one of the given type with default settings, plus `extra`. */
+export function testLibrary(id: number, name: string, mediaType: MediaType, extra: Partial<Library> = {}): Library {
+  return {
+    id, name, mediaType, icon: mediaType === 'Movie' ? 'film' : 'tv', sortOrder: id, defaultNumbering: 'Standard', searchCategories: [],
+    defaultQualityProfileId: null, defaultMonitor: 'All', itemCount: 0, rootFolderIds: [], ...extra,
+  };
 }

@@ -3,13 +3,10 @@ import { Title } from '@angular/platform-browser';
 import { describe, expect, it } from 'vitest';
 import { Libraries } from '../../core/libraries';
 import { Library } from '../../core/models';
-import { mockApi, settle, setupTest, text } from '../../../testing/test-setup';
+import { mockApi, settle, setupTest, text, testLibrary } from '../../../testing/test-setup';
 import { LibraryPage } from './library';
 
-const library = (id: number, name: string, mediaType: 'Movie' | 'Series'): Library => ({
-  id, name, mediaType, icon: 'tv', sortOrder: id, defaultNumbering: 'Standard', searchCategories: [], defaultQualityProfileId: null, defaultMonitor: 'All', itemCount: 0, rootFolderIds: [],
-});
-const LIBRARIES = [library(1, 'Movies', 'Movie'), library(2, 'Series', 'Series'), library(3, 'Anime', 'Series')];
+const LIBRARIES = [testLibrary(1, 'Movies', 'Movie'), testLibrary(2, 'Series', 'Series'), testLibrary(3, 'Anime', 'Series')];
 const emptyPage = { items: [], page: 1, pageSize: 60, total: 0, libraryTotal: 0 };
 
 describe('LibraryPage', () => {

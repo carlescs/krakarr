@@ -1,17 +1,13 @@
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { libraryIconPath } from '../../../core/libraries';
-import { Library, RootFolder } from '../../../core/models';
-import { button, mockApi, settle, setupTest, text, type } from '../../../../testing/test-setup';
+import { RootFolder } from '../../../core/models';
+import { button, mockApi, settle, setupTest, text, type, testLibrary } from '../../../../testing/test-setup';
 import { LibrarySettings } from './libraries';
 
-const library = (id: number, name: string, mediaType: 'Movie' | 'Series', extra: Partial<Library> = {}): Library => ({
-  id, name, mediaType, icon: mediaType === 'Movie' ? 'film' : 'tv', sortOrder: id, defaultNumbering: 'Standard', searchCategories: [], defaultQualityProfileId: null, defaultMonitor: 'All',
-  itemCount: 0, rootFolderIds: [], ...extra,
-});
-const movies = library(1, 'Movies', 'Movie', { itemCount: 12 });
-const series = library(2, 'Series', 'Series', { itemCount: 3 });
-const anime = library(3, 'Anime', 'Series', { icon: 'torii', defaultNumbering: 'Absolute', searchCategories: [5070] });
+const movies = testLibrary(1, 'Movies', 'Movie', { itemCount: 12 });
+const series = testLibrary(2, 'Series', 'Series', { itemCount: 3 });
+const anime = testLibrary(3, 'Anime', 'Series', { icon: 'torii', defaultNumbering: 'Absolute', searchCategories: [5070] });
 const folders: RootFolder[] = [
   { id: 1, path: '/data/movies', mediaType: 'Movie', libraryId: 1, accessible: true, freeSpace: 1024 },
   { id: 2, path: '/data/tv', mediaType: 'Series', libraryId: 2, accessible: false },
@@ -135,10 +131,10 @@ describe('LibrarySettings', () => {
   it('turns an empty movie library into a series one', async () => {
     const api = setupTest({
       api: mockApi({
-        libraries: async () => [library(1, 'Movies', 'Movie')],
+        libraries: async () => [testLibrary(1, 'Movies', 'Movie')],
         rootFolders: async () => [],
         qualityProfiles: async () => [],
-        updateLibrary: async () => library(1, 'Cartoons', 'Series'),
+        updateLibrary: async () => testLibrary(1, 'Cartoons', 'Series'),
       }),
     });
     const fixture = TestBed.createComponent(LibrarySettings);

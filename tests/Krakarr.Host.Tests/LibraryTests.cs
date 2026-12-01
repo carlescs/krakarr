@@ -13,14 +13,7 @@ public abstract class LibraryTests(KrakarrFactory factory)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private async Task<HttpClient> AdminAsync()
-    {
-        var client = factory.CreateClient(new() { HandleCookies = true });
-        var status = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/status", Ct);
-        var url = status.GetProperty("setupRequired").GetBoolean() ? "/api/v1/auth/setup" : "/api/v1/auth/login";
-        (await client.PostAsJsonAsync(url, new { username = "admin", password = "correct-horse", setupToken = KrakarrFactory.TestSetupToken }, Ct)).EnsureSuccessStatusCode();
-        return client;
-    }
+    private Task<HttpClient> AdminAsync() => factory.AdminClientAsync(Ct);
 
     private async Task<T> WithDbAsync<T>(Func<KrakarrDbContext, Task<T>> work)
     {

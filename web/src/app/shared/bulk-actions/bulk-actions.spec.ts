@@ -2,9 +2,9 @@ import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Libraries } from '../../core/libraries';
-import { Library, MediaType, UserRole } from '../../core/models';
+import { MediaType, UserRole } from '../../core/models';
 import { Selection } from '../../core/selection';
-import { button, mockApi, settle, setupTest, text } from '../../../testing/test-setup';
+import { button, mockApi, settle, setupTest, text, testLibrary } from '../../../testing/test-setup';
 import { BulkActions } from './bulk-actions';
 
 @Component({
@@ -16,9 +16,6 @@ class Host {
   readonly selection = new Selection(signal([{ id: 1 }, { id: 2 }, { id: 3 }]));
 }
 
-const library = (id: number, name: string, mediaType: MediaType): Library => ({
-  id, name, mediaType, icon: 'tv', sortOrder: id, defaultNumbering: 'Standard', searchCategories: [], defaultQualityProfileId: null, defaultMonitor: 'All', itemCount: 0, rootFolderIds: [],
-});
 
 async function render(role: UserRole = 'Admin', mediaType: MediaType = 'Movie') {
   const api = setupTest({
@@ -32,7 +29,7 @@ async function render(role: UserRole = 'Admin', mediaType: MediaType = 'Movie') 
       qualityProfiles: async () => [{ id: 4, name: 'HD' }],
       movies: async () => ({ items: [], page: 1, pageSize: 60, total: 0, libraryTotal: 0 }),
       seriesList: async () => ({ items: [], page: 1, pageSize: 60, total: 0, libraryTotal: 0 }),
-      libraries: async () => [library(1, 'Movies', 'Movie'), library(2, 'Series', 'Series'), library(3, 'Anime', 'Series')],
+      libraries: async () => [testLibrary(1, 'Movies', 'Movie'), testLibrary(2, 'Series', 'Series'), testLibrary(3, 'Anime', 'Series')],
     }),
   });
   await TestBed.inject(Libraries).load();

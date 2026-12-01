@@ -1,17 +1,14 @@
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it, vi } from 'vitest';
-import { Library, MediaRequest, Movie } from '../../core/models';
-import { button, mockApi, settle, setupTest, text } from '../../../testing/test-setup';
+import { MediaRequest, Movie } from '../../core/models';
+import { button, mockApi, settle, setupTest, text, testLibrary } from '../../../testing/test-setup';
 import { AddMovieModal } from './add-movie-modal';
 
 const folders = [
   { id: 1, path: '/tv', mediaType: 'Series', libraryId: 2, accessible: true },
   { id: 2, path: '/movies', mediaType: 'Movie', libraryId: 1, accessible: true },
 ];
-const library = (id: number, name: string, mediaType: 'Movie' | 'Series'): Library => ({
-  id, name, mediaType, icon: 'film', sortOrder: id, defaultNumbering: 'Standard', searchCategories: [], defaultQualityProfileId: null, defaultMonitor: 'All', itemCount: 0, rootFolderIds: [],
-});
-const LIBRARIES = [library(1, 'Movies', 'Movie'), library(2, 'Series', 'Series')];
+const LIBRARIES = [testLibrary(1, 'Movies', 'Movie'), testLibrary(2, 'Series', 'Series')];
 const profiles = [{ id: 7, name: 'HD' }];
 
 describe('AddMovieModal', () => {

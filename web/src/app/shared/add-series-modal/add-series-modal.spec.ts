@@ -1,9 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { Libraries } from '../../core/libraries';
-import { Library, MediaType } from '../../core/models';
 import { Toasts } from '../../core/toast';
-import { button, mockApi, settle, setupTest, text } from '../../../testing/test-setup';
+import { button, mockApi, settle, setupTest, text, testLibrary } from '../../../testing/test-setup';
 import { AddSeriesModal } from './add-series-modal';
 
 const folders = [
@@ -11,13 +10,9 @@ const folders = [
   { id: 2, path: '/tv', mediaType: 'Series', libraryId: 2, accessible: true },
   { id: 3, path: '/anime', mediaType: 'Series', libraryId: 3, accessible: true },
 ];
-const library = (id: number, name: string, mediaType: MediaType, extra: Partial<Library> = {}): Library => ({
-  id, name, mediaType, icon: 'tv', sortOrder: id, defaultNumbering: 'Standard', searchCategories: [], defaultQualityProfileId: null, defaultMonitor: 'All', itemCount: 0,
-  rootFolderIds: [], ...extra,
-});
 const LIBRARIES = [
-  library(1, 'Movies', 'Movie'), library(2, 'Series', 'Series'),
-  library(3, 'Anime', 'Series', { defaultNumbering: 'Standard', searchCategories: [], defaultQualityProfileId: 5, defaultMonitor: 'Future' }),
+  testLibrary(1, 'Movies', 'Movie'), testLibrary(2, 'Series', 'Series'),
+  testLibrary(3, 'Anime', 'Series', { defaultNumbering: 'Standard', searchCategories: [], defaultQualityProfileId: 5, defaultMonitor: 'Future' }),
 ];
 
 describe('AddSeriesModal', () => {

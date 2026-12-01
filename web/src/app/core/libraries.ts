@@ -2,7 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Subscription } from 'rxjs';
 import { Api } from './api';
 import { Events } from './events';
-import { Library, MediaType } from './models';
+import { Library, MediaType, MonitorMode, QualityProfile, RootFolder } from './models';
 
 /** An icon a library can show in the navigation: a 24x24 outline path (Heroicons style) and its name in the picker. */
 export interface LibraryIcon { key: string; label: string; path: string; }
@@ -105,5 +105,45 @@ export class Libraries {
   preferred(mediaType: MediaType): Library | undefined {
     const id = this.lastBrowsed()[mediaType];
     return (id !== undefined ? this.byId(id) : undefined) ?? this.first(mediaType);
+  }
+}
+
+/** What picking a library preselects in an add dialog. */
+export interface LibraryDefaults { rootFolder: string; profileId: number; monitor: MonitorMode; }
+
+/**
+ * Library, root folder and quality profile choices of an add dialog: the libraries of one media type, the root folders
+ * of the chosen one, and the defaults it preselects.
+ */
+export class LibraryChoice {
+  readonly libraries = signal<Library[]>([]);
+  readonly profiles = signal<QualityProfile[]>([]);
+  readonly libraryId = signal(0);
+  private readonly folders = signal<RootFolder[]>([]);
+  /** Root folders of the chosen library. */
+  readonly rootFolders = computed(() => this.folders().filter(f => f.libraryId === this.libraryId()));
+
+  constructor(private readonly mediaType: MediaType) {}
+
+  /** Loads the choices and picks the library browsed last (else the first); returns its defaults. */
+  async load(api: Api, libraries: Libraries): Promise<LibraryDefaults> {
+    const [folders, profiles] = await Promise.all([api.rootFolders(), api.qualityProfiles(), libraries.load()]);
+    const ofType = folders.filter(f => f.mediaType === this.mediaType);
+    this.folders.set(ofType);
+    this.profiles.set(profiles);
+    this.libraries.set(libraries.all().filter(l => l.mediaType === this.mediaType));
+    return this.select(libraries.preferred(this.mediaType)?.id ?? ofType[0]?.libraryId ?? 0);
+  }
+
+  /** Picks a library; returns its first root folder, default quality profile and default monitoring. */
+  select(id: number): LibraryDefaults {
+    this.libraryId.set(id);
+    const library = this.libraries().find(l => l.id === id);
+    const profiles = this.profiles();
+    return {
+      rootFolder: this.rootFolders()[0]?.path ?? '',
+      profileId: profiles.find(p => p.id === library?.defaultQualityProfileId)?.id ?? profiles[0]?.id ?? 0,
+      monitor: library?.defaultMonitor ?? 'All',
+    };
   }
 }
