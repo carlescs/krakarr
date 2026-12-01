@@ -38,4 +38,28 @@ describe('MoreMenu', () => {
     await settle(fixture);
     expect(menu()).toBeNull();
   });
+
+  it('opens towards the side with more room', async () => {
+    const fixture = TestBed.createComponent(Host);
+    await settle(fixture);
+    const el = fixture.nativeElement as HTMLElement;
+    const host = el.querySelector('kr-more-menu') as HTMLElement;
+    const toggle = button(el, 'Movie actions');
+    const menu = () => el.querySelector('[role="menu"]') as HTMLElement;
+    const place = (left: number) =>
+      (host.getBoundingClientRect = () => ({ left, right: left + 40, width: 40 }) as DOMRect);
+
+    place(20);
+    toggle.click();
+    await settle(fixture);
+    expect(menu().classList).toContain('left-0');
+    expect(menu().classList).not.toContain('right-0');
+
+    toggle.click();
+    place(window.innerWidth - 60);
+    toggle.click();
+    await settle(fixture);
+    expect(menu().classList).toContain('right-0');
+    expect(menu().classList).not.toContain('left-0');
+  });
 });
