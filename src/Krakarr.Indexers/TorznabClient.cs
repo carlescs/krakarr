@@ -104,12 +104,15 @@ public sealed class TorznabClient(IHttpClientFactory httpClientFactory, ILogger<
             catch (Exception ex) when (ex is IndexerException or HttpRequestException)
             {
                 // The main query worked; a failed extra query only loses its own results.
-                logger.LogDebug("Extra search \"{Query}\" on {Indexer} failed: {Message}", query, indexer.Name, ex.Message);
+                // Titles and indexer names are user input: no line breaks in the log, so they can't fake log entries.
+                logger.LogDebug("Extra search \"{Query}\" on {Indexer} failed: {Message}", OneLine(query), OneLine(indexer.Name), ex.Message);
             }
         }
 
         return all;
     }
+
+    private static string OneLine(string? value) => (value ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
 
     /// <summary>
     /// Extra text-only searches: alternate titles (see <see cref="AlternateQueries"/>) and, for an anime episode, the title
