@@ -1,46 +1,51 @@
-<div class="mb-6 flex flex-wrap items-center gap-3">
-  <h1 class="page-title mr-auto max-sm:basis-full">Series <span class="ml-1 text-base font-normal text-slate-500">@if (!loading()) { {{ libraryTotal() }} }</span></h1>
-  <input class="input min-w-0 flex-1 sm:w-56 sm:flex-none" placeholder="Filter by title or network…" type="search" [ngModel]="query()" (ngModelChange)="query.set($event)" />
-  <select class="input w-36 sm:w-40" [ngModel]="filter()" (ngModelChange)="filter.set($event)">
-    <option value="all">All</option>
-    <option value="following">Following</option>
-    <option value="missing">Missing episodes</option>
-    <option value="continuing">Continuing</option>
-    <option value="ended">Ended</option>
-    <option value="unmonitored">Unmonitored</option>
-  </select>
-  <select class="input w-36" aria-label="Minimum IMDb rating" title="Minimum IMDb rating (from OMDb)" [ngModel]="minRating()" (ngModelChange)="minRating.set($event)">
-    <option [ngValue]="null">Any rating</option>
-    @for (r of minRatings; track r) { <option [ngValue]="r">IMDb {{ r }}+</option> }
-  </select>
-  <div class="flex gap-2">
-    <kr-view-toggle [mode]="view()" (modeChange)="setView($event)" />
-    @if (view() === 'grid' && !selecting() && libraryTotal()) {
-      <button type="button" class="btn-secondary" (click)="selecting.set(true)">Select</button>
-    }
+<div class="mb-6 flex flex-col gap-3">
+  <div class="flex items-center gap-3">
+    <h1 class="page-title mr-auto min-w-0 truncate">Series <span class="ml-1 text-base font-normal text-slate-500">@if (!loading()) { {{ libraryTotal() }} }</span></h1>
+    <div class="flex shrink-0 gap-2">
+      @if (auth.isStaff()) {
+        <a routerLink="/discover/search" [queryParams]="{ type: 'series' }" class="btn-primary">+ Add series</a>
+      } @else {
+        <a routerLink="/discover/search" [queryParams]="{ type: 'series' }" class="btn-secondary">Search &amp; request</a>
+      }
+      <kr-more-menu>
+        @if (auth.isStaff()) {
+          <a routerLink="/series/import" class="menu-item" role="menuitem">Import existing library…</a>
+        }
+        <button type="button" class="menu-item" role="menuitem" [disabled]="busy()" (click)="unfollowFinished()">Unfollow finished series</button>
+        @if (auth.isAdmin()) {
+          <button type="button" class="menu-item" role="menuitem" [disabled]="busy()" (click)="unmonitorFinished()">Unmonitor finished series</button>
+        }
+      </kr-more-menu>
+    </div>
   </div>
-  @if (auth.isStaff()) {
-    <div class="flex gap-2 max-sm:basis-full">
-      <a routerLink="/discover/search" [queryParams]="{ type: 'series' }" class="btn-primary max-sm:flex-1">+ Add series</a>
-      <kr-more-menu>
-        <a routerLink="/series/import" class="menu-item" role="menuitem">Import existing library…</a>
-        <ng-container *ngTemplateOutlet="finishedActions" />
-      </kr-more-menu>
+  <div class="flex flex-wrap items-center gap-2">
+    <div class="relative min-w-0 max-sm:basis-full sm:min-w-40 sm:max-w-72 sm:flex-1">
+      <svg class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-500" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+        <path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.45 4.39l3.08 3.08a.75.75 0 1 1-1.06 1.06l-3.08-3.08A7 7 0 0 1 2 9Z" clip-rule="evenodd" />
+      </svg>
+      <input class="input pl-9" placeholder="Filter by title or network…" aria-label="Filter series" type="search" [ngModel]="query()" (ngModelChange)="query.set($event)" />
     </div>
-  } @else {
-    <div class="flex gap-2 max-sm:basis-full">
-      <a routerLink="/discover/search" [queryParams]="{ type: 'series' }" class="btn-secondary max-sm:flex-1">Search &amp; request</a>
-      <kr-more-menu>
-        <ng-container *ngTemplateOutlet="finishedActions" />
-      </kr-more-menu>
+    <div class="flex min-w-0 gap-2 max-sm:basis-full">
+      <select class="input w-auto min-w-0 max-sm:flex-1" aria-label="Status" [ngModel]="filter()" (ngModelChange)="filter.set($event)">
+        <option value="all">All</option>
+        <option value="following">Following</option>
+        <option value="missing">Missing episodes</option>
+        <option value="continuing">Continuing</option>
+        <option value="ended">Ended</option>
+        <option value="unmonitored">Unmonitored</option>
+      </select>
+      <select class="input w-auto min-w-0 max-sm:flex-1" aria-label="Minimum IMDb rating" title="Minimum IMDb rating (from OMDb)" [ngModel]="minRating()" (ngModelChange)="minRating.set($event)">
+        <option [ngValue]="null">Any rating</option>
+        @for (r of minRatings; track r) { <option [ngValue]="r">IMDb {{ r }}+</option> }
+      </select>
     </div>
-  }
-  <ng-template #finishedActions>
-    <button type="button" class="menu-item" role="menuitem" [disabled]="busy()" (click)="unfollowFinished()">Unfollow finished series</button>
-    @if (auth.isAdmin()) {
-      <button type="button" class="menu-item" role="menuitem" [disabled]="busy()" (click)="unmonitorFinished()">Unmonitor finished series</button>
-    }
-  </ng-template>
+    <div class="ml-auto flex items-center gap-2">
+      @if (view() === 'grid' && !selecting() && libraryTotal()) {
+        <button type="button" class="btn-ghost" (click)="selecting.set(true)">Select</button>
+      }
+      <kr-view-toggle [mode]="view()" (modeChange)="setView($event)" />
+    </div>
+  </div>
 </div>
 
 @if (loading()) {
