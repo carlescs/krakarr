@@ -164,6 +164,32 @@ describe('PagedListCache', () => {
     expect(list.queryRevision()).toBe(2);
   });
 
+  it('is pending while a new query loads, and not after it commits or fails', async () => {
+    let fail = false;
+    const fetch = vi.fn(async (_q: Query, page: number, size: number) => {
+      if (fail) throw new Error('down');
+      return pageOf([{ id: 1, label: 'a' }], page, size);
+    });
+    const list = new PagedListCache<Item, Query>({ filter: 'all' }, fetch, () => {}, 2, 0);
+    list.attach();
+    expect(list.pending()).toBe(true);
+    await vi.runAllTimersAsync();
+    expect(list.pending()).toBe(false);
+
+    await list.reload(); // same query: not pending
+    expect(list.pending()).toBe(false);
+
+    list.setQuery({ filter: 'missing' });
+    expect(list.pending()).toBe(true);
+    await vi.runAllTimersAsync();
+    expect(list.pending()).toBe(false);
+
+    fail = true;
+    list.setQuery({ filter: 'downloaded' });
+    await vi.runAllTimersAsync();
+    expect(list.pending()).toBe(false);
+  });
+
   it('drops responses of the old query when the query changes with no page attached', async () => {
     const pending: Array<(v: PagedResponse<Item>) => void> = [];
     const fetch = vi.fn(() => new Promise<PagedResponse<Item>>(resolve => pending.push(resolve)));

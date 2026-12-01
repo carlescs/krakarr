@@ -64,7 +64,7 @@
 } @else if (grouping() === 'collection') {
   <kr-collection-grid [q]="searchTerm()" [filter]="filter()" [minRating]="minRating()" [view]="view()" />
 } @else if (total() === 0) {
-  <p class="py-12 text-center text-slate-500">
+  <p class="kr-results py-12 text-center text-slate-500" [class.kr-results-pending]="refreshing()" animate.enter="kr-fade-in">
     {{ filter() === 'following' && !query() && !minRating() ? 'You don’t follow any movies yet. Open one and press Follow to see it here and in your calendar.' : 'No movies match the filter.' }}
   </p>
 } @else {
@@ -72,7 +72,7 @@
     <kr-bulk-actions mediaType="Movie" [selection]="selection" [total]="total()" [closable]="view() === 'grid'" (closed)="stopSelecting()" />
   }
   @if (view() === 'table') {
-    <div class="card overflow-x-auto">
+    <div class="card kr-results overflow-x-auto" [class.kr-results-pending]="refreshing()">
       <cdk-virtual-scroll-viewport krVirtualTable scrollWindow [itemSize]="tableRowHeight" [minBufferPx]="600" [maxBufferPx]="1200">
         <table class="table">
           <thead>
@@ -93,7 +93,8 @@
           <tbody>
             <tr *cdkVirtualFor="let row of tableDataSource; trackBy: trackRow"
                 class="h-11"
-                [class.bg-accent-500/10]="isRowSelected(row)">
+                [class.bg-accent-500/10]="isRowSelected(row)"
+                [class.kr-reveal]="revealing()" [style.--i]="row.index">
                 @if (movieAt(row.index); as m) {
                   @let progress = progressOf(m);
                   @let checked = selection.has(m.id);
@@ -127,7 +128,7 @@
       </cdk-virtual-scroll-viewport>
     </div>
   } @else {
-    <cdk-virtual-scroll-viewport scrollWindow [itemSize]="metrics().rowHeight" [minBufferPx]="600" [maxBufferPx]="1200">
+    <cdk-virtual-scroll-viewport class="kr-results" [class.kr-results-pending]="refreshing()" scrollWindow [itemSize]="metrics().rowHeight" [minBufferPx]="600" [maxBufferPx]="1200">
       <div *cdkVirtualFor="let row of flatGridDataSource; trackBy: trackRow"
            class="grid w-full gap-x-3 pb-4 sm:gap-x-4"
            [style.grid-template-columns]="gridTemplate()"
@@ -138,6 +139,7 @@
             @let progress = progressOf(m);
             @let checked = selecting() && selection.has(m.id);
             <a [routerLink]="selecting() ? null : ['/movies', m.id]" class="group min-w-0 cursor-pointer" (click)="cardClick($event, m)"
+               animate.enter="kr-fade-in" [class.kr-reveal]="revealing()" [style.--i]="index"
                (keydown.enter)="cardClick($event, m)" (keydown.space)="cardClick($event, m)" [attr.tabindex]="selecting() ? 0 : null"
                [attr.role]="selecting() ? 'checkbox' : null" [attr.aria-checked]="selecting() ? checked : null">
               <div class="relative overflow-hidden rounded-lg ring-1 transition group-hover:ring-accent-500" [class]="checked ? 'ring-2 ring-accent-400' : 'ring-surface-700'">

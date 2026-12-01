@@ -60,7 +60,7 @@
     }
   </div>
 } @else if (total() === 0) {
-  <p class="py-12 text-center text-slate-500">
+  <p class="kr-results py-12 text-center text-slate-500" [class.kr-results-pending]="refreshing()" animate.enter="kr-fade-in">
     {{ filter() === 'following' && !query() && !minRating() ? 'You don’t follow any series yet. Open one and press Follow to see it here and in your calendar.' : 'No series match the filter.' }}
   </p>
 } @else {
@@ -68,7 +68,7 @@
     <kr-bulk-actions mediaType="Series" [selection]="selection" [total]="total()" [closable]="view() === 'grid'" (closed)="stopSelecting()" />
   }
   @if (view() === 'table') {
-    <div class="card overflow-x-auto">
+    <div class="card kr-results overflow-x-auto" [class.kr-results-pending]="refreshing()">
       <cdk-virtual-scroll-viewport krVirtualTable scrollWindow [itemSize]="tableRowHeight" [minBufferPx]="600" [maxBufferPx]="1200">
         <table class="table">
           <thead>
@@ -89,7 +89,8 @@
             </tr>
           </thead>
           <tbody>
-            <tr *cdkVirtualFor="let index of tableDataSource; trackBy: trackIndex" class="h-11" [class.bg-accent-500/10]="isRowSelected(index)">
+            <tr *cdkVirtualFor="let index of tableDataSource; trackBy: trackIndex" class="h-11" [class.bg-accent-500/10]="isRowSelected(index)"
+                [class.kr-reveal]="revealing()" [style.--i]="index">
               @if (seriesAt(index); as s) {
                 @let checked = selection.has(s.id);
                 <td>
@@ -127,7 +128,7 @@
       </cdk-virtual-scroll-viewport>
     </div>
   } @else {
-    <cdk-virtual-scroll-viewport scrollWindow [itemSize]="metrics().rowHeight" [minBufferPx]="600" [maxBufferPx]="1200">
+    <cdk-virtual-scroll-viewport class="kr-results" [class.kr-results-pending]="refreshing()" scrollWindow [itemSize]="metrics().rowHeight" [minBufferPx]="600" [maxBufferPx]="1200">
       <div *cdkVirtualFor="let row of gridDataSource; trackBy: trackGridRow"
            class="grid w-full gap-x-3 pb-4 sm:gap-x-4"
            [style.grid-template-columns]="gridTemplate()"
@@ -137,6 +138,7 @@
           @if (seriesAt(index); as s) {
             @let checked = selecting() && selection.has(s.id);
             <a [routerLink]="selecting() ? null : ['/series', s.id]" class="group min-w-0 cursor-pointer" (click)="cardClick($event, s)"
+               animate.enter="kr-fade-in" [class.kr-reveal]="revealing()" [style.--i]="index"
                (keydown.enter)="cardClick($event, s)" (keydown.space)="cardClick($event, s)" [attr.tabindex]="selecting() ? 0 : null"
                [attr.role]="selecting() ? 'checkbox' : null" [attr.aria-checked]="selecting() ? checked : null">
               <div class="relative overflow-hidden rounded-lg ring-1 transition group-hover:ring-accent-500" [class]="checked ? 'ring-2 ring-accent-400' : 'ring-surface-700'">

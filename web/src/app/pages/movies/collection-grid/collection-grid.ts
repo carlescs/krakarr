@@ -30,6 +30,8 @@ export class CollectionGrid {
   protected readonly grid = POSTER_GRID;
   protected readonly collections = signal<MovieCollectionSummary[] | null>(null);
   protected readonly error = signal<string | null>(null);
+  /** A new search or filter is loading: the current cards dim until it arrives. */
+  protected readonly pending = signal(false);
   private requestId = 0;
 
   constructor() {
@@ -43,7 +45,7 @@ export class CollectionGrid {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const sub = inject(Events).movieUpdated.subscribe(() => {
       clearTimeout(timer);
-      timer = setTimeout(() => void this.load(this.q().trim(), this.filter(), this.minRating()), RELOAD_DELAY_MS);
+      timer = setTimeout(() => void this.load(this.q().trim(), this.filter(), this.minRating(), true), RELOAD_DELAY_MS);
     });
     inject(DestroyRef).onDestroy(() => {
       clearTimeout(timer);
@@ -51,8 +53,9 @@ export class CollectionGrid {
     });
   }
 
-  private async load(q: string, filter: MovieFilter, minRating: number | null) {
+  private async load(q: string, filter: MovieFilter, minRating: number | null, quiet = false) {
     const id = ++this.requestId;
+    if (!quiet) this.pending.set(true);
     try {
       const result = await this.api.movieCollections({ q: q || undefined, filter, minRating: minRating ?? undefined });
       if (id !== this.requestId) return;
@@ -60,6 +63,8 @@ export class CollectionGrid {
       this.error.set(null);
     } catch (e) {
       if (id === this.requestId) this.error.set(errorMessage(e));
+    } finally {
+      if (id === this.requestId) this.pending.set(false);
     }
   }
 

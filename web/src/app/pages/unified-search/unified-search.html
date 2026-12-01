@@ -4,7 +4,7 @@
 </div>
 
 <form class="mb-4 flex gap-2 sm:gap-3" (ngSubmit)="search()">
-  <input class="input min-w-0 flex-1 !py-3 !text-base" type="search" enterkeyhint="search" #termInput name="term" [(ngModel)]="term"
+  <input class="input min-w-0 flex-1 !py-3 !text-base" type="search" enterkeyhint="search" #termInput name="term" [(ngModel)]="term" (ngModelChange)="typed($event)"
          placeholder="Movies, series, people or keywords, e.g. “The Matrix”, “Keanu Reeves”, “heist”" autofocus />
   <button class="btn-primary px-4 sm:px-6" [disabled]="searching() || !term.trim()">{{ searching() ? 'Searching…' : 'Search' }}</button>
 </form>
@@ -29,20 +29,20 @@
     Search TMDB for something to {{ auth.isStaff() ? 'add' : 'request' }}, an actor or director to browse their work, or a keyword such as “time travel” to find every title tagged with it.
   </p>
 } @else if (!searching() && nothing()) {
-  <p class="text-sm text-slate-500">Nothing found for “{{ searched() }}”.</p>
+  <p class="text-sm text-slate-500" animate.enter="kr-fade-in">Nothing found for “{{ searched() }}”.</p>
 }
 
 <!-- ── All: a preview of each kind ── -->
 @if (tab() === 'all' && searched()) {
   @for (s of [{ title: 'Movies', section: movies() }, { title: 'Series', section: series() }]; track s.title) {
     @if (!s.section || s.section.items.length > 0 || s.section.error) {
-      <kr-media-row [title]="s.title" [items]="s.section?.items ?? []" [loading]="!s.section" [error]="s.section?.error ?? null" />
+      <kr-media-row class="kr-results" [class.kr-results-pending]="stale(s.section)" [title]="s.title" [items]="s.section?.items ?? []" [loading]="!s.section" [error]="s.section?.error ?? null" />
     }
   }
 
   @if (people(); as p) {
     @if (p.items.length > 0 || p.error) {
-      <section class="mb-8">
+      <section class="kr-results mb-8" [class.kr-results-pending]="stale(p)">
         <div class="mb-3 flex items-center gap-3">
           <h2 class="text-lg font-semibold text-white">People</h2>
           <div class="flex-1"></div>
@@ -53,7 +53,7 @@
         } @else {
           <div class="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-2 [scrollbar-width:thin]">
             @for (r of p.items.slice(0, preview); track r.tmdbId) {
-              <a [routerLink]="['/people', r.tmdbId]" class="group w-24 shrink-0 snap-start text-center sm:w-28">
+              <a [routerLink]="['/people', r.tmdbId]" class="group w-24 shrink-0 snap-start text-center sm:w-28" animate.enter="kr-enter" animate.leave="kr-leave" [style.--i]="$index">
                 <div class="mx-auto aspect-square w-20 overflow-hidden rounded-full bg-surface-800 ring-1 ring-surface-700 transition group-hover:ring-accent-500 sm:w-24">
                   @if (r.profileUrl) {
                     <img [src]="r.profileUrl" [alt]="r.name" loading="lazy" class="h-full w-full object-cover" />
@@ -73,7 +73,7 @@
 
   @if (keywords(); as k) {
     @if (k.items.length > 0 || k.error) {
-      <section class="mb-8">
+      <section class="kr-results mb-8" [class.kr-results-pending]="stale(k)">
         <div class="mb-3 flex items-center gap-3">
           <h2 class="text-lg font-semibold text-white">Keywords</h2>
           <div class="flex-1"></div>
@@ -84,7 +84,7 @@
         } @else {
           <div class="flex flex-wrap gap-2">
             @for (kw of k.items.slice(0, preview); track kw.id) {
-              <a [routerLink]="['/keywords']" [queryParams]="{ keywords: kw.id }" class="btn-secondary btn-sm rounded-full">{{ kw.name }}</a>
+              <a [routerLink]="['/keywords']" [queryParams]="{ keywords: kw.id }" class="btn-secondary btn-sm rounded-full" animate.enter="kr-enter" animate.leave="kr-leave" [style.--i]="$index">{{ kw.name }}</a>
             }
           </div>
         }
@@ -103,11 +103,11 @@
   } @else if (list.items.length === 0) {
     <p class="text-sm text-slate-500">No {{ tab() === 'movies' ? 'movies' : 'series' }} found.</p>
   }
-  <div class="space-y-3">
+  <div class="kr-results space-y-3" [class.kr-results-pending]="stale(list)">
     @for (d of list?.items ?? []; track key(d)) {
       @let detail = detailRoute(d);
       @let library = libraryRoute(d);
-      <div class="card flex gap-3 p-3 sm:gap-4 sm:p-4" data-testid="title-result">
+      <div class="card flex gap-3 p-3 sm:gap-4 sm:p-4" data-testid="title-result" animate.enter="kr-enter" animate.leave="kr-leave" [style.--i]="$index">
         @if (detail) {
           <a [routerLink]="detail" class="w-20 shrink-0 sm:w-24" [attr.aria-label]="d.item.title"><kr-poster [url]="d.item.posterUrl" [title]="d.item.title" /></a>
         } @else {
@@ -153,9 +153,9 @@
   } @else if (people()!.items.length === 0) {
     <p class="text-sm text-slate-500">No people found.</p>
   }
-  <div class="space-y-3">
+  <div class="kr-results space-y-3" [class.kr-results-pending]="stale(people())">
     @for (r of people()?.items ?? []; track r.tmdbId) {
-      <a [routerLink]="['/people', r.tmdbId]" class="card group flex gap-3 p-3 transition hover:border-accent-500/50 sm:gap-4 sm:p-4">
+      <a [routerLink]="['/people', r.tmdbId]" class="card group flex gap-3 p-3 transition hover:border-accent-500/50 sm:gap-4 sm:p-4" animate.enter="kr-enter" animate.leave="kr-leave" [style.--i]="$index">
         <div class="aspect-[2/3] w-16 shrink-0 overflow-hidden rounded-lg bg-surface-800 sm:w-20">
           @if (r.profileUrl) {
             <img [src]="r.profileUrl" [alt]="r.name" loading="lazy" class="h-full w-full object-cover" />
@@ -184,9 +184,9 @@
   } @else {
     <p class="mb-3 text-sm text-slate-500">Open a keyword to browse the titles tagged with it; you can combine it with more keywords there.</p>
   }
-  <div class="flex flex-wrap gap-2">
+  <div class="kr-results flex flex-wrap gap-2" [class.kr-results-pending]="stale(keywords())">
     @for (kw of keywords()?.items ?? []; track kw.id) {
-      <a [routerLink]="['/keywords']" [queryParams]="{ keywords: kw.id }" class="btn-secondary btn-sm rounded-full">{{ kw.name }}</a>
+      <a [routerLink]="['/keywords']" [queryParams]="{ keywords: kw.id }" class="btn-secondary btn-sm rounded-full" animate.enter="kr-enter" animate.leave="kr-leave" [style.--i]="$index">{{ kw.name }}</a>
     }
   </div>
 }

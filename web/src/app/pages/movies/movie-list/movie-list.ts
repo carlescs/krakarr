@@ -8,6 +8,7 @@ import { Events } from '../../../core/events';
 import { Library, MovieQuery } from '../../../core/library';
 import { MIN_RATINGS, MovieFilter, MovieGrouping, MovieListItem, MovieSortKey } from '../../../core/models';
 import { SEARCH_DEBOUNCE_MS, VirtualRowDataSource } from '../../../core/paged-list';
+import { revealOn } from '../../../core/reveal';
 import { PagedSelection, ViewMode, storeView, storedView } from '../../../core/selection';
 import { Subscriptions } from '../../../core/subscriptions';
 import { TableSort } from '../../../core/table-sort';
@@ -85,6 +86,10 @@ export class MovieListPage {
   protected readonly following = this.subscriptions.movieIds;
   protected readonly tableRowHeight = TABLE_ROW_HEIGHT;
   protected readonly slots = gridSlots;
+  /** Briefly true when new results arrive, so the cards play their entrance (`kr-reveal`). */
+  protected readonly revealing = revealOn(this.cache.queryRevision);
+  /** A new search or filter is being typed or loaded: the current results dim until it arrives. */
+  protected readonly refreshing = computed(() => this.query().trim() !== this.committedQuery().trim() || this.cache.pending());
 
   /** Sort state shared with `SortHeader`; actual sorting happens on the server. */
   protected readonly sort = new TableSort<MovieListItem, MovieSortKey>(
