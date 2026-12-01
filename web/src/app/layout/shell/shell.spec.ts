@@ -23,7 +23,7 @@ describe('Shell', () => {
   it('shows admins every section', async () => {
     const { el, events } = await render('Admin');
     expect(events.start).toHaveBeenCalled();
-    expect(navLabels(el)).toEqual(['Dashboard', 'Discover', 'Movies', 'Series', 'Calendar', 'Requests', 'Subtitles', 'Search', 'Indexers', 'Downloads', 'Activity']);
+    expect(navLabels(el)).toEqual(['Dashboard', 'Discover', 'Movies', 'Series', 'Calendar', 'Requests', 'Subtitles', 'Search', 'Indexers', 'Downloads', 'Activity', 'Settings']);
   });
 
   it('hides admin and staff pages from plain users', async () => {
@@ -52,15 +52,15 @@ describe('Shell', () => {
     });
   }
 
-  it('shows Settings only in the account menu for admins and signs out', async () => {
+  it('shows Settings in the sidebar, not the account menu, and signs out', async () => {
     const api = mockApi({ logout: async () => undefined });
     const { fixture, el, events } = await render('Admin', api);
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
-    expect(el.querySelector('aside a[href="/settings"]')).toBeNull();
+    expect(el.querySelector('aside a[href="/settings"]')).not.toBeNull();
     (el.querySelector('header button[aria-label="Account menu"]') as HTMLButtonElement).click();
     await settle(fixture);
     expect(el.querySelector('header a[href="/account"]')).not.toBeNull();
-    expect(el.querySelector('header a[href="/settings"]')).not.toBeNull();
+    expect(el.querySelector('header a[href="/settings"]')).toBeNull();
     button(el, 'Sign out').click();
     await settle(fixture);
     expect(api.logout).toHaveBeenCalled();
@@ -68,12 +68,9 @@ describe('Shell', () => {
     expect(navigate).toHaveBeenCalledWith('/login');
   });
 
-  it('hides Settings from the account menu for non-admins', async () => {
-    const { fixture, el } = await render('Manager');
-    (el.querySelector('header button[aria-label="Account menu"]') as HTMLButtonElement).click();
-    await settle(fixture);
-    expect(el.querySelector('header a[href="/account"]')).not.toBeNull();
-    expect(el.querySelector('header a[href="/settings"]')).toBeNull();
+  it('hides Settings from non-admins', async () => {
+    const { el } = await render('Manager');
+    expect(el.querySelector('a[href="/settings"]')).toBeNull();
   });
 
   it('surfaces a reconnecting badge in the top bar when the live connection drops', async () => {
