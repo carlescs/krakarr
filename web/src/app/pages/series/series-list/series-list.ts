@@ -1,5 +1,5 @@
 import { ScrollingModule } from '@angular/cdk/scrolling';
-import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, ElementRef, Injector, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -40,7 +40,6 @@ interface SeriesGridRow {
     RouterLink,
     FormsModule,
     DatePipe,
-    NgTemplateOutlet,
     Poster,
     Progress,
     PosterGridSkeleton,
