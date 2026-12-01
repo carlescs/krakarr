@@ -35,7 +35,17 @@ public sealed class SeriesDownloadLinker(KrakarrDbContext db, IEventHub eventHub
         int? qualityId = parsed.Quality != Qualities.Unknown ? parsed.Quality.Id : null;
 
         IReadOnlyList<Episode> episodes = [];
-        if (parsed.SeasonNumber is { } season)
+        if (parsed.IsAbsolute && await db.Series.AnyAsync(s => s.Id == seriesId
+                && (s.Numbering == EpisodeNumbering.Absolute || (s.Numbering == EpisodeNumbering.Library && s.Library!.DefaultNumbering == EpisodeNumbering.Absolute)), ct))
+        {
+            // Anime releases without a season ("Show - 05"): the episodes with those absolute numbers.
+            var numbers = parsed.AbsoluteEpisodeNumbers.ToList();
+            var candidates = await db.Episodes.AsNoTracking()
+                .Where(e => e.SeriesId == seriesId && e.AbsoluteNumber != null && numbers.Contains(e.AbsoluteNumber.Value))
+                .ToListAsync(ct);
+            episodes = EpisodeDecisionEngine.MapEpisodes(candidates, parsed, DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime), absoluteNumbering: true);
+        }
+        else if (parsed.SeasonNumber is { } season)
         {
             // Only the parsed season's episodes (in library or scene numbering), without their files.
             var candidates = await db.Episodes.AsNoTracking()

@@ -2,6 +2,7 @@ using System.Collections;
 using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Krakarr.Data;
@@ -23,7 +24,8 @@ public sealed record TableCopy(string Table, int Rows, int Truncated = 0);
 /// optional key breaks each cycle.
 /// </para>
 /// <para>
-/// Both databases must be migrated to the same schema, and the target must be empty (<see cref="IsEmptyAsync"/>).
+/// Both databases must be migrated to the same schema, and the target must be empty (<see cref="IsEmptyAsync"/>) but for
+/// the rows the migrations seed, which the source's rows replace.
 /// Tables are copied parents first, in one transaction on the target, so a failure leaves it empty again. Rows are
 /// streamed from the source and saved in batches with both change trackers cleared in between, so memory stays flat
 /// whatever the library size. Ids are kept, and PostgreSQL identity sequences are moved past them.
@@ -37,6 +39,8 @@ public static class DatabaseCopier
     private static readonly MethodInfo CopyTableMethod = Method(nameof(CopyTableAsync));
     private static readonly MethodInfo RestoreDeferredMethod = Method(nameof(RestoreDeferredKeysAsync));
     private static readonly MethodInfo AnyRowsMethod = Method(nameof(AnyRowsAsync));
+    private static readonly MethodInfo CountRowsMethod = Method(nameof(CountRowsAsync));
+    private static readonly MethodInfo DeleteRowsMethod = Method(nameof(DeleteRowsAsync));
 
     private static MethodInfo Method(string name) =>
         typeof(DatabaseCopier).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -193,8 +197,18 @@ public static class DatabaseCopier
     {
         if (!await db.Database.CanConnectAsync(ct)) return true;
         if (!(await db.Database.GetAppliedMigrationsAsync(ct)).Any() && db.Database.GetMigrations().Any()) return true;
+        var seeds = SeedRows(db);
         foreach (var table in TablesInCopyOrder(db.Model))
         {
+            // Rows the migrations seed (the built-in libraries) are there in every new database.
+            var seeded = seeds.GetValueOrDefault(table.Name);
+            if (seeded > 0)
+            {
+                var count = (Task<int>)CountRowsMethod.MakeGenericMethod(table.ClrType).Invoke(null, [db, table, ct])!;
+                if (await count > seeded) return false;
+                continue;
+            }
+
             var any = (Task<bool>)AnyRowsMethod.MakeGenericMethod(table.ClrType).Invoke(null, [db, table, ct])!;
             if (await any) return false;
         }
@@ -202,8 +216,25 @@ public static class DatabaseCopier
         return true;
     }
 
+    /// <summary>
+    /// How many rows the model seeds (<c>HasData</c>) into each table, keyed by entity type name. Seed data is only kept
+    /// in the design-time model.
+    /// </summary>
+    private static Dictionary<string, int> SeedRows(DbContext db) =>
+        db.GetService<IDesignTimeModel>().Model.GetEntityTypes()
+            .Select(t => (Table: t.GetRootType().Name, Rows: t.GetSeedData().Count()))
+            .Where(x => x.Rows > 0)
+            .GroupBy(x => x.Table)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Rows));
+
     private static Task<bool> AnyRowsAsync<T>(DbContext db, IEntityType table, CancellationToken ct) where T : class =>
         Rows<T>(db, table).AnyAsync(ct);
+
+    private static Task<int> CountRowsAsync<T>(DbContext db, IEntityType table, CancellationToken ct) where T : class =>
+        Rows<T>(db, table).CountAsync(ct);
+
+    private static Task<int> DeleteRowsAsync<T>(DbContext db, IEntityType table, CancellationToken ct) where T : class =>
+        Rows<T>(db, table).ExecuteDeleteAsync(ct);
 
     /// <summary>The rows of a table; join tables and other shared-type entities are reached by name.</summary>
     private static IQueryable<T> Rows<T>(DbContext db, IEntityType table) where T : class =>
@@ -224,6 +255,13 @@ public static class DatabaseCopier
 
         var results = new List<TableCopy>();
         await using var transaction = await target.Database.BeginTransactionAsync(ct);
+        // The target's seeded rows make way for the source's, which may have been edited (a renamed library).
+        var seeds = SeedRows(target);
+        foreach (var table in plan.Tables.Reverse().Where(t => seeds.ContainsKey(t.Name)))
+        {
+            await (Task<int>)DeleteRowsMethod.MakeGenericMethod(table.ClrType).Invoke(null, [target, table, ct])!;
+        }
+
         foreach (var table in plan.Tables)
         {
             progress?.Invoke(TableName(table));

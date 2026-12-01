@@ -160,6 +160,54 @@ public sealed class SeriesImportTests : IAsyncLifetime
         await scope.ServiceProvider.GetRequiredService<SeriesImportService>().ExecuteAsync(TestContext.Current.CancellationToken);
     }
 
+    /// <summary>Numbers the episodes absolutely and, when asked, moves the show into an anime library.</summary>
+    private async Task UseAbsoluteNumbersAsync(bool anime)
+    {
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        var ct = TestContext.Current.CancellationToken;
+        await scope.ServiceProvider.GetRequiredService<ISettingsService>().SaveAsync(new MediaManagementSettings { MinimumVideoFileSizeMb = 0 }, ct);
+        await db.Episodes.ExecuteUpdateAsync(s => s.SetProperty(e => e.AbsoluteNumber, e => e.EpisodeNumber), ct);
+        if (!anime) return;
+        var library = new Library { Name = "Anime", MediaType = MediaType.Series, Icon = "torii", DefaultNumbering = EpisodeNumbering.Absolute };
+        db.Libraries.Add(library);
+        await db.SaveChangesAsync(ct);
+        await db.Series.ExecuteUpdateAsync(s => s.SetProperty(x => x.LibraryId, library.Id), ct);
+    }
+
+    [Fact]
+    public async Task Imports_absolute_numbered_files_into_anime_libraries()
+    {
+        await UseAbsoluteNumbersAsync(anime: true);
+        const string name = "[SubsPlease] Test Show - 02 (1080p) [ABCD1234]";
+        WriteFile($"{name}.mkv");
+        await AddDownloadAsync(name, Qualities.WebDl1080.Id);
+
+        await RunImportAsync();
+
+        using var check = _services.CreateScope();
+        var db = check.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        var imported = await db.Episodes.Where(e => e.EpisodeFileId != null).Select(e => e.EpisodeNumber).ToListAsync(TestContext.Current.CancellationToken);
+        Assert.Equal([2], imported);
+        Assert.True((await db.Downloads.SingleAsync(TestContext.Current.CancellationToken)).Imported);
+    }
+
+    [Fact]
+    public async Task Other_libraries_do_not_import_absolute_numbered_files()
+    {
+        await UseAbsoluteNumbersAsync(anime: false);
+        const string name = "[SubsPlease] Test Show - 02 (1080p) [ABCD1234]";
+        WriteFile($"{name}.mkv");
+        await AddDownloadAsync(name, Qualities.WebDl1080.Id);
+
+        await RunImportAsync();
+
+        using var check = _services.CreateScope();
+        var db = check.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        Assert.False(await db.EpisodeFiles.AnyAsync(TestContext.Current.CancellationToken));
+        Assert.Contains("could not determine the episode", (await db.Downloads.SingleAsync(TestContext.Current.CancellationToken)).ImportMessage);
+    }
+
     [Fact]
     public async Task Imports_a_season_pack_into_season_folder_with_hardlinks()
     {

@@ -13,7 +13,7 @@
       <div>
         <label class="label">Root folder</label>
         <select class="input" [(ngModel)]="rootFolderId">
-          @for (f of rootFolders(); track f.id) { <option [ngValue]="f.id">{{ f.path }}</option> }
+          @for (f of rootFolders(); track f.id) { <option [ngValue]="f.id">{{ folderLabel(f) }}</option> }
         </select>
       </div>
       <div>

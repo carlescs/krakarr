@@ -1,0 +1,13 @@
+@if (library(); as l) {
+  @if (l.mediaType === 'Movie') {
+    <kr-movie-list [library]="l" />
+  } @else {
+    <kr-series-list [library]="l" />
+  }
+} @else if (loaded()) {
+  <div class="card mx-auto mt-10 max-w-md p-8 text-center">
+    <h1 class="mb-2 text-lg font-semibold text-white">Library not found</h1>
+    <p class="mb-4 text-sm text-slate-400">It may have been deleted.</p>
+    <a routerLink="/" class="btn-secondary">Go home</a>
+  </div>
+}

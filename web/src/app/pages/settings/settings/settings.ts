@@ -3,11 +3,10 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Api, SettingsMap, errorMessage } from '../../../core/api';
-import { BytesPipe } from '../../../core/format';
 import { Events } from '../../../core/events';
 import {
-  AutomationSettings, DirectoryListing, Language, SubtitleSettings, SubtitleSyncTools, DownloadClientKind, DownloadClientSettings, DownloadClientTestResult, GeneralSettings, MediaManagementSettings, MetadataSettings, OtlpProtocol, Quality,
-  CustomFormat, QualityProfile, RootFolder, ScheduledTaskInfo, SystemStatus, TelemetrySettings, TelemetryStatus,
+  AutomationSettings, Language, SubtitleSettings, SubtitleSyncTools, DownloadClientKind, DownloadClientSettings, DownloadClientTestResult, GeneralSettings, MediaManagementSettings, MetadataSettings, OtlpProtocol, Quality,
+  CustomFormat, QualityProfile, ScheduledTaskInfo, SystemStatus, TelemetrySettings, TelemetryStatus,
 } from '../../../core/models';
 import { Toasts } from '../../../core/toast';
 import { Modal } from '../../../shared/modal/modal';
@@ -20,6 +19,7 @@ import { UsersSettings } from '../users/users';
 import { HealthSettings } from '../health/health';
 import { BackupSettingsPanel } from '../backups/backups';
 import { DatabaseSettings } from '../database/database';
+import { LibrarySettings } from '../libraries/libraries';
 import { MediaServerSettings } from '../media-servers/media-servers';
 import { CustomFormats } from '../custom-formats/custom-formats';
 
@@ -86,11 +86,11 @@ export function buildName(format: string, values: Record<string, string>): strin
   return result.replace(/\s{2,}/g, ' ').trim();
 }
 
-type Tab = 'media' | 'profiles' | 'formats' | 'downloads' | 'subtitles' | 'metadata' | 'media-servers' | 'telemetry' | 'health' | 'tasks' | 'backups' | 'database' | 'users' | 'general';
+type Tab = 'media' | 'libraries' | 'profiles' | 'formats' | 'downloads' | 'subtitles' | 'metadata' | 'media-servers' | 'telemetry' | 'health' | 'tasks' | 'backups' | 'database' | 'users' | 'general';
 
 @Component({
   selector: 'kr-settings',
-  imports: [RouterLink, LanguagePicker, FormsModule, Modal, BytesPipe, UsersSettings, HealthSettings, BackupSettingsPanel, DatabaseSettings, MediaServerSettings, SortHeader, CustomFormats],
+  imports: [RouterLink, LanguagePicker, FormsModule, Modal, UsersSettings, LibrarySettings, HealthSettings, BackupSettingsPanel, DatabaseSettings, MediaServerSettings, SortHeader, CustomFormats],
   templateUrl: './settings.html',
   styleUrl: './settings.scss',
 })
@@ -104,6 +104,7 @@ export class SettingsPage implements OnInit {
 
   protected readonly tabs: { id: Tab; label: string }[] = [
     { id: 'media', label: 'Media management' },
+    { id: 'libraries', label: 'Libraries' },
     { id: 'profiles', label: 'Quality profiles' },
     { id: 'formats', label: 'Custom formats' },
     { id: 'downloads', label: 'Download client' },
@@ -120,7 +121,6 @@ export class SettingsPage implements OnInit {
   ];
   protected readonly tab = signal<Tab>('media');
 
-  protected readonly rootFolders = signal<RootFolder[]>([]);
   protected readonly profiles = signal<QualityProfile[]>([]);
   protected readonly qualities = signal<Quality[]>([]);
   protected readonly media = signal<MediaManagementSettings | null>(null);
@@ -132,7 +132,6 @@ export class SettingsPage implements OnInit {
   protected readonly profileForm = signal<QualityProfile | null>(null);
   /** Custom formats the profile editor scores. */
   protected readonly customFormats = signal<CustomFormat[]>([]);
-  protected readonly browser = signal<DirectoryListing | null>(null);
   protected readonly clientOptions: { id: DownloadClientKind; label: string; description: string }[] = [
     { id: 'Embedded', label: 'Built-in', description: 'Krakarr downloads torrents itself. Nothing else to run.' },
     { id: 'QBittorrent', label: 'qBittorrent', description: 'Use an existing qBittorrent via its WebUI; only tagged torrents are managed.' },
@@ -172,8 +171,6 @@ export class SettingsPage implements OnInit {
   protected readonly sampleMultiEpisode = { ...this.sampleEpisode, 'Episode': '01-E02', 'Episode Title': 'Pilot + Diversity Day' };
   /** Client-side approximation of the server's FileNameBuilder, for the examples under each format. */
   protected example(format: string, values: Record<string, string>) { return buildName(format ?? '', values); }
-  protected browsePath = '/';
-  protected rootMediaType: 'Movie' | 'Series' = 'Movie';
   protected readonly tasks = signal<ScheduledTaskInfo[]>([]);
   protected readonly taskSort = new TableSort(this.tasks, {
     name: t => t.name,
@@ -212,12 +209,11 @@ export class SettingsPage implements OnInit {
   private async load() {
     this.api.tasks().then(t => this.tasks.set(t), () => {});
     this.api.customFormats().then(f => this.customFormats.set(f), () => {});
-    const [roots, profiles, qualities, media, downloads, automation, metadata, general, status] = await Promise.all([
-      this.api.rootFolders(), this.api.qualityProfiles(), this.api.qualities(), this.api.settings('media'),
+    const [profiles, qualities, media, downloads, automation, metadata, general, status] = await Promise.all([
+      this.api.qualityProfiles(), this.api.qualities(), this.api.settings('media'),
       this.api.settings('downloads'), this.api.settings('automation'), this.api.settings('metadata'),
       this.api.settings('general'), this.api.systemStatus(),
     ]);
-    this.rootFolders.set(roots);
     this.profiles.set(profiles);
     this.qualities.set(qualities);
     this.media.set(media);
@@ -361,37 +357,6 @@ export class SettingsPage implements OnInit {
     try { this.clientTest.set(await this.api.testDownloadClient(settings)); }
     catch (e) { this.clientTest.set({ success: false, message: errorMessage(e) }); }
     finally { this.testingClient.set(false); }
-  }
-
-  // Root folders
-  async openBrowser() {
-    this.browsePath = this.rootFolders()[0]?.path ?? '/';
-    await this.browse(this.browsePath);
-  }
-
-  async browse(path: string) {
-    try {
-      const listing = await this.api.browse(path);
-      this.browsePath = listing.path;
-      this.browser.set(listing);
-    } catch {
-      this.browser.set({ path, directories: [] });
-    }
-  }
-
-  async addRoot() {
-    try {
-      await this.api.addRootFolder(this.browsePath, this.rootMediaType);
-      this.browser.set(null);
-      this.rootFolders.set(await this.api.rootFolders());
-    } catch (e) {
-      this.toasts.error(errorMessage(e));
-    }
-  }
-
-  async deleteRoot(r: RootFolder) {
-    await this.api.deleteRootFolder(r.id);
-    this.rootFolders.set(await this.api.rootFolders());
   }
 
   // Profiles

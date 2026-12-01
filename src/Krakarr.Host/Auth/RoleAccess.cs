@@ -31,6 +31,7 @@ public static class RoleAccess
         "/api/v1/qualityprofiles",
         "/api/v1/customformats",
         "/api/v1/rootfolders",
+        "/api/v1/libraries",
         "/api/v1/subtitles/providers",
     ];
 
@@ -50,6 +51,7 @@ public static class RoleAccess
     [
         "/api/v1/movies",
         "/api/v1/series",
+        "/api/v1/libraries", // names and icons for the navigation; root folder paths are not included
         "/api/v1/calendar",
         "/api/v1/people",
         "/api/v1/keywords",

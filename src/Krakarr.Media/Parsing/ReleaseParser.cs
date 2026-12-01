@@ -12,17 +12,23 @@ public static partial class ReleaseParser
 
     public static ParsedRelease Parse(string releaseTitle)
     {
-        var title = LeadingTag().Replace(StripExtension(releaseTitle.Trim()), string.Empty);
+        var stripped = StripExtension(releaseTitle.Trim());
+        var title = LeadingTag().Replace(stripped, string.Empty);
         var normalized = Separators().Replace(title, " ").Trim();
 
         var (season, episodes) = ParseEpisodes(normalized);
-        var (mediaTitle, year) = season is not null ? ParseSeriesTitle(normalized) : ParseMovieTitle(normalized);
+        var absolute = season is null ? ParseAbsoluteEpisodes(normalized) : null;
+        var (mediaTitle, year) = absolute is not null ? ParseAbsoluteTitle(normalized[..absolute.Value.Index])
+            : season is not null ? ParseSeriesTitle(normalized)
+            : ParseMovieTitle(normalized);
 
         // Language tags come after the title, so titles like "French Kiss" or "The Italian Job" are not mistaken for one.
         var titleEnd = mediaTitle is null ? -1 : normalized.IndexOf(mediaTitle, StringComparison.OrdinalIgnoreCase);
         var tail = titleEnd >= 0 ? normalized[(titleEnd + mediaTitle!.Length)..] : normalized;
         // The group name ("-DV", "-HC") is not a tag.
         var group = ParseReleaseGroup(title);
+        // Fansub groups tag the front of anime names: "[SubsPlease] Show - 05 (1080p)".
+        if (group is null && absolute is not null && FansubGroup().Match(stripped) is { Success: true } fansub) group = fansub.Groups["group"].Value.Trim();
         var tags = ReleaseTags.Detect(group is null ? tail : ReleaseGroupRegex().Replace(tail, string.Empty));
         var videoCodec = ParseVideoCodec(tail);
 
@@ -37,6 +43,7 @@ public static partial class ReleaseParser
             ReleaseGroup = group,
             SeasonNumber = season,
             EpisodeNumbers = episodes,
+            AbsoluteEpisodeNumbers = absolute?.Numbers ?? [],
             Languages = ParseLanguages(tail),
             IsMultiLanguage = MultiLanguageRegex().IsMatch(tail),
             Hdr = tags.Hdr,
@@ -193,6 +200,43 @@ public static partial class ReleaseParser
         return sp.Success ? (int.Parse(sp.Groups["season"].Value, CultureInfo.InvariantCulture), []) : (null, []);
     }
 
+    /// <summary>
+    /// Absolute episode numbers after a " - " ("Show - 05", "Show - 1071v2", "Show - 01-12"), followed by the end of the
+    /// name, a bracket or a space. Years ("Show - 2019") are not episode numbers, and names with a year after the number
+    /// are left to the movie parser. Index is where the dash starts.
+    /// </summary>
+    private static (int Index, List<int> Numbers)? ParseAbsoluteEpisodes(string text)
+    {
+        var m = AbsoluteEpisodeRegex().Match(text);
+        if (!m.Success || m.Index == 0) return null;
+        var first = int.Parse(m.Groups["abs"].Value, CultureInfo.InvariantCulture);
+        if (first == 0 || (first is >= 1900 and <= 2099 && !m.Groups["version"].Success && !m.Groups["end"].Success)) return null;
+        // A year after the number makes it a movie or a dated title ("Title - 10 Years 2019 1080p"), not an episode.
+        if (YearRegex().IsMatch(text[(m.Index + m.Length)..])) return null;
+        var numbers = new List<int> { first };
+        if (m.Groups["end"].Success)
+        {
+            var end = int.Parse(m.Groups["end"].Value, CultureInfo.InvariantCulture);
+            for (var e = first + 1; e <= end && e - first < 500; e++) numbers.Add(e);
+        }
+
+        return (m.Index, numbers);
+    }
+
+    private static (string? Title, int? Year) ParseAbsoluteTitle(string before)
+    {
+        int? year = null;
+        var ym = YearRegex().Match(before);
+        if (ym.Success && ym.Index > 0)
+        {
+            year = int.Parse(ym.Groups["year"].Value, CultureInfo.InvariantCulture);
+            before = before[..ym.Index];
+        }
+
+        var cleaned = CleanTitle(before);
+        return (cleaned.Length > 0 ? cleaned : null, year);
+    }
+
     private static int ResolutionIn(string text)
     {
         if (R2160().IsMatch(text)) return 2160;
@@ -256,6 +300,12 @@ public static partial class ReleaseParser
 
     [GeneratedRegex(@"^(?:\[[^\]]*\]\s*)+")]
     private static partial Regex LeadingTag();
+
+    [GeneratedRegex(@"\s-\s(?<abs>\d{2,4})(?<version>v\d)?(?:\s?-\s?(?<end>\d{2,4})(?:v\d)?)?(?=\s|$|[\[\(])")]
+    private static partial Regex AbsoluteEpisodeRegex();
+
+    [GeneratedRegex(@"^\[(?<group>[^\]]{1,40})\]")]
+    private static partial Regex FansubGroup();
 
     [GeneratedRegex(@"[._]+")]
     private static partial Regex Separators();

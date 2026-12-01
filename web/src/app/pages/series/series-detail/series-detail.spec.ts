@@ -57,9 +57,10 @@ describe('SeriesDetailPage', () => {
 
   it('saves an edited title, trimmed', async () => {
     const api = {
-      series: vi.fn(async (id: number) => ({ id, title: 'Same Name', metadataTitle: 'Same Name', monitored: true, seasonFolder: true, qualityProfileId: 1, seasons: [] })),
+      series: vi.fn(async (id: number) => ({ id, title: 'Same Name', metadataTitle: 'Same Name', monitored: true, seasonFolder: true, qualityProfileId: 1, libraryId: 2, numbering: 'Library', seasons: [] })),
       episodes: vi.fn(async () => []),
       qualityProfiles: vi.fn(async () => []),
+      libraries: vi.fn(async () => []),
       history: vi.fn(async () => ({ items: [] })),
       subtitleFiles: vi.fn(async () => []),
       languages: vi.fn(async () => ({ all: [], preferred: [] })),
@@ -79,14 +80,24 @@ describe('SeriesDetailPage', () => {
     TestBed.overrideComponent(SeriesDetailPage, { set: { template: '', imports: [] } });
 
     const fixture = TestBed.createComponent(SeriesDetailPage);
-    const page = fixture.componentInstance as unknown as { editTitle: string; saveEdit(): Promise<void>; toggleSeries(): Promise<void> };
+    const page = fixture.componentInstance as unknown as { editTitle: string; editLibraryId: number; editNumbering: string; saveEdit(): Promise<void>; toggleSeries(): Promise<void> };
     fixture.componentRef.setInput('id', 3);
     await fixture.whenStable();
     expect(page.editTitle).toBe('Same Name');
 
     page.editTitle = '  Same Name (US) ';
     await page.saveEdit();
-    expect(api.updateSeries).toHaveBeenLastCalledWith(3, true, 1, true, null, 'Same Name (US)');
+    expect(api.updateSeries).toHaveBeenLastCalledWith(3, true, 1, true, null, 'Same Name (US)', 2, 'Library');
+
+    // Moving it to another library.
+    page.editLibraryId = 5;
+    await page.saveEdit();
+    expect(api.updateSeries).toHaveBeenLastCalledWith(3, true, 1, true, null, 'Same Name', 5, 'Library');
+
+    // Numbering of its own, overriding the library's.
+    page.editNumbering = 'Absolute';
+    await page.saveEdit();
+    expect(api.updateSeries).toHaveBeenLastCalledWith(3, true, 1, true, null, 'Same Name', 2, 'Absolute');
 
     // Toggling monitoring leaves the title alone.
     await page.toggleSeries();

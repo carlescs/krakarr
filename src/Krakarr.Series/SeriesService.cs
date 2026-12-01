@@ -45,6 +45,7 @@ public sealed class SeriesService(
     public Task<Core.Domain.Series?> LoadAsync(int id, CancellationToken ct = default) =>
         db.Series
             .Include(s => s.QualityProfile)
+            .Include(s => s.Library)
             .Include(s => s.Seasons)
             .Include(s => s.Episodes).ThenInclude(e => e.EpisodeFile)
             .Include(s => s.AlternateTitles)
@@ -56,15 +57,22 @@ public sealed class SeriesService(
     /// without loading every episode of long-running shows. Episodes are matched on their season or their scene season,
     /// which covers everything <see cref="SceneNumbering"/> can return for those seasons.
     /// </summary>
-    public Task<Core.Domain.Series?> LoadForSeasonsAsync(int id, IReadOnlyCollection<int> seasons, CancellationToken ct = default) =>
-        db.Series
+    /// <param name="absoluteNumbers">Also loads the episodes with these absolute numbers (anime releases without a season).</param>
+    public Task<Core.Domain.Series?> LoadForSeasonsAsync(int id, IReadOnlyCollection<int> seasons, CancellationToken ct = default,
+        IReadOnlyCollection<int>? absoluteNumbers = null)
+    {
+        IReadOnlyCollection<int> absolute = absoluteNumbers ?? [];
+        return db.Series
             .Include(s => s.QualityProfile)
+            .Include(s => s.Library)
             .Include(s => s.Episodes.Where(e => seasons.Contains(e.SeasonNumber)
-                || (e.SceneSeasonNumber != null && seasons.Contains(e.SceneSeasonNumber.Value))))
+                || (e.SceneSeasonNumber != null && seasons.Contains(e.SceneSeasonNumber.Value))
+                || (e.AbsoluteNumber != null && absolute.Contains(e.AbsoluteNumber.Value))))
             .ThenInclude(e => e.EpisodeFile)
             .Include(s => s.AlternateTitles)
             .AsSplitQuery()
             .FirstOrDefaultAsync(s => s.Id == id, ct);
+    }
 
     // ---- Library -----------------------------------------------------------------------------
 
@@ -98,9 +106,11 @@ public sealed class SeriesService(
         };
         ApplyInfo(series, info);
         if (!string.IsNullOrWhiteSpace(request.Title)) SetTitle(series, request.Title);
-        var roots = await db.RootFolders.AsNoTracking().Where(r => r.MediaType == MediaType.Series).Select(r => r.Path).ToListAsync(ct);
-        series.Path = LibraryPaths.ResolveItemFolder(roots, request.RootFolderPath, request.ExistingPath,
+        var roots = await db.RootFolders.AsNoTracking().Where(r => r.MediaType == MediaType.Series).Select(r => new { r.Path, r.LibraryId }).ToListAsync(ct);
+        series.Path = LibraryPaths.ResolveItemFolder(roots.Select(r => r.Path).ToList(), request.RootFolderPath, request.ExistingPath,
             () => SeriesNaming.BuildSeriesFolder(series, media.SeriesFolderFormat));
+        // The root folder decides the library the series is listed in.
+        series.LibraryId = LibraryPaths.LibraryOf(roots.Select(r => (r.Path, r.LibraryId)), series.Path) ?? throw new InvalidOperationException($"{series.Path} is not in a library's root folder");
         if (await db.Series.AnyAsync(s => s.Path == series.Path, ct))
             throw new InvalidOperationException($"Another series already uses {series.Path}. Give this one a different title, e.g. \"{series.Title} ({series.Year})\".");
 
@@ -521,6 +531,7 @@ public sealed class SeriesService(
     /// <summary>Search for a season or an episode, in the scene numbering releases use (see <see cref="SceneNumbering"/>).</summary>
     internal static SearchCriteria Criteria(Core.Domain.Series series, int? season, Episode? episode)
     {
+        var absolute = EpisodeDecisionEngine.UsesAbsoluteNumbering(series);
         int? searchSeason = season, searchEpisode = null;
         if (episode is not null)
         {
@@ -543,6 +554,8 @@ public sealed class SeriesService(
             AlternateTitles = series.AlternateTitles
                 .Select(t => new AlternateTitleInfo(SeriesNaming.BaseTitle(t.Title), t.Language))
                 .ToList(),
+            ExtraCategories = series.Library?.SearchCategories ?? [],
+            AbsoluteEpisode = absolute ? episode?.AbsoluteNumber : null,
         };
     }
 

@@ -14,7 +14,7 @@
         <a [routerLink]="item.path" routerLinkActive="!bg-surface-700/70 !text-white" (click)="menuOpen.set(false)"
            class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm lg:py-2 font-medium text-slate-400 transition hover:bg-surface-800 hover:text-slate-100">
           <svg class="size-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.6" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons[item.icon]" />
+            <path stroke-linecap="round" stroke-linejoin="round" [attr.d]="item.iconPath ?? icons[item.icon]" />
           </svg>
           <span class="flex-1">{{ item.label }}</span>
           @if (item.path === '/downloads' && activeDownloads() > 0) {
@@ -105,7 +105,7 @@
         <a [routerLink]="item.path" routerLinkActive="!text-accent-300" (click)="menuOpen.set(false)"
            class="relative flex flex-col items-center justify-center gap-1 text-[11px] font-medium text-slate-400 active:bg-surface-800">
           <svg class="size-6" fill="none" viewBox="0 0 24 24" stroke-width="1.6" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons[item.icon]" />
+            <path stroke-linecap="round" stroke-linejoin="round" [attr.d]="item.iconPath ?? icons[item.icon]" />
           </svg>
           {{ item.label }}
           @if (item.path === '/downloads' && activeDownloads() > 0) {

@@ -14,6 +14,11 @@ public sealed record ParsedRelease
     public string? ReleaseGroup { get; init; }
     public int? SeasonNumber { get; init; }
     public IReadOnlyList<int> EpisodeNumbers { get; init; } = [];
+    /// <summary>
+    /// Absolute episode numbers of an anime-style name without a season ("Show - 1071", "Show - 01-12"). Only set when
+    /// the name has no season/episode numbers; series of anime libraries map them with <c>Episode.AbsoluteNumber</c>.
+    /// </summary>
+    public IReadOnlyList<int> AbsoluteEpisodeNumbers { get; init; } = [];
     /// <summary>Audio languages tagged in the name (<see cref="MediaLanguages"/> codes), in order of appearance.</summary>
     public IReadOnlyList<string> Languages { get; init; } = [];
     /// <summary>Tagged MULTi / DUAL: several audio tracks, usually including the original (English) one.</summary>
@@ -35,6 +40,7 @@ public sealed record ParsedRelease
     public bool IsUpscaled { get; init; }
     public bool IsSeasonPack => SeasonNumber is not null && EpisodeNumbers.Count == 0;
     public bool IsEpisode => EpisodeNumbers.Count > 0;
+    public bool IsAbsolute => SeasonNumber is null && AbsoluteEpisodeNumbers.Count > 0;
     /// <summary>Dolby Vision with no HDR10/HDR10+ fallback layer: plays with wrong colours on non-DV displays.</summary>
     public bool IsDolbyVisionOnly => Hdr.Contains(ReleaseTags.DolbyVision) && !Hdr.Contains(ReleaseTags.Hdr10) && !Hdr.Contains(ReleaseTags.Hdr10Plus);
 }

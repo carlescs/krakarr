@@ -1,13 +1,14 @@
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { MediaRequest, Movie } from '../../core/models';
-import { button, mockApi, settle, setupTest, text } from '../../../testing/test-setup';
+import { button, mockApi, settle, setupTest, text, testLibrary } from '../../../testing/test-setup';
 import { AddMovieModal } from './add-movie-modal';
 
 const folders = [
-  { id: 1, path: '/tv', mediaType: 'Series', accessible: true },
-  { id: 2, path: '/movies', mediaType: 'Movie', accessible: true },
+  { id: 1, path: '/tv', mediaType: 'Series', libraryId: 2, accessible: true },
+  { id: 2, path: '/movies', mediaType: 'Movie', libraryId: 1, accessible: true },
 ];
+const LIBRARIES = [testLibrary(1, 'Movies', 'Movie'), testLibrary(2, 'Series', 'Series')];
 const profiles = [{ id: 7, name: 'HD' }];
 
 describe('AddMovieModal', () => {
@@ -15,6 +16,7 @@ describe('AddMovieModal', () => {
     const api = setupTest({
       api: mockApi({
         rootFolders: async () => folders,
+        libraries: async () => LIBRARIES,
         qualityProfiles: async () => profiles,
         addMovie: async () => ({ id: 5, title: 'Alien' }),
       }),
@@ -39,6 +41,7 @@ describe('AddMovieModal', () => {
     const api = setupTest({
       api: mockApi({
         rootFolders: async () => folders,
+        libraries: async () => LIBRARIES,
         qualityProfiles: async () => profiles,
         approveRequest: async () => ({ id: 3, title: 'Alien' }),
       }),
@@ -59,11 +62,11 @@ describe('AddMovieModal', () => {
   });
 
   it('asks for a root folder when there is none', async () => {
-    setupTest({ api: mockApi({ rootFolders: async () => [folders[0]], qualityProfiles: async () => profiles }) });
+    setupTest({ api: mockApi({ rootFolders: async () => [folders[0]], libraries: async () => LIBRARIES, qualityProfiles: async () => profiles }) });
     const fixture = TestBed.createComponent(AddMovieModal);
     fixture.componentRef.setInput('movie', { tmdbId: 348, title: 'Alien' });
     await settle(fixture);
-    expect(text(fixture.nativeElement)).toContain('No root folders configured');
+    expect(text(fixture.nativeElement)).toContain('This library has no root folder');
     expect(button(fixture.nativeElement, 'Add movie').disabled).toBe(true);
   });
 });

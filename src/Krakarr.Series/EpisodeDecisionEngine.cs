@@ -61,7 +61,9 @@ public static class EpisodeDecisionEngine
             rejections.Add("Release is blocklisted");
         }
 
-        if (parsed.SeasonNumber is not { } season)
+        // Anime releases often number episodes absolutely ("Show - 1071"); only series of anime libraries map them.
+        var absolute = parsed.IsAbsolute && UsesAbsoluteNumbering(series);
+        if (parsed.SeasonNumber is null && !absolute)
         {
             rejections.Add("Not a TV episode or season release");
             return new EpisodeDecision
@@ -71,6 +73,9 @@ public static class EpisodeDecisionEngine
                 CustomFormats = matched, CustomFormatScore = score,
             };
         }
+
+        // Absolute-numbered releases name no season: their episodes' seasons are checked once mapped.
+        var season = parsed.SeasonNumber ?? 0;
 
         // Series match
         var idMatch = (release.TvdbId is { } tvdb && tvdb == series.TvdbId) || (release.TmdbId is { } tmdb && tmdb == series.TmdbId);
@@ -88,7 +93,16 @@ public static class EpisodeDecisionEngine
 
         // Episode mapping (scene numbering first, see SceneNumbering)
         var mapped = new List<Episode>();
-        if (parsed.IsSeasonPack)
+        if (absolute)
+        {
+            foreach (var number in parsed.AbsoluteEpisodeNumbers)
+            {
+                var ep = FindAbsolute(episodes, number);
+                if (ep is null) rejections.Add($"Unknown absolute episode {number}");
+                else if (!mapped.Contains(ep)) mapped.Add(ep);
+            }
+        }
+        else if (parsed.IsSeasonPack)
         {
             mapped.AddRange(SceneNumbering.Season(episodes, season).Where(e => e.HasAired(today) || e.EpisodeFileId is not null));
             if (mapped.Count == 0) rejections.Add($"No aired episodes in season {season}");
@@ -116,7 +130,7 @@ public static class EpisodeDecisionEngine
         {
             // Mapped episodes carry the library's numbering, which may differ from the release's scene numbering.
             if (scope.SeasonNumber is { } wantedSeason
-                && (mapped.Count == 0 ? season != wantedSeason : mapped.Any(e => e.SeasonNumber != wantedSeason)))
+                && (mapped.Count == 0 ? !absolute && season != wantedSeason : mapped.Any(e => e.SeasonNumber != wantedSeason)))
             {
                 var actual = mapped.Count == 0 ? season.ToString() : string.Join("/", mapped.Select(e => e.SeasonNumber).Distinct().Order());
                 rejections.Add($"Wrong season ({actual} instead of {wantedSeason})");
@@ -205,11 +219,14 @@ public static class EpisodeDecisionEngine
     /// Library episodes a release name covers, ignoring the ones the series does not know (lenient: used for
     /// manual downloads, whose files are mapped again at import). A season pack covers the season's aired episodes.
     /// </summary>
-    public static IReadOnlyList<Episode> MapEpisodes(IReadOnlyCollection<Episode> episodes, ParsedRelease parsed, DateOnly today)
+    /// <param name="absoluteNumbering">The series' library is an anime library: absolute numbers ("Show - 05") map too.</param>
+    public static IReadOnlyList<Episode> MapEpisodes(IReadOnlyCollection<Episode> episodes, ParsedRelease parsed, DateOnly today, bool absoluteNumbering = false)
     {
         if (parsed.SeasonNumber is not { } season)
         {
-            return [];
+            return absoluteNumbering && parsed.IsAbsolute
+                ? parsed.AbsoluteEpisodeNumbers.Select(n => FindAbsolute(episodes, n)).OfType<Episode>().Distinct().ToList()
+                : [];
         }
 
         return parsed.IsSeasonPack
@@ -220,6 +237,16 @@ public static class EpisodeDecisionEngine
                 .Distinct()
                 .ToList();
     }
+
+    /// <summary>
+    /// True when the series maps absolute episode numbers: set on the series, else from its anime library
+    /// (needs <see cref="Core.Domain.Series.Library"/> loaded). See <see cref="Core.Domain.Series.UsesAbsoluteNumbering"/>.
+    /// </summary>
+    public static bool UsesAbsoluteNumbering(Core.Domain.Series series) => series.UsesAbsoluteNumbering;
+
+    /// <summary>The regular episode with this absolute number (specials have none).</summary>
+    public static Episode? FindAbsolute(IEnumerable<Episode> episodes, int absoluteNumber) =>
+        episodes.FirstOrDefault(e => e.AbsoluteNumber == absoluteNumber && e.SeasonNumber > 0);
 
     /// <summary>
     /// True when a parsed release title names the series: its title, its metadata title (when the user renamed it) or one

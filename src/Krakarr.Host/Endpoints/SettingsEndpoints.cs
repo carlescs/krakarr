@@ -6,9 +6,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Krakarr.Host.Endpoints;
 
-public sealed record RootFolderDto(int Id, string Path, MediaType MediaType, bool Accessible, long? FreeSpace);
+public sealed record RootFolderDto(int Id, string Path, MediaType MediaType, int LibraryId, bool Accessible, long? FreeSpace);
 
-public sealed record AddRootFolderRequest(string Path, MediaType MediaType = MediaType.Movie);
+/// <param name="LibraryId">Library the folder belongs to (its type wins over <paramref name="MediaType"/>); null = the first library of <paramref name="MediaType"/>.</param>
+public sealed record AddRootFolderRequest(string Path, MediaType MediaType = MediaType.Movie, int? LibraryId = null);
 
 public static class SettingsEndpoints
 {
@@ -140,6 +141,10 @@ public static class SettingsEndpoints
             var path = Path.TrimEndingDirectorySeparator(req.Path.Trim());
             if (await db.RootFolders.AnyAsync(r => r.Path == path, ct))
                 return Results.Problem("Root folder already exists", statusCode: StatusCodes.Status409Conflict);
+            // A folder inside another root folder would make the library of its titles ambiguous.
+            var existing = await db.RootFolders.AsNoTracking().Select(r => r.Path).ToListAsync(ct);
+            if (existing.FirstOrDefault(r => Krakarr.Media.Files.MediaFolder.IsInside(r, path) || Krakarr.Media.Files.MediaFolder.IsInside(path, r)) is { } overlap)
+                return Results.Problem($"{path} overlaps the root folder {overlap}", statusCode: StatusCodes.Status409Conflict);
             try
             {
                 Directory.CreateDirectory(path);
@@ -149,7 +154,11 @@ public static class SettingsEndpoints
                 return Results.Problem($"Cannot create folder: {ex.Message}", statusCode: StatusCodes.Status400BadRequest);
             }
 
-            var folder = new RootFolder { Path = path, MediaType = req.MediaType };
+            var library = req.LibraryId is { } libraryId
+                ? await db.Libraries.AsNoTracking().FirstOrDefaultAsync(l => l.Id == libraryId, ct)
+                : await db.Libraries.AsNoTracking().Where(l => l.MediaType == req.MediaType).OrderBy(l => l.SortOrder).ThenBy(l => l.Id).FirstOrDefaultAsync(ct);
+            if (library is null) return Results.Problem("Library does not exist", statusCode: StatusCodes.Status400BadRequest);
+            var folder = new RootFolder { Path = path, MediaType = library.MediaType, LibraryId = library.Id };
             db.RootFolders.Add(folder);
             await db.SaveChangesAsync(ct);
             return Results.Ok(ToDto(folder));
@@ -252,6 +261,6 @@ public static class SettingsEndpoints
             }
         }
 
-        return new RootFolderDto(r.Id, r.Path, r.MediaType, accessible, free);
+        return new RootFolderDto(r.Id, r.Path, r.MediaType, r.LibraryId, accessible, free);
     }
 }

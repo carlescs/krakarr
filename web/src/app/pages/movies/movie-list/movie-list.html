@@ -1,6 +1,6 @@
 <div class="mb-6 flex flex-col gap-3">
   <div class="flex items-center gap-3">
-    <h1 class="page-title mr-auto min-w-0 truncate">Movies <span class="ml-1 text-base font-normal text-slate-500">@if (!loading()) { {{ libraryTotal() }} }</span></h1>
+    <h1 class="page-title mr-auto min-w-0 truncate">{{ heading() }} <span class="ml-1 text-base font-normal text-slate-500">@if (!loading()) { {{ libraryTotal() }} }</span></h1>
     @if (auth.isStaff()) {
       <div class="flex shrink-0 gap-2">
         <a routerLink="/discover/search" [queryParams]="{ type: 'movies' }" class="btn-primary">+ Add movie</a>
@@ -73,7 +73,7 @@
     }
   </div>
 } @else if (grouping() === 'collection') {
-  <kr-collection-grid [q]="searchTerm()" [filter]="filter()" [minRating]="minRating()" [view]="view()" />
+  <kr-collection-grid [q]="searchTerm()" [filter]="filter()" [minRating]="minRating()" [library]="library()?.id ?? null" [view]="view()" />
 } @else if (total() === 0) {
   <p class="kr-results py-12 text-center text-slate-500" [class.kr-results-pending]="refreshing()" animate.enter="kr-fade-in">
     {{ filter() === 'following' && !query() && !minRating() ? 'You don’t follow any movies yet. Open one and press Follow to see it here and in your calendar.' : 'No movies match the filter.' }}

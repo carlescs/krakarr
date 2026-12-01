@@ -39,6 +39,8 @@ public static class EventNames
     public const string BackgroundTaskProgress = "backgroundTaskProgress";
     /// <summary>A health run finished; admins refetch the report. No payload: the report holds paths, and managers get staff events too.</summary>
     public const string HealthUpdated = "healthUpdated";
+    /// <summary>A library was added, edited, reordered or deleted; clients refetch the list (navigation). No payload.</summary>
+    public const string LibrariesUpdated = "librariesUpdated";
     /// <summary>An indexer's failure backoff started, changed or ended. No payload.</summary>
     public const string IndexerStatusUpdated = "indexerStatusUpdated";
 }

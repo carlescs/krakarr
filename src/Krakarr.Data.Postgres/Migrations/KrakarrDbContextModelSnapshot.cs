@@ -17,7 +17,7 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261130162619_DownloadAndQualityRequests";
+    public override string LastMigrationId => "20261201185621_Libraries";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -479,6 +479,77 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Indexers");
             });
 
+        modelBuilder.Entity("Krakarr.Core.Domain.Library", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<int>("DefaultMonitor")
+                    .HasColumnType("integer");
+
+                b.Property<int>("DefaultNumbering")
+                    .HasColumnType("integer");
+
+                b.Property<int?>("DefaultQualityProfileId")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Icon")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)");
+
+                b.Property<int>("MediaType")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)");
+
+                b.Property<string>("SearchCategories")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int>("SortOrder")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("DefaultQualityProfileId");
+
+                b.HasIndex("Name")
+                    .IsUnique();
+
+                b.ToTable("Libraries");
+
+                b.HasData(
+                    new
+                    {
+                        Id = 1,
+                        DefaultMonitor = 0,
+                        DefaultNumbering = 1,
+                        Icon = "film",
+                        MediaType = 1,
+                        Name = "Movies",
+                        SearchCategories = "[]",
+                        SortOrder = 0
+                    },
+                    new
+                    {
+                        Id = 2,
+                        DefaultMonitor = 0,
+                        DefaultNumbering = 1,
+                        Icon = "tv",
+                        MediaType = 2,
+                        Name = "Series",
+                        SearchCategories = "[]",
+                        SortOrder = 1
+                    });
+            });
+
         modelBuilder.Entity("Krakarr.Core.Domain.MediaRequest", b =>
             {
                 var id = b.Property<int>("Id")
@@ -664,6 +735,9 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("LastSearched")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<int>("LibraryId")
+                    .HasColumnType("integer");
+
                 b.Property<int?>("Metacritic")
                     .HasColumnType("integer");
 
@@ -748,6 +822,8 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ImdbId");
 
                 b.HasIndex("InCinemas");
+
+                b.HasIndex("LibraryId");
 
                 b.HasIndex("MovieFileId")
                     .IsUnique();
@@ -981,6 +1057,9 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
+                b.Property<int>("LibraryId")
+                    .HasColumnType("integer");
+
                 b.Property<int>("MediaType")
                     .HasColumnType("integer");
 
@@ -989,6 +1068,8 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text");
 
                 b.HasKey("Id");
+
+                b.HasIndex("LibraryId");
 
                 b.HasIndex("Path")
                     .IsUnique();
@@ -1072,6 +1153,9 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("LastSearched")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<int>("LibraryId")
+                    .HasColumnType("integer");
+
                 b.Property<int?>("Metacritic")
                     .HasColumnType("integer");
 
@@ -1084,6 +1168,9 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Network")
                     .HasColumnType("text");
+
+                b.Property<int>("Numbering")
+                    .HasColumnType("integer");
 
                 b.Property<string>("OmdbPlot")
                     .HasMaxLength(2048)
@@ -1143,6 +1230,8 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer");
 
                 b.HasKey("Id");
+
+                b.HasIndex("LibraryId");
 
                 b.HasIndex("QualityProfileId");
 
@@ -1375,6 +1464,14 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Krakarr.Core.Domain.Library", b =>
+            {
+                b.HasOne("Krakarr.Core.Domain.QualityProfile", null)
+                    .WithMany()
+                    .HasForeignKey("DefaultQualityProfileId")
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
         modelBuilder.Entity("Krakarr.Core.Domain.MediaRequest", b =>
             {
                 b.HasOne("Krakarr.Core.Domain.Movie", "Movie")
@@ -1446,6 +1543,12 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("CollectionId")
                     .OnDelete(DeleteBehavior.SetNull);
 
+                b.HasOne("Krakarr.Core.Domain.Library", "Library")
+                    .WithMany()
+                    .HasForeignKey("LibraryId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
                 b.HasOne("Krakarr.Core.Domain.MovieFile", "MovieFile")
                     .WithOne()
                     .HasForeignKey("Krakarr.Core.Domain.Movie", "MovieFileId")
@@ -1458,6 +1561,8 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Collection");
+
+                b.Navigation("Library");
 
                 b.Navigation("MovieFile");
 
@@ -1486,6 +1591,17 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("User");
             });
 
+        modelBuilder.Entity("Krakarr.Core.Domain.RootFolder", b =>
+            {
+                b.HasOne("Krakarr.Core.Domain.Library", "Library")
+                    .WithMany("RootFolders")
+                    .HasForeignKey("LibraryId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Library");
+            });
+
         modelBuilder.Entity("Krakarr.Core.Domain.Season", b =>
             {
                 b.HasOne("Krakarr.Core.Domain.Series", null)
@@ -1497,11 +1613,19 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Krakarr.Core.Domain.Series", b =>
             {
+                b.HasOne("Krakarr.Core.Domain.Library", "Library")
+                    .WithMany()
+                    .HasForeignKey("LibraryId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
                 b.HasOne("Krakarr.Core.Domain.QualityProfile", "QualityProfile")
                     .WithMany()
                     .HasForeignKey("QualityProfileId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
+
+                b.Navigation("Library");
 
                 b.Navigation("QualityProfile");
             });
@@ -1528,6 +1652,11 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("User");
+            });
+
+        modelBuilder.Entity("Krakarr.Core.Domain.Library", b =>
+            {
+                b.Navigation("RootFolders");
             });
 
         modelBuilder.Entity("Krakarr.Core.Domain.Movie", b =>

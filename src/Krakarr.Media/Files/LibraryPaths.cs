@@ -41,6 +41,13 @@ public static class LibraryPaths
         return full;
     }
 
+    /// <summary>
+    /// Library of the root folder that holds <paramref name="itemPath"/> (an item folder directly inside it), or null when
+    /// no root folder does.
+    /// </summary>
+    public static int? LibraryOf(IEnumerable<(string Path, int LibraryId)> roots, string itemPath) =>
+        roots.Where(r => MediaFolder.IsDirectChild(r.Path, itemPath)).Select(r => (int?)r.LibraryId).FirstOrDefault();
+
     /// <summary>True when <paramref name="path"/> may be deleted recursively: strictly inside a root folder, never a root itself.</summary>
     public static bool CanDeleteRecursively(IEnumerable<string> roots, string path) =>
         !string.IsNullOrWhiteSpace(path) && Path.IsPathRooted(path) && roots.Any(r => MediaFolder.IsInside(r, path));

@@ -1,3 +1,7 @@
+using Krakarr.Core.Domain;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Krakarr.Data;
 using Krakarr.Host.Database;
 using Npgsql;
@@ -42,6 +46,28 @@ public sealed class PostgresDatabase(PostgresServer server) : IAsyncLifetime
         await using var connection = new NpgsqlConnection(Target.ConnectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
         await _respawner!.ResetAsync(connection);
+        await RestoreSeedDataAsync();
+    }
+
+    /// <summary>
+    /// Puts back the rows the migrations seed (the built-in libraries, which titles and root folders use by default).
+    /// Respawn truncates with CASCADE, which also empties tables that reference a truncated one, ignored or not.
+    /// </summary>
+    private async Task RestoreSeedDataAsync()
+    {
+        await using var db = CreateContext();
+        var seeds = db.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(Library))!.GetSeedData();
+        foreach (var row in seeds)
+        {
+            var library = new Library { Name = (string)row[nameof(Library.Name)]! };
+            db.Entry(library).CurrentValues.SetValues(row);
+            db.Libraries.Add(library);
+        }
+
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        // Explicit ids don't move the identity, which Respawn restarted at 1.
+        await db.Database.ExecuteSqlRawAsync(
+            """SELECT setval(pg_get_serial_sequence('"Libraries"', 'Id'), (SELECT MAX("Id") FROM "Libraries"))""", TestContext.Current.CancellationToken);
     }
 
     public async ValueTask DisposeAsync()

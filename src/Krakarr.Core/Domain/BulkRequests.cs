@@ -4,7 +4,8 @@ namespace Krakarr.Core.Domain;
 public sealed record BulkIdsRequest(IReadOnlyList<int> Ids);
 
 /// <summary>Changes applied to every selected title; null fields stay as they are.</summary>
-public sealed record BulkEditRequest(IReadOnlyList<int> Ids, bool? Monitored = null, int? QualityProfileId = null);
+/// <param name="LibraryId">Moves the titles to this library (of their media type); their files stay where they are.</param>
+public sealed record BulkEditRequest(IReadOnlyList<int> Ids, bool? Monitored = null, int? QualityProfileId = null, int? LibraryId = null);
 
 public sealed record BulkDeleteRequest(IReadOnlyList<int> Ids, bool DeleteFiles = false);
 

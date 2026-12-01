@@ -53,7 +53,28 @@ export interface CustomFormatTestResult {
   editions: string[]; streamingService?: string | null; languages: string[]; flags: string[]; formats: { id: number; name: string }[];
 }
 
-export interface RootFolder { id: number; path: string; mediaType: MediaType; accessible: boolean; freeSpace?: number; }
+export interface RootFolder { id: number; path: string; mediaType: MediaType; libraryId: number; accessible: boolean; freeSpace?: number; }
+
+/** A section of the library with its own navigation entry, icon and root folders. Holds movies or series. */
+export interface Library {
+  id: number; name: string; mediaType: MediaType; icon: string; sortOrder: number;
+  /** Series libraries: how releases number its series' episodes, unless a series sets its own. */
+  defaultNumbering: LibraryNumbering;
+  /** Indexer categories searched on top of each indexer's movie or TV ones (e.g. 5070 TV/Anime). */
+  searchCategories: number[];
+  /** Quality profile preselected when adding to this library; null = the first one. */
+  defaultQualityProfileId: number | null;
+  /** Series libraries: episodes monitored by default when adding a series. */
+  defaultMonitor: MonitorMode;
+  /** Titles in it; its type can only change while this is 0. */
+  itemCount: number;
+  rootFolderIds: number[];
+}
+export type LibraryNumbering = Exclude<EpisodeNumbering, 'Library'>;
+export interface SaveLibrary {
+  name: string; mediaType: MediaType; icon: string; defaultNumbering: LibraryNumbering; searchCategories: number[];
+  defaultQualityProfileId: number | null; defaultMonitor: MonitorMode;
+}
 
 export interface Indexer {
   id: number; name: string; protocol: 'Torznab' | 'Newznab'; baseUrl: string; apiPath: string; apiKey?: string | null;
@@ -131,7 +152,7 @@ export interface MovieRelease { type: ReleaseDateType; region?: ReleaseDateRef |
 export interface Movie {
   id: number; tmdbId: number; imdbId?: string; title: string; originalTitle?: string; year: number; overview?: string;
   posterUrl?: string; fanartUrl?: string; runtime: number; status: MovieStatus; monitored: boolean; qualityProfileId: number;
-  path: string; added: string; hasFile: boolean; movieFile?: MovieFile; downloadProgress?: number;
+  path: string; libraryId: number; added: string; hasFile: boolean; movieFile?: MovieFile; downloadProgress?: number;
   inCinemas?: string | null; digitalRelease?: string | null; physicalRelease?: string | null;
   releases: MovieRelease[]; releaseRegion?: string | null; minimumAvailability: MinimumAvailability; isAvailable: boolean;
   collectionId?: number | null;
@@ -153,6 +174,8 @@ export type MovieFilter = 'all' | 'following' | 'missing' | 'downloading' | 'dow
 export type MovieGrouping = 'none' | 'collection';
 export type MovieSortKey = 'title' | 'year' | 'status' | 'imdb' | 'tomatoes';
 export interface MovieListQuery {
+  /** Only the movies of this library. */
+  library?: number;
   page?: number; pageSize?: number; q?: string; filter?: MovieFilter; sort?: MovieSortKey; desc?: boolean; groupBy?: MovieGrouping;
   /** Minimum IMDb rating (from OMDb); unrated titles don't match. */
   minRating?: number;
@@ -228,6 +251,8 @@ export interface PersonDetails {
   knownForDepartment?: string; imdbId?: string; credits: PersonCredit[];
 }
 export type SeriesStatus = 'Continuing' | 'Ended' | 'Upcoming';
+/** How releases number a series' episodes: as its library does, by season only, or also absolutely (anime). */
+export type EpisodeNumbering = 'Library' | 'Standard' | 'Absolute';
 export type MonitorMode = 'All' | 'Future' | 'Missing' | 'FirstSeason' | 'LatestSeason' | 'None';
 export interface SeasonInfo {
   seasonNumber: number; monitored: boolean; episodeCount: number; episodeFileCount: number; totalEpisodeCount: number; sizeOnDisk: number;
@@ -237,6 +262,11 @@ export interface Series {
   /** Title from the metadata source; differs from `title` when the user edited it. */
   metadataTitle: string;
   network?: string; runtime: number; status: SeriesStatus; monitored: boolean; seasonFolder: boolean; qualityProfileId: number; path: string;
+  libraryId: number;
+  /** The series' own episode numbering; 'Library' follows its library's default. */
+  numbering: EpisodeNumbering;
+  /** Whether absolute episode numbers ("Show - 05") map to this series, from `numbering` or its library. */
+  absoluteNumbering: boolean;
   added: string; episodeCount: number; episodeFileCount: number; sizeOnDisk: number; nextAiring?: string; downloadingCount: number;
   seasons: SeasonInfo[];
   /** Wanted audio languages for this series; null = the global default. */
@@ -253,6 +283,8 @@ export interface SeriesListItem {
 export type SeriesFilter = 'all' | 'following' | 'missing' | 'continuing' | 'ended' | 'unmonitored';
 export type SeriesSortKey = 'title' | 'year' | 'network' | 'status' | 'episodes' | 'nextAiring' | 'imdb' | 'tomatoes';
 export interface SeriesListQuery {
+  /** Only the series of this library. */
+  library?: number;
   page?: number; pageSize?: number; q?: string; filter?: SeriesFilter; sort?: SeriesSortKey; desc?: boolean;
   /** Minimum IMDb rating (from OMDb); unrated titles don't match. */
   minRating?: number;

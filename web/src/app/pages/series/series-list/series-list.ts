@@ -1,12 +1,13 @@
 import { ScrollingModule } from '@angular/cdk/scrolling';
 import { DatePipe } from '@angular/common';
-import { Component, DestroyRef, ElementRef, Injector, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, ElementRef, Injector, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../../core/api';
 import { Auth } from '../../../core/auth';
 import { Library, SeriesQuery } from '../../../core/library';
 import { MIN_RATINGS, SeriesFilter, SeriesListItem, SeriesSortKey } from '../../../core/models';
+import type { Library as LibraryInfo } from '../../../core/models';
 import { SEARCH_DEBOUNCE_MS, VirtualRowDataSource } from '../../../core/paged-list';
 import { revealOn } from '../../../core/reveal';
 import { PagedSelection, ViewMode, storeView, storedView } from '../../../core/selection';
@@ -55,6 +56,9 @@ export class SeriesListPage {
   protected readonly auth = inject(Auth);
   private readonly api = inject(Api);
   private readonly cache = inject(Library).series;
+  /** The library whose series are listed (null = every series). */
+  readonly library = input<LibraryInfo | null>(null);
+  protected readonly heading = computed(() => this.library()?.name ?? 'Series');
   private readonly subscriptions = inject(Subscriptions);
   private readonly toasts = inject(Toasts);
 
@@ -105,6 +109,7 @@ export class SeriesListPage {
       sort: s.key ?? 'title',
       desc: s.desc || undefined,
       minRating: this.minRating() ?? undefined,
+      library: this.library()?.id,
     };
   });
 

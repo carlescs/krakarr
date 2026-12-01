@@ -2,11 +2,12 @@ import { Component, OnInit, inject, input, output, signal } from '@angular/core'
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../core/api';
-import { MediaRequest, MonitorMode, QualityProfile, RootFolder, Series, SeriesLookup } from '../../core/models';
+import { Libraries, LibraryChoice, LibraryDefaults } from '../../core/libraries';
+import { MediaRequest, MonitorMode, Series, SeriesLookup } from '../../core/models';
 import { Toasts } from '../../core/toast';
 import { Modal } from '../modal/modal';
 
-/** Root folder / monitoring / profile options for adding a show to the library, directly or by approving a request. */
+/** Library / root folder / monitoring / profile options for adding a show, directly or by approving a request. */
 @Component({
   selector: 'kr-add-series-modal',
   imports: [FormsModule, RouterLink, Modal],
@@ -16,6 +17,7 @@ import { Modal } from '../modal/modal';
 export class AddSeriesModal implements OnInit {
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
+  private readonly libraryList = inject(Libraries);
 
   readonly show = input.required<Pick<SeriesLookup, 'tmdbId' | 'tvdbId' | 'title'>>();
   /** When set, approves this request with the chosen options instead of adding the show directly. */
@@ -33,8 +35,8 @@ export class AddSeriesModal implements OnInit {
     { id: 'None', label: 'None' },
   ];
   protected readonly adding = signal(false);
-  protected readonly rootFolders = signal<RootFolder[]>([]);
-  protected readonly profiles = signal<QualityProfile[]>([]);
+  /** Libraries of this type, the chosen one's root folders, and the quality profiles. */
+  protected readonly choice = new LibraryChoice('Series');
   protected rootFolder = '';
   protected profileId = 0;
   protected monitor: MonitorMode = 'All';
@@ -45,11 +47,18 @@ export class AddSeriesModal implements OnInit {
 
   async ngOnInit() {
     this.title = this.show().title;
-    const [folders, profiles] = await Promise.all([this.api.rootFolders(), this.api.qualityProfiles()]);
-    this.rootFolders.set(folders.filter(f => f.mediaType === 'Series'));
-    this.profiles.set(profiles);
-    this.rootFolder = this.rootFolders()[0]?.path ?? '';
-    this.profileId = profiles[0]?.id ?? 0;
+    this.apply(await this.choice.load(this.api, this.libraryList));
+  }
+
+  /** Picks a library: its first root folder and its defaults. */
+  protected selectLibrary(id: number) {
+    this.apply(this.choice.select(id));
+  }
+
+  private apply(d: LibraryDefaults) {
+    this.rootFolder = d.rootFolder;
+    this.profileId = d.profileId;
+    this.monitor = d.monitor;
   }
 
   /** The typed title when it differs from the metadata one, so the server only stores real edits. */
