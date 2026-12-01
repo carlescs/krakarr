@@ -157,6 +157,18 @@ public abstract class LibraryTests(KrakarrFactory factory)
         Assert.Equal(HttpStatusCode.NoContent, update.StatusCode);
         Assert.Equal(["The Office"], await Titles($"library={Library.DefaultSeries}"));
 
+        // Numbering is the library's unless the series sets its own.
+        var frierenDto = await client.GetFromJsonAsync<JsonElement>($"/api/v1/series/{frieren}", Ct);
+        Assert.Equal(("Library", true), (frierenDto.GetProperty("numbering").GetString(), frierenDto.GetProperty("absoluteNumbering").GetBoolean()));
+        var officeDto = await client.GetFromJsonAsync<JsonElement>($"/api/v1/series/{office}", Ct);
+        Assert.False(officeDto.GetProperty("absoluteNumbering").GetBoolean());
+        var absolute = await client.PutAsJsonAsync($"/api/v1/series/{office}",
+            new { monitored = true, qualityProfileId = series.GetProperty("qualityProfileId").GetInt32(), seasonFolder = true, numbering = "Absolute" }, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, absolute.StatusCode);
+        officeDto = await client.GetFromJsonAsync<JsonElement>($"/api/v1/series/{office}", Ct);
+        Assert.Equal(("Absolute", true), (officeDto.GetProperty("numbering").GetString(), officeDto.GetProperty("absoluteNumbering").GetBoolean()));
+        Assert.Equal(Library.DefaultSeries, officeDto.GetProperty("libraryId").GetInt32()); // left out = kept
+
         // Once empty, it can go, with its root folders.
         await client.PutAsJsonAsync("/api/v1/series/bulk", new { ids = new[] { frieren }, libraryId = Library.DefaultSeries }, Ct);
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/libraries/{animeId}", Ct)).StatusCode);

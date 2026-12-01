@@ -251,6 +251,8 @@ export interface PersonDetails {
   knownForDepartment?: string; imdbId?: string; credits: PersonCredit[];
 }
 export type SeriesStatus = 'Continuing' | 'Ended' | 'Upcoming';
+/** How releases number a series' episodes: as its library does, by season only, or also absolutely (anime). */
+export type EpisodeNumbering = 'Library' | 'Standard' | 'Absolute';
 export type MonitorMode = 'All' | 'Future' | 'Missing' | 'FirstSeason' | 'LatestSeason' | 'None';
 export interface SeasonInfo {
   seasonNumber: number; monitored: boolean; episodeCount: number; episodeFileCount: number; totalEpisodeCount: number; sizeOnDisk: number;
@@ -260,7 +262,12 @@ export interface Series {
   /** Title from the metadata source; differs from `title` when the user edited it. */
   metadataTitle: string;
   network?: string; runtime: number; status: SeriesStatus; monitored: boolean; seasonFolder: boolean; qualityProfileId: number; path: string;
-  libraryId: number; added: string; episodeCount: number; episodeFileCount: number; sizeOnDisk: number; nextAiring?: string; downloadingCount: number;
+  libraryId: number;
+  /** The series' own episode numbering; 'Library' follows its library (absolute in anime libraries). */
+  numbering: EpisodeNumbering;
+  /** Whether absolute episode numbers ("Show - 05") map to this series, from `numbering` or its library. */
+  absoluteNumbering: boolean;
+  added: string; episodeCount: number; episodeFileCount: number; sizeOnDisk: number; nextAiring?: string; downloadingCount: number;
   seasons: SeasonInfo[];
   /** Wanted audio languages for this series; null = the global default. */
   languages?: string[] | null;

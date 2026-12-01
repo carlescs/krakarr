@@ -531,7 +531,7 @@ public sealed class SeriesService(
     /// <summary>Search for a season or an episode, in the scene numbering releases use (see <see cref="SceneNumbering"/>).</summary>
     internal static SearchCriteria Criteria(Core.Domain.Series series, int? season, Episode? episode)
     {
-        var anime = EpisodeDecisionEngine.UsesAbsoluteNumbering(series);
+        var absolute = EpisodeDecisionEngine.UsesAbsoluteNumbering(series);
         int? searchSeason = season, searchEpisode = null;
         if (episode is not null)
         {
@@ -554,8 +554,8 @@ public sealed class SeriesService(
             AlternateTitles = series.AlternateTitles
                 .Select(t => new AlternateTitleInfo(SeriesNaming.BaseTitle(t.Title), t.Language))
                 .ToList(),
-            Anime = anime,
-            AbsoluteEpisode = anime ? episode?.AbsoluteNumber : null,
+            Anime = series.IsAnime,
+            AbsoluteEpisode = absolute ? episode?.AbsoluteNumber : null,
         };
     }
 

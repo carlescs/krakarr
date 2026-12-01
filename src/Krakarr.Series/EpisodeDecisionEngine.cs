@@ -238,8 +238,11 @@ public static class EpisodeDecisionEngine
                 .ToList();
     }
 
-    /// <summary>True for series of an anime library (needs <see cref="Core.Domain.Series.Library"/> loaded).</summary>
-    public static bool UsesAbsoluteNumbering(Core.Domain.Series series) => series.Library?.Anime == true;
+    /// <summary>
+    /// True when the series maps absolute episode numbers: set on the series, else from its anime library
+    /// (needs <see cref="Core.Domain.Series.Library"/> loaded). See <see cref="Core.Domain.Series.UsesAbsoluteNumbering"/>.
+    /// </summary>
+    public static bool UsesAbsoluteNumbering(Core.Domain.Series series) => series.UsesAbsoluteNumbering;
 
     /// <summary>The regular episode with this absolute number (specials have none).</summary>
     public static Episode? FindAbsolute(IEnumerable<Episode> episodes, int absoluteNumber) =>

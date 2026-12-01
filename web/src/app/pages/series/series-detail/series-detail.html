@@ -138,7 +138,7 @@
                         </button>
                       }
                     </td>
-                    <td class="text-slate-400">{{ e.episodeNumber }}</td>
+                    <td class="text-slate-400">{{ e.episodeNumber }}@if (s.absoluteNumbering && e.absoluteNumber) { <span class="ml-1 text-xs text-slate-500" title="Absolute episode number">({{ e.absoluteNumber }})</span> }</td>
                     <td class="w-full max-w-0">
                       <div class="flex min-w-0 items-center gap-1.5">
                         <button class="min-w-0 truncate text-left hover:text-accent-300" [title]="e.overview ?? ''" (click)="detailEpisodeId.set(e.id)" data-episode-title>{{ e.title || 'TBA' }}</button>
@@ -354,6 +354,15 @@
             <p class="hint">Where the series is listed. Its files stay where they are.</p>
           </div>
         }
+        <div>
+          <label for="edit_numbering" class="label">Episode numbering</label>
+          <select id="edit_numbering" class="input" [(ngModel)]="editNumbering">
+            <option value="Library">Library default ({{ libraryNumbering(editLibraryId) }})</option>
+            <option value="Standard">Season and episode (S01E05)</option>
+            <option value="Absolute">Absolute, anime (Show - 1071)</option>
+          </select>
+          <p class="hint">How releases number this show. Absolute also matches season-numbered releases, and searches the indexers' anime categories.</p>
+        </div>
         <div>
           <label for="quality_profile" class="label">Quality profile</label>
           <select id="quality_profile" class="input" [(ngModel)]="editProfileId">

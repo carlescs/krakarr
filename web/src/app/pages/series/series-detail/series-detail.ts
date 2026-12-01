@@ -8,7 +8,7 @@ import { Libraries, libraryRoute } from '../../../core/libraries';
 import { Auth } from '../../../core/auth';
 import { Events } from '../../../core/events';
 import { AgoPipe, BytesPipe, airsOn, scoreClass } from '../../../core/format';
-import { Episode, EpisodeRelease, HistoryItem, MediaRequest, OrganizePreview, PlayState, QualityProfile, SeasonInfo, Series, SeriesPlayStatus, SubtitleFile } from '../../../core/models';
+import { Episode, EpisodeRelease, HistoryItem, MediaRequest, OrganizePreview, PlayState, QualityProfile, SeasonInfo, Series, SeriesPlayStatus, SubtitleFile, EpisodeNumbering } from '../../../core/models';
 import { Toasts } from '../../../core/toast';
 import { ReleaseSearch } from '../../../core/indexer-search';
 import { Languages } from '../../../core/languages';
@@ -75,10 +75,14 @@ export class SeriesDetailPage implements OnInit {
 
   protected readonly auth = inject(Auth);
   private readonly api = inject(Api);
+  /** What "Library default" means for the library picked in the edit dialog. */
+  protected readonly libraryNumbering = (libraryId: number) =>
+    this.libraryList.byId(libraryId)?.anime ? 'absolute, anime library' : 'season and episode';
   /** Series libraries, for moving the series to another one in the edit dialog. */
   protected readonly libraries = computed(() => this.libraryList.series());
   private readonly libraryList = inject(Libraries);
   protected editLibraryId = 0;
+  protected editNumbering: EpisodeNumbering = 'Library';
   private readonly toasts = inject(Toasts);
   private readonly events = inject(Events);
   private readonly router = inject(Router);
@@ -290,6 +294,7 @@ export class SeriesDetailPage implements OnInit {
       this.editSeasonFolder = s.seasonFolder;
       this.editProfileId = s.qualityProfileId;
       this.editLibraryId = s.libraryId;
+      this.editNumbering = s.numbering ?? 'Library';
       this.editLanguages = s.languages ? [...s.languages] : null;
       this.jellyfin.watch(s.episodeFileCount > 0 ? `${id}:${s.episodeFileCount}` : null, () => this.api.seriesJellyfinLink(id));
       this.loadPlayStatus(id, s.episodeFileCount > 0 ? `${id}:${s.episodeFileCount}` : null);
@@ -579,7 +584,7 @@ export class SeriesDetailPage implements OnInit {
   async saveEdit() {
     try {
       await this.api.updateSeries(this.id(), this.editMonitored, this.editProfileId, this.editSeasonFolder, this.editLanguages, this.editTitle.trim(),
-        this.editLibraryId || undefined);
+        this.editLibraryId || undefined, this.editNumbering);
       await this.alternateTitles()?.save();
       this.editing.set(false);
       await this.load();

@@ -155,6 +155,8 @@ a list), root folders, default quality profile and, for series, default monitori
   (`[SubsPlease] Show - 1071 (1080p)`, `Show - 01-12`), map to the episodes with that absolute number, and episode
   searches also query `Title 1071`. Indexers are searched in their *Anime categories* too (5070 by default, per indexer
   in *Indexers*), for searches and RSS. Season-numbered releases keep working. Other libraries ignore absolute numbers.
+- **Per show:** *Episode numbering* in a series' edit dialog overrides its library: *Season and episode* ignores absolute
+  numbers even in an anime library, *Absolute* maps them (and searches the anime categories) in any library.
 
 ### TV series
 

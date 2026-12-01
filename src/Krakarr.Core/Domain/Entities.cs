@@ -415,6 +415,17 @@ public enum MonitorMode
     None = 5,
 }
 
+/// <summary>How releases and files number a series' episodes.</summary>
+public enum EpisodeNumbering
+{
+    /// <summary>Whatever the series' library uses: absolute numbers in anime libraries, else seasons and episodes.</summary>
+    Library = 0,
+    /// <summary>Season and episode only ("S01E05"); absolute numbers ("Show - 05") are ignored.</summary>
+    Standard = 1,
+    /// <summary>Absolute episode numbers ("Show - 1071") as well as seasons and episodes.</summary>
+    Absolute = 2,
+}
+
 public class Series : IOmdbFields
 {
     public int Id { get; set; }
@@ -448,6 +459,22 @@ public class Series : IOmdbFields
     /// <summary>Library the series is listed in; 0 on a new series = <see cref="Library.DefaultSeries"/>.</summary>
     public int LibraryId { get; set; }
     public Library? Library { get; set; }
+    /// <summary>Episode numbering releases use for this series; <see cref="EpisodeNumbering.Library"/> follows the library.</summary>
+    public EpisodeNumbering Numbering { get; set; }
+
+    /// <summary>
+    /// True when releases numbered by absolute episode map to this series: its own <see cref="Numbering"/>, else its
+    /// library's (needs <see cref="Library"/> loaded).
+    /// </summary>
+    public bool UsesAbsoluteNumbering => Numbering switch
+    {
+        EpisodeNumbering.Absolute => true,
+        EpisodeNumbering.Standard => false,
+        _ => Library?.Anime == true,
+    };
+
+    /// <summary>Anime: in an anime library or numbered absolutely. Its searches also cover the indexers' anime categories.</summary>
+    public bool IsAnime => Library?.Anime == true || Numbering == EpisodeNumbering.Absolute;
     public DateTimeOffset Added { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? LastRefreshed { get; set; }
     public DateTimeOffset? LastSearched { get; set; }

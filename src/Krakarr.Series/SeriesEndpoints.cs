@@ -40,6 +40,10 @@ public sealed record SeriesDto
     public required string Path { get; init; }
     /// <summary>Library the title is listed in (see <c>GET /libraries</c>).</summary>
     public int LibraryId { get; init; }
+    /// <summary>The series' own episode numbering; <see cref="EpisodeNumbering.Library"/> follows the library.</summary>
+    public EpisodeNumbering Numbering { get; init; }
+    /// <summary>Whether absolute episode numbers ("Show - 05") map to this series, from <see cref="Numbering"/> or its library.</summary>
+    public bool AbsoluteNumbering { get; init; }
     public DateTimeOffset Added { get; init; }
     /// <summary>Aired, monitored episodes plus any episode that has a file (Sonarr's definition).</summary>
     public int EpisodeCount { get; init; }
@@ -75,8 +79,9 @@ public sealed record EpisodeDto(
 /// <param name="Languages">Wanted audio languages, most preferred first; null = use the global default.</param>
 /// <param name="Title">New display title; null keeps the current one, blank restores the metadata title.</param>
 /// <param name="LibraryId">Moves the series to this series library; null keeps it. The files stay where they are.</param>
+/// <param name="Numbering">Episode numbering releases use for the series; null keeps it.</param>
 public sealed record UpdateSeriesRequest(bool Monitored, int QualityProfileId, bool SeasonFolder, IReadOnlyList<string>? Languages = null, string? Title = null,
-    int? LibraryId = null);
+    int? LibraryId = null, EpisodeNumbering? Numbering = null);
 public sealed record MonitorRequest(bool Monitored);
 /// <param name="Unmonitor">Also unmonitor the episodes of the deleted files, so searches don't fetch them again.</param>
 public sealed record DeleteEpisodeFilesRequest(IReadOnlyList<int> Ids, bool Unmonitor = false);
@@ -290,6 +295,12 @@ public static class SeriesEndpoints
                 if (!await db.Libraries.AnyAsync(l => l.Id == libraryId && l.MediaType == MediaType.Series, ct))
                     return Results.Problem("Library does not exist", statusCode: 400);
                 series.LibraryId = libraryId;
+            }
+
+            if (req.Numbering is { } numbering)
+            {
+                if (!Enum.IsDefined(numbering)) return Results.Problem("Unknown episode numbering", statusCode: 400);
+                series.Numbering = numbering;
             }
 
             if (req.Title is { } title)
@@ -824,6 +835,8 @@ public static class SeriesEndpoints
             Languages = s.Languages,
             Path = s.Path,
             LibraryId = s.LibraryId,
+            Numbering = s.Numbering,
+            AbsoluteNumbering = s.UsesAbsoluteNumbering,
             Added = s.Added,
             EpisodeCount = regular.Count(e => Counts(e, today)),
             EpisodeFileCount = regular.Count(e => e.EpisodeFileId is not null),
