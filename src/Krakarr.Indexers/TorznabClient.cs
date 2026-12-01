@@ -31,6 +31,13 @@ public sealed record SearchCriteria
     /// by id is also queried with the ones in its default language (see <see cref="TorznabClient.MaxAlternateQueries"/>).
     /// </summary>
     public IReadOnlyList<AlternateTitleInfo> AlternateTitles { get; init; } = [];
+    /// <summary>TV searches for anime: the indexers' <see cref="Indexer.AnimeCategories"/> are searched too.</summary>
+    public bool Anime { get; init; }
+    /// <summary>
+    /// Absolute number of the wanted episode (anime): also searched as the text query "Title 05", since fansub releases
+    /// name no season.
+    /// </summary>
+    public int? AbsoluteEpisode { get; init; }
 }
 
 public interface ITorznabClient
@@ -76,30 +83,54 @@ public sealed class TorznabClient(IHttpClientFactory httpClientFactory, ILogger<
 
         var parameters = BuildSearchParameters(indexer, criteria, caps);
         var releases = TorznabParser.ParseResults(await GetXmlAsync(BuildUrl(indexer, parameters), ct), indexer);
-        var alternates = AlternateQueries(indexer, criteria, caps);
-        if (alternates.Count == 0)
+        var extras = ExtraQueries(indexer, criteria, caps);
+        if (extras.Count == 0)
         {
             return releases;
         }
 
-        // Local-language trackers name releases by their local title; the main query alone misses them.
+        // Local-language trackers name releases by their local title, and fansubs by absolute episode number:
+        // the main query alone misses them.
         var all = releases.ToList();
         var seen = all.Select(r => r.Guid).ToHashSet(StringComparer.Ordinal);
-        foreach (var query in alternates)
+        foreach (var extraCriteria in extras)
         {
+            var query = extraCriteria.Query;
             try
             {
-                var extra = BuildSearchParameters(indexer, criteria with { Query = query, ImdbId = null, TmdbId = null, TvdbId = null }, caps);
+                var extra = BuildSearchParameters(indexer, extraCriteria, caps);
                 all.AddRange(TorznabParser.ParseResults(await GetXmlAsync(BuildUrl(indexer, extra), ct), indexer).Where(r => seen.Add(r.Guid)));
             }
             catch (Exception ex) when (ex is IndexerException or HttpRequestException)
             {
                 // The main query worked; a failed extra query only loses its own results.
-                logger.LogDebug("Alternate title search \"{Query}\" on {Indexer} failed: {Message}", query, indexer.Name, ex.Message);
+                logger.LogDebug("Extra search \"{Query}\" on {Indexer} failed: {Message}", query, indexer.Name, ex.Message);
             }
         }
 
         return all;
+    }
+
+    /// <summary>
+    /// Extra text-only searches: alternate titles (see <see cref="AlternateQueries"/>) and, for an anime episode, the title
+    /// followed by its absolute number ("Show 05").
+    /// </summary>
+    internal static IReadOnlyList<SearchCriteria> ExtraQueries(Indexer indexer, SearchCriteria criteria, IndexerCapabilities caps)
+    {
+        var textOnly = criteria with { ImdbId = null, TmdbId = null, TvdbId = null, AbsoluteEpisode = null };
+        var extras = AlternateQueries(indexer, criteria, caps).Select(q => textOnly with { Query = q }).ToList();
+        if (!criteria.Rss && criteria.AbsoluteEpisode is { } absolute && !string.IsNullOrWhiteSpace(criteria.Query))
+        {
+            // No season or episode: they would restrict a tv-search to releases the indexer numbered by season.
+            extras.Add(textOnly with
+            {
+                Query = $"{criteria.Query} {absolute.ToString("00", CultureInfo.InvariantCulture)}",
+                Season = null,
+                Episode = null,
+            });
+        }
+
+        return extras;
     }
 
     /// <summary>
@@ -141,6 +172,7 @@ public sealed class TorznabClient(IHttpClientFactory httpClientFactory, ILogger<
         var categories = criteria.Type switch
         {
             SearchType.Movie => indexer.MovieCategories,
+            SearchType.Tv when criteria.Anime => indexer.TvCategories.Union(indexer.AnimeCategories).ToList(),
             SearchType.Tv => indexer.TvCategories,
             _ => [],
         };

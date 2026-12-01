@@ -10,26 +10,7 @@
 <!-- Media management -->
 @if (tab() === 'media') {
   <div class="space-y-6">
-    <section class="card p-4 sm:p-5">
-      <div class="mb-4 flex items-center">
-        <h2 class="flex-1 font-semibold text-white">Root folders</h2>
-        <button class="btn-secondary btn-sm" (click)="openBrowser()">+ Add root folder</button>
-      </div>
-      @if (rootFolders().length === 0) {
-        <p class="text-sm text-amber-300">Add root folders where movies and series will be stored (e.g. /data/media/movies and /data/media/tv).</p>
-      }
-      <ul class="divide-y divide-surface-800">
-        @for (r of rootFolders(); track r.id) {
-          <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
-            <span class="badge" [class]="r.mediaType === 'Series' ? 'bg-violet-500/15 text-violet-300' : 'bg-accent-500/15 text-accent-300'">{{ r.mediaType === 'Series' ? 'Series' : 'Movies' }}</span>
-            <span class="min-w-0 flex-1 break-all font-mono">{{ r.path }}</span>
-            @if (!r.accessible) { <span class="badge bg-rose-500/15 text-rose-300">Not accessible</span> }
-            @if (r.freeSpace != null) { <span class="text-slate-400">{{ r.freeSpace | bytes }} free</span> }
-            <button class="btn-ghost btn-sm text-rose-300" (click)="deleteRoot(r)">Remove</button>
-          </li>
-        }
-      </ul>
-    </section>
+    <p class="text-sm text-slate-400">Root folders belong to libraries now: add and remove them in <a routerLink="/settings/libraries" class="underline">Libraries</a>.</p>
     @if (media(); as m) {
       <section class="card space-y-4 p-4 sm:p-5">
         <h2 class="font-semibold text-white">File management</h2>
@@ -512,6 +493,7 @@
   </div>
 }
 
+@if (tab() === 'libraries') { <kr-library-settings /> }
 @if (tab() === 'users') { <kr-users-settings /> }
 @if (tab() === 'health') { <kr-health-settings /> }
 @if (tab() === 'backups') { <kr-backup-settings /> }
@@ -657,24 +639,3 @@
   </kr-modal>
 }
 
-<!-- Folder browser -->
-@if (browser(); as b) {
-  <kr-modal title="Add root folder" width="max-w-xl" (closed)="browser.set(null)">
-    <div class="mb-3 flex gap-2">
-      <select class="input w-36" [(ngModel)]="rootMediaType"><option value="Movie">Movies</option><option value="Series">Series</option></select>
-      <input class="input font-mono" [(ngModel)]="browsePath" (keyup.enter)="browse(browsePath)" />
-    </div>
-    <div class="max-h-72 overflow-y-auto rounded-lg border border-surface-700">
-      @if (b.parent) {
-        <button class="block w-full px-3 py-1.5 text-left font-mono text-sm text-slate-400 hover:bg-surface-800" (click)="browse(b.parent)">..</button>
-      }
-      @for (d of b.directories; track d.path) {
-        <button class="block w-full px-3 py-1.5 text-left font-mono text-sm hover:bg-surface-800" (click)="browse(d.path)">📁 {{ d.name }}</button>
-      }
-    </div>
-    <ng-container footer>
-      <button class="btn-ghost" (click)="browser.set(null)">Cancel</button>
-      <button class="btn-primary" (click)="addRoot()">Use {{ browsePath }}</button>
-    </ng-container>
-  </kr-modal>
-}

@@ -1,0 +1,137 @@
+<div class="space-y-6">
+  <section class="card p-4 sm:p-5">
+    <div class="mb-1 flex flex-wrap items-center gap-2">
+      <h2 class="flex-1 font-semibold text-white">Libraries</h2>
+      <button class="btn-primary btn-sm" (click)="create()">+ Add library</button>
+    </div>
+    <p class="mb-4 text-sm text-slate-400">
+      Each library is an entry in the navigation with its own icon and root folders, and holds either movies or series.
+      The root folder you add a title to decides its library.
+    </p>
+    @if (loaded()) {
+      <div class="mb-4 flex flex-wrap items-center gap-2 text-sm">
+        <span class="text-slate-400">Quick add:</span>
+        @for (p of presets; track p.label) {
+          <button class="btn-secondary btn-sm" (click)="create(p)">
+            <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.6" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="iconPath(p.form.icon)" /></svg>
+            {{ p.label }}
+          </button>
+        }
+      </div>
+    }
+    <ul class="space-y-3">
+      @for (l of libraries(); track l.id; let first = $first; let last = $last) {
+        <li class="rounded-lg border border-surface-700 p-3 sm:p-4" [attr.aria-label]="l.name">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <svg class="size-6 shrink-0 text-accent-300" fill="none" viewBox="0 0 24 24" stroke-width="1.6" stroke="currentColor" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" [attr.d]="iconPath(l.icon)" />
+            </svg>
+            <span class="font-medium text-white">{{ l.name }}</span>
+            <span class="badge" [class]="l.mediaType === 'Series' ? 'bg-violet-500/15 text-violet-300' : 'bg-accent-500/15 text-accent-300'">{{ typeLabel(l.mediaType) }}</span>
+            @if (l.anime) { <span class="badge bg-rose-500/15 text-rose-300" title="Absolute episode numbers and anime indexer categories">Anime</span> }
+            <span class="text-sm text-slate-400">{{ l.itemCount }} {{ l.mediaType === 'Series' ? 'series' : (l.itemCount === 1 ? 'movie' : 'movies') }}</span>
+            <span class="ml-auto flex items-center gap-1">
+              <button class="btn-ghost btn-sm" [disabled]="first" (click)="move(l, -1)" [attr.aria-label]="'Move ' + l.name + ' up'" title="Move up">↑</button>
+              <button class="btn-ghost btn-sm" [disabled]="last" (click)="move(l, 1)" [attr.aria-label]="'Move ' + l.name + ' down'" title="Move down">↓</button>
+              <button class="btn-secondary btn-sm" (click)="edit(l)">Edit</button>
+              @if (!l.builtIn) {
+                <button class="btn-ghost btn-sm text-rose-300" [disabled]="l.itemCount > 0" (click)="remove(l)"
+                        [title]="l.itemCount > 0 ? 'Move or delete its titles first' : 'Delete the library'">Delete</button>
+              }
+            </span>
+          </div>
+          @if (profileName(l.defaultQualityProfileId); as profile) {
+            <p class="mt-1 text-xs text-slate-400">Default profile: {{ profile }}@if (l.mediaType === 'Series') { · monitor {{ l.defaultMonitor }} }</p>
+          }
+          <ul class="mt-2 divide-y divide-surface-800">
+            @for (r of foldersOf().get(l.id) ?? []; track r.id) {
+              <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-sm">
+                <span class="min-w-0 flex-1 break-all font-mono">{{ r.path }}</span>
+                @if (!r.accessible) { <span class="badge bg-rose-500/15 text-rose-300">Not accessible</span> }
+                @if (r.freeSpace != null) { <span class="text-slate-400">{{ r.freeSpace | bytes }} free</span> }
+                <button class="btn-ghost btn-sm text-rose-300" (click)="removeFolder(r)">Remove</button>
+              </li>
+            } @empty {
+              <li class="py-1.5 text-sm text-amber-300">No root folder yet: titles can't be added to this library.</li>
+            }
+          </ul>
+          <button class="btn-ghost btn-sm mt-1 -ml-2" (click)="browsing.set(l)">+ Add root folder</button>
+        </li>
+      }
+    </ul>
+  </section>
+</div>
+
+@if (form(); as f) {
+  <kr-modal [title]="f.id === null ? 'Add library' : 'Edit ' + f.name" (closed)="form.set(null)">
+    <div class="space-y-4">
+      <div>
+        <label class="label" for="library-name">Name</label>
+        <input id="library-name" class="input" maxlength="50" [ngModel]="f.name" (ngModelChange)="patch({ name: $event })" placeholder="Anime" />
+      </div>
+      <div>
+        <span class="label">Holds</span>
+        @if (f.id === null) {
+          <div class="flex gap-4 text-sm">
+            <label class="flex items-center gap-2"><input type="radio" name="library-type" class="accent-accent-500" [checked]="f.mediaType === 'Movie'" (change)="patch({ mediaType: 'Movie', anime: false })" /> Movies</label>
+            <label class="flex items-center gap-2"><input type="radio" name="library-type" class="accent-accent-500" [checked]="f.mediaType === 'Series'" (change)="patch({ mediaType: 'Series' })" /> Series</label>
+          </div>
+        } @else {
+          <p class="text-sm text-slate-300">{{ typeLabel(f.mediaType) }} <span class="text-slate-500">(can't be changed)</span></p>
+        }
+      </div>
+      <div>
+        <span class="label">Icon</span>
+        <div class="grid grid-cols-7 gap-1.5" role="radiogroup" aria-label="Icon">
+          @for (i of icons; track i.key) {
+            <button type="button" role="radio" class="flex aspect-square items-center justify-center rounded-lg border transition"
+                    [class]="f.icon === i.key ? 'border-accent-400 bg-accent-500/15 text-accent-200' : 'border-surface-700 text-slate-400 hover:border-surface-600 hover:text-slate-200'"
+                    [attr.aria-checked]="f.icon === i.key" [attr.aria-label]="i.label" [title]="i.label" (click)="patch({ icon: i.key })">
+              <svg class="size-6" fill="none" viewBox="0 0 24 24" stroke-width="1.6" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="i.path" /></svg>
+            </button>
+          }
+        </div>
+      </div>
+      @if (f.id === null) {
+        <div>
+          <label class="label" for="library-folder">Root folder</label>
+          <div class="flex gap-2">
+            <input id="library-folder" class="input font-mono" [ngModel]="f.folder" (ngModelChange)="patch({ folder: $event })" placeholder="/data/media/anime" />
+            <button type="button" class="btn-secondary shrink-0" (click)="browsing.set('form')">Browse…</button>
+          </div>
+          <p class="hint">Where its titles are stored; created if missing. More folders can be added later.</p>
+        </div>
+      }
+      @if (f.mediaType === 'Series') {
+        <label class="flex items-start gap-2 text-sm">
+          <input type="checkbox" class="mt-0.5 accent-accent-500" [ngModel]="f.anime" (ngModelChange)="patch({ anime: $event })" />
+          <span>Anime<span class="block text-xs text-slate-400">Match releases numbered by absolute episode ("Show - 1071") and also search the indexers' anime categories.</span></span>
+        </label>
+      }
+      <div>
+        <label class="label" for="library-profile">Default quality profile</label>
+        <select id="library-profile" class="input" [ngModel]="f.defaultQualityProfileId" (ngModelChange)="patch({ defaultQualityProfileId: $event })">
+          <option [ngValue]="null">First profile</option>
+          @for (p of profiles(); track p.id) { <option [ngValue]="p.id">{{ p.name }}</option> }
+        </select>
+      </div>
+      @if (f.mediaType === 'Series') {
+        <div>
+          <label class="label" for="library-monitor">Default monitoring</label>
+          <select id="library-monitor" class="input" [ngModel]="f.defaultMonitor" (ngModelChange)="patch({ defaultMonitor: $event })">
+            @for (m of monitorModes; track m.id) { <option [value]="m.id">{{ m.label }}</option> }
+          </select>
+        </div>
+      }
+    </div>
+    <ng-container footer>
+      <button class="btn-ghost" (click)="form.set(null)">Cancel</button>
+      <button class="btn-primary" [disabled]="saving() || !f.name.trim()" (click)="save(f)">{{ saving() ? 'Saving…' : f.id === null ? 'Add library' : 'Save' }}</button>
+    </ng-container>
+  </kr-modal>
+}
+
+@if (browsing(); as target) {
+  <kr-folder-browser [title]="target === 'form' ? 'Root folder' : 'Add root folder to ' + target.name" [start]="browseStart(target)"
+                     (picked)="folderPicked($event)" (closed)="browsing.set(null)" />
+}

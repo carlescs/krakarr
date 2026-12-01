@@ -78,9 +78,11 @@ public sealed class MovieService(
         MovieReleases.Apply(movie, lookup.ReleaseDates, MapStatus(lookup.Status), Today);
         await ApplyCollectionAsync(movie, lookup.Collection, ct);
         await ApplyAlternateTitlesAsync(movie, lookup, ct);
-        var roots = await db.RootFolders.AsNoTracking().Where(r => r.MediaType == MediaType.Movie).Select(r => r.Path).ToListAsync(ct);
-        movie.Path = LibraryPaths.ResolveItemFolder(roots, request.RootFolderPath, request.ExistingPath,
+        var roots = await db.RootFolders.AsNoTracking().Where(r => r.MediaType == MediaType.Movie).Select(r => new { r.Path, r.LibraryId }).ToListAsync(ct);
+        movie.Path = LibraryPaths.ResolveItemFolder(roots.Select(r => r.Path).ToList(), request.RootFolderPath, request.ExistingPath,
             () => MovieNaming.BuildFolderName(movie, media.MovieFolderFormat));
+        // The root folder decides the library the movie is listed in.
+        movie.LibraryId = LibraryPaths.LibraryOf(roots.Select(r => (r.Path, r.LibraryId)), movie.Path) ?? Library.DefaultMovies;
         if (await db.Movies.AnyAsync(m => m.Path == movie.Path, ct))
         {
             throw new InvalidOperationException($"Another movie already uses {movie.Path}");

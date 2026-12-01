@@ -14,6 +14,9 @@
       <kr-more-menu label="More bulk actions">
         <button type="button" class="menu-item" role="menuitem" [disabled]="busy() || !count()" (click)="refresh()">Refresh metadata</button>
         <button type="button" class="menu-item" role="menuitem" [disabled]="busy() || !count()" (click)="openProfile()">Change quality profile…</button>
+        @if (targetLibraries().length > 1) {
+          <button type="button" class="menu-item" role="menuitem" [disabled]="busy() || !count()" (click)="openLibrary()">Move to library…</button>
+        }
         <button type="button" class="menu-item text-rose-300" role="menuitem" [disabled]="busy() || !count()" (click)="confirmDelete.set(true)">Delete…</button>
       </kr-more-menu>
     }
@@ -37,6 +40,20 @@
     <ng-container footer>
       <button type="button" class="btn-ghost" (click)="editingProfile.set(false)">Cancel</button>
       <button type="button" class="btn-primary" [disabled]="busy() || profileId == null" (click)="saveProfile()">Save</button>
+    </ng-container>
+  </kr-modal>
+}
+
+@if (movingLibrary()) {
+  <kr-modal title="Move to library" (closed)="movingLibrary.set(false)">
+    <label class="label" for="bulk-library">Library for {{ count() }} {{ noun(count()) }}</label>
+    <select id="bulk-library" class="input" [(ngModel)]="libraryId">
+      @for (l of targetLibraries(); track l.id) { <option [ngValue]="l.id">{{ l.name }}</option> }
+    </select>
+    <p class="hint">Their files stay where they are.</p>
+    <ng-container footer>
+      <button type="button" class="btn-ghost" (click)="movingLibrary.set(false)">Cancel</button>
+      <button type="button" class="btn-primary" [disabled]="busy() || libraryId == null" (click)="saveLibrary()">Move</button>
     </ng-container>
   </kr-modal>
 }

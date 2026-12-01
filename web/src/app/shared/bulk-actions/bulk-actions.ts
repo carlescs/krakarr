@@ -2,6 +2,7 @@ import { Component, computed, inject, input, output, signal } from '@angular/cor
 import { FormsModule } from '@angular/forms';
 import { Api, errorMessage } from '../../core/api';
 import { Auth } from '../../core/auth';
+import { Libraries } from '../../core/libraries';
 import { Library } from '../../core/library';
 import { BulkResult, MediaType, QualityProfile } from '../../core/models';
 import { SelectionModel } from '../../core/selection';
@@ -14,8 +15,8 @@ import { MoreMenu } from '../more-menu/more-menu';
 const CONFIRM_SEARCH_ABOVE = 25;
 
 /**
- * Toolbar for a multi-selection of library titles: every user follows and unfollows; staff also change monitoring and
- * quality profile, search, refresh and delete.
+ * Toolbar for a multi-selection of library titles: every user follows and unfollows; staff also change monitoring,
+ * quality profile and library, search, refresh and delete.
  */
 @Component({
   selector: 'kr-bulk-actions',
@@ -35,6 +36,7 @@ export class BulkActions {
   protected readonly auth = inject(Auth);
   private readonly api = inject(Api);
   private readonly library = inject(Library);
+  private readonly libraries = inject(Libraries);
   private readonly subscriptions = inject(Subscriptions);
   private readonly toasts = inject(Toasts);
 
@@ -44,6 +46,10 @@ export class BulkActions {
   protected readonly profiles = signal<QualityProfile[] | null>(null);
   protected readonly editingProfile = signal(false);
   protected profileId: number | null = null;
+  /** Libraries of this media type that titles can move to (the menu item shows when there are several). */
+  protected readonly targetLibraries = computed(() => (this.mediaType() === 'Movie' ? this.libraries.movies() : this.libraries.series()));
+  protected readonly movingLibrary = signal(false);
+  protected libraryId: number | null = null;
 
   protected readonly count = computed(() => this.selection().count());
 
@@ -102,6 +108,23 @@ export class BulkActions {
       const result = await this.api.bulkEdit(this.mediaType(), ids, { qualityProfileId });
       this.editingProfile.set(false);
       this.toasts.success(`Changed the quality profile of ${result.affected} ${this.noun(result.affected)}`);
+      await this.reload();
+    });
+  }
+
+  protected openLibrary() {
+    this.libraryId ??= this.targetLibraries()[0]?.id ?? null;
+    this.movingLibrary.set(true);
+  }
+
+  protected saveLibrary() {
+    const libraryId = this.libraryId;
+    const target = this.targetLibraries().find(l => l.id === libraryId);
+    if (!target) return;
+    return this.run(async ids => {
+      const result = await this.api.bulkEdit(this.mediaType(), ids, { libraryId: target.id });
+      this.movingLibrary.set(false);
+      this.toasts.success(`Moved ${result.affected} ${this.noun(result.affected)} to ${target.name}`);
       await this.reload();
     });
   }

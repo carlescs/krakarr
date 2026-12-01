@@ -76,11 +76,50 @@ public class SettingEntry
     public required string Value { get; set; }
 }
 
+/// <summary>
+/// A section of the library with its own navigation entry, icon and root folders ("Movies", "Series", "Anime"). Each library
+/// holds one <see cref="MediaType"/>: movie libraries list <see cref="Movie"/>s, series libraries <see cref="Series"/>.
+/// </summary>
+public class Library
+{
+    public const int MaxNameLength = 50;
+    public const int MaxIconLength = 30;
+    /// <summary>The built-in movie library: movies and movie root folders saved without a library land here.</summary>
+    public const int DefaultMovies = 1;
+    /// <summary>The built-in series library: series and series root folders saved without a library land here.</summary>
+    public const int DefaultSeries = 2;
+
+    public int Id { get; set; }
+    public required string Name { get; set; }
+    public MediaType MediaType { get; set; } = MediaType.Movie;
+    /// <summary>Icon key from the UI's icon catalogue ("film", "tv", "anime"...).</summary>
+    public string Icon { get; set; } = "film";
+    /// <summary>Position in the navigation, lowest first.</summary>
+    public int SortOrder { get; set; }
+    /// <summary>
+    /// Series libraries only: releases may use absolute episode numbers ("Show - 1071") and indexers are also searched
+    /// in their anime categories.
+    /// </summary>
+    public bool Anime { get; set; }
+    /// <summary>Quality profile preselected when adding a title to this library; null = the first profile.</summary>
+    public int? DefaultQualityProfileId { get; set; }
+    /// <summary>Series libraries only: which episodes are monitored by default when adding a series.</summary>
+    public MonitorMode DefaultMonitor { get; set; } = MonitorMode.All;
+    public List<RootFolder> RootFolders { get; set; } = [];
+
+    /// <summary>The built-in library for a media type.</summary>
+    public static int DefaultFor(MediaType type) => type == MediaType.Series ? DefaultSeries : DefaultMovies;
+}
+
 public class RootFolder
 {
     public int Id { get; set; }
     public required string Path { get; set; }
+    /// <summary>Always the <see cref="Library"/>'s media type; kept on the row so path lookups don't need a join.</summary>
     public MediaType MediaType { get; set; } = MediaType.Movie;
+    /// <summary>Library the folder belongs to; 0 on a new folder = the built-in library for <see cref="MediaType"/>.</summary>
+    public int LibraryId { get; set; }
+    public Library? Library { get; set; }
 }
 
 public class QualityProfile
@@ -202,6 +241,8 @@ public class Indexer
     public string? ApiKey { get; set; }
     public List<int> MovieCategories { get; set; } = [2000];
     public List<int> TvCategories { get; set; } = [5000];
+    /// <summary>Extra categories searched for series of anime libraries (Newznab 5070 is TV/Anime).</summary>
+    public List<int> AnimeCategories { get; set; } = [5070];
     public bool Enabled { get; set; } = true;
     public bool EnableRss { get; set; } = true;
     public int Priority { get; set; } = 25;
@@ -273,6 +314,9 @@ public class Movie : IOmdbFields
     public QualityProfile? QualityProfile { get; set; }
     /// <summary>Absolute path of the movie's folder.</summary>
     public required string Path { get; set; }
+    /// <summary>Library the movie is listed in; 0 on a new movie = <see cref="Library.DefaultMovies"/>.</summary>
+    public int LibraryId { get; set; }
+    public Library? Library { get; set; }
     public DateTimeOffset Added { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? LastSearched { get; set; }
     public int? MovieFileId { get; set; }
@@ -401,6 +445,9 @@ public class Series : IOmdbFields
     public QualityProfile? QualityProfile { get; set; }
     /// <summary>Absolute path of the series folder.</summary>
     public required string Path { get; set; }
+    /// <summary>Library the series is listed in; 0 on a new series = <see cref="Library.DefaultSeries"/>.</summary>
+    public int LibraryId { get; set; }
+    public Library? Library { get; set; }
     public DateTimeOffset Added { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? LastRefreshed { get; set; }
     public DateTimeOffset? LastSearched { get; set; }

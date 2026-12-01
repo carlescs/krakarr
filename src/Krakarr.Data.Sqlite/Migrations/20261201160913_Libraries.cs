@@ -1,0 +1,177 @@
+using Microsoft.EntityFrameworkCore.Migrations;
+
+#nullable disable
+
+#pragma warning disable CA1814 // Prefer jagged arrays over multidimensional
+
+namespace Krakarr.Data.Sqlite.Migrations;
+
+/// <inheritdoc />
+public partial class _20261201160913_Libraries : Migration
+{
+    /// <inheritdoc />
+    protected override void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.AddColumn<int>(
+            name: "LibraryId",
+            table: "Series",
+            type: "INTEGER",
+            nullable: false,
+            defaultValue: 2);
+
+        migrationBuilder.AddColumn<int>(
+            name: "LibraryId",
+            table: "RootFolders",
+            type: "INTEGER",
+            nullable: false,
+            defaultValue: 0);
+
+        migrationBuilder.AddColumn<int>(
+            name: "LibraryId",
+            table: "Movies",
+            type: "INTEGER",
+            nullable: false,
+            defaultValue: 1);
+
+        migrationBuilder.AddColumn<string>(
+            name: "AnimeCategories",
+            table: "Indexers",
+            type: "TEXT",
+            nullable: false,
+            defaultValue: "[5070]");
+
+        migrationBuilder.CreateTable(
+            name: "Libraries",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "INTEGER", nullable: false)
+                    .Annotation("Sqlite:Autoincrement", true),
+                Name = table.Column<string>(type: "TEXT", maxLength: 50, nullable: false),
+                MediaType = table.Column<int>(type: "INTEGER", nullable: false),
+                Icon = table.Column<string>(type: "TEXT", maxLength: 30, nullable: false),
+                SortOrder = table.Column<int>(type: "INTEGER", nullable: false),
+                Anime = table.Column<bool>(type: "INTEGER", nullable: false),
+                DefaultQualityProfileId = table.Column<int>(type: "INTEGER", nullable: true),
+                DefaultMonitor = table.Column<int>(type: "INTEGER", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_Libraries", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_Libraries_QualityProfiles_DefaultQualityProfileId",
+                    column: x => x.DefaultQualityProfileId,
+                    principalTable: "QualityProfiles",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.SetNull);
+            });
+
+        migrationBuilder.InsertData(
+            table: "Libraries",
+            columns: new[] { "Id", "Anime", "DefaultMonitor", "DefaultQualityProfileId", "Icon", "MediaType", "Name", "SortOrder" },
+            values: new object[,]
+            {
+                { 1, false, 0, null, "film", 1, "Movies", 0 },
+                { 2, false, 0, null, "tv", 2, "Series", 1 }
+            });
+
+        // Existing root folders join the built-in library of their type (ids 1 = Movie and 2 = Series match MediaType).
+        migrationBuilder.Sql("UPDATE \"RootFolders\" SET \"LibraryId\" = \"MediaType\";");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Series_LibraryId",
+            table: "Series",
+            column: "LibraryId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_RootFolders_LibraryId",
+            table: "RootFolders",
+            column: "LibraryId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Movies_LibraryId",
+            table: "Movies",
+            column: "LibraryId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Libraries_DefaultQualityProfileId",
+            table: "Libraries",
+            column: "DefaultQualityProfileId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Libraries_Name",
+            table: "Libraries",
+            column: "Name",
+            unique: true);
+
+        migrationBuilder.AddForeignKey(
+            name: "FK_Movies_Libraries_LibraryId",
+            table: "Movies",
+            column: "LibraryId",
+            principalTable: "Libraries",
+            principalColumn: "Id",
+            onDelete: ReferentialAction.Restrict);
+
+        migrationBuilder.AddForeignKey(
+            name: "FK_RootFolders_Libraries_LibraryId",
+            table: "RootFolders",
+            column: "LibraryId",
+            principalTable: "Libraries",
+            principalColumn: "Id",
+            onDelete: ReferentialAction.Cascade);
+
+        migrationBuilder.AddForeignKey(
+            name: "FK_Series_Libraries_LibraryId",
+            table: "Series",
+            column: "LibraryId",
+            principalTable: "Libraries",
+            principalColumn: "Id",
+            onDelete: ReferentialAction.Restrict);
+    }
+
+    /// <inheritdoc />
+    protected override void Down(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.DropForeignKey(
+            name: "FK_Movies_Libraries_LibraryId",
+            table: "Movies");
+
+        migrationBuilder.DropForeignKey(
+            name: "FK_RootFolders_Libraries_LibraryId",
+            table: "RootFolders");
+
+        migrationBuilder.DropForeignKey(
+            name: "FK_Series_Libraries_LibraryId",
+            table: "Series");
+
+        migrationBuilder.DropTable(
+            name: "Libraries");
+
+        migrationBuilder.DropIndex(
+            name: "IX_Series_LibraryId",
+            table: "Series");
+
+        migrationBuilder.DropIndex(
+            name: "IX_RootFolders_LibraryId",
+            table: "RootFolders");
+
+        migrationBuilder.DropIndex(
+            name: "IX_Movies_LibraryId",
+            table: "Movies");
+
+        migrationBuilder.DropColumn(
+            name: "LibraryId",
+            table: "Series");
+
+        migrationBuilder.DropColumn(
+            name: "LibraryId",
+            table: "RootFolders");
+
+        migrationBuilder.DropColumn(
+            name: "LibraryId",
+            table: "Movies");
+
+        migrationBuilder.DropColumn(
+            name: "AnimeCategories",
+            table: "Indexers");
+    }
+}

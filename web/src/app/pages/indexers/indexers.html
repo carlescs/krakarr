@@ -98,6 +98,15 @@
           <input class="input" [ngModel]="f.tvCategories.join(',')" (ngModelChange)="f.tvCategories = parseCats($event)" />
         }
       </div>
+      <div>
+        <label class="label">Anime categories</label>
+        @if (categories().length > 0) {
+          <kr-category-picker [categories]="categories()" [range]="tvRange" [(selected)]="f.animeCategories" />
+        } @else {
+          <input class="input" [ngModel]="f.animeCategories.join(',')" (ngModelChange)="f.animeCategories = parseCats($event)" />
+        }
+        <p class="hint">Also searched for series in anime libraries (5070 is TV/Anime).</p>
+      </div>
       <div><label class="label">Priority</label><input class="input" type="number" min="1" max="50" [(ngModel)]="f.priority" /><p class="hint">Lower wins ties between equal releases.</p></div>
       <div><label class="label">Minimum seeders</label><input class="input" type="number" min="0" [(ngModel)]="f.minimumSeeders" /></div>
       <div>

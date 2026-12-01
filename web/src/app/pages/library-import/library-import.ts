@@ -2,6 +2,7 @@ import { Component, OnInit, computed, inject, input, signal } from '@angular/cor
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../core/api';
+import { Libraries } from '../../core/libraries';
 import { AVAILABILITY_OPTIONS } from '../../core/calendar';
 import { BytesPipe } from '../../core/format';
 import { MatchConfidence, MinimumAvailability, MonitorMode, MovieLookup, QualityProfile, RootFolder, SeriesLookup } from '../../core/models';
@@ -49,6 +50,7 @@ export class LibraryImportPage implements OnInit {
   /** Route data: which library to import. */
   readonly kind = input<Kind>('movies');
 
+  private readonly libraries = inject(Libraries);
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
   private readonly router = inject(Router);
@@ -96,9 +98,16 @@ export class LibraryImportPage implements OnInit {
   async ngOnInit() {
     const [folders, profiles] = await Promise.all([this.api.rootFolders(), this.api.qualityProfiles()]);
     this.rootFolders.set(folders.filter(f => f.mediaType === (this.isMovies() ? 'Movie' : 'Series')));
+    this.libraries.load().catch(() => {});
     this.profiles.set(profiles);
     this.rootFolderId = this.rootFolders()[0]?.id ?? 0;
     this.profileId = profiles[0]?.id ?? 0;
+  }
+
+  /** "/data/anime (Anime)": the folder decides the library its titles are imported into. */
+  protected folderLabel(f: RootFolder) {
+    const library = this.libraries.byId(f.libraryId);
+    return library ? `${f.path} (${library.name})` : f.path;
   }
 
   protected style(c: MatchConfidence) { return CONFIDENCE_STYLE[c]; }

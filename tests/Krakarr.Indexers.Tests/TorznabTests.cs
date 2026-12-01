@@ -160,6 +160,34 @@ public class TorznabTests
         var season = TorznabClient.BuildSearchParameters(Indexer, new SearchCriteria { Type = SearchType.Tv, Query = "The Office", Season = 5 }, new IndexerCapabilities());
         Assert.Contains(("q", "The Office S05"), season);
     }
+
+    [Fact]
+    public void Anime_searches_add_the_anime_categories()
+    {
+        var caps = new IndexerCapabilities { TvSearchAvailable = true, TvSearchParams = new HashSet<string> { "q", "season", "ep" } };
+        var anime = TorznabClient.BuildSearchParameters(Indexer, new SearchCriteria { Type = SearchType.Tv, Query = "Frieren", Anime = true }, caps);
+        Assert.Contains(("cat", "5000,5070"), anime);
+        var rss = TorznabClient.BuildSearchParameters(Indexer, new SearchCriteria { Type = SearchType.Tv, Rss = true, Anime = true }, caps);
+        Assert.Contains(("cat", "5000,5070"), rss);
+        var plain = TorznabClient.BuildSearchParameters(Indexer, new SearchCriteria { Type = SearchType.Tv, Query = "Frieren" }, caps);
+        Assert.Contains(("cat", "5000"), plain);
+    }
+
+    [Fact]
+    public void Anime_episodes_are_also_searched_by_absolute_number()
+    {
+        var caps = new IndexerCapabilities { TvSearchAvailable = true, TvSearchParams = new HashSet<string> { "q", "season", "ep", "tvdbid" } };
+        var criteria = new SearchCriteria { Type = SearchType.Tv, Query = "Frieren", TvdbId = 424536, Season = 2, Episode = 1, Anime = true, AbsoluteEpisode = 5 };
+        var extra = Assert.Single(TorznabClient.ExtraQueries(Indexer, criteria, caps));
+        var p = TorznabClient.BuildSearchParameters(Indexer, extra, caps);
+        // A text query with no id, season or episode: fansub releases name none of them.
+        Assert.Contains(("q", "Frieren 05"), p);
+        Assert.DoesNotContain(p, x => x.Item1 is "tvdbid" or "season" or "ep");
+        Assert.Contains(("cat", "5000,5070"), p);
+
+        Assert.Empty(TorznabClient.ExtraQueries(Indexer, criteria with { AbsoluteEpisode = null }, caps));
+        Assert.Empty(TorznabClient.ExtraQueries(Indexer, criteria with { Rss = true }, caps));
+    }
 }
 
 public class TorznabAlternateTitleTests

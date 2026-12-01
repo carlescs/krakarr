@@ -94,31 +94,45 @@ public sealed class SeriesImportService(
         var notes = new List<string>();
         var wanted = (await settings.GetAsync<LanguageSettings>(ct)).For(series.Languages);
         var samples = 0;
+        var absoluteNumbering = EpisodeDecisionEngine.UsesAbsoluteNumbering(series);
 
         foreach (var (path, _) in files)
         {
             var fileName = Path.GetFileName(path);
             var parsed = ReleaseParser.Parse(fileName);
-            if (!parsed.IsEpisode && files.Count == 1)
+            if (!IsEpisode(parsed, absoluteNumbering) && files.Count == 1)
             {
                 parsed = downloadParsed; // single file with an uninformative name: trust the release name
             }
 
-            if (!parsed.IsEpisode || parsed.SeasonNumber is not { } season)
+            List<Episode?> episodes;
+            if (absoluteNumbering && parsed.IsAbsolute)
+            {
+                // Anime files numbered absolutely ("Show - 1071.mkv").
+                episodes = parsed.AbsoluteEpisodeNumbers.Select(n => EpisodeDecisionEngine.FindAbsolute(series.Episodes, n)).Distinct().ToList();
+                if (episodes.Count == 0 || episodes.Any(e => e is null))
+                {
+                    problems.Add($"{fileName}: absolute episode {string.Join(", ", parsed.AbsoluteEpisodeNumbers)} is not a known episode");
+                    continue;
+                }
+            }
+            else if (!parsed.IsEpisode || parsed.SeasonNumber is not { } season)
             {
                 problems.Add($"{fileName}: could not determine the episode");
                 continue;
             }
-
-            // Scene numbering first: the file is named like the release (see SceneNumbering).
-            var episodes = parsed.EpisodeNumbers
-                .Select(n => SceneNumbering.Find(series.Episodes, season, n))
-                .Distinct()
-                .ToList();
-            if (episodes.Count == 0 || episodes.Any(e => e is null))
+            else
             {
-                problems.Add($"{fileName}: {SeriesNaming.EpisodeCode(season, parsed.EpisodeNumbers)} is not a known episode");
-                continue;
+                // Scene numbering first: the file is named like the release (see SceneNumbering).
+                episodes = parsed.EpisodeNumbers
+                    .Select(n => SceneNumbering.Find(series.Episodes, season, n))
+                    .Distinct()
+                    .ToList();
+                if (episodes.Count == 0 || episodes.Any(e => e is null))
+                {
+                    problems.Add($"{fileName}: {SeriesNaming.EpisodeCode(season, parsed.EpisodeNumbers)} is not a known episode");
+                    continue;
+                }
             }
 
             var quality = parsed.Quality != Qualities.Unknown ? parsed.Quality
@@ -287,4 +301,6 @@ public sealed class SeriesImportService(
         var body = $"{SeriesService.Codes(imported)} downloaded" + (quality == Qualities.Unknown ? string.Empty : $" in {quality.Name}");
         return new PushMessage(PushKind.Imported, series.Title, body, $"/series/{series.Id}", $"import-{download.Id}", SeriesId: series.Id);
     }
+
+    private static bool IsEpisode(ParsedRelease parsed, bool absoluteNumbering) => parsed.IsEpisode || (absoluteNumbering && parsed.IsAbsolute);
 }

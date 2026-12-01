@@ -31,6 +31,8 @@ export class Events {
   readonly healthUpdated = new Subject<void>();
   /** An indexer started or stopped backing off after failures. */
   readonly indexerStatusUpdated = new Subject<void>();
+  /** A library was added, edited, reordered or deleted (navigation). */
+  readonly librariesUpdated = new Subject<void>();
 
   /**
    * The connection was (re)established. Events sent while it was down are lost (the tab was in the background, the
@@ -82,6 +84,7 @@ export class Events {
     this.connection.on('backgroundTaskProgress', (p: BackgroundTaskProgress) => this.backgroundTaskProgress.next(p));
     this.connection.on('healthUpdated', () => this.healthUpdated.next());
     this.connection.on('indexerStatusUpdated', () => this.indexerStatusUpdated.next());
+    this.connection.on('librariesUpdated', () => this.librariesUpdated.next());
     this.connection.onreconnecting(() => {
       this.connected.set(false);
       this.settled.set(true);

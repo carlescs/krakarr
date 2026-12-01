@@ -2,12 +2,18 @@ import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { describe, expect, it, vi } from 'vitest';
 import { Events } from '../../core/events';
+import { libraryIconPath } from '../../core/libraries';
 import { Notifications } from '../../core/notifications';
-import { TorrentStatus, UserRole } from '../../core/models';
+import { Library, TorrentStatus, UserRole } from '../../core/models';
 import { button, mockApi, settle, setupTest, text } from '../../../testing/test-setup';
 import { Shell } from './shell';
 
-async function render(role: UserRole, api = mockApi()) {
+const library = (id: number, name: string, mediaType: 'Movie' | 'Series', icon: string): Library => ({
+  id, name, mediaType, icon, sortOrder: id, anime: icon === 'torii', defaultQualityProfileId: null, defaultMonitor: 'All', builtIn: id <= 2, itemCount: 0, rootFolderIds: [],
+});
+const LIBRARIES = [library(1, 'Movies', 'Movie', 'film'), library(2, 'Series', 'Series', 'tv'), library(3, 'Anime', 'Series', 'torii')];
+
+async function render(role: UserRole, api = mockApi({ libraries: async () => LIBRARIES })) {
   setupTest({ role, api });
   const events = TestBed.inject(Events);
   vi.spyOn(events, 'start').mockResolvedValue();
@@ -23,12 +29,18 @@ describe('Shell', () => {
   it('shows admins every section', async () => {
     const { el, events } = await render('Admin');
     expect(events.start).toHaveBeenCalled();
-    expect(navLabels(el)).toEqual(['Dashboard', 'Discover', 'Movies', 'Series', 'Calendar', 'Requests', 'Subtitles', 'Search', 'Indexers', 'Downloads', 'Activity', 'Settings']);
+    expect(navLabels(el)).toEqual(['Dashboard', 'Discover', 'Movies', 'Series', 'Anime', 'Calendar', 'Requests', 'Subtitles', 'Search', 'Indexers', 'Downloads', 'Activity', 'Settings']);
+    // Libraries link to their own list, with the icon they were given.
+    const anime = [...el.querySelectorAll<HTMLAnchorElement>('aside nav a')].find(a => text(a) === 'Anime')!;
+    expect(anime.getAttribute('href')).toBe('/library/3');
+    expect(anime.querySelector('path')?.getAttribute('d')).toBe(libraryIconPath('torii'));
+    // The phone tab bar shows the first two libraries.
+    expect([...el.querySelectorAll('nav[aria-label="Primary"] a')].map(a => text(a as HTMLElement))).toEqual(['Dashboard', 'Movies', 'Series', 'Downloads']);
   });
 
   it('hides admin and staff pages from plain users', async () => {
     const { el } = await render('User');
-    expect(navLabels(el)).toEqual(['Discover', 'Movies', 'Series', 'Calendar', 'Requests']);
+    expect(navLabels(el)).toEqual(['Discover', 'Movies', 'Series', 'Anime', 'Calendar', 'Requests']);
     expect(text(el)).not.toContain('↓');
   });
 

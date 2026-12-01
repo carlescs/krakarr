@@ -30,16 +30,18 @@ public sealed class SeriesRssSyncTask(
     {
         // Only the fields needed to match releases; a series (with the episodes of the seasons the feed names) is loaded only when it has candidates.
         var monitored = await db.Series.AsNoTracking().Where(s => s.Monitored)
-            .Select(s => new { s.Id, s.Title, s.MetadataTitle, s.TvdbId, s.TmdbId }).ToListAsync(cancellationToken);
+            .Select(s => new { s.Id, s.Title, s.MetadataTitle, s.TvdbId, s.TmdbId, s.Library!.Anime }).ToListAsync(cancellationToken);
         if (monitored.Count == 0) return;
 
-        var feed = await indexerSearch.SearchAsync(new SearchCriteria { Type = SearchType.Tv, Rss = true }, ct: cancellationToken);
+        // With anime libraries the feed also covers the indexers' anime categories.
+        var anime = monitored.Any(s => s.Anime);
+        var feed = await indexerSearch.SearchAsync(new SearchCriteria { Type = SearchType.Tv, Rss = true, Anime = anime }, ct: cancellationToken);
         logger.LogInformation("RSS sync (series): {Count} release(s) from indexers", feed.Releases.Count);
 
         // Group releases by the series they name, so each series is only loaded when it has candidates.
         var byTitle = feed.Releases
             .Select(r => (Release: r, Parsed: ReleaseParser.Parse(r.Title)))
-            .Where(x => x.Parsed.SeasonNumber is not null)
+            .Where(x => x.Parsed.SeasonNumber is not null || (anime && x.Parsed.IsAbsolute))
             .GroupBy(x => ReleaseParser.NormalizeTitle(x.Parsed.Title))
             .ToDictionary(g => g.Key, g => g.Select(x => x.Release).ToList());
         var alternates = await AlternateTitleMatchesAsync(db, byTitle.Keys, cancellationToken);
@@ -64,10 +66,12 @@ public sealed class SeriesRssSyncTask(
             // instead of accumulating the whole library in this scope's DbContext.
             db.ChangeTracker.Clear();
             // Only the episodes the candidates can map to: releases name one (scene) season each.
-            var seasons = candidates.Select(r => ReleaseParser.Parse(r.Title).SeasonNumber)
-                .OfType<int>().Distinct().ToList();
-            if (seasons.Count == 0) continue;
-            var series = await seriesService.LoadForSeasonsAsync(info.Id, seasons, cancellationToken);
+            var parsedCandidates = candidates.Select(r => ReleaseParser.Parse(r.Title)).ToList();
+            var seasons = parsedCandidates.Select(p => p.SeasonNumber).OfType<int>().Distinct().ToList();
+            // Anime releases without a season name absolute episode numbers instead.
+            var absolute = info.Anime ? parsedCandidates.Where(p => p.IsAbsolute).SelectMany(p => p.AbsoluteEpisodeNumbers).Distinct().ToList() : [];
+            if (seasons.Count == 0 && absolute.Count == 0) continue;
+            var series = await seriesService.LoadForSeasonsAsync(info.Id, seasons, cancellationToken, absolute);
             if (series?.QualityProfile is null) continue;
 
             var blocklist = await Downloads.FailedDownloads.ForSeriesAsync(db, series.Id, cancellationToken);

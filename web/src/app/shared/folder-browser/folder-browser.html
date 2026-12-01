@@ -1,0 +1,17 @@
+<kr-modal [title]="title()" width="max-w-xl" (closed)="closed.emit()">
+  <input class="input mb-3 font-mono" aria-label="Folder" [(ngModel)]="path" (keyup.enter)="browse(path)" />
+  <div class="max-h-72 overflow-y-auto rounded-lg border border-surface-700">
+    @if (listing(); as b) {
+      @if (b.parent) {
+        <button class="block w-full px-3 py-1.5 text-left font-mono text-sm text-slate-400 hover:bg-surface-800" (click)="browse(b.parent)">..</button>
+      }
+      @for (d of b.directories; track d.path) {
+        <button class="block w-full px-3 py-1.5 text-left font-mono text-sm hover:bg-surface-800" (click)="browse(d.path)">📁 {{ d.name }}</button>
+      }
+    }
+  </div>
+  <ng-container footer>
+    <button class="btn-ghost" (click)="closed.emit()">Cancel</button>
+    <button class="btn-primary" [disabled]="!path.trim()" (click)="picked.emit(path.trim())">Use {{ path }}</button>
+  </ng-container>
+</kr-modal>

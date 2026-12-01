@@ -1,13 +1,14 @@
-import { Component, OnInit, inject, input, output, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../core/api';
 import { AVAILABILITY_OPTIONS } from '../../core/calendar';
-import { MediaRequest, MinimumAvailability, Movie, MovieLookup, QualityProfile, RootFolder } from '../../core/models';
+import { Libraries } from '../../core/libraries';
+import { Library, MediaRequest, MinimumAvailability, Movie, MovieLookup, QualityProfile, RootFolder } from '../../core/models';
 import { Toasts } from '../../core/toast';
 import { Modal } from '../modal/modal';
 
-/** Root folder / profile / monitoring options for adding a TMDB movie to the library, directly or by approving a request. */
+/** Library / root folder / profile / monitoring options for adding a TMDB movie, directly or by approving a request. */
 @Component({
   selector: 'kr-add-movie-modal',
   imports: [FormsModule, RouterLink, Modal],
@@ -17,6 +18,7 @@ import { Modal } from '../modal/modal';
 export class AddMovieModal implements OnInit {
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
+  private readonly libraryList = inject(Libraries);
 
   readonly movie = input.required<Pick<MovieLookup, 'tmdbId' | 'title'>>();
   /** When set, approves this request with the chosen options instead of adding the movie directly. */
@@ -26,7 +28,11 @@ export class AddMovieModal implements OnInit {
   readonly closed = output<void>();
 
   protected readonly adding = signal(false);
-  protected readonly rootFolders = signal<RootFolder[]>([]);
+  /** Movie libraries; the chosen one decides the root folders offered. */
+  protected readonly libraries = signal<Library[]>([]);
+  protected readonly libraryId = signal(0);
+  private readonly allFolders = signal<RootFolder[]>([]);
+  protected readonly rootFolders = computed(() => this.allFolders().filter(f => f.libraryId === this.libraryId()));
   protected readonly profiles = signal<QualityProfile[]>([]);
   protected rootFolder = '';
   protected profileId = 0;
@@ -36,11 +42,19 @@ export class AddMovieModal implements OnInit {
   protected minimumAvailability: MinimumAvailability = 'Released';
 
   async ngOnInit() {
-    const [folders, profiles] = await Promise.all([this.api.rootFolders(), this.api.qualityProfiles()]);
-    this.rootFolders.set(folders.filter(f => f.mediaType === 'Movie'));
+    const [folders, profiles] = await Promise.all([this.api.rootFolders(), this.api.qualityProfiles(), this.libraryList.load()]);
+    this.allFolders.set(folders.filter(f => f.mediaType === 'Movie'));
     this.profiles.set(profiles);
+    this.libraries.set(this.libraryList.movies());
+    this.selectLibrary(this.libraryList.preferred('Movie')?.id ?? folders.find(f => f.mediaType === 'Movie')?.libraryId ?? 0);
+  }
+
+  /** Picks a library: its first root folder and its default quality profile. */
+  protected selectLibrary(id: number) {
+    this.libraryId.set(id);
     this.rootFolder = this.rootFolders()[0]?.path ?? '';
-    this.profileId = profiles[0]?.id ?? 0;
+    const preferred = this.libraries().find(l => l.id === id)?.defaultQualityProfileId;
+    this.profileId = this.profiles().find(p => p.id === preferred)?.id ?? this.profiles()[0]?.id ?? 0;
   }
 
   async add() {

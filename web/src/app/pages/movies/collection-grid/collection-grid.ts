@@ -25,6 +25,8 @@ export class CollectionGrid {
   readonly q = input<string>('');
   readonly filter = input<MovieFilter>('all');
   readonly minRating = input<number | null>(null);
+  /** Only collections with movies in this library (null = any). */
+  readonly library = input<number | null>(null);
   readonly view = input<ViewMode>('grid');
 
   protected readonly grid = POSTER_GRID;
@@ -39,6 +41,7 @@ export class CollectionGrid {
       const q = this.q().trim();
       const filter = this.filter();
       const minRating = this.minRating();
+      this.library();
       untracked(() => void this.load(q, filter, minRating));
     });
 
@@ -57,7 +60,7 @@ export class CollectionGrid {
     const id = ++this.requestId;
     if (!quiet) this.pending.set(true);
     try {
-      const result = await this.api.movieCollections({ q: q || undefined, filter, minRating: minRating ?? undefined });
+      const result = await this.api.movieCollections({ q: q || undefined, filter, minRating: minRating ?? undefined, library: this.library() ?? undefined });
       if (id !== this.requestId) return;
       this.collections.set(result);
       this.error.set(null);

@@ -45,14 +45,14 @@ Then open <http://localhost:8787>:
 1. Create the admin account (first run only). You need the one-time **setup token** that Krakarr prints in its log at
    startup (`docker logs krakarr`) and saves as `/config/setup-token`; it is deleted once the account exists. This stops
    anyone else who can reach the instance from claiming it first.
-2. **Settings → Media management:** add a root folder, e.g. `/data/media/movies`.
+2. **Settings → Libraries:** add a root folder to the *Movies* library, e.g. `/data/media/movies`.
 3. **Settings → Metadata:** paste a [TMDB API key](https://www.themoviedb.org/settings/api) (v3 key or v4 read token).
 4. **Indexers:** add one or more Torznab/Newznab feeds and press *Test*, or use *Import from Prowlarr* to add the
    torrent indexers of an existing Prowlarr (they are searched through Prowlarr's Torznab feeds).
 5. **Movies → Add movie:** search, add, and Krakarr searches, downloads and imports it for you.
 6. **Already have a library?** *Movies → Import library* / *Series → Import library* scans a root folder and matches each
    sub-folder by its name (see [Library import](#library-import)).
-7. **Series:** add a root folder of type *Series* (e.g. `/data/media/tv`), then **Series → Add series**. Series use the
+7. **Series:** add a root folder to the *Series* library (e.g. `/data/media/tv`), then **Series → Add series**. Series use the
    same TMDB key by default; pick TheTVDB as *Series metadata source* in *Settings → Metadata* to use it instead.
 8. **Optional, OMDb:** an [OMDb API key](https://www.omdbapi.com/apikey.aspx) in *Settings → Metadata* adds IMDb, Rotten
    Tomatoes and Metacritic scores, content ratings, credits, awards and box office. TMDB/TheTVDB stay the metadata
@@ -138,6 +138,24 @@ Then open <http://localhost:8787>:
 - **Stalled torrents** fail when they still have no metadata after 60 minutes, or make no progress for 24 hours
   (both configurable; 0 turns the check off). This works for the built-in client and qBittorrent alike.
 
+### Libraries
+
+The navigation lists **libraries**: *Movies* and *Series* are built in, and *Settings → Libraries* adds more, such as
+*Anime*, *Kids* or *Documentaries*. Each library holds either movies or series and has its own name, icon (picked from
+a list), root folders, default quality profile and, for series, default monitoring. The order can be changed there too.
+
+- **The root folder decides the library.** The add dialog asks for a library (the one you were browsing is preselected)
+  and offers its root folders; library import puts titles in the library of the scanned folder. Root folders can't be
+  nested in one another.
+- **Moving titles:** the edit dialog, and the bulk *Edit* of the tables, move titles to another library of the same type.
+  Their files stay where they are.
+- Libraries are deleted once empty, together with their root folders (never the files). *Movies* and *Series* can be
+  renamed but not deleted; titles and root folders added without a library go there.
+- **Anime** (series libraries): releases and files numbered by absolute episode, without a season
+  (`[SubsPlease] Show - 1071 (1080p)`, `Show - 01-12`), map to the episodes with that absolute number, and episode
+  searches also query `Title 1071`. Indexers are searched in their *Anime categories* too (5070 by default, per indexer
+  in *Indexers*), for searches and RSS. Season-numbered releases keep working. Other libraries ignore absolute numbers.
+
 ### TV series
 
 - **Metadata** comes from the *Series metadata source* in *Settings → Metadata*: **TMDB** (default, same key as movies) or
@@ -157,7 +175,8 @@ Then open <http://localhost:8787>:
 - **Import:** each video file is matched to its episode(s) (multi-episode files included). It is renamed with
   *Settings → Media management* formats (default `{Series Title} - S{Season}E{Episode} - {Episode Title} [{Quality}]`
   in `Season {Season}` folders) and hardlinked. Samples and extras are skipped.
-- Not yet supported: daily shows (date-based numbering) and anime absolute numbering.
+- Anime absolute numbering works in anime libraries (see [Libraries](#libraries)). Not yet supported: daily shows
+  (date-based numbering).
 
 ### Discover
 
@@ -620,7 +639,7 @@ API documentation (OpenAPI) is served at `/api/openapi/v1.json`.
 
 ## Roadmap
 
-- **Series (Sonarr):** daily and anime (absolute) numbering, wanted view
+- **Series (Sonarr):** daily numbering, scene absolute numbering (TheXEM), anime naming tokens, wanted view
 - **Subtitles (Bazarr):** more providers (Podnapisi, Addic7ed, …), embedded subtitle detection, per-series language profiles, encoding fixes
 - **Indexers (Prowlarr):** native tracker definitions (Cardigann-style), per-indexer stats, Torznab proxy for other apps
 - **Downloads:** per-torrent limits, file selection, Usenet (NZB) support

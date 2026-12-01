@@ -237,6 +237,15 @@
           </select>
           <p class="hint">Automatic searches and RSS grabs wait until the movie reaches this point. Interactive search always works.</p>
         </div>
+        @if (libraries().length > 1) {
+          <div>
+            <label for="edit_library" class="label">Library</label>
+            <select id="edit_library" class="input" [(ngModel)]="editLibraryId">
+              @for (l of libraries(); track l.id) { <option [ngValue]="l.id">{{ l.name }}</option> }
+            </select>
+            <p class="hint">Where the movie is listed. Its files stay where they are.</p>
+          </div>
+        }
         <div>
           <label class="label">Quality profile</label>
           <select class="input" [(ngModel)]="editProfileId">

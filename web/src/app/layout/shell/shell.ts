@@ -11,8 +11,13 @@ import { ROLE_INFO } from '../../pages/settings/users/users';
 import { NotificationBell } from '../../shared/notification-bell/notification-bell';
 import { BackgroundTasksMenu } from '../../shared/background-tasks/background-tasks';
 import { BackgroundTasks } from '../../core/background-tasks';
+import { Libraries, libraryIconPath, libraryRoute } from '../../core/libraries';
 
-interface NavItem { path: string; label: string; icon: string; section?: string; access?: 'staff' | 'admin'; }
+interface NavItem {
+  path: string; label: string; icon: string; section?: string; access?: 'staff' | 'admin';
+  /** Outline path drawn instead of `icon` (libraries choose theirs from LIBRARY_ICONS). */
+  iconPath?: string;
+}
 
 // Heroicons-style outline paths (24x24).
 const ICONS: Record<string, string> = {
@@ -61,8 +66,7 @@ export class Shell implements OnInit, OnDestroy {
   private readonly allNav: NavItem[] = [
     { path: '/dashboard', label: 'Dashboard', icon: 'chart', access: 'staff' },
     { path: '/discover', label: 'Discover', icon: 'sparkles', section: 'Library' },
-    { path: '/movies', label: 'Movies', icon: 'film' },
-    { path: '/series', label: 'Series', icon: 'tv' },
+    // The libraries (Movies, Series, Anime…) go here, in their configured order.
     { path: '/calendar', label: 'Calendar', icon: 'calendar' },
     { path: '/requests', label: 'Requests', icon: 'inbox' },
     { path: '/subtitles', label: 'Subtitles', icon: 'cc', access: 'staff' },
@@ -73,21 +77,29 @@ export class Shell implements OnInit, OnDestroy {
     { path: '/settings', label: 'Settings', icon: 'cog', access: 'admin' },
   ];
 
-  /** Navigation for the signed-in role. */
-  protected readonly nav = computed<NavItem[]>(() =>
-    this.allNav.filter(n => !n.access || (n.access === 'admin' ? this.auth.isAdmin() : this.auth.isStaff())));
+  private readonly libraries = inject(Libraries);
+  private readonly libraryNav = computed<NavItem[]>(() =>
+    this.libraries.all().map(l => ({ path: libraryRoute(l), label: l.name, icon: l.icon, iconPath: libraryIconPath(l.icon) })));
 
-  /** Primary destinations shown in the mobile tab bar; everything else lives behind "More". */
+  /** Navigation for the signed-in role. */
+  protected readonly nav = computed<NavItem[]>(() => {
+    const items = this.allNav.filter(n => !n.access || (n.access === 'admin' ? this.auth.isAdmin() : this.auth.isStaff()));
+    const at = items.findIndex(n => n.path === '/discover') + 1;
+    return [...items.slice(0, at), ...this.libraryNav(), ...items.slice(at)];
+  });
+
+  /** Primary destinations shown in the mobile tab bar (the first two libraries); everything else lives behind "More". */
   protected readonly tabs = computed(() => {
-    const paths = this.auth.isStaff() ? ['/dashboard', '/movies', '/series', '/downloads'] : ['/discover', '/movies', '/series', '/calendar'];
-    return paths.map(p => this.nav().find(n => n.path === p)!);
+    const libraries = this.libraryNav().slice(0, 2).map(l => l.path);
+    const paths = this.auth.isStaff() ? ['/dashboard', ...libraries, '/downloads'] : ['/discover', ...libraries, '/calendar'];
+    return paths.map(p => this.nav().find(n => n.path === p)).filter(n => n !== undefined);
   });
 
   private readonly url = toSignal(
     this.router.events.pipe(filter(e => e instanceof NavigationEnd), map(e => (e as NavigationEnd).urlAfterRedirects)),
     { initialValue: this.router.url });
-  protected readonly current = computed(() => this.nav().find(n => this.url().startsWith(n.path)));
-  protected readonly moreActive = computed(() => !this.tabs().some(t => this.url().startsWith(t.path)));
+  protected readonly current = computed(() => this.nav().find(n => isUnder(this.url(), n.path)));
+  protected readonly moreActive = computed(() => !this.tabs().some(t => isUnder(this.url(), t.path)));
 
   protected readonly activeDownloads = computed(() =>
     this.events.downloads().filter(d => d.state === 'Downloading' || d.state === 'FetchingMetadata' || d.state === 'Queued').length);
@@ -100,11 +112,13 @@ export class Shell implements OnInit, OnDestroy {
 
   ngOnInit() {
     void this.events.start();
+    this.libraries.start();
     this.notifications.start();
     this.backgroundTasks.start();
     this.pushNavigation.listen(this.destroyRef);
   }
   ngOnDestroy() {
+    this.libraries.stop();
     this.notifications.stop();
     this.backgroundTasks.stop();
     void this.events.stop();
@@ -123,9 +137,15 @@ export class Shell implements OnInit, OnDestroy {
   async logout() {
     this.userMenuOpen.set(false);
     await this.auth.logout();
+    this.libraries.stop();
     this.notifications.stop();
     this.backgroundTasks.stop();
     await this.events.stop();
     void this.router.navigateByUrl('/login');
   }
+}
+
+/** True when `url` is `path` or a page below it ("/library/1" is not under "/library/12"). */
+function isUnder(url: string, path: string): boolean {
+  return url === path || url.startsWith(path + '/') || url.startsWith(path + '?') || url.startsWith(path + '#');
 }

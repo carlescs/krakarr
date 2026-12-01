@@ -4,6 +4,7 @@ import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../../core/api';
+import { Libraries, libraryRoute } from '../../../core/libraries';
 import { Auth } from '../../../core/auth';
 import { Events } from '../../../core/events';
 import { AgoPipe, BytesPipe, airsOn, scoreClass } from '../../../core/format';
@@ -74,6 +75,10 @@ export class SeriesDetailPage implements OnInit {
 
   protected readonly auth = inject(Auth);
   private readonly api = inject(Api);
+  /** Series libraries, for moving the series to another one in the edit dialog. */
+  protected readonly libraries = computed(() => this.libraryList.series());
+  private readonly libraryList = inject(Libraries);
+  protected editLibraryId = 0;
   private readonly toasts = inject(Toasts);
   private readonly events = inject(Events);
   private readonly router = inject(Router);
@@ -230,6 +235,7 @@ export class SeriesDetailPage implements OnInit {
   }
 
   ngOnInit() {
+    this.libraryList.load().catch(() => {});
     this.api.qualityProfiles().then(p => this.profiles.set(p));
     this.languages.load().catch(() => {});
     this.subtitleLanguages.load().catch(() => {});
@@ -283,6 +289,7 @@ export class SeriesDetailPage implements OnInit {
       this.editMonitored = s.monitored;
       this.editSeasonFolder = s.seasonFolder;
       this.editProfileId = s.qualityProfileId;
+      this.editLibraryId = s.libraryId;
       this.editLanguages = s.languages ? [...s.languages] : null;
       this.jellyfin.watch(s.episodeFileCount > 0 ? `${id}:${s.episodeFileCount}` : null, () => this.api.seriesJellyfinLink(id));
       this.loadPlayStatus(id, s.episodeFileCount > 0 ? `${id}:${s.episodeFileCount}` : null);
@@ -571,7 +578,8 @@ export class SeriesDetailPage implements OnInit {
 
   async saveEdit() {
     try {
-      await this.api.updateSeries(this.id(), this.editMonitored, this.editProfileId, this.editSeasonFolder, this.editLanguages, this.editTitle.trim());
+      await this.api.updateSeries(this.id(), this.editMonitored, this.editProfileId, this.editSeasonFolder, this.editLanguages, this.editTitle.trim(),
+        this.editLibraryId || undefined);
       await this.alternateTitles()?.save();
       this.editing.set(false);
       await this.load();
@@ -584,7 +592,8 @@ export class SeriesDetailPage implements OnInit {
     try {
       await this.api.deleteSeries(this.id(), this.deleteFiles);
       this.toasts.success('Series removed');
-      this.router.navigateByUrl('/series');
+      const library = this.libraryList.byId(this.series()?.libraryId ?? 0);
+      this.router.navigateByUrl(library ? libraryRoute(library) : '/series');
     } catch (e) {
       this.toasts.error(errorMessage(e));
     }

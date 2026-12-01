@@ -1,7 +1,8 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MediaType, UserRole } from '../../core/models';
+import { Libraries } from '../../core/libraries';
+import { Library, MediaType, UserRole } from '../../core/models';
 import { Selection } from '../../core/selection';
 import { button, mockApi, settle, setupTest, text } from '../../../testing/test-setup';
 import { BulkActions } from './bulk-actions';
@@ -15,6 +16,10 @@ class Host {
   readonly selection = new Selection(signal([{ id: 1 }, { id: 2 }, { id: 3 }]));
 }
 
+const library = (id: number, name: string, mediaType: MediaType): Library => ({
+  id, name, mediaType, icon: 'tv', sortOrder: id, anime: false, defaultQualityProfileId: null, defaultMonitor: 'All', builtIn: id <= 2, itemCount: 0, rootFolderIds: [],
+});
+
 async function render(role: UserRole = 'Admin', mediaType: MediaType = 'Movie') {
   const api = setupTest({
     role,
@@ -27,8 +32,10 @@ async function render(role: UserRole = 'Admin', mediaType: MediaType = 'Movie') 
       qualityProfiles: async () => [{ id: 4, name: 'HD' }],
       movies: async () => ({ items: [], page: 1, pageSize: 60, total: 0, libraryTotal: 0 }),
       seriesList: async () => ({ items: [], page: 1, pageSize: 60, total: 0, libraryTotal: 0 }),
+      libraries: async () => [library(1, 'Movies', 'Movie'), library(2, 'Series', 'Series'), library(3, 'Anime', 'Series')],
     }),
   });
+  await TestBed.inject(Libraries).load();
   const fixture = TestBed.createComponent(Host);
   fixture.componentInstance.mediaType = mediaType;
   fixture.componentInstance.selection.toggle(1);
@@ -75,6 +82,29 @@ describe('BulkActions', () => {
     button(el, 'Save').click();
     await settle(fixture);
     expect(api.bulkEdit).toHaveBeenCalledWith('Series', [1, 3], { qualityProfileId: 4 });
+  });
+
+  it('moves the selection to another library of its type', async () => {
+    const { api, fixture, el } = await render('Admin', 'Series');
+    button(el, 'More bulk actions').click();
+    await settle(fixture);
+    button(el, 'Move to library').click();
+    await settle(fixture);
+    const select = el.querySelector<HTMLSelectElement>('#bulk-library')!;
+    expect([...select.options].map(o => o.textContent?.trim())).toEqual(['Series', 'Anime']);
+    select.value = select.options[1].value;
+    select.dispatchEvent(new Event('change'));
+    await settle(fixture);
+    button(el, 'Move').click();
+    await settle(fixture);
+    expect(api.bulkEdit).toHaveBeenCalledWith('Series', [1, 3], { libraryId: 3 });
+  });
+
+  it('offers no move when the type has a single library', async () => {
+    const { fixture, el } = await render('Admin', 'Movie');
+    button(el, 'More bulk actions').click();
+    await settle(fixture);
+    expect(text(el)).not.toContain('Move to library');
   });
 
   it('deletes after confirming, optionally with files', async () => {

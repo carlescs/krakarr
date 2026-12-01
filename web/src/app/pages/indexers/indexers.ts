@@ -16,7 +16,7 @@ const MOVIE_RANGE: [number, number] = [2000, 2999];
 const TV_RANGE: [number, number] = [5000, 5999];
 
 const blankIndexer = (): Indexer => ({
-  id: 0, name: '', protocol: 'Torznab', baseUrl: '', apiPath: '/api', apiKey: '', movieCategories: [2000], tvCategories: [5000],
+  id: 0, name: '', protocol: 'Torznab', baseUrl: '', apiPath: '/api', apiKey: '', movieCategories: [2000], tvCategories: [5000], animeCategories: [5070],
   enabled: true, enableRss: true, priority: 25, minimumSeeders: 1, defaultLanguage: null,
 });
 

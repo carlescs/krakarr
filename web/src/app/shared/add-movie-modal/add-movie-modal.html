@@ -1,9 +1,17 @@
 <kr-modal [title]="(request() ? 'Approve ' : 'Add ') + movie().title" (closed)="closed.emit()">
   @if (request(); as r) { <p class="mb-4 text-sm text-slate-400">Requested by {{ r.requestedBy ?? 'a deleted user' }}. Approving adds it to the library.</p> }
-  @if (rootFolders().length === 0) {
-    <p class="text-sm text-amber-300">No root folders configured. <a routerLink="/settings" class="underline">Add one in Settings</a> first.</p>
-  } @else {
-    <div class="space-y-4">
+  <div class="space-y-4">
+    @if (libraries().length > 1) {
+      <div>
+        <label class="label" for="add-movie-library">Library</label>
+        <select id="add-movie-library" class="input" [ngModel]="libraryId()" (ngModelChange)="selectLibrary($event)">
+          @for (l of libraries(); track l.id) { <option [ngValue]="l.id">{{ l.name }}</option> }
+        </select>
+      </div>
+    }
+    @if (rootFolders().length === 0) {
+      <p class="text-sm text-amber-300">This library has no root folder. <a routerLink="/settings/libraries" class="underline">Add one in Settings</a> first.</p>
+    } @else {
       <div>
         <label class="label">Root folder</label>
         <select class="input" [(ngModel)]="rootFolder">
@@ -25,8 +33,8 @@
       </div>
       <label class="flex items-center gap-2 text-sm"><input type="checkbox" [(ngModel)]="monitored" class="accent-accent-500" /> Monitored</label>
       <label class="flex items-center gap-2 text-sm"><input type="checkbox" [(ngModel)]="searchNow" class="accent-accent-500" /> Start search for movie</label>
-    </div>
-  }
+    }
+  </div>
   <ng-container footer>
     <button class="btn-ghost" (click)="closed.emit()">Cancel</button>
     <button class="btn-primary" [disabled]="adding() || rootFolders().length === 0" (click)="add()">{{ adding() ? 'Adding…' : request() ? 'Approve and add' : 'Add movie' }}</button>

@@ -9,7 +9,7 @@ import type { PushDevice, PushStatus, PushTestResult, PushTopic } from './push';
 import {
   AuthStatus, AutomationSettings, BlocklistItem, BackupInfo, BackupList, BackupSettings, CommandInfo, DirectoryListing, DownloadClientSettings, DownloadClientStatus, DownloadClientTestResult, GeneralSettings, HistoryPage, HistoryQuery, Indexer, SearchIndexer,
   IndexerTestResult, ProwlarrImportResult, ProwlarrListResult, SearchStreamEvent, Language, LanguageCatalog, LanguageSettings, TorrentDetails, MovieImportCandidate, SeriesImportCandidate, ScoredSubtitle, BestSubtitleMatches, SubtitleCandidate, SubtitleCandidates, SubtitleFile, SubtitleFileRef, SubtitleProvider, SubtitleSettings, SubtitleSyncTools, RedundantSubtitlePage, WantedSubtitleLanguages, WantedSubtitlePage, WantedSubtitleQuery, Episode, EpisodeDetails, SeasonDetails, EpisodeRelease, MediaInfo, MediaType, MonitorMode, Series, SeriesListPage, SeriesListQuery, MediaManagementSettings, MetadataSettings, OrganizePreview, Movie, MovieCollectionDetails, MovieCollectionSummary, MovieFilter, MovieListPage, MovieListQuery, MovieLookup, Quality, QualityProfile, CustomFormat, CustomFormatApp, CustomFormatImportResult, CustomFormatSchema, CustomFormatTestResult,
-  ReleaseDecision, ReleaseInfo, Credits, MovieDetails, SeriesDetails, PersonDetails, PersonLookup, KeywordLookup, CalendarEntry, MinimumAvailability, DiscoverPage, MovieDiscoverList, SeriesDiscoverList, RootFolder, ScheduledTaskInfo, SearchResult, SearchType, SeriesLookup, SystemStatus, TorrentStatus,
+  Library, SaveLibrary, ReleaseDecision, ReleaseInfo, Credits, MovieDetails, SeriesDetails, PersonDetails, PersonLookup, KeywordLookup, CalendarEntry, MinimumAvailability, DiscoverPage, MovieDiscoverList, SeriesDiscoverList, RootFolder, ScheduledTaskInfo, SearchResult, SearchType, SeriesLookup, SystemStatus, TorrentStatus,
   DashboardStats, OmdbInfo, UserAccount, UserRole, JellyfinSettings, EmbySettings, PlexSettings, MediaServerTestResult, MediaServerUser, MediaServerAccounts, PlayState, RecentlyPlayed, SeriesPlayStatus, TelemetrySettings, TelemetryStatus, MediaRequest, MediaRequestPage, RequestSortKey, RequestStatus, ApproveRequestOptions, AppNotification, BackgroundTask, Subscription, SubscriptionState, Subscriber, BulkResult, BulkDownloadAction, ImportIssue, DownloadMediaInfo, HealthReport, IndexerStatus,
   AlternateTitle, AlternateTitleInput, DatabaseDetails, DatabaseInfo, DatabaseTargetRequest, DatabaseTestResult, DatabaseSwitchStaged
 } from './models';
@@ -191,7 +191,16 @@ export class Api {
   }
   testCustomFormats(title: string) { return this.post<CustomFormatTestResult>('customformats/test', { title }); }
   rootFolders() { return this.get<RootFolder[]>('rootfolders'); }
-  addRootFolder(path: string, mediaType: MediaType = 'Movie') { return this.post<RootFolder>('rootfolders', { path, mediaType }); }
+  /** Adds a root folder to a library (its type wins), or to the built-in library of `mediaType` when none is given. */
+  addRootFolder(path: string, mediaType: MediaType = 'Movie', libraryId?: number) { return this.post<RootFolder>('rootfolders', { path, mediaType, libraryId }); }
+
+  // Libraries
+  libraries() { return this.get<Library[]>('libraries'); }
+  addLibrary(library: SaveLibrary) { return this.post<Library>('libraries', library); }
+  updateLibrary(id: number, library: SaveLibrary) { return this.put<Library>(`libraries/${id}`, library); }
+  /** Navigation order: library ids in the order to show them. */
+  reorderLibraries(ids: number[]) { return this.put<Library[]>('libraries/order', { ids }); }
+  deleteLibrary(id: number) { return this.delete<void>(`libraries/${id}`); }
   deleteRootFolder(id: number) { return this.delete<void>(`rootfolders/${id}`); }
   browse(path?: string) { return this.get<DirectoryListing>('filesystem', { path }); }
 
@@ -249,7 +258,7 @@ export class Api {
     return this.get<number[]>('movies/ids', query as Record<string, string | number | boolean | null | undefined>);
   }
   /** Collections with library movies matching the movie list's search and filter. */
-  movieCollections(query?: { q?: string; filter?: MovieFilter; minRating?: number }) { return this.get<MovieCollectionSummary[]>('movies/collections', query); }
+  movieCollections(query?: { q?: string; filter?: MovieFilter; minRating?: number; library?: number }) { return this.get<MovieCollectionSummary[]>('movies/collections', query); }
   movieCollection(id: number) { return this.get<MovieCollectionDetails>(`movies/collections/${id}`); }
   /** Movies of the collection that are not in the library (asks TMDB). */
   movieCollectionMissing(id: number) { return this.get<MovieLookup[]>(`movies/collections/${id}/missing`); }
@@ -272,8 +281,10 @@ export class Api {
   tmdbMovieRecommendations(tmdbId: number) { return this.get<MovieLookup[]>(`movies/tmdb/${tmdbId}/recommendations`); }
   tmdbSimilarMovies(tmdbId: number) { return this.get<MovieLookup[]>(`movies/tmdb/${tmdbId}/similar`); }
   /** Replaces the editable fields; `languages` null = use the global default. */
-  updateMovie(id: number, monitored: boolean, qualityProfileId: number, minimumAvailability: MinimumAvailability | undefined, languages: string[] | null) {
-    return this.put<void>(`movies/${id}`, { monitored, qualityProfileId, minimumAvailability: minimumAvailability ?? null, languages });
+  /** `libraryId` moves the movie to another movie library (its files stay); undefined keeps it. */
+  updateMovie(id: number, monitored: boolean, qualityProfileId: number, minimumAvailability: MinimumAvailability | undefined, languages: string[] | null,
+    libraryId?: number) {
+    return this.put<void>(`movies/${id}`, { monitored, qualityProfileId, minimumAvailability: minimumAvailability ?? null, languages, libraryId });
   }
   /** Alternate titles of a movie or series: metadata and scene titles, then the user's own. */
   alternateTitles(kind: 'movies' | 'series', id: number) { return this.get<AlternateTitle[]>(`${kind}/${id}/titles`); }
@@ -354,7 +365,7 @@ export class Api {
   }
 
   // Bulk actions on library titles (movies or series), for the tables' multi-selection.
-  bulkEdit(mediaType: MediaType, ids: number[], changes: { monitored?: boolean; qualityProfileId?: number }) {
+  bulkEdit(mediaType: MediaType, ids: number[], changes: { monitored?: boolean; qualityProfileId?: number; libraryId?: number }) {
     return this.put<BulkResult>(`${libraryPath(mediaType)}/bulk`, { ids, ...changes });
   }
   bulkSearch(mediaType: MediaType, ids: number[]) { return this.post<CommandInfo>(`${libraryPath(mediaType)}/bulk/search`, { ids }); }
@@ -410,9 +421,10 @@ export class Api {
   /** OMDb scores and facts (IMDb, Rotten Tomatoes, Metacritic, rating, awards…); null (HTTP 204) when no OMDb key is set or OMDb has nothing. */
   ratings(imdbId: string) { return this.get<OmdbInfo | null>(`ratings/${encodeURIComponent(imdbId)}`); }
   /** Replaces the editable fields; `languages` null = use the global default. */
-  /** `title`: undefined keeps the current title, blank restores the metadata title. */
-  updateSeries(id: number, monitored: boolean, qualityProfileId: number, seasonFolder: boolean, languages: string[] | null, title?: string) {
-    return this.put<void>(`series/${id}`, { monitored, qualityProfileId, seasonFolder, languages, title });
+  /** `title`: undefined keeps the current title, blank restores the metadata title. `libraryId`: undefined keeps the library. */
+  updateSeries(id: number, monitored: boolean, qualityProfileId: number, seasonFolder: boolean, languages: string[] | null, title?: string,
+    libraryId?: number) {
+    return this.put<void>(`series/${id}`, { monitored, qualityProfileId, seasonFolder, languages, title, libraryId });
   }
   deleteSeries(id: number, deleteFiles: boolean) { return this.delete<void>(`series/${id}`, { deleteFiles }); }
   monitorSeason(seriesId: number, season: number, monitored: boolean) { return this.put<void>(`series/${seriesId}/seasons/${season}`, { monitored }); }

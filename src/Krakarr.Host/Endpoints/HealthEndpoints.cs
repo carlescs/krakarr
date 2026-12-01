@@ -17,6 +17,7 @@ public static class HealthEndpoints
     [
         "/api/v1/settings",
         "/api/v1/rootfolders",
+        "/api/v1/libraries",
         "/api/v1/indexers",
         "/api/v1/downloads/client",
     ];

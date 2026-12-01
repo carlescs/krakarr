@@ -4,6 +4,7 @@ import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../../core/api';
+import { Libraries, libraryRoute } from '../../../core/libraries';
 import { Auth } from '../../../core/auth';
 import { Events } from '../../../core/events';
 import { AgoPipe, BytesPipe, scoreClass } from '../../../core/format';
@@ -52,6 +53,10 @@ export class MovieDetailPage implements OnInit {
     download: 'M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3',
   };
   private readonly api = inject(Api);
+  /** Movie libraries, for moving the movie to another one in the edit dialog. */
+  protected readonly libraries = computed(() => this.libraryList.movies());
+  private readonly libraryList = inject(Libraries);
+  protected editLibraryId = 0;
   private readonly toasts = inject(Toasts);
   private readonly events = inject(Events);
   private readonly router = inject(Router);
@@ -125,6 +130,7 @@ export class MovieDetailPage implements OnInit {
   }
 
   ngOnInit() {
+    this.libraryList.load().catch(() => {});
     this.languages.load().catch(() => {});
     this.api.qualityProfiles().then(p => this.profiles.set(p));
     this.events.movieUpdated.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(e => { if (e.id === this.id()) this.load(); });
@@ -169,6 +175,7 @@ export class MovieDetailPage implements OnInit {
       this.movie.set(m);
       this.editMonitored = m.monitored;
       this.editProfileId = m.qualityProfileId;
+      this.editLibraryId = m.libraryId;
       this.editAvailability = m.minimumAvailability;
       this.editLanguages = m.languages ? [...m.languages] : null;
       this.jellyfin.watch(m.movieFile ? `${id}:${m.movieFile.id}` : null, () => this.api.movieJellyfinLink(id));
@@ -287,7 +294,7 @@ export class MovieDetailPage implements OnInit {
 
   async saveEdit() {
     try {
-      await this.api.updateMovie(this.id(), this.editMonitored, this.editProfileId, this.editAvailability, this.editLanguages);
+      await this.api.updateMovie(this.id(), this.editMonitored, this.editProfileId, this.editAvailability, this.editLanguages, this.editLibraryId || undefined);
       await this.alternateTitles()?.save();
       this.editing.set(false);
       await this.load();
@@ -308,7 +315,8 @@ export class MovieDetailPage implements OnInit {
     try {
       await this.api.deleteMovie(this.id(), this.deleteFiles);
       this.toasts.success('Movie removed');
-      this.router.navigateByUrl('/movies');
+      const library = this.libraryList.byId(this.movie()?.libraryId ?? 0);
+      this.router.navigateByUrl(library ? libraryRoute(library) : '/movies');
     } catch (e) {
       this.toasts.error(errorMessage(e));
     }

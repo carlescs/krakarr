@@ -38,6 +38,8 @@ public sealed record SeriesDto
     /// <summary>The series' own wanted audio languages; null = the global default (<c>GET /languages</c>).</summary>
     public IReadOnlyList<string>? Languages { get; init; }
     public required string Path { get; init; }
+    /// <summary>Library the title is listed in (see <c>GET /libraries</c>).</summary>
+    public int LibraryId { get; init; }
     public DateTimeOffset Added { get; init; }
     /// <summary>Aired, monitored episodes plus any episode that has a file (Sonarr's definition).</summary>
     public int EpisodeCount { get; init; }
@@ -72,7 +74,9 @@ public sealed record EpisodeDto(
 
 /// <param name="Languages">Wanted audio languages, most preferred first; null = use the global default.</param>
 /// <param name="Title">New display title; null keeps the current one, blank restores the metadata title.</param>
-public sealed record UpdateSeriesRequest(bool Monitored, int QualityProfileId, bool SeasonFolder, IReadOnlyList<string>? Languages = null, string? Title = null);
+/// <param name="LibraryId">Moves the series to this series library; null keeps it. The files stay where they are.</param>
+public sealed record UpdateSeriesRequest(bool Monitored, int QualityProfileId, bool SeasonFolder, IReadOnlyList<string>? Languages = null, string? Title = null,
+    int? LibraryId = null);
 public sealed record MonitorRequest(bool Monitored);
 /// <param name="Unmonitor">Also unmonitor the episodes of the deleted files, so searches don't fetch them again.</param>
 public sealed record DeleteEpisodeFilesRequest(IReadOnlyList<int> Ids, bool Unmonitor = false);
@@ -95,7 +99,7 @@ public static class SeriesEndpoints
     {
         var group = app.MapGroup("/api/v1/series").WithTags("Series");
 
-        group.MapGet("/", async (int? page, int? pageSize, string? q, string? filter, string? sort, bool? desc, double? minRating,
+        group.MapGet("/", async (int? page, int? pageSize, string? q, string? filter, string? sort, bool? desc, double? minRating, int? library,
             HttpContext http, KrakarrDbContext db, ITorrentEngine engine, TimeProvider time, CancellationToken ct) =>
         {
             var currentPage = Math.Max(1, page ?? 1);
@@ -103,9 +107,9 @@ public static class SeriesEndpoints
             var today = Today(time);
             var userId = MediaSubscriptions.GetUserId(http.User);
 
-            var (filtered, isFiltered) = FilterSeries(db, q, filter, userId, today, minRating);
+            var (filtered, isFiltered) = FilterSeries(db, q, filter, userId, today, minRating, library);
             var total = await filtered.CountAsync(ct);
-            var libraryTotal = isFiltered ? await db.Series.CountAsync(ct) : total;
+            var libraryTotal = isFiltered ? await db.Series.CountAsync(s => library == null || s.LibraryId == library, ct) : total;
 
             var skip = (currentPage - 1) * size;
             IReadOnlyList<SeriesListItemDto> items;
@@ -159,12 +163,12 @@ public static class SeriesEndpoints
         });
 
         // Matching series ids in display order, for "Select all" and Shift+click range selection across pages.
-        group.MapGet("/ids", async (string? q, string? filter, string? sort, bool? desc, double? minRating,
+        group.MapGet("/ids", async (string? q, string? filter, string? sort, bool? desc, double? minRating, int? library,
             HttpContext http, KrakarrDbContext db, TimeProvider time, CancellationToken ct) =>
         {
             var today = Today(time);
             var userId = MediaSubscriptions.GetUserId(http.User);
-            var (filtered, _) = FilterSeries(db, q, filter, userId, today, minRating);
+            var (filtered, _) = FilterSeries(db, q, filter, userId, today, minRating, library);
             var sortKey = sort?.ToLowerInvariant();
             if (sortKey is "episodes" or "nextairing")
             {
@@ -281,6 +285,13 @@ public static class SeriesEndpoints
             series.QualityProfileId = req.QualityProfileId;
             series.SeasonFolder = req.SeasonFolder;
             series.Languages = req.Languages is null ? null : MediaLanguages.Clean(req.Languages);
+            if (req.LibraryId is { } libraryId && libraryId != series.LibraryId)
+            {
+                if (!await db.Libraries.AnyAsync(l => l.Id == libraryId && l.MediaType == MediaType.Series, ct))
+                    return Results.Problem("Library does not exist", statusCode: 400);
+                series.LibraryId = libraryId;
+            }
+
             if (req.Title is { } title)
             {
                 if (title.Trim().Length > SeriesService.MaxTitleLength) return Results.Problem($"Title must be at most {SeriesService.MaxTitleLength} characters", statusCode: 400);
@@ -324,13 +335,16 @@ public static class SeriesEndpoints
         group.MapPut("/bulk", async (BulkEditRequest req, KrakarrDbContext db, CancellationToken ct) =>
         {
             if (BulkLimits.Clean(req.Ids) is not { } ids) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
-            if (req.Monitored is null && req.QualityProfileId is null) return Results.Problem("Nothing to change", statusCode: 400);
+            if (req.Monitored is null && req.QualityProfileId is null && req.LibraryId is null) return Results.Problem("Nothing to change", statusCode: 400);
+            if (req.LibraryId is { } targetLibrary && !await db.Libraries.AnyAsync(l => l.Id == targetLibrary && l.MediaType == MediaType.Series, ct))
+                return Results.Problem("Library does not exist", statusCode: 400);
             if (req.QualityProfileId is { } profileId && !await db.QualityProfiles.AnyAsync(p => p.Id == profileId, ct))
                 return Results.Problem("Quality profile does not exist", statusCode: 400);
             var affected = await db.Series.Where(x => ids.Contains(x.Id)).ExecuteUpdateAsync(s =>
             {
                 if (req.Monitored is { } monitored) s.SetProperty(x => x.Monitored, monitored);
                 if (req.QualityProfileId is { } qualityProfileId) s.SetProperty(x => x.QualityProfileId, qualityProfileId);
+                if (req.LibraryId is { } libraryId) s.SetProperty(x => x.LibraryId, libraryId);
             }, ct);
             return Results.Ok(new BulkResult(affected, []));
         });
@@ -630,9 +644,11 @@ public static class SeriesEndpoints
     }
 
     private static (IQueryable<Core.Domain.Series> Query, bool IsFiltered) FilterSeries(
-        KrakarrDbContext db, string? q, string? filter, int? userId, DateOnly today, double? minRating = null)
+        KrakarrDbContext db, string? q, string? filter, int? userId, DateOnly today, double? minRating = null, int? library = null)
     {
         IQueryable<Core.Domain.Series> query = db.Series.AsNoTracking();
+        // The library is the scope of the list, not a filter: LibraryTotal counts the library's titles.
+        if (library is { } libraryId) query = query.Where(s => s.LibraryId == libraryId);
         var isFiltered = false;
 
         // Minimum IMDb rating (from OMDb): shows without a rating don't match.
@@ -807,6 +823,7 @@ public static class SeriesEndpoints
             QualityProfileId = s.QualityProfileId,
             Languages = s.Languages,
             Path = s.Path,
+            LibraryId = s.LibraryId,
             Added = s.Added,
             EpisodeCount = regular.Count(e => Counts(e, today)),
             EpisodeFileCount = regular.Count(e => e.EpisodeFileId is not null),

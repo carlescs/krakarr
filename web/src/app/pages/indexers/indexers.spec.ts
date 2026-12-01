@@ -6,7 +6,7 @@ import { button, mockApi, settle, setupTest, text, type } from '../../../testing
 import { IndexersPage } from './indexers';
 
 const indexer: Indexer = {
-  id: 3, name: 'Nyaa', protocol: 'Torznab', baseUrl: 'https://nyaa.test', apiPath: '/api', apiKey: 'k', movieCategories: [2000], tvCategories: [5000],
+  id: 3, name: 'Nyaa', protocol: 'Torznab', baseUrl: 'https://nyaa.test', apiPath: '/api', apiKey: 'k', movieCategories: [2000], tvCategories: [5000], animeCategories: [5070],
   enabled: true, enableRss: false, priority: 10, minimumSeeders: 1, defaultLanguage: null,
 };
 const caps = { success: true, capabilities: { categories: [{ id: 2000, name: 'Movies' }, { id: 2040, name: 'Movies/HD', parentId: 2000 }, { id: 5000, name: 'TV' }] } };
@@ -51,7 +51,7 @@ describe('IndexersPage', () => {
     await settle(fixture);
     expect(api.indexerCapabilities).toHaveBeenCalledWith(expect.objectContaining({ id: 3 }));
     expect(text(el)).toContain('3 categories from the indexer.');
-    expect(el.querySelectorAll('kr-category-picker').length).toBe(2);
+    expect(el.querySelectorAll('kr-category-picker').length).toBe(3); // movie, TV and anime categories
 
     button(el, 'Test').click();
     await settle(fixture);

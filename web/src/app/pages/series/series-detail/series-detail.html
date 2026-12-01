@@ -345,6 +345,15 @@
         </div>
         <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="editMonitored" /> Monitored</label>
         <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="editSeasonFolder" /> Use season folders</label>
+        @if (libraries().length > 1) {
+          <div>
+            <label for="edit_library" class="label">Library</label>
+            <select id="edit_library" class="input" [(ngModel)]="editLibraryId">
+              @for (l of libraries(); track l.id) { <option [ngValue]="l.id">{{ l.name }}</option> }
+            </select>
+            <p class="hint">Where the series is listed. Its files stay where they are.</p>
+          </div>
+        }
         <div>
           <label for="quality_profile" class="label">Quality profile</label>
           <select id="quality_profile" class="input" [(ngModel)]="editProfileId">

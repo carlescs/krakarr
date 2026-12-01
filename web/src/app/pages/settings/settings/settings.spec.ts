@@ -32,11 +32,11 @@ const task = (t: Partial<ScheduledTaskInfo>): ScheduledTaskInfo => ({
 
 describe('SettingsPage', () => {
   it('shows every tab and loads the settings', async () => {
-    const api = setupTest({ providers: routed, api: mockApi({ rootFolders: async () => [{ id: 1, path: '/data/movies', mediaType: 'Movie', accessible: false }] }) });
+    const api = setupTest({ providers: routed, api: mockApi({ qualityProfiles: async () => [] }) });
     const { fixture, el, page, harness } = await render();
     expect(text(el, 'h1')).toBe('Settings');
     expect([...el.querySelectorAll('h1 + div a')].map(b => b.textContent)).toEqual([
-      'Media management', 'Quality profiles', 'Custom formats', 'Download client', 'Subtitles', 'Metadata', 'Media servers', 'Telemetry', 'Health', 'Tasks', 'Backups', 'Database', 'Users', 'General',
+      'Media management', 'Libraries', 'Quality profiles', 'Custom formats', 'Download client', 'Subtitles', 'Metadata', 'Media servers', 'Telemetry', 'Health', 'Tasks', 'Backups', 'Database', 'Users', 'General',
     ]);
     expect(api.settings).toHaveBeenCalledWith('media');
     expect(api.settings).toHaveBeenCalledWith('general');

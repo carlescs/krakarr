@@ -53,11 +53,32 @@ export interface CustomFormatTestResult {
   editions: string[]; streamingService?: string | null; languages: string[]; flags: string[]; formats: { id: number; name: string }[];
 }
 
-export interface RootFolder { id: number; path: string; mediaType: MediaType; accessible: boolean; freeSpace?: number; }
+export interface RootFolder { id: number; path: string; mediaType: MediaType; libraryId: number; accessible: boolean; freeSpace?: number; }
+
+/** A section of the library with its own navigation entry, icon and root folders. Holds movies or series. */
+export interface Library {
+  id: number; name: string; mediaType: MediaType; icon: string; sortOrder: number;
+  /** Series libraries: absolute episode numbers ("Show - 05") and the indexers' anime categories. */
+  anime: boolean;
+  /** Quality profile preselected when adding to this library; null = the first one. */
+  defaultQualityProfileId: number | null;
+  /** Series libraries: episodes monitored by default when adding a series. */
+  defaultMonitor: MonitorMode;
+  /** Movies and Series: can be renamed but not deleted. */
+  builtIn: boolean;
+  itemCount: number;
+  rootFolderIds: number[];
+}
+export interface SaveLibrary {
+  name: string; mediaType: MediaType; icon: string; anime: boolean; defaultQualityProfileId: number | null; defaultMonitor: MonitorMode;
+}
 
 export interface Indexer {
   id: number; name: string; protocol: 'Torznab' | 'Newznab'; baseUrl: string; apiPath: string; apiKey?: string | null;
-  movieCategories: number[]; tvCategories: number[]; enabled: boolean; enableRss: boolean; priority: number; minimumSeeders: number;
+  movieCategories: number[]; tvCategories: number[];
+  /** Also searched for series of anime libraries (5070 = TV/Anime). */
+  animeCategories: number[];
+  enabled: boolean; enableRss: boolean; priority: number; minimumSeeders: number;
   /** Audio language assumed for untagged releases from this indexer; null = English. */
   defaultLanguage?: string | null;
 }
@@ -131,7 +152,7 @@ export interface MovieRelease { type: ReleaseDateType; region?: ReleaseDateRef |
 export interface Movie {
   id: number; tmdbId: number; imdbId?: string; title: string; originalTitle?: string; year: number; overview?: string;
   posterUrl?: string; fanartUrl?: string; runtime: number; status: MovieStatus; monitored: boolean; qualityProfileId: number;
-  path: string; added: string; hasFile: boolean; movieFile?: MovieFile; downloadProgress?: number;
+  path: string; libraryId: number; added: string; hasFile: boolean; movieFile?: MovieFile; downloadProgress?: number;
   inCinemas?: string | null; digitalRelease?: string | null; physicalRelease?: string | null;
   releases: MovieRelease[]; releaseRegion?: string | null; minimumAvailability: MinimumAvailability; isAvailable: boolean;
   collectionId?: number | null;
@@ -153,6 +174,8 @@ export type MovieFilter = 'all' | 'following' | 'missing' | 'downloading' | 'dow
 export type MovieGrouping = 'none' | 'collection';
 export type MovieSortKey = 'title' | 'year' | 'status' | 'imdb' | 'tomatoes';
 export interface MovieListQuery {
+  /** Only the movies of this library. */
+  library?: number;
   page?: number; pageSize?: number; q?: string; filter?: MovieFilter; sort?: MovieSortKey; desc?: boolean; groupBy?: MovieGrouping;
   /** Minimum IMDb rating (from OMDb); unrated titles don't match. */
   minRating?: number;
@@ -237,7 +260,7 @@ export interface Series {
   /** Title from the metadata source; differs from `title` when the user edited it. */
   metadataTitle: string;
   network?: string; runtime: number; status: SeriesStatus; monitored: boolean; seasonFolder: boolean; qualityProfileId: number; path: string;
-  added: string; episodeCount: number; episodeFileCount: number; sizeOnDisk: number; nextAiring?: string; downloadingCount: number;
+  libraryId: number; added: string; episodeCount: number; episodeFileCount: number; sizeOnDisk: number; nextAiring?: string; downloadingCount: number;
   seasons: SeasonInfo[];
   /** Wanted audio languages for this series; null = the global default. */
   languages?: string[] | null;
@@ -253,6 +276,8 @@ export interface SeriesListItem {
 export type SeriesFilter = 'all' | 'following' | 'missing' | 'continuing' | 'ended' | 'unmonitored';
 export type SeriesSortKey = 'title' | 'year' | 'network' | 'status' | 'episodes' | 'nextAiring' | 'imdb' | 'tomatoes';
 export interface SeriesListQuery {
+  /** Only the series of this library. */
+  library?: number;
   page?: number; pageSize?: number; q?: string; filter?: SeriesFilter; sort?: SeriesSortKey; desc?: boolean;
   /** Minimum IMDb rating (from OMDb); unrated titles don't match. */
   minRating?: number;

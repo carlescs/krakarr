@@ -1,5 +1,5 @@
 import { ScrollingModule } from '@angular/cdk/scrolling';
-import { Component, DestroyRef, ElementRef, Injector, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, ElementRef, Injector, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../../core/api';
@@ -7,6 +7,7 @@ import { Auth } from '../../../core/auth';
 import { Events } from '../../../core/events';
 import { Library, MovieQuery } from '../../../core/library';
 import { MIN_RATINGS, MovieFilter, MovieGrouping, MovieListItem, MovieSortKey } from '../../../core/models';
+import type { Library as LibraryInfo } from '../../../core/models';
 import { SEARCH_DEBOUNCE_MS, VirtualRowDataSource } from '../../../core/paged-list';
 import { revealOn } from '../../../core/reveal';
 import { PagedSelection, ViewMode, storeView, storedView } from '../../../core/selection';
@@ -67,6 +68,9 @@ export class MovieListPage {
   private readonly api = inject(Api);
   private readonly events = inject(Events);
   private readonly cache = inject(Library).movies;
+  /** The library whose movies are listed (null = every movie). */
+  readonly library = input<LibraryInfo | null>(null);
+  protected readonly heading = computed(() => this.library()?.name ?? 'Movies');
   private readonly subscriptions = inject(Subscriptions);
   private readonly toasts = inject(Toasts);
 
@@ -109,7 +113,7 @@ export class MovieListPage {
     const q = this.committedQuery().trim();
     return {
       q: q || undefined, filter: this.filter(), sort: s.key ?? 'title', desc: s.desc ? true : undefined, groupBy: 'none',
-      minRating: this.minRating() ?? undefined,
+      minRating: this.minRating() ?? undefined, library: this.library()?.id,
     };
   });
 

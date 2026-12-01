@@ -49,6 +49,8 @@ public sealed record MovieDto
     /// <summary>The movie's own wanted audio languages; null = the global default (<c>GET /languages</c>).</summary>
     public IReadOnlyList<string>? Languages { get; init; }
     public required string Path { get; init; }
+    /// <summary>Library the title is listed in (see <c>GET /libraries</c>).</summary>
+    public int LibraryId { get; init; }
     public DateTimeOffset Added { get; init; }
     public bool HasFile { get; init; }
     public MovieFileDto? MovieFile { get; init; }
@@ -83,7 +85,9 @@ public sealed record MovieCollectionDto(int Id, int TmdbId, string Name, string?
 public sealed record MovieCollectionDetailsDto(int Id, int TmdbId, string Name, string? PosterUrl, string? FanartUrl, IReadOnlyList<MovieListItemDto> Movies);
 
 /// <param name="Languages">Wanted audio languages, most preferred first; null = use the global default.</param>
-public sealed record UpdateMovieRequest(bool Monitored, int QualityProfileId, MinimumAvailability? MinimumAvailability = null, IReadOnlyList<string>? Languages = null);
+/// <param name="LibraryId">Moves the movie to this movie library; null keeps it. The files stay where they are.</param>
+public sealed record UpdateMovieRequest(bool Monitored, int QualityProfileId, MinimumAvailability? MinimumAvailability = null, IReadOnlyList<string>? Languages = null,
+    int? LibraryId = null);
 
 public sealed record ReleaseDecisionDto(ReleaseInfo Release, string Quality, int QualityWeight, bool Approved, IReadOnlyList<string> Rejections, IReadOnlyList<string> Languages,
     IReadOnlyList<string> CustomFormats, int CustomFormatScore)
@@ -116,7 +120,7 @@ public static class MovieEndpoints
     {
         var group = app.MapGroup("/api/v1/movies").WithTags("Movies");
 
-        group.MapGet("/", async (int? page, int? pageSize, string? q, string? filter, string? sort, bool? desc, string? groupBy, double? minRating,
+        group.MapGet("/", async (int? page, int? pageSize, string? q, string? filter, string? sort, bool? desc, string? groupBy, double? minRating, int? library,
             HttpContext http, KrakarrDbContext db, ITorrentEngine engine, CancellationToken ct) =>
         {
             var currentPage = Math.Max(1, page ?? 1);
@@ -126,9 +130,9 @@ public static class MovieEndpoints
             var userId = MediaSubscriptions.GetUserId(http.User);
             var grouped = string.Equals(groupBy, "collection", StringComparison.OrdinalIgnoreCase);
 
-            var (filtered, isFiltered) = FilterMovies(db, q, filter, userId, downloadingIds, minRating);
+            var (filtered, isFiltered) = FilterMovies(db, q, filter, userId, downloadingIds, minRating, library);
             var total = await filtered.CountAsync(ct);
-            var libraryTotal = isFiltered ? await db.Movies.CountAsync(ct) : total;
+            var libraryTotal = isFiltered ? await db.Movies.CountAsync(m => library == null || m.LibraryId == library, ct) : total;
 
             // Groups describe the whole result, so only the first page (which the client reads them from) carries them.
             List<MovieCollectionGroupDto>? groups = null;
@@ -161,13 +165,13 @@ public static class MovieEndpoints
         });
 
         // Matching movie ids in display order, for "Select all" and Shift+click range selection across pages.
-        group.MapGet("/ids", async (string? q, string? filter, string? sort, bool? desc, string? groupBy, double? minRating,
+        group.MapGet("/ids", async (string? q, string? filter, string? sort, bool? desc, string? groupBy, double? minRating, int? library,
             HttpContext http, KrakarrDbContext db, ITorrentEngine engine, CancellationToken ct) =>
         {
             var downloadingIds = ActiveProgress(engine).Keys.ToList();
             var userId = MediaSubscriptions.GetUserId(http.User);
             var grouped = string.Equals(groupBy, "collection", StringComparison.OrdinalIgnoreCase);
-            var (filtered, _) = FilterMovies(db, q, filter, userId, downloadingIds, minRating);
+            var (filtered, _) = FilterMovies(db, q, filter, userId, downloadingIds, minRating, library);
             return await SortMovies(filtered, sort, desc == true, grouped, downloadingIds)
                 .Select(m => m.Id)
                 .Take(BulkLimits.MaxIds)
@@ -175,10 +179,10 @@ public static class MovieEndpoints
         });
 
         // Collections with at least one library movie matching the movie list's search and filter, as cards.
-        group.MapGet("/collections", async (string? q, string? filter, double? minRating, HttpContext http, KrakarrDbContext db, ITorrentEngine engine, CancellationToken ct) =>
+        group.MapGet("/collections", async (string? q, string? filter, double? minRating, int? library, HttpContext http, KrakarrDbContext db, ITorrentEngine engine, CancellationToken ct) =>
         {
             var downloadingIds = ActiveProgress(engine).Keys.ToList();
-            var (filtered, _) = FilterMovies(db, q, filter, MediaSubscriptions.GetUserId(http.User), downloadingIds, minRating);
+            var (filtered, _) = FilterMovies(db, q, filter, MediaSubscriptions.GetUserId(http.User), downloadingIds, minRating, library);
             var counts = await filtered
                 .Where(m => m.CollectionId != null)
                 .GroupBy(m => m.CollectionId!.Value)
@@ -320,6 +324,13 @@ public static class MovieEndpoints
             movie.QualityProfileId = req.QualityProfileId;
             if (req.MinimumAvailability is { } availability) movie.MinimumAvailability = availability;
             movie.Languages = req.Languages is null ? null : MediaLanguages.Clean(req.Languages);
+            if (req.LibraryId is { } libraryId && libraryId != movie.LibraryId)
+            {
+                if (!await db.Libraries.AnyAsync(l => l.Id == libraryId && l.MediaType == MediaType.Movie, ct))
+                    return Results.Problem("Library does not exist", statusCode: 400);
+                movie.LibraryId = libraryId;
+            }
+
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });
@@ -358,13 +369,16 @@ public static class MovieEndpoints
         group.MapPut("/bulk", async (BulkEditRequest req, KrakarrDbContext db, CancellationToken ct) =>
         {
             if (BulkLimits.Clean(req.Ids) is not { } ids) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
-            if (req.Monitored is null && req.QualityProfileId is null) return Results.Problem("Nothing to change", statusCode: 400);
+            if (req.Monitored is null && req.QualityProfileId is null && req.LibraryId is null) return Results.Problem("Nothing to change", statusCode: 400);
+            if (req.LibraryId is { } targetLibrary && !await db.Libraries.AnyAsync(l => l.Id == targetLibrary && l.MediaType == MediaType.Movie, ct))
+                return Results.Problem("Library does not exist", statusCode: 400);
             if (req.QualityProfileId is { } profileId && !await db.QualityProfiles.AnyAsync(p => p.Id == profileId, ct))
                 return Results.Problem("Quality profile does not exist", statusCode: 400);
             var affected = await db.Movies.Where(m => ids.Contains(m.Id)).ExecuteUpdateAsync(s =>
             {
                 if (req.Monitored is { } monitored) s.SetProperty(m => m.Monitored, monitored);
                 if (req.QualityProfileId is { } qualityProfileId) s.SetProperty(m => m.QualityProfileId, qualityProfileId);
+                if (req.LibraryId is { } libraryId) s.SetProperty(m => m.LibraryId, libraryId);
             }, ct);
             return Results.Ok(new BulkResult(affected, []));
         });
@@ -620,9 +634,11 @@ public static class MovieEndpoints
             .ToDictionary(g => g.Key, g => g.Max(s => s.Progress));
 
     private static (IQueryable<Movie> Query, bool IsFiltered) FilterMovies(
-        KrakarrDbContext db, string? q, string? filter, int? userId, IReadOnlyCollection<int> downloadingIds, double? minRating = null)
+        KrakarrDbContext db, string? q, string? filter, int? userId, IReadOnlyCollection<int> downloadingIds, double? minRating = null, int? library = null)
     {
         IQueryable<Movie> query = db.Movies.AsNoTracking();
+        // The library is the scope of the list, not a filter: LibraryTotal counts the library's titles.
+        if (library is { } libraryId) query = query.Where(m => m.LibraryId == libraryId);
         var isFiltered = false;
 
         // Minimum IMDb rating (from OMDb): movies without a rating don't match.
@@ -802,6 +818,7 @@ public static class MovieEndpoints
         QualityProfileId = m.QualityProfileId,
         Languages = m.Languages,
         Path = m.Path,
+        LibraryId = m.LibraryId,
         Added = m.Added,
         HasFile = m.MovieFile is not null,
         MovieFile = m.MovieFile is { } f

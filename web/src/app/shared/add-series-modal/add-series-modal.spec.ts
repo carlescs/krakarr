@@ -1,12 +1,23 @@
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it, vi } from 'vitest';
+import { Libraries } from '../../core/libraries';
+import { Library, MediaType } from '../../core/models';
 import { Toasts } from '../../core/toast';
 import { button, mockApi, settle, setupTest, text } from '../../../testing/test-setup';
 import { AddSeriesModal } from './add-series-modal';
 
 const folders = [
-  { id: 1, path: '/movies', mediaType: 'Movie', accessible: true },
-  { id: 2, path: '/tv', mediaType: 'Series', accessible: true },
+  { id: 1, path: '/movies', mediaType: 'Movie', libraryId: 1, accessible: true },
+  { id: 2, path: '/tv', mediaType: 'Series', libraryId: 2, accessible: true },
+  { id: 3, path: '/anime', mediaType: 'Series', libraryId: 3, accessible: true },
+];
+const library = (id: number, name: string, mediaType: MediaType, extra: Partial<Library> = {}): Library => ({
+  id, name, mediaType, icon: 'tv', sortOrder: id, anime: false, defaultQualityProfileId: null, defaultMonitor: 'All', builtIn: id <= 2, itemCount: 0,
+  rootFolderIds: [], ...extra,
+});
+const LIBRARIES = [
+  library(1, 'Movies', 'Movie'), library(2, 'Series', 'Series'),
+  library(3, 'Anime', 'Series', { anime: true, defaultQualityProfileId: 5, defaultMonitor: 'Future' }),
 ];
 
 describe('AddSeriesModal', () => {
@@ -14,6 +25,7 @@ describe('AddSeriesModal', () => {
     const api = setupTest({
       api: mockApi({
         rootFolders: async () => folders,
+        libraries: async () => LIBRARIES,
         qualityProfiles: async () => [{ id: 4, name: 'Any' }],
         addSeries: async () => ({ id: 9, title: 'Severance' }),
       }),
@@ -37,6 +49,7 @@ describe('AddSeriesModal', () => {
     setupTest({
       api: mockApi({
         rootFolders: async () => folders,
+        libraries: async () => LIBRARIES,
         qualityProfiles: async () => [{ id: 4, name: 'Any' }],
         addSeries: async () => { throw new Error('Already in the library'); },
       }),
@@ -55,6 +68,7 @@ describe('AddSeriesModal', () => {
     const api = setupTest({
       api: mockApi({
         rootFolders: async () => folders,
+        libraries: async () => LIBRARIES,
         qualityProfiles: async () => [{ id: 4, name: 'Any' }],
         addSeries: async () => ({ id: 10, title: 'The Office (US)' }),
       }),
@@ -69,5 +83,37 @@ describe('AddSeriesModal', () => {
     button(fixture.nativeElement, 'Add series').click();
     await settle(fixture);
     expect(api.addSeries).toHaveBeenCalledWith(expect.objectContaining({ tmdbId: 2316, title: 'The Office (US)' }));
+  });
+
+  it('offers the series libraries, each with its own folders and defaults, starting with the one browsed last', async () => {
+    const api = setupTest({
+      api: mockApi({
+        rootFolders: async () => folders,
+        libraries: async () => LIBRARIES,
+        qualityProfiles: async () => [{ id: 4, name: 'Any' }, { id: 5, name: 'Anime 1080p' }],
+        addSeries: async () => ({ id: 11, title: 'Frieren' }),
+      }),
+    });
+    const service = TestBed.inject(Libraries);
+    await service.load();
+    service.browsed(LIBRARIES[2]);
+    const fixture = TestBed.createComponent(AddSeriesModal);
+    fixture.componentRef.setInput('show', { tmdbId: 209867, title: 'Frieren' });
+    await settle(fixture);
+    const el = fixture.nativeElement as HTMLElement;
+    const select = el.querySelector<HTMLSelectElement>('#add-series-library')!;
+    expect([...select.options].map(o => o.textContent?.trim())).toEqual(['Series', 'Anime']);
+
+    button(el, 'Add series').click();
+    await settle(fixture);
+    expect(api.addSeries).toHaveBeenLastCalledWith(expect.objectContaining({ rootFolderPath: '/anime', qualityProfileId: 5, monitor: 'Future' }));
+
+    // Switching back to Series offers its folder and the first profile.
+    select.value = select.options[0].value;
+    select.dispatchEvent(new Event('change'));
+    await settle(fixture);
+    button(el, 'Add series').click();
+    await settle(fixture);
+    expect(api.addSeries).toHaveBeenLastCalledWith(expect.objectContaining({ rootFolderPath: '/tv', qualityProfileId: 4, monitor: 'All' }));
   });
 });
