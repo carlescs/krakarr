@@ -8,10 +8,12 @@ import { Shell } from './layout/shell/shell';
 
 /** Staff land on the dashboard, plain users on the first library. Runs before the guards, so it may have to load the status. */
 async function homeRedirect(): Promise<string> {
+  // inject() only works before the first await: the injection context ends there.
   const auth = inject(Auth);
+  const librariesService = inject(Libraries);
   const status = auth.status() ?? (await auth.refresh().catch(() => null));
   if (status?.role === 'Admin' || status?.role === 'Manager') return 'dashboard';
-  const libraries = await inject(Libraries).load().catch(() => []);
+  const libraries = await librariesService.load().catch(() => []);
   return libraries[0] ? libraryRoute(libraries[0]).slice(1) : 'discover';
 }
 
