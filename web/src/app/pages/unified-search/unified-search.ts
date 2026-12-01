@@ -1,4 +1,4 @@
-import { Component, ElementRef, afterNextRender, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, InjectionToken, afterNextRender, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../core/api';
@@ -13,8 +13,17 @@ import { Poster } from '../../shared/poster/poster';
 export type SearchTab = 'all' | 'movies' | 'series' | 'people' | 'keywords';
 const TABS: readonly SearchTab[] = ['all', 'movies', 'series', 'people', 'keywords'];
 
-/** One kind of result: null until searched, then the hits or why the lookup failed. */
-interface Section<T> { items: T[]; error: string | null; }
+/** One kind of result: null until searched, then the hits (or why the lookup failed) for `term`. */
+interface Section<T> { items: T[]; error: string | null; term: string; }
+
+/** Pause in typing before the search runs by itself. Each search queries TMDB (and TheTVDB) four times. */
+export const LIVE_SEARCH_DEBOUNCE_MS = new InjectionToken<number>('LIVE_SEARCH_DEBOUNCE_MS', {
+  providedIn: 'root',
+  factory: () => 400,
+});
+
+/** Shorter terms only search on Enter: one letter matches too much to be worth the lookups. */
+const LIVE_SEARCH_MIN_LENGTH = 2;
 
 /** How many people and keywords the "All" tab previews; the tabs list them all. */
 const PREVIEW = 12;
@@ -79,8 +88,11 @@ export class UnifiedSearchPage {
 
   /** Bumped on every search; responses for an older one are dropped. */
   private generation = 0;
+  private readonly debounceMs = inject(LIVE_SEARCH_DEBOUNCE_MS);
+  private liveTimer?: ReturnType<typeof setTimeout>;
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.liveTimer));
     // `autofocus` only applies on a full page load, not when the router (e.g. the top bar's search button) brings us here.
     afterNextRender(() => { if (!this.q()) this.termInput()?.nativeElement.focus(); });
     // URL → state: on first load, and on back/forward.
@@ -98,10 +110,32 @@ export class UnifiedSearchPage {
   }
 
   search() {
+    clearTimeout(this.liveTimer);
     const term = this.term.trim();
     if (!term) return;
     this.run(term);
     this.navigate();
+  }
+
+  /** Searches as the user types, once they pause. Clearing the box goes back to the start. */
+  protected typed(value: string) {
+    clearTimeout(this.liveTimer);
+    const term = value.trim();
+    if (!term) {
+      if (this.searched()) this.reset();
+      return;
+    }
+    if (term.length < LIVE_SEARCH_MIN_LENGTH || term === this.searched()) return;
+    this.liveTimer = setTimeout(() => {
+      this.run(term);
+      // Typing replaces the history entry, so Back leaves the page instead of stepping through every pause.
+      this.navigate(true);
+    }, this.debounceMs);
+  }
+
+  /** The section still shows the results of an earlier term while the new ones load. */
+  protected stale(section: Section<unknown> | null): boolean {
+    return section != null && section.term !== this.searched();
   }
 
   protected setTab(tab: SearchTab) {
@@ -135,14 +169,14 @@ export class UnifiedSearchPage {
     const generation = ++this.generation;
     this.searched.set(term);
     this.searching.set(true);
-    for (const s of [this.movies, this.series, this.people, this.keywords]) s.set(null);
+    // Earlier results stay (dimmed) until each lookup answers, so the lists change in place and animate the difference.
 
     const settle = async <T, R>(lookup: Promise<T[]>, map: (items: T[]) => R[], target: { set(v: Section<R>): void }) => {
       let section: Section<R>;
       try {
-        section = { items: map(await lookup), error: null };
+        section = { items: map(await lookup), error: null, term };
       } catch (e) {
-        section = { items: [], error: errorMessage(e) };
+        section = { items: [], error: errorMessage(e), term };
       }
       if (generation === this.generation) target.set(section);
     };
@@ -155,11 +189,20 @@ export class UnifiedSearchPage {
     if (generation === this.generation) this.searching.set(false);
   }
 
-  private navigate() {
+  private reset() {
+    this.generation++;
+    this.searched.set('');
+    this.searching.set(false);
+    for (const s of [this.movies, this.series, this.people, this.keywords]) s.set(null);
+    this.navigate(true);
+  }
+
+  private navigate(replaceUrl = false) {
     this.router.navigate([], {
       relativeTo: this.route,
       queryParams: { q: this.searched() || null, type: this.tab() === 'all' ? null : this.tab() },
       queryParamsHandling: 'merge',
+      replaceUrl,
     });
   }
 }

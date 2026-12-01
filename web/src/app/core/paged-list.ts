@@ -52,6 +52,8 @@ export class PagedListCache<T extends { id: number }, Q extends object, P extend
   readonly revision = signal(0);
   /** Increments only when results for a different query are committed (not on reloads of the same query). */
   readonly queryRevision = signal(0);
+  /** True while results for a new query are on their way (the previous results stay on screen meanwhile). */
+  readonly pending = signal(false);
 
   private query: Q;
   private queryKey: string;
@@ -102,6 +104,7 @@ export class PagedListCache<T extends { id: number }, Q extends object, P extend
       this.pages.clear();
       this.inFlight.clear();
       this.loading.set(true);
+      this.pending.set(false);
     }
     return true;
   }
@@ -201,6 +204,7 @@ export class PagedListCache<T extends { id: number }, Q extends object, P extend
     this.libraryTotal.set(0);
     this.meta.set(null);
     this.loading.set(true);
+    this.pending.set(false);
     this.version.update(v => v + 1);
   }
 
@@ -295,6 +299,7 @@ export class PagedListCache<T extends { id: number }, Q extends object, P extend
     const key = this.queryKey;
     this.inFlight.clear();
     this.inFlight.add(1);
+    this.pending.set(true);
     try {
       const res = await this.fetchPage(query, 1, this.pageSize);
       if (gen !== this.generation) return;
@@ -305,6 +310,7 @@ export class PagedListCache<T extends { id: number }, Q extends object, P extend
       this.libraryTotal.set(res.libraryTotal);
       this.meta.set(res);
       this.loading.set(false);
+      this.pending.set(false);
       this.version.update(v => v + 1);
       this.revision.update(v => v + 1);
       this.queryRevision.update(v => v + 1);
@@ -314,6 +320,7 @@ export class PagedListCache<T extends { id: number }, Q extends object, P extend
       if (gen !== this.generation) return;
       this.inFlight.delete(1);
       this.loading.set(false);
+      this.pending.set(false);
       this.onError(e);
     }
   }

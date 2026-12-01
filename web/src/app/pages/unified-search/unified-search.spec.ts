@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { describe, expect, it, vi } from 'vitest';
 import { MockApi, button, mockApi, settle, setupTest, text, type } from '../../../testing/test-setup';
-import { UnifiedSearchPage } from './unified-search';
+import { LIVE_SEARCH_DEBOUNCE_MS, UnifiedSearchPage } from './unified-search';
 
 const lookups = (overrides: Record<string, (...args: never[]) => unknown> = {}) => mockApi({
   lookupMovies: async () => [
@@ -15,8 +15,8 @@ const lookups = (overrides: Record<string, (...args: never[]) => unknown> = {}) 
   ...overrides,
 });
 
-async function create(api: MockApi, inputs: { q?: string; type?: string } = {}, role: 'Admin' | 'User' = 'Admin') {
-  setupTest({ api, role });
+async function create(api: MockApi, inputs: { q?: string; type?: string } = {}, role: 'Admin' | 'User' = 'Admin', debounceMs = 400) {
+  setupTest({ api, role, providers: [{ provide: LIVE_SEARCH_DEBOUNCE_MS, useValue: debounceMs }] });
   const fixture = TestBed.createComponent(UnifiedSearchPage);
   if (inputs.q !== undefined) fixture.componentRef.setInput('q', inputs.q);
   if (inputs.type !== undefined) fixture.componentRef.setInput('type', inputs.type);
@@ -129,5 +129,46 @@ describe('UnifiedSearchPage', () => {
     expect(text(el)).toContain('Nothing found for “zzz”.');
     await tab('Movies');
     expect(text(el)).toContain('No movies found.');
+  });
+
+  it('searches as you type once you pause, replacing the history entry', async () => {
+    const api = lookups();
+    const { fixture, el, navigate } = await create(api, {}, 'Admin', 20);
+    const typeAndWait = async (value: string, ms: number) => {
+      type(el, 'input[name="term"]', value);
+      await new Promise(resolve => setTimeout(resolve, ms));
+      await settle(fixture);
+    };
+
+    await typeAndWait('m', 40); // too short to search by itself
+    await typeAndWait('ma', 0);
+    await typeAndWait('mat', 40);
+    expect(api.lookupMovies).toHaveBeenCalledTimes(1);
+    expect(api.lookupMovies).toHaveBeenCalledWith('mat');
+    expect(navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParams: { q: 'mat', type: null }, replaceUrl: true }));
+    expect(el.querySelectorAll('kr-media-card').length).toBe(3);
+
+    await typeAndWait('', 0); // clearing goes back to the start
+    expect(text(el)).toContain('Search TMDB for something to add');
+    expect(navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParams: { q: null, type: null }, replaceUrl: true }));
+  });
+
+  it('keeps the previous results, dimmed, until the new ones arrive', async () => {
+    let answer!: (items: unknown[]) => void;
+    const api = lookups();
+    const { fixture, el, search, tab } = await create(api);
+    await search('matrix');
+    await tab('Movies');
+    api.lookupMovies.mockImplementation(() => new Promise(resolve => { answer = resolve as (items: unknown[]) => void; }));
+
+    await search('heat');
+    const list = el.querySelector('[data-testid="title-result"]')!.parentElement!;
+    expect(el.querySelectorAll('[data-testid="title-result"]').length).toBe(2);
+    expect(list.classList).toContain('kr-results-pending');
+
+    answer([{ tmdbId: 949, title: 'Heat', year: 1995 }]);
+    await settle(fixture);
+    expect(list.classList).not.toContain('kr-results-pending');
+    expect([...el.querySelectorAll('[data-testid="title-result"] h2')].map(h => text(h as HTMLElement))).toEqual(['Heat']);
   });
 });

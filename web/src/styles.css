@@ -122,3 +122,28 @@
     ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
   }
 }
+
+/* List items coming and going (filters, search results). Plain CSS classes for Angular's `animate.enter` and
+   `animate.leave`, which add the class and wait for the animation before showing or removing the element:
+   - kr-enter / kr-leave: an item appears (rises and fades in) or disappears (shrinks and fades out). Set `--i` to the
+     item's position to stagger a batch; the delay stops growing after a screenful, so long lists don't lag.
+   - kr-fade-in: a quieter fade, for cards that replace a loading skeleton while scrolling.
+   - kr-reveal: like kr-enter, but bound as a regular class for a moment after new results arrive. Virtual lists reuse
+     their rows, so items there aren't created anew when a filter changes.
+   - kr-results / kr-results-pending: results dim while a new search or filter is on its way. */
+@layer components {
+  .kr-fade-in { animation: kr-fade-in 200ms ease-out both; }
+  /* After kr-fade-in, so a card that gets both while results are revealed plays the full entrance. */
+  .kr-enter, .kr-reveal { animation: kr-item-in 340ms cubic-bezier(0.16, 1, 0.3, 1) calc(min(var(--i, 0), 24) * 22ms) both; }
+  .kr-leave { animation: kr-item-out 180ms cubic-bezier(0.4, 0, 1, 1) both; pointer-events: none; }
+  .kr-results { transition: opacity 200ms ease-out, filter 200ms ease-out; }
+  .kr-results-pending { opacity: 0.45; filter: saturate(0.6); }
+  @keyframes kr-item-in { from { opacity: 0; transform: translateY(10px) scale(0.96); } }
+  @keyframes kr-item-out { to { opacity: 0; transform: scale(0.94); } }
+  @keyframes kr-fade-in { from { opacity: 0; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kr-enter, .kr-reveal, .kr-leave, .kr-fade-in { animation: none; }
+    .kr-results { transition: none; }
+  }
+}

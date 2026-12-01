@@ -2,11 +2,11 @@
   <p class="py-12 text-center text-rose-300">{{ e }}</p>
 } @else if (collections(); as list) {
   @if (list.length === 0) {
-    <p class="py-12 text-center text-slate-500">
+    <p class="kr-results py-12 text-center text-slate-500" [class.kr-results-pending]="pending()" animate.enter="kr-fade-in">
       {{ q() || filter() !== 'all' ? 'No collection has movies matching the filter.' : 'None of your movies belongs to a collection yet.' }}
     </p>
   } @else if (view() === 'table') {
-    <div class="card overflow-x-auto">
+    <div class="card kr-results overflow-x-auto" [class.kr-results-pending]="pending()">
       <table class="table">
         <thead>
           <tr>
@@ -17,7 +17,7 @@
         </thead>
         <tbody>
           @for (c of list; track c.id) {
-            <tr class="h-11">
+            <tr class="h-11" animate.enter="kr-enter" animate.leave="kr-leave" [style.--i]="$index">
               <td class="max-w-0 min-w-40 w-full">
                 <a [routerLink]="['/movies/collections', c.id]" class="block truncate font-medium text-slate-100 hover:text-white">{{ c.name }}</a>
               </td>
@@ -36,9 +36,9 @@
       </table>
     </div>
   } @else {
-    <div [class]="grid">
+    <div class="kr-results" [class]="grid" [class.kr-results-pending]="pending()">
       @for (c of list; track c.id) {
-        <a [routerLink]="['/movies/collections', c.id]" class="group min-w-0">
+        <a [routerLink]="['/movies/collections', c.id]" class="group min-w-0" animate.enter="kr-enter" animate.leave="kr-leave" [style.--i]="$index">
           <div class="relative overflow-hidden rounded-lg ring-1 ring-surface-700 transition group-hover:ring-accent-500">
             <kr-poster [url]="c.posterUrl" [title]="c.name" />
             <span class="badge absolute top-1.5 right-1.5 bg-black/60 text-[#fff] backdrop-blur" [title]="c.count + ' movies in the library'">{{ c.count }}</span>
