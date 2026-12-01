@@ -127,7 +127,7 @@ export class UnifiedSearchPage {
     }
     if (term.length < LIVE_SEARCH_MIN_LENGTH || term === this.searched()) return;
     this.liveTimer = setTimeout(() => {
-      this.run(term);
+      void this.run(term);
       // Typing replaces the history entry, so Back leaves the page instead of stepping through every pause.
       this.navigate(true);
     }, this.debounceMs);
