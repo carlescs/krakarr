@@ -21,7 +21,7 @@ public sealed record SeriesImportCandidate
     public MatchConfidence Confidence { get; init; }
     public bool AlreadyInLibrary { get; init; }
     public int VideoFileCount { get; init; }
-    /// <summary>Video files whose name identifies an episode (SxxEyy, 1x02, "Season 1/Episode 5").</summary>
+    /// <summary>Video files whose name identifies an episode (SxxEyy, 1x02, "Season 1/Episode 5", or "Show - 13" in absolute-numbered libraries).</summary>
     public int EpisodeFileCount { get; init; }
     public string? Error { get; init; }
 }
@@ -29,8 +29,8 @@ public sealed record SeriesImportCandidate
 public sealed record SeriesImportItem(
     string Path, int? TmdbId, int? TvdbId, int QualityProfileId, MonitorMode Monitor = MonitorMode.All, bool SearchForMissing = false);
 
-/// <summary>A video file of an existing series folder mapped to season/episode numbers.</summary>
-public sealed record MappedFile(string Path, long Size, int Season, IReadOnlyList<int> Episodes, Quality Quality, string? ReleaseGroup);
+/// <summary>A video file of an existing series folder mapped to the episodes it holds.</summary>
+public sealed record MappedFile(string Path, long Size, IReadOnlyList<Episode> Episodes, Quality Quality, string? ReleaseGroup);
 
 /// <summary>Scans a series root folder for existing show folders and imports them in place.</summary>
 public sealed partial class SeriesLibraryImport(
@@ -45,6 +45,8 @@ public sealed partial class SeriesLibraryImport(
         var known = await db.Series.AsNoTracking().Select(s => new { s.Path, s.TmdbId, s.TvdbId }).ToListAsync(ct);
         var knownTmdb = known.Where(k => k.TmdbId is not null).Select(k => k.TmdbId!.Value).ToHashSet();
         var knownTvdb = known.Where(k => k.TvdbId is not null).Select(k => k.TvdbId!.Value).ToHashSet();
+        var absoluteNumbering = await db.Libraries.AsNoTracking()
+            .AnyAsync(l => l.Id == root.LibraryId && l.DefaultNumbering == EpisodeNumbering.Absolute, ct);
         var folders = MediaFolder.SubFolders(root.Path)
             .Where(d => !known.Any(k => MediaFolder.SamePath(k.Path, d.FullName)))
             .ToList();
@@ -57,7 +59,7 @@ public sealed partial class SeriesLibraryImport(
             {
                 var parsed = FolderNameParser.Parse(folder.Name);
                 var files = MediaFolder.VideoFiles(folder.FullName);
-                var mapped = files.Count(f => Identify(folder.FullName, f.Path) is not null);
+                var mapped = files.Count(f => HasEpisodeNumbers(folder.FullName, f.Path, absoluteNumbering));
                 SeriesMatch match;
                 string? error = null;
                 try
@@ -141,31 +143,25 @@ public sealed partial class SeriesLibraryImport(
         var mapped = new List<MappedFile>();
         foreach (var (file, size) in files)
         {
-            var id = Identify(series.Path, file);
             var relative = System.IO.Path.GetRelativePath(series.Path, file);
-            if (id is null)
+            var (fileEpisodes, problem) = MatchEpisodes(series, file);
+            if (fileEpisodes is null)
             {
-                problems.Add($"{relative} (no episode number)");
+                problems.Add($"{relative} ({problem})");
                 continue;
             }
 
             var parsed = ReleaseParser.Parse(System.IO.Path.GetFileName(file));
-            mapped.Add(new MappedFile(file, size, id.Value.Season, id.Value.Episodes, parsed.Quality, parsed.ReleaseGroup));
+            mapped.Add(new MappedFile(file, size, fileEpisodes, parsed.Quality, parsed.ReleaseGroup));
         }
 
         var taken = series.Episodes.Where(e => e.EpisodeFileId is not null).ToHashSet();
         var linked = new List<Episode>();
         foreach (var m in mapped.OrderByDescending(m => m.Quality.Weight).ThenByDescending(m => m.Size))
         {
-            var episodes = m.Episodes.Select(n => series.Episodes.FirstOrDefault(e => e.SeasonNumber == m.Season && e.EpisodeNumber == n)).ToList();
+            var episodes = m.Episodes;
             var relative = System.IO.Path.GetRelativePath(series.Path, m.Path);
-            if (episodes.Any(e => e is null))
-            {
-                problems.Add($"{relative} ({SeriesNaming.EpisodeCode(m.Season, m.Episodes)} unknown)");
-                continue;
-            }
-
-            if (episodes.Any(e => taken.Contains(e!)))
+            if (episodes.Any(taken.Contains))
             {
                 problems.Add($"{relative} (duplicate)");
                 continue;
@@ -174,7 +170,7 @@ public sealed partial class SeriesLibraryImport(
             var file = new EpisodeFile
             {
                 SeriesId = series.Id,
-                SeasonNumber = m.Season,
+                SeasonNumber = episodes[0].SeasonNumber,
                 RelativePath = relative,
                 Size = m.Size,
                 QualityId = m.Quality.Id,
@@ -185,7 +181,7 @@ public sealed partial class SeriesLibraryImport(
             await db.SaveChangesAsync(ct);
             foreach (var e in episodes)
             {
-                e!.EpisodeFileId = file.Id;
+                e.EpisodeFileId = file.Id;
                 e.EpisodeFile = file;
                 taken.Add(e);
                 linked.Add(e);
@@ -197,6 +193,34 @@ public sealed partial class SeriesLibraryImport(
         await db.SaveChangesAsync(ct);
         return (linked, problems);
     }
+
+    /// <summary>
+    /// Episodes of <paramref name="series"/> (episodes loaded) a file inside its folder holds, or why it maps to none.
+    /// Season/episode names win; anime-style absolute names ("Show - 13") map through <see cref="Episode.AbsoluteNumber"/>
+    /// when the series uses absolute numbering, before an episode number under a season folder is tried.
+    /// </summary>
+    public static (IReadOnlyList<Episode>? Episodes, string? Problem) MatchEpisodes(Core.Domain.Series series, string file)
+    {
+        var parsed = ReleaseParser.Parse(System.IO.Path.GetFileName(file));
+        var id = Identify(series.Path, file);
+        string? absoluteProblem = null;
+        if (!parsed.IsEpisode && parsed.IsAbsolute && series.UsesAbsoluteNumbering)
+        {
+            var absolute = parsed.AbsoluteEpisodeNumbers.Select(n => EpisodeDecisionEngine.FindAbsolute(series.Episodes, n)).ToList();
+            if (absolute.All(e => e is not null)) return (absolute.Distinct().ToList()!, null);
+            absoluteProblem = $"absolute episode {string.Join(", ", parsed.AbsoluteEpisodeNumbers)} unknown";
+        }
+
+        if (id is not { } found) return (null, absoluteProblem ?? "no episode number");
+        var episodes = found.Episodes.Select(n => series.Episodes.FirstOrDefault(e => e.SeasonNumber == found.Season && e.EpisodeNumber == n)).ToList();
+        return episodes.Any(e => e is null)
+            ? (null, absoluteProblem ?? $"{SeriesNaming.EpisodeCode(found.Season, found.Episodes)} unknown")
+            : (episodes!, null);
+    }
+
+    /// <summary>Whether a file name carries episode numbers: season/episode, or absolute ones for series that use them.</summary>
+    private static bool HasEpisodeNumbers(string seriesPath, string file, bool absoluteNumbering) =>
+        Identify(seriesPath, file) is not null || (absoluteNumbering && ReleaseParser.Parse(System.IO.Path.GetFileName(file)).IsAbsolute);
 
     /// <summary>
     /// Season and episode numbers of a file inside a series folder: from the file name (S01E02, 1x02),

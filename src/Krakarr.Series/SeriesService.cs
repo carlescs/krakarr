@@ -299,11 +299,10 @@ public sealed class SeriesService(
         foreach (var file in survivingFiles)
         {
             var fullPath = Path.Combine(series.Path, file.RelativePath);
-            if (LibraryImport.SeriesLibraryImport.Identify(series.Path, fullPath) is not { } id) continue;
-            foreach (var epNum in id.Episodes)
+            if (LibraryImport.SeriesLibraryImport.MatchEpisodes(series, fullPath).Episodes is not { } matched) continue;
+            foreach (var ep in matched)
             {
-                var ep = series.Episodes.FirstOrDefault(e => e.SeasonNumber == id.Season && e.EpisodeNumber == epNum);
-                if (ep is not null && ep.EpisodeFileId is null)
+                if (ep.EpisodeFileId is null)
                 {
                     ep.EpisodeFileId = file.Id;
                     ep.EpisodeFile = file;
