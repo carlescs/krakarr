@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Xml.Linq;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Http;
+using Krakarr.Core.Logging;
 using Microsoft.Extensions.Logging;
 
 namespace Krakarr.Indexers;
@@ -77,7 +78,7 @@ public sealed class TorznabClient(IHttpClientFactory httpClientFactory, ILogger<
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogDebug(ex, "Could not read capabilities for {Indexer}; falling back to generic search", indexer.Name);
+            logger.LogDebug(ex, "Could not read capabilities for {Indexer}; falling back to generic search", LogValue.Clean(indexer.Name));
             caps = new IndexerCapabilities();
         }
 

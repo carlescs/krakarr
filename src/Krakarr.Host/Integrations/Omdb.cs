@@ -8,6 +8,7 @@ using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Http;
 using Krakarr.Core.Jobs;
+using Krakarr.Core.Logging;
 using Krakarr.Core.Metadata;
 using Krakarr.Data;
 using Microsoft.EntityFrameworkCore;
@@ -88,7 +89,7 @@ public sealed partial class OmdbClient(IHttpClientFactory httpClientFactory, ICo
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !ct.IsCancellationRequested)
         {
-            logger.LogWarning("Could not load {ImdbId} from OMDb: {Message}", imdbId, ex.Message);
+            logger.LogWarning("Could not load {ImdbId} from OMDb: {Message}", LogValue.Clean(imdbId), LogValue.Clean(ex.Message));
             result = new(OmdbOutcome.Failed);
         }
 
@@ -104,13 +105,13 @@ public sealed partial class OmdbClient(IHttpClientFactory httpClientFactory, ICo
         // OMDb answers 401 both for an invalid key and for a spent daily limit.
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
-            logger.LogWarning("OMDb refused the API key for {ImdbId} (invalid key or daily limit reached)", imdbId);
+            logger.LogWarning("OMDb refused the API key for {ImdbId} (invalid key or daily limit reached)", LogValue.Clean(imdbId));
             return new(OmdbOutcome.Rejected);
         }
 
         if (!response.IsSuccessStatusCode)
         {
-            logger.LogWarning("OMDb returned HTTP {Status} for {ImdbId}", (int)response.StatusCode, imdbId);
+            logger.LogWarning("OMDb returned HTTP {Status} for {ImdbId}", (int)response.StatusCode, LogValue.Clean(imdbId));
             return new(OmdbOutcome.Failed);
         }
 
@@ -128,7 +129,7 @@ public sealed partial class OmdbClient(IHttpClientFactory httpClientFactory, ICo
             return new(OmdbOutcome.NotFound);
         }
 
-        logger.LogWarning("OMDb could not return {ImdbId}: {Error}", imdbId, error);
+        logger.LogWarning("OMDb could not return {ImdbId}: {Error}", LogValue.Clean(imdbId), LogValue.Clean(error));
         return new(error.Contains("limit", StringComparison.OrdinalIgnoreCase) || error.Contains("API key", StringComparison.OrdinalIgnoreCase)
             ? OmdbOutcome.Rejected : OmdbOutcome.Failed);
     }

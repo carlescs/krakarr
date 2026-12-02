@@ -2,13 +2,14 @@ using System.Runtime.CompilerServices;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
+using Krakarr.Core.Logging;
 using Krakarr.Core.Metadata;
 using Krakarr.Core.Telemetry;
 using Krakarr.Data;
 using Krakarr.Downloads;
 using Krakarr.Indexers;
-using Krakarr.Media.Files;
 using Krakarr.Media.CustomFormats;
+using Krakarr.Media.Files;
 using Krakarr.Media.Parsing;
 using Krakarr.Subtitles;
 using Microsoft.EntityFrameworkCore;
@@ -131,7 +132,7 @@ public sealed class SeriesService(
 
         db.Series.Add(series);
         await db.SaveChangesAsync(ct);
-        logger.LogInformation("Added series {Title} ({Episodes} episodes)", series.Title, series.Episodes.Count);
+        logger.LogInformation("Added series {Title} ({Episodes} episodes)", LogValue.Clean(series.Title), series.Episodes.Count);
         await eventHub.PublishAsync(EventNames.SeriesUpdated, new { series.Id }, ct);
         if (await MediaRequestUpdates.ApproveMatchingAsync(db, MediaType.Series, series.TmdbId, series.TvdbId, series.Id, ct, push) > 0)
         {
@@ -407,11 +408,11 @@ public sealed class SeriesService(
         }
         catch (MetadataException ex)
         {
-            logger.LogWarning("Could not read TheXEM scene mapping for {Title}: {Message}", series.Title, ex.Message);
+            logger.LogWarning("Could not read TheXEM scene mapping for {Title}: {Message}", LogValue.Clean(series.Title), LogValue.Clean(ex.Message));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            logger.LogWarning("Could not read TheXEM scene mapping for {Title}: timed out", series.Title);
+            logger.LogWarning("Could not read TheXEM scene mapping for {Title}: timed out", LogValue.Clean(series.Title));
         }
     }
 
@@ -672,7 +673,7 @@ public sealed class SeriesService(
         db.History.Add(entry);
         await db.SaveChangesAsync(ct);
         await eventHub.PublishAsync(EventNames.HistoryAdded, entry, ct);
-        logger.LogInformation("Grabbed {Release} for {Series} ({Episodes})", release.Title, series.Title, entry.Message);
+        logger.LogInformation("Grabbed {Release} for {Series} ({Episodes})", LogValue.Clean(release.Title), LogValue.Clean(series.Title), LogValue.Clean(entry.Message));
         return download;
     }
 

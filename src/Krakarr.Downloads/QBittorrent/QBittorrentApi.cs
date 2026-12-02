@@ -216,7 +216,7 @@ public sealed class QBittorrentApi : IDisposable
             var form = new MultipartFormDataContent();
             if (magnet is not null)
             {
-                form.Add(new StringContent(magnet), "urls");
+                form.Add(TextPart(magnet), "urls");
             }
             else if (torrentFile is not null)
             {
@@ -229,13 +229,13 @@ public sealed class QBittorrentApi : IDisposable
                 throw new ArgumentException("Either a magnet link or a torrent file is required");
             }
 
-            form.Add(new StringContent(tag), "tags");
-            if (!string.IsNullOrWhiteSpace(category)) form.Add(new StringContent(category), "category");
-            if (!string.IsNullOrWhiteSpace(savePath)) form.Add(new StringContent(savePath), "savepath");
+            form.Add(TextPart(tag), "tags");
+            if (!string.IsNullOrWhiteSpace(category)) form.Add(TextPart(category), "category");
+            if (!string.IsNullOrWhiteSpace(savePath)) form.Add(TextPart(savePath), "savepath");
             if (paused)
             {
-                form.Add(new StringContent("true"), "paused");   // qBittorrent 4.x
-                form.Add(new StringContent("true"), "stopped");  // qBittorrent 5.x
+                form.Add(TextPart("true"), "paused");   // qBittorrent 4.x
+                form.Add(TextPart("true"), "stopped");  // qBittorrent 5.x
             }
 
             return new HttpRequestMessage(HttpMethod.Post, "api/v2/torrents/add") { Content = form };
@@ -264,6 +264,14 @@ public sealed class QBittorrentApi : IDisposable
 
     /// <summary>qBittorrent 5 (WebAPI 2.11) renamed pause/resume to stop/start.</summary>
     private async Task<bool> UsesStopStartAsync(CancellationToken ct) => await GetWebApiVersionAsync(ct) >= new Version(2, 11);
+
+    /// <summary>A plain-text multipart field (what <see cref="StringContent"/> sends), for the WebUI API rather than a page.</summary>
+    private static ByteArrayContent TextPart(string value)
+    {
+        var part = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes(value));
+        part.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("text/plain") { CharSet = "utf-8" };
+        return part;
+    }
 
     private static HttpRequestMessage FormRequest(string url, Dictionary<string, string> values) =>
         new(HttpMethod.Post, url) { Content = new FormUrlEncodedContent(values) };

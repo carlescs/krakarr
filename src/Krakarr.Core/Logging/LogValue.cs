@@ -1,6 +1,6 @@
 namespace Krakarr.Core.Logging;
 
-/// <summary>Helpers for putting values an anonymous client controls into log messages.</summary>
+/// <summary>Helpers for putting values that clients or remote services control into log messages.</summary>
 public static class LogValue
 {
     /// <summary>Replaces line breaks so the value can't forge extra log lines.</summary>

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
+using Krakarr.Core.Logging;
 using Krakarr.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -306,7 +307,7 @@ public sealed class EmbeddedTorrentEngine(
             await db.SaveChangesAsync(ct);
 
             await LoadIntoEngineAsync(row, start: !row.Paused);
-            logger.LogInformation("Added torrent {Name} ({Hash})", row.Name, row.InfoHash);
+            logger.LogInformation("Added torrent {Name} ({Hash})", LogValue.Clean(row.Name), row.InfoHash);
             return row;
         }
         finally

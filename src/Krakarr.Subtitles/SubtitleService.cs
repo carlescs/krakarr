@@ -1,6 +1,7 @@
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
+using Krakarr.Core.Logging;
 using Krakarr.Core.Telemetry;
 using Krakarr.Data;
 using Krakarr.Media.Files;
@@ -429,7 +430,7 @@ public sealed class SubtitleService(
             throw new SubtitleProviderException($"Video file not found: {target.VideoPath}");
 
         using var activity = KrakarrTelemetry.ActivitySource.StartActivity("subtitle download");
-        activity?.SetTag("krakarr.subtitle.provider", candidate.Provider);
+        activity?.SetTag("krakarr.subtitle.provider", provider.Name);
         activity?.SetTag("krakarr.subtitle.language", candidate.Language);
         activity?.SetTag("krakarr.subtitle.score", score);
         var content = await provider.DownloadAsync(candidate, s, ct);
@@ -462,7 +463,7 @@ public sealed class SubtitleService(
             HearingImpaired = candidate.HearingImpaired,
             Forced = candidate.Forced,
             Path = path,
-            Provider = candidate.Provider,
+            Provider = provider.Name,
             Score = score,
             Release = candidate.ReleaseNames.FirstOrDefault() ?? candidate.FileName,
             Manual = manual,
@@ -476,12 +477,12 @@ public sealed class SubtitleService(
             MovieId = target.MovieId,
             SeriesId = target.SeriesId,
             Language = candidate.Language,
-            Message = $"{Languages.Name(candidate.Language)} for {target.Label} from {candidate.Provider}" + (score is { } sc ? $" (score {sc})" : string.Empty),
+            Message = $"{Languages.Name(candidate.Language)} for {target.Label} from {provider.Name}" + (score is { } sc ? $" (score {sc})" : string.Empty),
         };
         db.History.Add(entry);
         await db.SaveChangesAsync(ct);
 
-        logger.LogInformation("Downloaded {Language} subtitle for {Target} from {Provider} (score {Score})", candidate.Language, target.Label, candidate.Provider, score);
+        logger.LogInformation("Downloaded {Language} subtitle for {Target} from {Provider} (score {Score})", LogValue.Clean(candidate.Language), LogValue.Clean(target.Label), provider.Name, score);
         await eventHub.PublishAsync(EventNames.HistoryAdded, entry, ct);
         await eventHub.PublishAsync(EventNames.SubtitlesUpdated, new { target.MovieId, target.SeriesId }, ct);
         return row;
