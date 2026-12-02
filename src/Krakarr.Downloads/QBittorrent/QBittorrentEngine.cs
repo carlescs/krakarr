@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
+using Krakarr.Core.Logging;
 using Krakarr.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -339,7 +340,7 @@ public sealed class QBittorrentEngine(
         };
         db.Downloads.Add(row);
         await db.SaveChangesAsync(ct);
-        logger.LogInformation("Added torrent {Name} ({Hash}) to qBittorrent with tag {Tag}", name, hash, settings.Tag);
+        logger.LogInformation("Added torrent {Name} ({Hash}) to qBittorrent with tag {Tag}", LogValue.Clean(name), hash, LogValue.Clean(settings.Tag));
         return row;
     }
 

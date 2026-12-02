@@ -2,13 +2,14 @@ using System.Runtime.CompilerServices;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
+using Krakarr.Core.Logging;
 using Krakarr.Core.Metadata;
 using Krakarr.Core.Telemetry;
 using Krakarr.Data;
 using Krakarr.Downloads;
 using Krakarr.Indexers;
-using Krakarr.Media.Files;
 using Krakarr.Media.CustomFormats;
+using Krakarr.Media.Files;
 using Krakarr.Media.Parsing;
 using Krakarr.Subtitles;
 using Microsoft.EntityFrameworkCore;
@@ -455,7 +456,7 @@ public sealed class MovieService(
         db.History.Add(entry);
         await db.SaveChangesAsync(ct);
         await eventHub.PublishAsync(EventNames.HistoryAdded, entry, ct);
-        logger.LogInformation("Grabbed {Release} for {Movie}", release.Title, movie.Title);
+        logger.LogInformation("Grabbed {Release} for {Movie}", LogValue.Clean(release.Title), LogValue.Clean(movie.Title));
         return download;
     }
 

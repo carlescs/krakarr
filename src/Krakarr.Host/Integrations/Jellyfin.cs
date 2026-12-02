@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Http;
+using Krakarr.Core.Logging;
 using Krakarr.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -265,7 +266,7 @@ public sealed class JellyfinClient(IHttpClientFactory httpClientFactory, ILogger
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         if (!response.IsSuccessStatusCode)
         {
-            logger.LogDebug("{Server} {Path} answered HTTP {Status}", server.Kind, url.AbsolutePath, (int)response.StatusCode);
+            logger.LogDebug("{Server} {Path} answered HTTP {Status}", server.Kind, LogValue.Clean(url.AbsolutePath), (int)response.StatusCode);
             throw new HttpRequestException($"{server.Kind} answered HTTP {(int)response.StatusCode}", null, response.StatusCode);
         }
 

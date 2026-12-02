@@ -61,6 +61,9 @@ public sealed class DatabaseSwitchService(KrakarrPaths paths, DatabaseSwitchStat
     }
 
     /// <summary>Deletes the SQLite file Krakarr used before the switch. Returns null, or why it didn't.</summary>
+    /// <summary>Drops a staged switch; false when none was staged.</summary>
+    public bool CancelPlan() => DatabaseSwitch.CancelPlan(paths);
+
     public (int Status, string Error)? DeleteOldDatabase()
     {
         if (DatabaseSwitch.ReadOldDatabase(paths) is not { } old || !File.Exists(old.File))
@@ -231,7 +234,7 @@ public static class DatabaseEndpoints
             return Results.Accepted(value: new { test.Message, Environment = environment });
         });
 
-        group.MapDelete("/switch", (KrakarrPaths paths) => DatabaseSwitch.CancelPlan(paths) ? Results.NoContent() : Results.NotFound());
+        group.MapDelete("/switch", (DatabaseSwitchService service) => service.CancelPlan() ? Results.NoContent() : Results.NotFound());
 
         // The SQLite file left behind by a switch, deleted once the user is happy with the new database.
         group.MapDelete("/old", (DatabaseSwitchService service) =>

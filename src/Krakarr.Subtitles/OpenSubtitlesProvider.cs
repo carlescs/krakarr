@@ -31,6 +31,11 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
     public bool IsConfigured(SubtitleSettings settings) =>
         settings.OpenSubtitles.Enabled && !string.IsNullOrWhiteSpace(settings.OpenSubtitles.ApiKey);
 
+    private void EnsureConfigured(SubtitleSettings settings)
+    {
+        if (!IsConfigured(settings)) throw new SubtitleProviderException("An OpenSubtitles API key is required");
+    }
+
     public async Task<IReadOnlyList<SubtitleCandidate>> SearchAsync(SubtitleQuery query, SubtitleSettings settings, CancellationToken ct = default)
     {
         var parameters = BuildSearchParameters(query);
@@ -158,7 +163,7 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
 
     public async Task<string> TestAsync(SubtitleSettings settings, CancellationToken ct = default)
     {
-        if (!IsConfigured(settings)) throw new SubtitleProviderException("An OpenSubtitles API key is required");
+        EnsureConfigured(settings);
 
         if (!string.IsNullOrWhiteSpace(settings.OpenSubtitles.Username))
         {

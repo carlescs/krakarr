@@ -78,7 +78,7 @@ export function annotation(test, { base = process.cwd(), workspace = process.cwd
   return `::error ${props.join(',')}::${escapeData(test.message || 'Test failed')}`;
 }
 
-function cell(s) { return s.replace(/\|/g, '\\|').replace(/\r?\n/g, ' '); }
+function cell(s) { return s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' '); }
 
 /** Markdown summary: totals, then the failed tests with their messages. */
 export function summarize(title, cases, fileCount) {

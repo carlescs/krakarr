@@ -96,6 +96,23 @@ public sealed class SubtitleServiceTests : IAsyncLifetime
         return await service.SearchMissingAsync(target!, TestContext.Current.CancellationToken, upgrade);
     }
 
+    [Theory]
+    [InlineData("../../escaped")]
+    [InlineData("en/x")]
+    [InlineData("en\\x")]
+    [InlineData("")]
+    public async Task Rejects_a_manual_download_whose_language_is_not_a_plain_code(string language)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var scope = _services.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<SubtitleService>();
+        var target = await service.GetMovieTargetAsync(_movieFileId, ct);
+
+        await Assert.ThrowsAsync<SubtitleProviderException>(() =>
+            service.DownloadAsync(target!, C("evil", "The.Matrix.1999", lang: language), score: null, ct: ct, manual: true));
+        Assert.Equal([Path.GetFileName(_moviePath)], Directory.GetFiles(Path.GetDirectoryName(_moviePath)!).Select(Path.GetFileName));
+    }
+
     private async Task SaveSettingsAsync(Func<SubtitleSettings, SubtitleSettings> change)
     {
         using var scope = _services.CreateScope();

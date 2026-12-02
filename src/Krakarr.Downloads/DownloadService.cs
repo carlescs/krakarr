@@ -1,7 +1,8 @@
 using System.Net;
 using Krakarr.Core.Domain;
-using Krakarr.Core.Telemetry;
 using Krakarr.Core.Http;
+using Krakarr.Core.Logging;
+using Krakarr.Core.Telemetry;
 using Microsoft.Extensions.Logging;
 
 namespace Krakarr.Downloads;
@@ -124,7 +125,7 @@ public sealed class DownloadService(ITorrentEngine engine, IHttpClientFactory ht
                 return (null, text);
             }
 
-            logger.LogWarning("Download URL {Url} did not return a torrent file", url.GetLeftPart(UriPartial.Path));
+            logger.LogWarning("Download URL {Url} did not return a torrent file", LogValue.Clean(url.GetLeftPart(UriPartial.Path)));
             throw new InvalidOperationException("Indexer did not return a valid torrent file");
         }
 
