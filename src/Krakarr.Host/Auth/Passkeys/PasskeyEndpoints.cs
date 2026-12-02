@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Krakarr.Core.Domain;
+using Krakarr.Core.Logging;
 using Krakarr.Core.Telemetry;
 using Krakarr.Data;
 using Microsoft.AspNetCore.Identity;
@@ -200,7 +201,7 @@ public static class PasskeyEndpoints
             db.UserPasskeys.Add(passkey);
             await db.SaveChangesAsync(ct);
             loggers.CreateLogger(LogCategory).LogInformation("{Username} added passkey '{Passkey}' from {Ip}",
-                http.User.Identity?.Name, passkey.Name, ClientIp(http));
+                http.User.Identity?.Name, LogValue.Clean(passkey.Name), ClientIp(http));
             return Results.Created($"/api/v1/auth/passkeys/{passkey.Id}", new PasskeyDto(passkey.Id, passkey.Name, passkey.CreatedAt, null));
         });
 

@@ -435,7 +435,15 @@ public sealed class SubtitleService(
         var content = await provider.DownloadAsync(candidate, s, ct);
         if (content.Data.Length == 0) throw new SubtitleProviderException("Downloaded subtitle is empty");
 
+        // The candidate comes from the client in a manual download, and the extension from the provider's file name:
+        // keep both to a plain language code and a subtitle extension so the file can't land outside the video's folder.
+        if (!IsSafeLanguageCode(candidate.Language))
+            throw new SubtitleProviderException($"Invalid subtitle language '{candidate.Language}'");
+        if (!SidecarFiles.IsSubtitle("x" + content.Extension))
+            throw new SubtitleProviderException($"Unsupported subtitle format '{content.Extension}'");
         var path = SubtitlePath(target.VideoPath, candidate.Language, candidate.HearingImpaired, candidate.Forced, content.Extension);
+        if (!string.Equals(Path.GetDirectoryName(path), Path.GetDirectoryName(target.VideoPath) ?? ".", StringComparison.Ordinal))
+            throw new SubtitleProviderException("Invalid subtitle path");
         await File.WriteAllBytesAsync(path, content.Data, ct);
 
         // One subtitle per language/flags: replace a previous one.
@@ -478,6 +486,10 @@ public sealed class SubtitleService(
         await eventHub.PublishAsync(EventNames.SubtitlesUpdated, new { target.MovieId, target.SeriesId }, ct);
         return row;
     }
+
+    /// <summary>Letters, digits and dashes only ("en", "pt-br", "zh-tw"): safe to put in a file name.</summary>
+    internal static bool IsSafeLanguageCode(string? language) =>
+        !string.IsNullOrEmpty(language) && language.Length <= 16 && language.All(c => char.IsAsciiLetterOrDigit(c) || c == '-');
 
     public static string SubtitlePath(string videoPath, string language, bool hearingImpaired, bool forced, string extension)
     {
