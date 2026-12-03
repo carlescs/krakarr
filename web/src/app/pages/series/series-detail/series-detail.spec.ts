@@ -281,6 +281,7 @@ describe('SeriesDetailPage', () => {
     const ep1 = { id: 101, seriesId: 9, seasonNumber: 1, episodeNumber: 1, title: 'Pilot', monitored: false, hasAired: true };
     const ep2 = { id: 102, seriesId: 9, seasonNumber: 1, episodeNumber: 2, title: 'Second', monitored: false, hasAired: true };
     const ep3 = { id: 103, seriesId: 9, seasonNumber: 2, episodeNumber: 1, title: 'Next', monitored: true, hasAired: true, episodeFile: { id: 50 } };
+    const ep4 = { id: 104, seriesId: 9, seasonNumber: 2, episodeNumber: 2, title: 'Soon', monitored: true, hasAired: false };
     const api = {
       series: vi.fn(async (id: number) => ({
         id, title: 'Show', monitored: true, seasonFolder: true, qualityProfileId: 1,
@@ -289,7 +290,7 @@ describe('SeriesDetailPage', () => {
           { seasonNumber: 2, monitored: true, episodeCount: 1, episodeFileCount: 1 },
         ],
       })),
-      episodes: vi.fn(async () => [ep1, ep2, ep3]),
+      episodes: vi.fn(async () => [ep1, ep2, ep3, ep4]),
       qualityProfiles: vi.fn(async () => [{ id: 1, name: 'HD-1080p' }, { id: 2, name: 'Ultra-HD' }]),
       subtitleFiles: vi.fn(async () => []),
       languages: vi.fn(async () => ({ all: [], preferred: [] })),
@@ -329,6 +330,7 @@ describe('SeriesDetailPage', () => {
 
     expect(api.libraryRequests).toHaveBeenCalledWith('Series', 9);
     expect(page.seasonHasMissing({ seasonNumber: 1, episodeCount: 2, episodeFileCount: 0 })).toBe(true);
+    // An unaired episode isn't missing: nothing to request yet.
     expect(page.seasonHasMissing({ seasonNumber: 2, episodeCount: 1, episodeFileCount: 1 })).toBe(false);
 
     await page.requestEpisodeDownload(ep1);

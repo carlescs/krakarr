@@ -2,6 +2,7 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
 import { RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../../core/api';
 import { Events } from '../../../core/events';
+import { MOVIE_STATES, movieState } from '../../../core/movie-state';
 import { DiscoverItem, MovieCollectionDetails, MovieListItem, MovieLookup } from '../../../core/models';
 import { DiscoverAdd } from '../../../shared/discover-add/discover-add';
 import { MediaCard } from '../../../shared/media-card/media-card';
@@ -47,6 +48,8 @@ export class CollectionDetailPage {
   protected readonly collection = signal<MovieCollectionDetails | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly showMissing = signal(storedShowMissing());
+  protected readonly states = MOVIE_STATES;
+  protected readonly movieState = movieState;
   /** Collection movies outside the library; null until fetched from TMDB. */
   protected readonly missing = signal<MovieLookup[] | null>(null);
   protected readonly missingLoading = signal(false);

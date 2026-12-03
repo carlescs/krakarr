@@ -5,7 +5,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Krakarr.Host.Endpoints;
 
-public sealed record DashboardMovieStats(int Total, int Monitored, int Downloaded, int Missing);
+/// <param name="Missing">Monitored, available (see <see cref="MovieReleases.IsAvailable"/>) and without a file.</param>
+/// <param name="Unreleased">Monitored and without a file, but not out yet.</param>
+public sealed record DashboardMovieStats(int Total, int Monitored, int Downloaded, int Missing, int Unreleased);
 public sealed record DashboardSeriesStats(int Total, int Monitored, int Continuing, int Ended);
 public sealed record DashboardEpisodeStats(int Total, int Downloaded, int Missing, int AiringThisWeek);
 /// <summary>Files of one resolution (480, 720, 1080, 2160; 0 = unknown) across movies and episodes.</summary>
@@ -64,13 +66,17 @@ public static class DashboardEndpoints
 
     private static async Task<DashboardLibrary> LibraryAsync(KrakarrDbContext db, DateOnly today, CancellationToken ct)
     {
-        var movies = await db.Movies.AsNoTracking().GroupBy(_ => 1)
-            .Select(g => new DashboardMovieStats(
-                g.Count(),
-                g.Count(m => m.Monitored),
-                g.Count(m => m.MovieFileId != null),
-                g.Count(m => m.Monitored && m.MovieFileId == null)))
-            .SingleOrDefaultAsync(ct) ?? new DashboardMovieStats(0, 0, 0, 0);
+        // At most eight rows (monitored × has file × available), folded here.
+        var movieGroups = await db.Movies.AsNoTracking()
+            .GroupBy(MovieReleases.WithAvailability(today, (m, available) => new { Monitored = m.Monitored, HasFile = m.MovieFileId != null, Available = available }))
+            .Select(g => new { g.Key, Count = g.Count() })
+            .ToListAsync(ct);
+        var movies = new DashboardMovieStats(
+            movieGroups.Sum(g => g.Count),
+            movieGroups.Where(g => g.Key.Monitored).Sum(g => g.Count),
+            movieGroups.Where(g => g.Key.HasFile).Sum(g => g.Count),
+            movieGroups.Where(g => g.Key.Monitored && !g.Key.HasFile && g.Key.Available).Sum(g => g.Count),
+            movieGroups.Where(g => g.Key.Monitored && !g.Key.HasFile && !g.Key.Available).Sum(g => g.Count));
 
         var series = await db.Series.AsNoTracking().GroupBy(_ => 1)
             .Select(g => new DashboardSeriesStats(

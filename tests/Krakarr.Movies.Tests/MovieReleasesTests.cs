@@ -121,4 +121,32 @@ public class MovieReleasesTests
         movie.MinimumAvailability = MinimumAvailability.Announced;
         Assert.True(MovieReleases.IsAvailable(movie, Today));
     }
+
+    public static TheoryData<MinimumAvailability, MovieStatus, string?, string?, string?> AvailabilityCases()
+    {
+        var data = new TheoryData<MinimumAvailability, MovieStatus, string?, string?, string?>();
+        string?[] cinemas = [null, "2026-01-01", "2026-03-03", "2026-03-04", "2026-05-01", "2026-06-01", "2026-07-01"];
+        string?[] media = [null, "2026-05-01", "2026-06-01", "2026-07-01"];
+        foreach (var minimum in Enum.GetValues<MinimumAvailability>())
+        foreach (var status in Enum.GetValues<MovieStatus>())
+        foreach (var cinema in cinemas)
+        foreach (var digital in media)
+        foreach (var physical in new string?[] { null, "2026-05-01", "2026-07-01" })
+            data.Add(minimum, status, cinema, digital, physical);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(AvailabilityCases))]
+    public void Availability_expression_matches_IsAvailable(MinimumAvailability minimum, MovieStatus status, string? cinema, string? digital, string? physical)
+    {
+        var movie = NewMovie(minimum);
+        movie.Status = status;
+        movie.InCinemas = cinema is null ? null : DateOnly.Parse(cinema);
+        movie.DigitalRelease = digital is null ? null : DateOnly.Parse(digital);
+        movie.PhysicalRelease = physical is null ? null : DateOnly.Parse(physical);
+
+        Assert.Equal(MovieReleases.IsAvailable(movie, Today), MovieReleases.IsAvailableExpression(Today).Compile()(movie));
+        Assert.Equal(!MovieReleases.IsAvailable(movie, Today), MovieReleases.WithAvailability(Today, (m, available) => !available).Compile()(movie));
+    }
 }

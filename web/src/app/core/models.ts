@@ -167,10 +167,12 @@ export interface MovieListItem {
   id: number; title: string; year: number; posterUrl?: string | null; monitored: boolean; hasFile: boolean;
   quality?: string | null; downloadProgress?: number | null; collectionId?: number | null;
   imdbRating?: number | null; rottenTomatoes?: number | null;
+  /** Reached its minimum availability: without a file it is missing, otherwise not released yet. */
+  isAvailable?: boolean;
 }
 /** Summary of one collection section (or "Other movies") matching the current movie list filter. */
 export interface MovieCollectionGroup { key: string; collectionId: number | null; title: string; count: number; downloaded: number; }
-export type MovieFilter = 'all' | 'following' | 'missing' | 'downloading' | 'downloaded' | 'unmonitored';
+export type MovieFilter = 'all' | 'following' | 'missing' | 'unreleased' | 'downloading' | 'downloaded' | 'unmonitored';
 export type MovieGrouping = 'none' | 'collection';
 export type MovieSortKey = 'title' | 'year' | 'status' | 'imdb' | 'tomatoes';
 export interface MovieListQuery {
@@ -642,7 +644,7 @@ export interface Subscriber { id: number; username: string; count: number; }
 
 export interface DashboardStats {
   library: {
-    movies: { total: number; monitored: number; downloaded: number; missing: number };
+    movies: { total: number; monitored: number; downloaded: number; missing: number; unreleased: number };
     series: { total: number; monitored: number; continuing: number; ended: number };
     episodes: { total: number; downloaded: number; missing: number; airingThisWeek: number };
     files: number; sizeOnDisk: number; subtitles: number;

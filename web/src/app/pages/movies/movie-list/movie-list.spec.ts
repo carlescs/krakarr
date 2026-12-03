@@ -33,7 +33,8 @@ function queryMovies(list: MovieListItem[], q: MovieListQuery = {}, activeDownlo
       if (!m.title.toLowerCase().includes(textFilter) && !colName.includes(textFilter)) return false;
     }
     switch (q.filter) {
-      case 'missing': return m.monitored && !m.hasFile;
+      case 'missing': return m.monitored && !m.hasFile && m.isAvailable !== false;
+      case 'unreleased': return m.monitored && !m.hasFile && m.isAvailable === false;
       case 'downloading': return m.downloadProgress != null || activeDownloadIds.has(m.id);
       case 'downloaded': return m.hasFile;
       case 'unmonitored': return !m.monitored;
@@ -183,6 +184,21 @@ describe('MovieListPage', () => {
     await settle(fixture);
     expect(titles(el)).toEqual(['Aliens']);
     expect(el.querySelector('kr-progress')).not.toBeNull();
+  });
+
+  it('tells missing movies from ones not released yet', async () => {
+    const { fixture, el } = await render([
+      movie({ id: 1, title: 'Out', hasFile: false }),
+      movie({ id: 2, title: 'Soon', hasFile: false, isAvailable: false }),
+    ]);
+    button(el, 'Table').click();
+    await settle(fixture);
+    const states = () => [...el.querySelectorAll('[data-movie-state]')].map(s => text(s as HTMLElement));
+    expect(states()).toEqual(['Missing', 'Not released']);
+
+    type(el, 'select', 'unreleased');
+    await settle(fixture);
+    expect(states()).toEqual(['Not released']);
   });
 
   it('shows a sortable table and remembers the view', async () => {

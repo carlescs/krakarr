@@ -8,7 +8,7 @@ import { DashboardPage, TOP_DOWNLOADS } from './dashboard';
 function stats(overrides: Partial<DashboardStats> = {}): DashboardStats {
   return {
     library: {
-      movies: { total: 120, monitored: 110, downloaded: 100, missing: 10 },
+      movies: { total: 120, monitored: 110, downloaded: 100, missing: 10, unreleased: 3 },
       series: { total: 15, monitored: 14, continuing: 6, ended: 9 },
       episodes: { total: 900, downloaded: 800, missing: 25, airingThisWeek: 3 },
       files: 700, sizeOnDisk: 5 * 1024 ** 4, subtitles: 300,
@@ -49,7 +49,7 @@ describe('DashboardPage', () => {
 
     expect(api.dashboard).toHaveBeenCalled();
     expect(text(el, '[data-stat="movies"]')).toContain('120');
-    expect(text(el, '[data-stat="movies"]')).toContain('10 missing');
+    expect(text(el, '[data-stat="movies"]')).toContain('10 missing · 3 not released');
     expect(text(el, '[data-stat="episodes"]')).toContain('of 900 · 25 missing');
     expect(text(el, '[data-stat="disk"]')).toContain('5.0 TB');
     expect(text(el, '[data-stat="requests"]')).toContain('2');

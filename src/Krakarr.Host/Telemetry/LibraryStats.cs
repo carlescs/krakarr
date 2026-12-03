@@ -13,6 +13,7 @@ public sealed record LibrarySnapshot(
     int MoviesUnmonitored,
     int MoviesDownloaded,
     int MoviesMissing,
+    int MoviesUnreleased,
     int SeriesMonitored,
     int SeriesUnmonitored,
     int EpisodesDownloaded,
@@ -55,8 +56,9 @@ public sealed class LibraryStats : IDisposable
         [
             M(s.MoviesDownloaded, "krakarr.state", "downloaded"),
             M(s.MoviesMissing, "krakarr.state", "missing"),
+            M(s.MoviesUnreleased, "krakarr.state", "unreleased"),
             M(s.MoviesUnmonitored, "krakarr.state", "unmonitored"),
-        ]), "{movie}", "Movies in the library: downloaded, monitored without a file (missing) and unmonitored without a file.");
+        ]), "{movie}", "Movies in the library: downloaded, monitored and out without a file (missing), not out yet (unreleased), unmonitored without a file.");
         _meter.CreateObservableGauge("krakarr.library.series", () => Library(s =>
         [
             M(s.SeriesMonitored, "krakarr.monitored", true),
@@ -163,8 +165,8 @@ public sealed class LibraryStats : IDisposable
         var today = DateOnly.FromDateTime(DateTime.Now);
 
         var movies = await db.Movies.AsNoTracking()
-            .GroupBy(m => new { m.Monitored, HasFile = m.MovieFileId != null })
-            .Select(g => new { g.Key.Monitored, g.Key.HasFile, Count = g.Count() })
+            .GroupBy(MovieReleases.WithAvailability(today, (m, available) => new { Monitored = m.Monitored, HasFile = m.MovieFileId != null, Available = available }))
+            .Select(g => new { g.Key.Monitored, g.Key.HasFile, g.Key.Available, Count = g.Count() })
             .ToListAsync(ct);
         var series = await db.Series.AsNoTracking()
             .GroupBy(s => s.Monitored)
@@ -179,7 +181,8 @@ public sealed class LibraryStats : IDisposable
             MoviesMonitored: movies.Where(m => m.Monitored).Sum(m => m.Count),
             MoviesUnmonitored: movies.Where(m => !m.Monitored && !m.HasFile).Sum(m => m.Count),
             MoviesDownloaded: movies.Where(m => m.HasFile).Sum(m => m.Count),
-            MoviesMissing: movies.Where(m => m.Monitored && !m.HasFile).Sum(m => m.Count),
+            MoviesMissing: movies.Where(m => m.Monitored && !m.HasFile && m.Available).Sum(m => m.Count),
+            MoviesUnreleased: movies.Where(m => m.Monitored && !m.HasFile && !m.Available).Sum(m => m.Count),
             SeriesMonitored: series.Where(s => s.Monitored).Sum(s => s.Count),
             SeriesUnmonitored: series.Where(s => !s.Monitored).Sum(s => s.Count),
             EpisodesDownloaded: episodesDownloaded,
