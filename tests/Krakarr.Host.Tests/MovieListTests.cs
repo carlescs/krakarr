@@ -164,6 +164,50 @@ public abstract class MovieListTests
     }
 
     [Fact]
+    public async Task Tells_missing_movies_from_ones_not_released_yet()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            db.Movies.RemoveRange(db.Movies);
+            await db.SaveChangesAsync(ct);
+            var profile = await db.QualityProfiles.MinAsync(p => p.Id, ct);
+            db.Movies.AddRange(
+                // Out on digital: missing.
+                new Movie { TmdbId = 9301, Title = "Out", SortTitle = "out", Year = 2020, Path = "/movies/out", QualityProfileId = profile,
+                    InCinemas = today.AddDays(-200), DigitalRelease = today.AddDays(-100) },
+                // In cinemas, but waiting for the digital release.
+                new Movie { TmdbId = 9302, Title = "Cinema", SortTitle = "cinema", Year = 2026, Path = "/movies/cinema", QualityProfileId = profile,
+                    InCinemas = today.AddDays(-5), DigitalRelease = today.AddDays(40), Status = MovieStatus.InCinemas },
+                // Not out yet, but searched from announcement: missing.
+                new Movie { TmdbId = 9303, Title = "Early", SortTitle = "early", Year = 2027, Path = "/movies/early", QualityProfileId = profile,
+                    InCinemas = today.AddDays(60), Status = MovieStatus.Announced, MinimumAvailability = MinimumAvailability.Announced },
+                // Announced without dates.
+                new Movie { TmdbId = 9304, Title = "Future", SortTitle = "future", Year = 2028, Path = "/movies/future", QualityProfileId = profile,
+                    Status = MovieStatus.Announced });
+            await db.SaveChangesAsync(ct);
+        }
+
+        var client = _factory.CreateClient(new() { HandleCookies = true });
+        var status = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/status", ct);
+        var url = status.GetProperty("setupRequired").GetBoolean() ? "/api/v1/auth/setup" : "/api/v1/auth/login";
+        (await client.PostAsJsonAsync(url, new { username = "admin", password = "correct-horse", setupToken = KrakarrFactory.TestSetupToken }, ct)).EnsureSuccessStatusCode();
+
+        static string?[] Titles(JsonElement page) => page.GetProperty("items").EnumerateArray().Select(x => x.GetProperty("title").GetString()).ToArray();
+
+        var all = await client.GetFromJsonAsync<JsonElement>("/api/v1/movies", ct);
+        Assert.Equal(
+            new Dictionary<string, bool> { ["Cinema"] = false, ["Early"] = true, ["Future"] = false, ["Out"] = true },
+            all.GetProperty("items").EnumerateArray().ToDictionary(x => x.GetProperty("title").GetString()!, x => x.GetProperty("isAvailable").GetBoolean()));
+
+        Assert.Equal(["Early", "Out"], Titles(await client.GetFromJsonAsync<JsonElement>("/api/v1/movies?filter=missing", ct)));
+        Assert.Equal(["Cinema", "Future"], Titles(await client.GetFromJsonAsync<JsonElement>("/api/v1/movies?filter=unreleased", ct)));
+        Assert.Equal(["Early", "Out", "Cinema", "Future"], Titles(await client.GetFromJsonAsync<JsonElement>("/api/v1/movies?sort=status", ct)));
+    }
+
+    [Fact]
     public async Task Search_ignores_case_of_non_ascii_letters()
     {
         var ct = TestContext.Current.CancellationToken;

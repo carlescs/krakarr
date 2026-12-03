@@ -321,7 +321,8 @@ export class SeriesDetailPage implements OnInit {
 
   protected seasonHasMissing(season: SeasonInfo): boolean {
     const eps = this.episodes().filter(e => e.seasonNumber === season.seasonNumber);
-    if (eps.length > 0) return eps.some(e => !e.episodeFile);
+    // Unaired episodes can't be downloaded yet, so they don't count (as the season's own counts don't).
+    if (eps.length > 0) return eps.some(e => !e.episodeFile && e.hasAired);
     return season.episodeFileCount < season.episodeCount;
   }
 

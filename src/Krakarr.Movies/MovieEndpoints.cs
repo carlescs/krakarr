@@ -63,8 +63,9 @@ public sealed record MovieDto
 }
 
 /// <summary>Row of the library grid: only what the movie list shows, so the whole library stays a small payload.</summary>
+/// <param name="IsAvailable">The movie reached its minimum availability: without a file it is missing, otherwise not released yet.</param>
 public sealed record MovieListItemDto(int Id, string Title, int Year, string? PosterUrl, bool Monitored, bool HasFile, string? Quality, double? DownloadProgress, int? CollectionId,
-    double? ImdbRating = null, int? RottenTomatoes = null);
+    double? ImdbRating = null, int? RottenTomatoes = null, bool IsAvailable = true);
 
 /// <summary>Summary of one collection section (or "Other movies") matching the current movie list filter.</summary>
 public sealed record MovieCollectionGroupDto(string Key, int? CollectionId, string Title, int Count, int Downloaded);
@@ -152,13 +153,14 @@ public static class MovieEndpoints
                 // The grid only needs a handful of columns: skip overviews, paths and release dates.
                 var rows = await SortMovies(filtered, sort, desc == true, grouped, downloadingIds)
                     .Skip(skip).Take(size)
-                    .Select(m => new { m.Id, m.Title, m.Year, m.PosterUrl, m.Monitored, m.CollectionId, QualityId = m.MovieFile != null ? m.MovieFile.QualityId : (int?)null, m.ImdbRating, m.RottenTomatoes })
+                    .Select(MovieReleases.WithAvailability(MovieService.Today, (m, available) => new ListRow(
+                        m.Id, m.Title, m.Year, m.PosterUrl, m.Monitored, m.CollectionId, m.MovieFile != null ? m.MovieFile.QualityId : (int?)null, m.ImdbRating, m.RottenTomatoes, available)))
                     .ToListAsync(ct);
                 items = rows.Select(m => new MovieListItemDto(
                     m.Id, m.Title, m.Year, m.PosterUrl, m.Monitored, m.QualityId is not null,
                     m.QualityId is { } qual ? Qualities.FindById(qual).Name : null,
                     progress.TryGetValue(m.Id, out var p) ? p : null,
-                    m.CollectionId, m.ImdbRating, m.RottenTomatoes)).ToList();
+                    m.CollectionId, m.ImdbRating, m.RottenTomatoes, m.IsAvailable)).ToList();
             }
 
             return new MovieListPageDto(items, currentPage, size, total, libraryTotal, groups);
@@ -213,13 +215,14 @@ public static class MovieEndpoints
             var rows = await db.Movies.AsNoTracking()
                 .Where(m => m.CollectionId == id)
                 .OrderBy(m => m.Year == 0 ? 9999 : m.Year).ThenBy(m => m.SortTitle).ThenBy(m => m.Id)
-                .Select(m => new { m.Id, m.Title, m.Year, m.PosterUrl, m.Monitored, QualityId = m.MovieFile != null ? m.MovieFile.QualityId : (int?)null })
+                .Select(MovieReleases.WithAvailability(MovieService.Today, (m, available) => new ListRow(
+                    m.Id, m.Title, m.Year, m.PosterUrl, m.Monitored, m.CollectionId, m.MovieFile != null ? m.MovieFile.QualityId : (int?)null, null, null, available)))
                 .ToListAsync(ct);
             var movies = rows.Select(m => new MovieListItemDto(
                 m.Id, m.Title, m.Year, m.PosterUrl, m.Monitored, m.QualityId is not null,
                 m.QualityId is { } qual ? Qualities.FindById(qual).Name : null,
                 progress.TryGetValue(m.Id, out var p) ? p : null,
-                id)).ToList();
+                id, IsAvailable: m.IsAvailable)).ToList();
             return Results.Ok(new MovieCollectionDetailsDto(collection.Id, collection.TmdbId, collection.Name, collection.PosterUrl, collection.FanartUrl, movies));
         });
 
@@ -627,6 +630,10 @@ public static class MovieEndpoints
         return null;
     }
 
+    /// <summary>The columns a library grid row needs, read in one query.</summary>
+    private sealed record ListRow(int Id, string Title, int Year, string? PosterUrl, bool Monitored, int? CollectionId, int? QualityId, double? ImdbRating, int? RottenTomatoes,
+        bool IsAvailable);
+
     private static Dictionary<int, double> ActiveProgress(ITorrentEngine engine) =>
         engine.GetStatuses()
             .Where(s => s.MovieId is not null && !s.Imported)
@@ -666,7 +673,13 @@ public static class MovieEndpoints
                 break;
             case "missing":
                 isFiltered = true;
-                query = query.Where(m => m.Monitored && m.MovieFileId == null);
+                query = query.Where(m => m.Monitored && m.MovieFileId == null).Where(MovieReleases.IsAvailableExpression(MovieService.Today));
+                break;
+            case "unreleased":
+                // Monitored, but not out yet (below its minimum availability), so not searched for.
+                isFiltered = true;
+                query = query.Where(m => m.Monitored && m.MovieFileId == null)
+                    .Where(MovieReleases.WithAvailability(MovieService.Today, (m, available) => !available));
                 break;
             case "downloading":
                 isFiltered = true;
@@ -728,19 +741,13 @@ public static class MovieEndpoints
             }
             case "status":
             {
-                // Status order: missing (0), unmonitored (1), downloading (2), downloaded (3).
-                if (downloadingIds.Count > 0)
-                {
-                    var byStatus = desc
-                        ? query.OrderByDescending(m => m.MovieFileId != null ? 3 : downloadingIds.Contains(m.Id) ? 2 : !m.Monitored ? 1 : 0)
-                        : query.OrderBy(m => m.MovieFileId != null ? 3 : downloadingIds.Contains(m.Id) ? 2 : !m.Monitored ? 1 : 0);
-                    return byStatus.ThenBy(m => m.SortTitle).ThenBy(m => m.Id);
-                }
-
-                var bySimpleStatus = desc
-                    ? query.OrderByDescending(m => m.MovieFileId != null ? 3 : !m.Monitored ? 1 : 0)
-                    : query.OrderBy(m => m.MovieFileId != null ? 3 : !m.Monitored ? 1 : 0);
-                return bySimpleStatus.ThenBy(m => m.SortTitle).ThenBy(m => m.Id);
+                // Status order: missing (0), not released yet (1), unmonitored (2), downloading (3), downloaded (4).
+                var rank = downloadingIds.Count > 0
+                    ? MovieReleases.WithAvailability(MovieService.Today, (m, available) =>
+                        m.MovieFileId != null ? 4 : downloadingIds.Contains(m.Id) ? 3 : !m.Monitored ? 2 : !available ? 1 : 0)
+                    : MovieReleases.WithAvailability(MovieService.Today, (m, available) =>
+                        m.MovieFileId != null ? 4 : !m.Monitored ? 2 : !available ? 1 : 0);
+                return (desc ? query.OrderByDescending(rank) : query.OrderBy(rank)).ThenBy(m => m.SortTitle).ThenBy(m => m.Id);
             }
             default:
                 return desc

@@ -47,7 +47,7 @@
           <div class="relative overflow-hidden rounded-lg ring-1 ring-surface-700 transition group-hover:ring-accent-500">
             <kr-poster [url]="m.posterUrl" [title]="m.title" />
             <div class="absolute inset-x-0 bottom-0 h-1"
-                 [class]="m.hasFile ? 'bg-emerald-500' : !m.monitored ? 'bg-slate-500' : progress != null ? 'bg-accent-500' : 'bg-rose-500'"></div>
+                 [class]="states[movieState(m, progress)].bg" [title]="states[movieState(m, progress)].label"></div>
             @if (progress != null) {
               <div class="absolute inset-x-2 bottom-3"><kr-progress [value]="progress" /></div>
             }

@@ -6,6 +6,7 @@ import { Api, errorMessage } from '../../../core/api';
 import { Auth } from '../../../core/auth';
 import { Events } from '../../../core/events';
 import { Library, MovieQuery } from '../../../core/library';
+import { MOVIE_STATES, movieState } from '../../../core/movie-state';
 import { MIN_RATINGS, MovieFilter, MovieGrouping, MovieListItem, MovieSortKey } from '../../../core/models';
 import type { Library as LibraryInfo } from '../../../core/models';
 import { SEARCH_DEBOUNCE_MS, VirtualRowDataSource } from '../../../core/paged-list';
@@ -23,6 +24,8 @@ import { Progress } from '../../../shared/progress/progress';
 import { SortHeader } from '../../../shared/sort-header/sort-header';
 import { ViewToggle } from '../../../shared/view-toggle/view-toggle';
 import { CollectionGrid } from '../collection-grid/collection-grid';
+
+const STATUS_RANK = { missing: 0, unreleased: 1, unmonitored: 2, downloading: 3, downloaded: 4 } as const;
 
 const GROUPING_KEY = 'krakarr.movies.groupBy';
 const VIEW_KEY = 'krakarr.movies.view';
@@ -65,6 +68,8 @@ interface MovieTableRow {
 })
 export class MovieListPage {
   protected readonly auth = inject(Auth);
+  protected readonly states = MOVIE_STATES;
+  protected readonly movieState = movieState;
   private readonly api = inject(Api);
   private readonly events = inject(Events);
   private readonly cache = inject(Library).movies;
@@ -273,14 +278,15 @@ export class MovieListPage {
     return live ? (live.get(m.id) ?? null) : (m.downloadProgress ?? null);
   }
 
-  /** Status order for sorting: missing, unmonitored, downloading, downloaded. */
+  /** Status order for sorting: missing, not released, unmonitored, downloading, downloaded (as the server sorts). */
   protected statusRank(m: MovieListItem): number {
-    return m.hasFile ? 3 : this.progressOf(m) != null ? 2 : !m.monitored ? 1 : 0;
+    return STATUS_RANK[movieState(m, this.progressOf(m))];
   }
 
   protected statusLabel(m: MovieListItem): string {
     const progress = this.progressOf(m);
-    return m.hasFile ? 'Downloaded' : progress != null ? `Downloading ${Math.round(progress)}%` : !m.monitored ? 'Unmonitored' : 'Missing';
+    const state = movieState(m, progress);
+    return state === 'downloading' ? `Downloading ${Math.round(progress ?? 0)}%` : MOVIE_STATES[state].label;
   }
 
   protected setView(mode: ViewMode) {

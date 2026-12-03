@@ -29,7 +29,7 @@
     <a routerLink="/movies" class="card px-4 py-3 transition hover:border-surface-600" data-stat="movies">
       <div class="text-xs font-semibold uppercase tracking-wide text-slate-400">Movies</div>
       <div class="mt-1 text-2xl font-semibold text-white tabular-nums">{{ s.library.movies.total }}</div>
-      <div class="text-xs text-slate-500">{{ s.library.movies.missing }} missing</div>
+      <div class="text-xs text-slate-500">{{ s.library.movies.missing }} missing@if (s.library.movies.unreleased) { · {{ s.library.movies.unreleased }} not released }</div>
     </a>
     <a routerLink="/series" class="card px-4 py-3 transition hover:border-surface-600" data-stat="series">
       <div class="text-xs font-semibold uppercase tracking-wide text-slate-400">Series</div>

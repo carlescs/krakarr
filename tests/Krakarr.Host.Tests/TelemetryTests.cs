@@ -242,8 +242,10 @@ public sealed class TelemetryTests(KrakarrFactory factory) : IClassFixture<Kraka
             var profile = await db.QualityProfiles.MinAsync(p => p.Id, ct);
             var movie = new Movie { TmdbId = 9101, Title = "Stats Movie", Year = 2020, Path = "/m/stats", QualityProfileId = profile };
             var missing = new Movie { TmdbId = 9102, Title = "Stats Missing", Year = 2020, Path = "/m/stats2", QualityProfileId = profile };
+            var unreleased = new Movie { TmdbId = 9103, Title = "Stats Soon", Year = 2999, Path = "/m/stats3", QualityProfileId = profile,
+                Status = MovieStatus.Announced, InCinemas = new DateOnly(2999, 1, 1) };
             var series = new Krakarr.Core.Domain.Series { TvdbId = 9201, Title = "Stats Show", Year = 2020, Path = "/tv/stats", QualityProfileId = profile, Monitored = false };
-            db.AddRange(movie, missing, series);
+            db.AddRange(movie, missing, unreleased, series);
             await db.SaveChangesAsync(ct);
             movie.MovieFile = new MovieFile { MovieId = movie.Id, RelativePath = "a.mkv", QualityId = 17, Size = 1000 };
             var file = new EpisodeFile { SeriesId = series.Id, SeasonNumber = 1, RelativePath = "e.mkv", QualityId = 17, Size = 500 };
@@ -260,6 +262,7 @@ public sealed class TelemetryTests(KrakarrFactory factory) : IClassFixture<Kraka
         var after = await stats.CountAsync(ct);
         Assert.Equal(before.MoviesDownloaded + 1, after.MoviesDownloaded);
         Assert.Equal(before.MoviesMissing + 1, after.MoviesMissing);
+        Assert.Equal(before.MoviesUnreleased + 1, after.MoviesUnreleased);
         Assert.Equal(before.SeriesUnmonitored + 1, after.SeriesUnmonitored);
         Assert.Equal(before.EpisodesDownloaded + 1, after.EpisodesDownloaded);
         Assert.Equal(before.EpisodesMissing + 1, after.EpisodesMissing);

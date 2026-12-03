@@ -115,6 +115,12 @@ export class MovieDetailPage implements OnInit {
 
   protected readonly downloads = computed(() => this.events.downloads().filter(d => d.movieId === this.id()));
   protected readonly profileName = computed(() => this.profiles().find(p => p.id === this.movie()?.qualityProfileId)?.name ?? '');
+  /** Why a monitored movie without a file isn't missing yet: it hasn't reached its minimum availability. */
+  protected readonly notReleasedHint = computed(() => {
+    const m = this.movie();
+    const when = AVAILABILITY_OPTIONS.find(o => o.value === m?.minimumAvailability)?.label.toLowerCase() ?? 'released';
+    return `Not out yet: searches start once it is ${when}`;
+  });
 
   constructor() {
     this.destroyRef.onDestroy(() => this.jellyfin.reset());

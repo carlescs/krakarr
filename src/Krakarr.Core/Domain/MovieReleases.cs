@@ -1,3 +1,5 @@
+using System.Linq.Expressions;
+
 namespace Krakarr.Core.Domain;
 
 /// <summary>When a movie becomes eligible for automatic searches (Radarr's "minimum availability").</summary>
@@ -101,4 +103,39 @@ public static class MovieReleases
         MinimumAvailability.InCinemas => CurrentStatus(movie, today) >= MovieStatus.InCinemas,
         _ => CurrentStatus(movie, today) >= MovieStatus.Released,
     };
+
+    /// <summary>
+    /// <see cref="IsAvailable"/> as an expression EF can translate to SQL, for filters, sorts and counts that tell a missing
+    /// movie (available, no file) from one that isn't out yet.
+    /// </summary>
+    public static Expression<Func<Movie, bool>> IsAvailableExpression(DateOnly today)
+    {
+        var assumedReleased = today.AddDays(-AssumedReleaseAfterCinemaDays);
+        return m =>
+            m.MinimumAvailability == MinimumAvailability.Announced
+            // Released: out on digital or physical media, long enough after the cinema date, or (no dates) per the metadata.
+            || m.DigitalRelease <= today || m.PhysicalRelease <= today
+            || (m.DigitalRelease == null && m.PhysicalRelease == null && m.InCinemas <= assumedReleased)
+            || (m.DigitalRelease == null && m.PhysicalRelease == null && m.InCinemas == null && m.Status == MovieStatus.Released)
+            // In cinemas is enough for movies that only wait for that.
+            || (m.MinimumAvailability == MinimumAvailability.InCinemas
+                && (m.InCinemas <= today || (m.DigitalRelease == null && m.PhysicalRelease == null && m.InCinemas == null && m.Status == MovieStatus.InCinemas)));
+    }
+
+    /// <summary>
+    /// Builds <c>m =&gt; body(m, available(m))</c>: <paramref name="body"/> with its second parameter replaced by
+    /// <see cref="IsAvailableExpression"/>, so projections and sorts can use availability and still translate to SQL.
+    /// </summary>
+    public static Expression<Func<Movie, T>> WithAvailability<T>(DateOnly today, Expression<Func<Movie, bool, T>> body)
+    {
+        var available = IsAvailableExpression(today);
+        var movie = body.Parameters[0];
+        var availableBody = new ParameterReplacer(available.Parameters[0], movie).Visit(available.Body);
+        return Expression.Lambda<Func<Movie, T>>(new ParameterReplacer(body.Parameters[1], availableBody).Visit(body.Body), movie);
+    }
+
+    private sealed class ParameterReplacer(ParameterExpression from, Expression to) : ExpressionVisitor
+    {
+        protected override Expression VisitParameter(ParameterExpression node) => node == from ? to : base.VisitParameter(node);
+    }
 }

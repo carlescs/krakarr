@@ -37,7 +37,9 @@ public abstract class DashboardTests(KrakarrFactory factory)
             var have = new Movie { TmdbId = 1, Title = "Alien", Year = 1979, Path = "/m/alien", QualityProfileId = profile, Added = DateTimeOffset.UtcNow.AddDays(-3) };
             var want = new Movie { TmdbId = 2, Title = "Aliens", Year = 1986, Path = "/m/aliens", QualityProfileId = profile, Added = DateTimeOffset.UtcNow.AddDays(-4) };
             var skip = new Movie { TmdbId = 3, Title = "Alien 3", Year = 1992, Path = "/m/alien3", QualityProfileId = profile, Monitored = false, Added = DateTimeOffset.UtcNow.AddDays(-1) };
-            db.Movies.AddRange(have, want, skip);
+            var soon = new Movie { TmdbId = 4, Title = "Alien: Soon", Year = 2030, Path = "/m/soon", QualityProfileId = profile, Status = MovieStatus.Announced,
+                InCinemas = today.AddDays(30), Added = DateTimeOffset.UtcNow.AddDays(-5) };
+            db.Movies.AddRange(have, want, skip, soon);
             var show = new Core.Domain.Series { TmdbId = 10, Title = "Severance", Year = 2022, Path = "/s/sev", QualityProfileId = profile, Added = DateTimeOffset.UtcNow.AddDays(-2) };
             db.Series.Add(show);
             await db.SaveChangesAsync(Ct);
@@ -71,9 +73,10 @@ public abstract class DashboardTests(KrakarrFactory factory)
 
         var library = dash.GetProperty("library");
         var movies = library.GetProperty("movies");
-        Assert.Equal(3, movies.GetProperty("total").GetInt32());
+        Assert.Equal(4, movies.GetProperty("total").GetInt32());
         Assert.Equal(1, movies.GetProperty("downloaded").GetInt32());
         Assert.Equal(1, movies.GetProperty("missing").GetInt32());
+        Assert.Equal(1, movies.GetProperty("unreleased").GetInt32());
         var episodes = library.GetProperty("episodes");
         Assert.Equal(3, episodes.GetProperty("total").GetInt32()); // specials excluded
         Assert.Equal(1, episodes.GetProperty("downloaded").GetInt32());
@@ -108,7 +111,7 @@ public abstract class DashboardTests(KrakarrFactory factory)
 
         // Movies and series together, by the date they were added to the library.
         var added = dash.GetProperty("recentlyAdded").EnumerateArray().Select(r => r.GetProperty("title").GetString()).ToArray();
-        Assert.Equal(["Alien 3", "Severance", "Alien", "Aliens"], added);
+        Assert.Equal(["Alien 3", "Severance", "Alien", "Aliens", "Alien: Soon"], added);
 
         // Staff only.
         var doraClient = await LoginAsync("dora", "password-123");
