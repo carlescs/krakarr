@@ -301,7 +301,14 @@ describe('SeriesDetailPage', () => {
     expect(root.querySelector('[data-untracked-file]')?.textContent).toContain('Season 01/Show - S01E08.mkv');
     expect(root.querySelector('[data-episode-untracked]')?.textContent).toContain('+1 other file on disk');
 
-    (root.querySelector('[data-delete-untracked]') as HTMLButtonElement).click();
+    // The episode dialog lists the copy too, and its delete goes through the same confirmation.
+    (root.querySelector('[data-episode-title]') as HTMLButtonElement).click();
+    await settle(fixture);
+    expect(root.querySelector('[data-other-file]')?.textContent).toContain('Season 01/Show - S01E08.mkv');
+    (root.querySelector('[data-delete-other-file]') as HTMLButtonElement).click();
+    await settle(fixture);
+    expect(root.querySelector('[data-other-files]')).toBeNull(); // the episode dialog closed
+
     await settle(fixture);
     expect(root.querySelector('[data-unmonitor]')).toBeNull(); // nothing in the library to unmonitor
     api.untrackedFiles.mockImplementation(async () => []);

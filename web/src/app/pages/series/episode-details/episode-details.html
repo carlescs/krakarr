@@ -71,6 +71,24 @@
     </section>
   }
 
+  @if (auth.isStaff() && otherFiles().length > 0) {
+    <section class="mt-3 rounded-lg border border-amber-500/30 p-3 text-sm" data-other-files>
+      <h4 class="text-xs font-semibold uppercase tracking-wide text-amber-300">Other files on disk</h4>
+      <p class="hint mb-2">Also in the series folder for this episode, but not in the library (only one file per episode is kept).</p>
+      <ul class="divide-y divide-surface-800">
+        @for (f of otherFiles(); track f.relativePath) {
+          <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5" data-other-file>
+            <span class="min-w-0 flex-1 basis-full break-all font-mono text-xs text-slate-300 sm:basis-0">{{ f.relativePath }}</span>
+            <span class="text-xs text-slate-500">{{ f.quality }}</span>
+            <span class="text-xs text-slate-500">{{ f.size | bytes }}</span>
+            <span class="text-xs text-slate-500" [title]="f.modified">{{ f.modified | ago }}</span>
+            <button class="btn-ghost btn-sm text-rose-300" title="Delete this file" (click)="deleteOtherFile.emit(f.relativePath)" data-delete-other-file>Delete…</button>
+          </li>
+        }
+      </ul>
+    </section>
+  }
+
   @if (error()) {
     <p class="mt-5 text-sm text-rose-300">{{ error() }}</p>
   } @else if (loading() || (d && (d.guestStars.length > 0 || d.crew.length > 0))) {
