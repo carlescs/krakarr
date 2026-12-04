@@ -7,6 +7,7 @@ import { Api } from '../../../core/api';
 import { Auth } from '../../../core/auth';
 import { Events } from '../../../core/events';
 import { Toasts } from '../../../core/toast';
+import { mockApi, settle, setupTest } from '../../../../testing/test-setup';
 import { SeriesDetailPage, episodeCodes } from './series-detail';
 
 describe('SeriesDetailPage', () => {
@@ -275,6 +276,39 @@ describe('SeriesDetailPage', () => {
     await page.filesDeleted();
     expect(page.fileDeletion()).toBeNull();
     expect(api.series).toHaveBeenCalledWith(1);
+  });
+
+  it('lists files on disk that no episode uses, flags the episode and deletes them', async () => {
+    const tracked = { id: 10, relativePath: 'Season 01/Show - S01E08 [WEBDL-2160p].mkv', size: 5e9, quality: 'WEBDL-2160p', dateAdded: '2026-11-29T00:00:00Z' };
+    const copy = { relativePath: 'Season 01/Show - S01E08.mkv', size: 3e9, modified: '2026-11-20T00:00:00Z', quality: 'Unknown', episodes: 'S01E08', episodeIds: [8], problem: null };
+    const api = setupTest({ api: mockApi({
+      series: async () => ({ id: 1, title: 'Show', monitored: true, seasonFolder: true, qualityProfileId: 1, seasons: [{ seasonNumber: 1, monitored: true, episodeCount: 1, episodeFileCount: 1 }] }),
+      episodes: async () => [{ id: 8, seasonNumber: 1, episodeNumber: 8, title: 'Eight', monitored: true, hasAired: true, episodeFile: tracked }],
+      qualityProfiles: async () => [],
+      history: async () => ({ items: [] }),
+      subtitleFiles: async () => [],
+      libraryRequests: async () => [],
+      untrackedFiles: async () => [copy],
+      deleteUntrackedFiles: async () => ({ affected: 1, errors: [] }),
+    }) });
+    const fixture = TestBed.createComponent(SeriesDetailPage);
+    fixture.componentRef.setInput('id', 1);
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(api.untrackedFiles).toHaveBeenCalledWith(1);
+    expect(root.querySelector('[data-untracked-file]')?.textContent).toContain('Season 01/Show - S01E08.mkv');
+    expect(root.querySelector('[data-episode-untracked]')?.textContent).toContain('+1 other file on disk');
+
+    (root.querySelector('[data-delete-untracked]') as HTMLButtonElement).click();
+    await settle(fixture);
+    expect(root.querySelector('[data-unmonitor]')).toBeNull(); // nothing in the library to unmonitor
+    api.untrackedFiles.mockImplementation(async () => []);
+    [...root.querySelectorAll<HTMLButtonElement>('.btn-danger')].find(b => b.textContent?.includes('Delete'))!.click();
+    await settle(fixture);
+    expect(api.deleteUntrackedFiles).toHaveBeenCalledWith(1, ['Season 01/Show - S01E08.mkv']);
+    expect(root.querySelector('[data-untracked-files]')).toBeNull();
+    expect(root.querySelector('[data-episode-untracked]')).toBeNull();
   });
 
   it('lets plain users request episode and season downloads and quality changes', async () => {

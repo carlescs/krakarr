@@ -233,7 +233,49 @@ public sealed class SeriesImportService(
 
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Imported {Source} to {Destination} ({Mode})", sourcePath, destination, mode);
+        await DeleteUntrackedCopiesAsync(series, episodes, ct);
         mediaServers.PathChanged(Path.GetDirectoryName(destination) ?? series.Path);
+    }
+
+    /// <summary>
+    /// Deletes other copies of the just-imported episodes that sit in the series folder without being in the library (a file
+    /// that was never linked, or a second copy a rescan skipped): the upgrade replaces them as it replaces the linked file.
+    /// Only files that hold nothing but these episodes go; anything else is left for the user (series page, "Not in the library").
+    /// </summary>
+    private async Task DeleteUntrackedCopiesAsync(Core.Domain.Series series, List<Episode> episodes, CancellationToken ct)
+    {
+        var replaced = episodes.Select(e => e.Id).ToHashSet();
+        var history = new List<HistoryEntry>();
+        foreach (var file in await UntrackedEpisodeFiles.ListAsync(db, series, ct))
+        {
+            if (file.Episodes is not { Count: > 0 } held || !held.All(e => replaced.Contains(e.Id))) continue;
+            try
+            {
+                LibraryFiles.DeleteVideo(series.Path, file.RelativePath);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(ex, "Could not delete the replaced file {Path}", file.Path);
+                continue;
+            }
+
+            logger.LogInformation("Deleted {Path}: another copy of {Episodes}, replaced by the import", file.Path, SeriesService.Codes(held));
+            mediaServers.PathChanged(Path.GetDirectoryName(file.Path) ?? series.Path);
+            var entry = new HistoryEntry
+            {
+                EventType = HistoryEventType.FileDeleted,
+                SourceTitle = file.RelativePath,
+                SeriesId = series.Id,
+                QualityId = file.Quality.Id,
+                Message = "Replaced by upgrade (file was not in the library)",
+            };
+            db.History.Add(entry);
+            history.Add(entry);
+        }
+
+        if (history.Count == 0) return;
+        await db.SaveChangesAsync(ct);
+        foreach (var entry in history) await eventHub.PublishAsync(EventNames.HistoryAdded, entry, ct);
     }
 
     private Task FinishAsync(Download download, Core.Domain.Series? series, List<Episode> imported, List<string> problems, CancellationToken ct) =>

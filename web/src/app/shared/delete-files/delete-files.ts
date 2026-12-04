@@ -20,7 +20,7 @@ export class DeleteFilesDialog {
   readonly title = input('Delete file');
   /** Paths shown to the user, relative to the title's folder. */
   readonly paths = input.required<string[]>();
-  /** Label of the unmonitor checkbox ("Unmonitor the movie", …). */
+  /** Label of the unmonitor checkbox ("Unmonitor the movie", …); empty hides it (files that belong to nothing in the library). */
   readonly unmonitorLabel = input('Unmonitor');
   /** Deletes the files; resolves when done. */
   readonly action = input.required<(unmonitor: boolean) => Promise<unknown>>();
