@@ -296,6 +296,12 @@ export interface SeriesListPage {
   items: SeriesListItem[]; page: number; pageSize: number; total: number; libraryTotal: number;
 }
 export interface EpisodeFile { id: number; relativePath: string; size: number; quality: string; releaseGroup?: string; dateAdded: string; }
+/** A video file in a series folder that no episode points at (an upgrade leftover, a second copy, an unknown episode). */
+export interface UntrackedFile {
+  relativePath: string; size: number; modified: string; quality: string;
+  /** Episode codes its name maps to ("S01E08"); null when it maps to none (`problem` says why). */
+  episodes: string | null; episodeIds: number[]; problem: string | null;
+}
 export interface Episode {
   id: number; seasonNumber: number; episodeNumber: number; absoluteNumber?: number; title?: string; overview?: string; airDate?: string; runtime: number;
   monitored: boolean; hasAired: boolean; episodeFile?: EpisodeFile; downloadProgress?: number;

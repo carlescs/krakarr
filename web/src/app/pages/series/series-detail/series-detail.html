@@ -162,6 +162,12 @@
                           <span class="truncate font-mono text-xs text-slate-500 max-sm:hidden" [title]="f.relativePath">{{ f.relativePath }}</span>
                         </div>
                       }
+                      @if (auth.isStaff() && untrackedByEpisode().get(e.id); as copies) {
+                        <a href="#untracked-files" class="badge mt-1 bg-amber-500/10 text-[10px] text-amber-300 hover:bg-amber-500/20" data-episode-untracked
+                           [title]="'Also on disk, not in the library: ' + untrackedPaths(copies)">
+                          +{{ copies.length }} other file{{ copies.length === 1 ? '' : 's' }} on disk
+                        </a>
+                      }
                       <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 sm:hidden">
                         <span class="min-w-24"><ng-container *ngTemplateOutlet="episodeStatus; context: { $implicit: e }" /></span>
                         <span class="whitespace-nowrap">{{ e.airDate ? (e.airDate | date: 'mediumDate') : 'TBA' }}</span>
@@ -205,6 +211,37 @@
       </section>
     }
   </div>
+
+  <!-- Files in the series folder that no episode points at -->
+  @if (auth.isStaff() && untrackedFiles().length > 0) {
+    <section id="untracked-files" class="card mt-6 p-4 sm:p-5" data-untracked-files>
+      <div class="mb-1 flex items-center gap-2">
+        <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-400">Not in the library</h2>
+        @if (untrackedFiles().length > 1) {
+          <button class="btn-ghost btn-sm ml-auto text-rose-300" (click)="untrackedDeletion.set(untrackedPathList())" data-delete-all-untracked>Delete all</button>
+        }
+      </div>
+      <p class="hint mb-3">Video files in the series folder that no episode uses: other copies of an episode (only one file per episode is kept) or files whose episode is unknown.</p>
+      <ul class="divide-y divide-surface-800 text-sm">
+        @for (f of untrackedFiles(); track f.relativePath) {
+          <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2" data-untracked-file>
+            @if (f.episodes) {
+              <span class="badge bg-amber-500/10 text-amber-300">{{ f.episodes }}</span>
+            } @else {
+              <span class="badge bg-surface-700 text-slate-400" [title]="f.problem ?? ''">Unknown</span>
+            }
+            <span class="min-w-0 flex-1 truncate font-mono text-xs text-slate-300 max-sm:order-1 max-sm:basis-full" [title]="f.relativePath">{{ f.relativePath }}</span>
+            <span class="text-xs text-slate-500">{{ f.quality }}</span>
+            <span class="text-xs text-slate-500">{{ f.size | bytes }}</span>
+            <span class="text-xs text-slate-500" [title]="f.modified">{{ f.modified | ago }}</span>
+            <button class="btn-ghost btn-sm text-rose-300 max-sm:ml-auto" title="Delete file" (click)="untrackedDeletion.set([f.relativePath])" data-delete-untracked>
+              <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons.trash" /></svg>
+            </button>
+          </li>
+        }
+      </ul>
+    </section>
+  }
 
   <!-- History -->
   @if (auth.isStaff()) {
@@ -316,6 +353,11 @@
   @if (fileDeletion(); as d) {
     <kr-delete-files [title]="d.title" [paths]="d.paths" [unmonitorLabel]="d.unmonitorLabel" [action]="deleteEpisodeFiles"
                      (closed)="fileDeletion.set(null)" (deleted)="filesDeleted()" />
+  }
+
+  @if (untrackedDeletion(); as paths) {
+    <kr-delete-files [title]="paths.length === 1 ? 'Delete file' : 'Delete ' + paths.length + ' files'" [paths]="paths" unmonitorLabel="" [action]="deleteUntrackedFiles"
+                     (closed)="untrackedDeletion.set(null)" (deleted)="untrackedDeleted()" />
   }
 
   @if (subtitleEpisode(); as e) {

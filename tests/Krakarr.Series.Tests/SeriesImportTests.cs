@@ -292,6 +292,38 @@ public sealed class SeriesImportTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Upgrade_deletes_untracked_copies_of_the_same_episode()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        string seriesPath;
+        using (var scope = _services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ISettingsService>().SaveAsync(new MediaManagementSettings { MinimumVideoFileSizeMb = 0 }, ct);
+            seriesPath = (await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().Series.SingleAsync(ct)).Path;
+        }
+
+        // Files on disk the library never linked: an older copy of E01, a two-episode file and a copy of another episode.
+        var seasonDir = Path.Combine(seriesPath, "Season 01");
+        Directory.CreateDirectory(seasonDir);
+        File.WriteAllBytes(Path.Combine(seasonDir, "Test Show - S01E01 - Chapter 1.mkv"), new byte[1024]);
+        File.WriteAllText(Path.Combine(seasonDir, "Test Show - S01E01 - Chapter 1.en.srt"), "1");
+        File.WriteAllBytes(Path.Combine(seasonDir, "Test Show - S01E01E02.mkv"), new byte[1024]);
+        File.WriteAllBytes(Path.Combine(seasonDir, "Test Show - S01E03 - Chapter 3.mkv"), new byte[1024]);
+
+        WriteFile("Test.Show.S01E01.2160p.WEB-DL.x265-KRK.mkv");
+        await AddDownloadAsync("Test.Show.S01E01.2160p.WEB-DL.x265-KRK", Qualities.WebDl2160.Id);
+        await RunImportAsync();
+
+        Assert.Equal(
+            ["Test Show - S01E01 - Chapter 1 [WEBDL-2160p].mkv", "Test Show - S01E01E02.mkv", "Test Show - S01E03 - Chapter 3.mkv"],
+            Directory.GetFiles(seasonDir).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        using var check = _services.CreateScope();
+        var db = check.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        var deleted = await db.History.Where(h => h.EventType == HistoryEventType.FileDeleted).SingleAsync(ct);
+        Assert.Equal(Path.Combine("Season 01", "Test Show - S01E01 - Chapter 1.mkv"), deleted.SourceTitle);
+    }
+
+    [Fact]
     public async Task Fails_when_files_cannot_be_mapped()
     {
         WriteFile("Random.Video.Name.mkv");

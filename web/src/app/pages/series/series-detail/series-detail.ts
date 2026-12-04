@@ -8,7 +8,7 @@ import { Libraries, libraryRoute } from '../../../core/libraries';
 import { Auth } from '../../../core/auth';
 import { Events } from '../../../core/events';
 import { AgoPipe, BytesPipe, airsOn, scoreClass } from '../../../core/format';
-import { Episode, EpisodeRelease, HistoryItem, MediaRequest, OrganizePreview, PlayState, QualityProfile, SeasonInfo, Series, SeriesPlayStatus, SubtitleFile, EpisodeNumbering } from '../../../core/models';
+import { Episode, EpisodeRelease, HistoryItem, MediaRequest, OrganizePreview, PlayState, QualityProfile, SeasonInfo, Series, SeriesPlayStatus, SubtitleFile, EpisodeNumbering, UntrackedFile } from '../../../core/models';
 import { Toasts } from '../../../core/toast';
 import { ReleaseSearch } from '../../../core/indexer-search';
 import { Languages } from '../../../core/languages';
@@ -98,6 +98,18 @@ export class SeriesDetailPage implements OnInit {
   protected readonly bestMatch = signal<BestMatchItem[] | null>(null);
   /** Episode files waiting for the delete confirmation. */
   protected readonly fileDeletion = signal<{ title: string; unmonitorLabel: string; fileIds: number[]; paths: string[] } | null>(null);
+  /** Video files in the series folder that no episode points at (staff only); they can only be deleted. */
+  protected readonly untrackedFiles = signal<UntrackedFile[]>([]);
+  /** Untracked files waiting for the delete confirmation. */
+  protected readonly untrackedDeletion = signal<string[] | null>(null);
+  /** Untracked files whose name maps to an episode, keyed by episode id (other copies of that episode on disk). */
+  protected readonly untrackedByEpisode = computed(() => {
+    const map = new Map<number, UntrackedFile[]>();
+    for (const f of this.untrackedFiles()) {
+      for (const id of f.episodeIds) map.set(id, [...(map.get(id) ?? []), f]);
+    }
+    return map;
+  });
   protected readonly subtitlesByFile = computed(() => {
     const map = new Map<number, SubtitleFile[]>();
     for (const s of this.subtitles()) {
@@ -270,6 +282,8 @@ export class SeriesDetailPage implements OnInit {
     this.subtitleEpisode.set(null);
     this.bestMatch.set(null);
     this.fileDeletion.set(null);
+    this.untrackedFiles.set([]);
+    this.untrackedDeletion.set(null);
     this.detailEpisodeId.set(null);
     this.expanded.set(new Set<number>());
     this.expandedInitialised = false;
@@ -286,6 +300,7 @@ export class SeriesDetailPage implements OnInit {
   private async load(id = this.id()) {
     try {
       void this.loadRequests(id);
+      void this.loadUntracked(id);
       const [s] = await Promise.all([this.api.series(id), this.loadEpisodes(), this.loadHistory(), this.loadSubtitles()]);
       if (id !== this.id()) return; // navigated to another series meanwhile
       this.series.set(s);
@@ -392,6 +407,16 @@ export class SeriesDetailPage implements OnInit {
       if (id === this.id()) this.episodes.set(episodes);
     } finally {
       if (this.loadingEpisodesFor === id) this.loadingEpisodesFor = null;
+    }
+  }
+
+  private async loadUntracked(id = this.id()) {
+    if (!this.auth.isStaff()) return;
+    try {
+      const files = await this.api.untrackedFiles(id);
+      if (id === this.id()) this.untrackedFiles.set(files);
+    } catch {
+      // Only a convenience: an unreadable folder just shows nothing.
     }
   }
 
@@ -516,6 +541,26 @@ export class SeriesDetailPage implements OnInit {
   protected async filesDeleted() {
     this.fileDeletion.set(null);
     await this.load();
+  }
+
+  protected untrackedPaths(files: UntrackedFile[]) { return files.map(f => f.relativePath).join(', '); }
+  protected untrackedPathList() { return this.untrackedFiles().map(f => f.relativePath); }
+
+  protected readonly deleteUntrackedFiles = async () => {
+    const paths = this.untrackedDeletion()!;
+    if (paths.length === 1) {
+      await this.api.deleteUntrackedFile(this.id(), paths[0]); // errors surface through the dialog
+      this.toasts.success('File deleted');
+      return;
+    }
+    const result = await this.api.deleteUntrackedFiles(this.id(), paths);
+    if (result.errors.length > 0) this.toasts.error(`${result.errors.length} file(s) could not be deleted: ${result.errors[0]}`);
+    else this.toasts.success(result.affected === 1 ? 'File deleted' : `${result.affected} files deleted`);
+  };
+
+  protected async untrackedDeleted() {
+    this.untrackedDeletion.set(null);
+    await this.loadUntracked();
   }
 
   async refresh() {

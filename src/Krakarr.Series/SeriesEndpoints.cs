@@ -85,6 +85,11 @@ public sealed record UpdateSeriesRequest(bool Monitored, int QualityProfileId, b
 public sealed record MonitorRequest(bool Monitored);
 /// <param name="Unmonitor">Also unmonitor the episodes of the deleted files, so searches don't fetch them again.</param>
 public sealed record DeleteEpisodeFilesRequest(IReadOnlyList<int> Ids, bool Unmonitor = false);
+/// <summary>A video file in the series folder that is not in the library (see <see cref="UntrackedEpisodeFile"/>).</summary>
+/// <param name="Episodes">Episode codes its name maps to ("S01E08"), or null when it maps to none (<paramref name="Problem"/> says why).</param>
+public sealed record UntrackedFileDto(string RelativePath, long Size, DateTimeOffset Modified, string Quality, string? Episodes, IReadOnlyList<int> EpisodeIds, string? Problem);
+/// <param name="Paths">Paths relative to the series folder, as GET untrackedfiles lists them.</param>
+public sealed record DeleteUntrackedFilesRequest(IReadOnlyList<string> Paths);
 public sealed record SeriesSearchRequest(int? SeasonNumber, IReadOnlyList<int>? EpisodeIds);
 public sealed record EpisodeReleaseDto(ReleaseInfo Release, string Quality, int QualityWeight, bool Approved, IReadOnlyList<string> Rejections, string? Episodes, bool SeasonPack, IReadOnlyList<string> Languages,
     IReadOnlyList<string> CustomFormats, int CustomFormatScore)
@@ -485,6 +490,39 @@ public static class SeriesEndpoints
             var runtimes = await db.Episodes.AsNoTracking().Where(e => e.EpisodeFileId == fileId).Select(e => e.Runtime).ToListAsync(ct);
             var wanted = (await settings.GetAsync<LanguageSettings>(ct)).For(series.Languages);
             return Results.Ok(MediaInfoDto.From(file.MediaInfo, runtimes.Sum(r => r > 0 ? r : series.Runtime), file.SceneName, wanted));
+        });
+
+        // Video files in the series folder that no episode points at (upgrade leftovers, second copies), so they can be removed.
+        group.MapGet("/{id:int}/untrackedfiles", async (int id, KrakarrDbContext db, CancellationToken ct) =>
+        {
+            var series = await db.Series.AsNoTracking().Include(s => s.Episodes).FirstOrDefaultAsync(s => s.Id == id, ct);
+            if (series is null) return Results.NotFound();
+            var files = await UntrackedEpisodeFiles.ListAsync(db, series, ct);
+            return Results.Ok(files.Select(f => new UntrackedFileDto(f.RelativePath, f.Size, f.Modified, f.Quality.Name,
+                f.Episodes is { Count: > 0 } e ? SeriesService.Codes(e) : null, f.Episodes?.Select(x => x.Id).ToList() ?? [], f.Problem)).ToList());
+        });
+
+        // One file, its path relative to the series folder in the URL (as the listing gives it, each segment escaped).
+        group.MapDelete("/{id:int}/untrackedfiles/{**path}", async (int id, string path, KrakarrDbContext db,
+            Krakarr.Core.Events.IEventHub eventHub, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct) =>
+        {
+            var series = await db.Series.AsNoTracking().Include(s => s.Episodes).FirstOrDefaultAsync(s => s.Id == id, ct);
+            if (series is null) return Results.NotFound();
+            var result = await UntrackedEpisodeFiles.DeleteAsync(db, eventHub, mediaServers, series, [path], ct);
+            if (result.NotFound.Count > 0) return Results.NotFound();
+            if (result.Errors.Count > 0) return Results.Problem(result.Errors[0], statusCode: StatusCodes.Status400BadRequest);
+            return Results.NoContent();
+        });
+
+        group.MapPost("/{id:int}/untrackedfiles/bulk/delete", async (int id, DeleteUntrackedFilesRequest req, KrakarrDbContext db,
+            Krakarr.Core.Events.IEventHub eventHub, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct) =>
+        {
+            if (req.Paths is not { Count: > 0 and <= BulkLimits.MaxIds }) return Results.Problem("Select between 1 and " + BulkLimits.MaxIds + " files.", statusCode: 400);
+            var series = await db.Series.AsNoTracking().Include(s => s.Episodes).FirstOrDefaultAsync(s => s.Id == id, ct);
+            if (series is null) return Results.NotFound();
+            var result = await UntrackedEpisodeFiles.DeleteAsync(db, eventHub, mediaServers, series, req.Paths, ct);
+            return Results.Ok(new BulkResult(result.Deleted,
+                [.. result.NotFound.Select(p => $"{p}: not an untracked video file of this series"), .. result.Errors]));
         });
 
         group.MapPut("/{id:int}/seasons/{season:int}", async (int id, int season, MonitorRequest req, KrakarrDbContext db, CancellationToken ct) =>
