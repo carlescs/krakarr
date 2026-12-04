@@ -467,14 +467,33 @@ public static class DatabaseCopier
         }
     }
 
+    /// <summary>
+    /// Moves a column's sequence past its highest value. PostgreSQL quotes the names itself (<c>regclass</c>, <c>%I</c>),
+    /// so the table and column arrive as parameters and no SQL is built from strings. A column without a sequence has
+    /// none to move.
+    /// </summary>
+    private const string CreateResetSequenceFunction = """
+        CREATE OR REPLACE FUNCTION pg_temp.krakarr_reset_sequence(tbl regclass, col text) RETURNS void
+        LANGUAGE plpgsql AS $$
+        DECLARE seq text := pg_get_serial_sequence(tbl::text, col);
+        BEGIN
+            IF seq IS NOT NULL THEN
+                EXECUTE format('SELECT setval(%L, COALESCE((SELECT MAX(%I) FROM %s), 0) + 1, false)', seq, col, tbl);
+            END IF;
+        END $$
+        """;
+
     /// <summary>Rows were inserted with their ids, so move each identity sequence past the highest one.</summary>
+    /// <remarks>Runs inside the copy's transaction, so the session-local function stays on one connection.</remarks>
     private static async Task ResetIdentitySequencesAsync(DbContext target, CancellationToken ct)
     {
+        await target.Database.ExecuteSqlRawAsync(CreateResetSequenceFunction, ct);
         foreach (var type in target.Model.GetEntityTypes())
         {
             if (type.GetTableName() is not { } tableName || type.FindPrimaryKey() is not { } primaryKey) continue;
             var store = StoreObjectIdentifier.Table(tableName, type.GetSchema());
-            var tableSql = type.GetSchema() is { } schema ? $"{Quote(schema)}.{Quote(tableName)}" : Quote(tableName);
+            // A quoted (schema-qualified) name, as the regclass cast expects.
+            var table = type.GetSchema() is { } schema ? $"{Quote(schema)}.{Quote(tableName)}" : Quote(tableName);
             foreach (var key in primaryKey.Properties)
             {
                 if (key.ValueGenerated != ValueGenerated.OnAdd || key.IsForeignKey()
@@ -484,11 +503,7 @@ public static class DatabaseCopier
                     continue;
                 }
 
-                // pg_get_serial_sequence takes the table as a (quoted) identifier and the column as a plain name; it's
-                // NULL for a column without a sequence, and setval(NULL, ...) does nothing.
-                var sql = $"SELECT setval(pg_get_serial_sequence('{tableSql.Replace("'", "''")}', '{column.Replace("'", "''")}'), "
-                    + $"COALESCE((SELECT MAX({Quote(column)}) FROM {tableSql}), 0) + 1, false)";
-                await target.Database.ExecuteSqlRawAsync(sql, ct);
+                await target.Database.ExecuteSqlAsync($"SELECT pg_temp.krakarr_reset_sequence({table}::regclass, {column})", ct);
             }
         }
     }

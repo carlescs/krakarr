@@ -165,6 +165,18 @@ public sealed class DatabaseCopyTests(Postgres.PostgresServer postgres) : IDispo
 
             await AssertCopiedAsync(target, ct);
 
+            // The identity sequences moved past the copied ids, so new rows don't collide with them.
+            await using (var db = target.CreateContext())
+            {
+                var highest = await db.Indexers.MaxAsync(i => i.Id, ct);
+                var indexer = new Indexer { Name = "Added later", BaseUrl = "https://example.net" };
+                db.Indexers.Add(indexer);
+                await db.SaveChangesAsync(ct);
+                Assert.True(indexer.Id > highest);
+                db.Indexers.Remove(indexer);
+                await db.SaveChangesAsync(ct);
+            }
+
             await using (var from = target.CreateContext())
             await using (var to = back.CreateContext())
             {
