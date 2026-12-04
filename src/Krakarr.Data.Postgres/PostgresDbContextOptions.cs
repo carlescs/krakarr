@@ -15,7 +15,10 @@ public sealed class PostgresDesignTimeFactory : IDesignTimeDbContextFactory<Krak
     public KrakarrDbContext CreateDbContext(string[] args)
     {
         var builder = new DbContextOptionsBuilder<KrakarrDbContext>();
-        builder.UseKrakarrPostgres("Host=localhost;Database=krakarr;Username=krakarr;Password=krakarr");
+        // Generating migrations never connects. For commands that do (dotnet ef database update), set
+        // KRAKARR_DESIGN_POSTGRES to a connection string.
+        builder.UseKrakarrPostgres(Environment.GetEnvironmentVariable("KRAKARR_DESIGN_POSTGRES")
+            ?? "Host=localhost;Database=krakarr;Username=krakarr");
         return new KrakarrDbContext(builder.Options);
     }
 }

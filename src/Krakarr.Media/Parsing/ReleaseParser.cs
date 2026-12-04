@@ -293,7 +293,9 @@ public static partial class ReleaseParser
         NotSubtitles + "(?<![a-z0-9])(?:"
         + string.Join('|', LanguageTokens.Keys.OrderByDescending(t => t.Length).Select(Regex.Escape))
         + ")(?![a-z0-9])" + NotFollowedBySubtitles,
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled,
+        // The tokens come from MediaLanguages and are escaped, so this never trips; it caps a release name gone wrong.
+        TimeSpan.FromSeconds(1));
 
     [GeneratedRegex(NotSubtitles + @"(?<![a-z0-9])(?:multi|dual(?: audio)?)(?![a-z0-9])" + NotFollowedBySubtitles, RegexOptions.IgnoreCase)]
     private static partial Regex MultiLanguageRegex();
