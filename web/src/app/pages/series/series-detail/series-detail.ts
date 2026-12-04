@@ -547,7 +547,13 @@ export class SeriesDetailPage implements OnInit {
   protected untrackedPathList() { return this.untrackedFiles().map(f => f.relativePath); }
 
   protected readonly deleteUntrackedFiles = async () => {
-    const result = await this.api.deleteUntrackedFiles(this.id(), this.untrackedDeletion()!);
+    const paths = this.untrackedDeletion()!;
+    if (paths.length === 1) {
+      await this.api.deleteUntrackedFile(this.id(), paths[0]); // errors surface through the dialog
+      this.toasts.success('File deleted');
+      return;
+    }
+    const result = await this.api.deleteUntrackedFiles(this.id(), paths);
     if (result.errors.length > 0) this.toasts.error(`${result.errors.length} file(s) could not be deleted: ${result.errors[0]}`);
     else this.toasts.success(result.affected === 1 ? 'File deleted' : `${result.affected} files deleted`);
   };

@@ -1,4 +1,6 @@
 using Krakarr.Core.Domain;
+using Krakarr.Core.Events;
+using Krakarr.Core.MediaServers;
 using Krakarr.Data;
 using Krakarr.Media.Files;
 using Krakarr.Media.Parsing;
@@ -14,6 +16,11 @@ namespace Krakarr.Series;
 /// <param name="Problem">Why it maps to no episode, when <paramref name="Episodes"/> is null.</param>
 public sealed record UntrackedEpisodeFile(
     string Path, string RelativePath, long Size, DateTimeOffset Modified, Quality Quality, IReadOnlyList<Episode>? Episodes, string? Problem);
+
+/// <summary>Outcome of <see cref="UntrackedEpisodeFiles.DeleteAsync"/>.</summary>
+/// <param name="NotFound">Paths that name no untracked video file of the series (tracked, outside its folder, gone…).</param>
+/// <param name="Errors">Files that could not be deleted, with the reason.</param>
+public sealed record UntrackedDeletion(int Deleted, IReadOnlyList<string> NotFound, IReadOnlyList<string> Errors);
 
 public static class UntrackedEpisodeFiles
 {
@@ -50,5 +57,59 @@ public static class UntrackedEpisodeFiles
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Deletes untracked files of <paramref name="series"/> (episodes loaded) by their paths relative to its folder, with their
+    /// subtitle sidecars, and records each in the history. Only files <see cref="ListAsync"/> shows are deleted: never one the
+    /// library tracks, nor anything outside the folder or not a video.
+    /// </summary>
+    public static async Task<UntrackedDeletion> DeleteAsync(KrakarrDbContext db, IEventHub eventHub, IMediaServerNotifier mediaServers,
+        Core.Domain.Series series, IReadOnlyCollection<string> relativePaths, CancellationToken ct)
+    {
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var untracked = (await ListAsync(db, series, ct)).ToDictionary(f => f.RelativePath, comparer);
+        var notFound = new List<string>();
+        var errors = new List<string>();
+        var history = new List<HistoryEntry>();
+        foreach (var relative in relativePaths.Distinct(comparer))
+        {
+            if (!untracked.TryGetValue(relative, out var file))
+            {
+                notFound.Add(relative);
+                continue;
+            }
+
+            try
+            {
+                LibraryFiles.DeleteVideo(series.Path, file.RelativePath);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                errors.Add($"{relative}: {ex.Message}");
+                continue;
+            }
+
+            mediaServers.PathChanged(System.IO.Path.GetDirectoryName(file.Path) ?? series.Path);
+            var entry = new HistoryEntry
+            {
+                EventType = HistoryEventType.FileDeleted,
+                SourceTitle = file.RelativePath,
+                SeriesId = series.Id,
+                QualityId = file.Quality.Id,
+                Message = "Deleted manually (file not in the library)",
+            };
+            db.History.Add(entry);
+            history.Add(entry);
+        }
+
+        if (history.Count > 0)
+        {
+            await db.SaveChangesAsync(ct);
+            foreach (var entry in history) await eventHub.PublishAsync(EventNames.HistoryAdded, entry, ct);
+            await eventHub.PublishAsync(EventNames.SeriesUpdated, new { series.Id }, ct);
+        }
+
+        return new UntrackedDeletion(history.Count, notFound, errors);
     }
 }

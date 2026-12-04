@@ -194,21 +194,27 @@ public sealed class FileDeletionTests(KrakarrFactory factory) : IClassFixture<Kr
         Assert.Equal("S01E08", byPath[Path.Combine("Season 01", "Dupes - S01E08.mkv")].GetProperty("episodes").GetString());
         Assert.Equal(JsonValueKind.Null, byPath[Path.Combine("Extras", "Behind the scenes.mkv")].GetProperty("episodes").ValueKind);
 
-        // The tracked file can't be deleted this way, nor anything outside the series folder.
-        var query = string.Join("&", new[] { Path.Combine("Season 01", "Dupes - S01E08.mkv"), Path.Combine("Season 01", "Dupes - S01E08 [WEBDL-2160p].mkv"), Path.Combine("..", "elsewhere.mkv") }
-            .Select(p => "path=" + Uri.EscapeDataString(p)));
-        var response = await client.DeleteAsync($"/api/v1/series/{seriesId}/untrackedfiles?{query}", ct);
+        // One by one, the relative path in the URL: the tracked file and paths outside the folder are not found.
+        var url = $"/api/v1/series/{seriesId}/untrackedfiles/";
+        static string Escape(params string[] segments) => string.Join('/', segments.Select(Uri.EscapeDataString));
+        Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync(url + Escape("Season 01", "Dupes - S01E08 [WEBDL-2160p].mkv"), ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync(url + Escape("..", "Dupes", "Season 01", "Dupes - S01E08.mkv"), ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync(url + Escape("Season 01", "Dupes - S01E08.mkv"), ct)).StatusCode);
+        Assert.False(File.Exists(copy));
+        Assert.False(File.Exists(copySubtitle));
+        Assert.True(File.Exists(tracked));
+        Assert.True(await WithDbAsync(db => db.History.AnyAsync(h => h.SeriesId == seriesId && h.EventType == HistoryEventType.FileDeleted, ct)));
+
+        // In bulk: what can be deleted is, the rest is reported.
+        var response = await client.PostAsJsonAsync($"/api/v1/series/{seriesId}/untrackedfiles/bulk/delete",
+            new { paths = new[] { Path.Combine("Extras", "Behind the scenes.mkv"), Path.Combine("Season 01", "Dupes - S01E08 [WEBDL-2160p].mkv"), Path.Combine("..", "elsewhere.mkv") } }, ct);
         response.EnsureSuccessStatusCode();
         var result = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
         Assert.Equal(1, result.GetProperty("affected").GetInt32());
         Assert.Equal(2, result.GetProperty("errors").GetArrayLength());
-
-        Assert.False(File.Exists(copy));
-        Assert.False(File.Exists(copySubtitle));
+        Assert.False(File.Exists(stray));
         Assert.True(File.Exists(tracked));
-        Assert.True(File.Exists(stray));
-        Assert.True(await WithDbAsync(db => db.History.AnyAsync(h => h.SeriesId == seriesId && h.EventType == HistoryEventType.FileDeleted, ct)));
 
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.DeleteAsync($"/api/v1/series/{seriesId}/untrackedfiles", ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/v1/series/{seriesId}/untrackedfiles/bulk/delete", new { paths = Array.Empty<string>() }, ct)).StatusCode);
     }
 }

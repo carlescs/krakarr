@@ -88,6 +88,8 @@ public sealed record DeleteEpisodeFilesRequest(IReadOnlyList<int> Ids, bool Unmo
 /// <summary>A video file in the series folder that is not in the library (see <see cref="UntrackedEpisodeFile"/>).</summary>
 /// <param name="Episodes">Episode codes its name maps to ("S01E08"), or null when it maps to none (<paramref name="Problem"/> says why).</param>
 public sealed record UntrackedFileDto(string RelativePath, long Size, DateTimeOffset Modified, string Quality, string? Episodes, IReadOnlyList<int> EpisodeIds, string? Problem);
+/// <param name="Paths">Paths relative to the series folder, as GET untrackedfiles lists them.</param>
+public sealed record DeleteUntrackedFilesRequest(IReadOnlyList<string> Paths);
 public sealed record SeriesSearchRequest(int? SeasonNumber, IReadOnlyList<int>? EpisodeIds);
 public sealed record EpisodeReleaseDto(ReleaseInfo Release, string Quality, int QualityWeight, bool Approved, IReadOnlyList<string> Rejections, string? Episodes, bool SeasonPack, IReadOnlyList<string> Languages,
     IReadOnlyList<string> CustomFormats, int CustomFormatScore)
@@ -101,8 +103,6 @@ public sealed record GrabEpisodeReleaseRequest(ReleaseInfo Release);
 public static class SeriesEndpoints
 {
     public const int DefaultPageSize = 60;
-    /// <summary>Most files one <c>DELETE series/{id}/untrackedfiles</c> may name (they travel in the query string).</summary>
-    public const int MaxUntrackedPathsPerRequest = 50;
     public const int MaxPageSize = 200;
 
     public static IEndpointRouteBuilder MapSeriesEndpoints(this IEndpointRouteBuilder app)
@@ -502,54 +502,27 @@ public static class SeriesEndpoints
                 f.Episodes is { Count: > 0 } e ? SeriesService.Codes(e) : null, f.Episodes?.Select(x => x.Id).ToList() ?? [], f.Problem)).ToList());
         });
 
-        // Paths go in the query (?path=a&path=b, relative to the series folder, as the listing gives them): bodies on DELETE get
-        // dropped by some proxies. The cap keeps the URL short; the UI sends larger selections in batches.
-        group.MapDelete("/{id:int}/untrackedfiles", async (int id, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "path")] string[]? paths, KrakarrDbContext db,
+        // One file, its path relative to the series folder in the URL (as the listing gives it, each segment escaped).
+        group.MapDelete("/{id:int}/untrackedfiles/{**path}", async (int id, string path, KrakarrDbContext db,
             Krakarr.Core.Events.IEventHub eventHub, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct) =>
         {
-            if (paths is not { Length: > 0 and <= MaxUntrackedPathsPerRequest })
-                return Results.Problem($"Name between 1 and {MaxUntrackedPathsPerRequest} files.", statusCode: 400);
             var series = await db.Series.AsNoTracking().Include(s => s.Episodes).FirstOrDefaultAsync(s => s.Id == id, ct);
             if (series is null) return Results.NotFound();
-            // Only files the listing would show: never one the library tracks, nor anything outside the folder or not a video.
-            var untracked = (await UntrackedEpisodeFiles.ListAsync(db, series, ct)).ToDictionary(f => f.RelativePath, OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-            var errors = new List<string>();
-            var history = new List<HistoryEntry>();
-            foreach (var relative in paths.Distinct())
-            {
-                if (!untracked.TryGetValue(relative, out var file))
-                {
-                    errors.Add($"{relative}: not an untracked video file of this series");
-                    continue;
-                }
+            var result = await UntrackedEpisodeFiles.DeleteAsync(db, eventHub, mediaServers, series, [path], ct);
+            if (result.NotFound.Count > 0) return Results.NotFound();
+            if (result.Errors.Count > 0) return Results.Problem(result.Errors[0], statusCode: StatusCodes.Status400BadRequest);
+            return Results.NoContent();
+        });
 
-                try
-                {
-                    LibraryFiles.DeleteVideo(series.Path, file.RelativePath);
-                }
-                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
-                {
-                    errors.Add($"{relative}: {ex.Message}");
-                    continue;
-                }
-
-                mediaServers.PathChanged(Path.GetDirectoryName(file.Path) ?? series.Path);
-                var entry = new HistoryEntry
-                {
-                    EventType = HistoryEventType.FileDeleted,
-                    SourceTitle = file.RelativePath,
-                    SeriesId = series.Id,
-                    QualityId = file.Quality.Id,
-                    Message = "Deleted manually (file not in the library)",
-                };
-                db.History.Add(entry);
-                history.Add(entry);
-            }
-
-            await db.SaveChangesAsync(ct);
-            foreach (var entry in history) await eventHub.PublishAsync(Krakarr.Core.Events.EventNames.HistoryAdded, entry, ct);
-            if (history.Count > 0) await eventHub.PublishAsync(Krakarr.Core.Events.EventNames.SeriesUpdated, new { series.Id }, ct);
-            return Results.Ok(new BulkResult(history.Count, errors));
+        group.MapPost("/{id:int}/untrackedfiles/bulk/delete", async (int id, DeleteUntrackedFilesRequest req, KrakarrDbContext db,
+            Krakarr.Core.Events.IEventHub eventHub, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct) =>
+        {
+            if (req.Paths is not { Count: > 0 and <= BulkLimits.MaxIds }) return Results.Problem("Select between 1 and " + BulkLimits.MaxIds + " files.", statusCode: 400);
+            var series = await db.Series.AsNoTracking().Include(s => s.Episodes).FirstOrDefaultAsync(s => s.Id == id, ct);
+            if (series is null) return Results.NotFound();
+            var result = await UntrackedEpisodeFiles.DeleteAsync(db, eventHub, mediaServers, series, req.Paths, ct);
+            return Results.Ok(new BulkResult(result.Deleted,
+                [.. result.NotFound.Select(p => $"{p}: not an untracked video file of this series"), .. result.Errors]));
         });
 
         group.MapPut("/{id:int}/seasons/{season:int}", async (int id, int season, MonitorRequest req, KrakarrDbContext db, CancellationToken ct) =>

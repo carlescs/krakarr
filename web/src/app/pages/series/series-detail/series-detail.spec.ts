@@ -289,7 +289,8 @@ describe('SeriesDetailPage', () => {
       subtitleFiles: async () => [],
       libraryRequests: async () => [],
       untrackedFiles: async () => [copy],
-      deleteUntrackedFiles: async () => ({ affected: 1, errors: [] }),
+      deleteUntrackedFile: async () => undefined,
+      deleteUntrackedFiles: async () => ({ affected: 2, errors: [] }),
     }) });
     const fixture = TestBed.createComponent(SeriesDetailPage);
     fixture.componentRef.setInput('id', 1);
@@ -306,7 +307,8 @@ describe('SeriesDetailPage', () => {
     api.untrackedFiles.mockImplementation(async () => []);
     [...root.querySelectorAll<HTMLButtonElement>('.btn-danger')].find(b => b.textContent?.includes('Delete'))!.click();
     await settle(fixture);
-    expect(api.deleteUntrackedFiles).toHaveBeenCalledWith(1, ['Season 01/Show - S01E08.mkv']);
+    expect(api.deleteUntrackedFile).toHaveBeenCalledWith(1, 'Season 01/Show - S01E08.mkv');
+    expect(api.deleteUntrackedFiles).not.toHaveBeenCalled();
     expect(root.querySelector('[data-untracked-files]')).toBeNull();
     expect(root.querySelector('[data-episode-untracked]')).toBeNull();
   });
