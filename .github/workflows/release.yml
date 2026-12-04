@@ -43,6 +43,14 @@ env:
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
+    # A called workflow can't get more than this; its Lydius scan job reports to GitHub.
+    permissions:
+      contents: read
+      checks: write
+      pull-requests: write
+    # Without this the scan sees no token on main and is skipped.
+    secrets:
+      LYDIUS_TOKEN: ${{ secrets.LYDIUS_TOKEN }}
 
   version:
     name: Determine version
