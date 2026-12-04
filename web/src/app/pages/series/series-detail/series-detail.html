@@ -344,10 +344,10 @@
   }
 
   @if (detailEpisode(); as e) {
-    <kr-episode-details [seriesId]="s.id" [episode]="e" [playStatus]="episodePlay().get(e.id) ?? []" [subtitles]="e.episodeFile ? (subtitlesByFile().get(e.episodeFile.id) ?? []) : []"
+    <kr-episode-details [seriesId]="s.id" [episode]="e" [playStatus]="episodePlay().get(e.id) ?? []" [subtitles]="e.episodeFile ? (subtitlesByFile().get(e.episodeFile.id) ?? []) : []" [otherFiles]="untrackedByEpisode().get(e.id) ?? []"
                         [downloadRequested]="isEpisodeDownloadRequested(e)" [requestingDownload]="requestingKey() === 'ep:' + e.id"
                         (closed)="detailEpisodeId.set(null)" (searched)="searchEpisode(e)" (requestDownload)="requestEpisodeDownload(e)"
-                        (interactive)="fromDetails(e, 'interactive')" (manageSubtitles)="fromDetails(e, 'subtitles', $event)" (deleteFile)="fromDetails(e, 'delete')" (subtitlesChanged)="loadSubtitles()" />
+                        (interactive)="fromDetails(e, 'interactive')" (manageSubtitles)="fromDetails(e, 'subtitles', $event)" (deleteFile)="fromDetails(e, 'delete')" (deleteOtherFile)="detailEpisodeId.set(null); untrackedDeletion.set([$event])" (subtitlesChanged)="loadSubtitles()" />
   }
 
   @if (fileDeletion(); as d) {

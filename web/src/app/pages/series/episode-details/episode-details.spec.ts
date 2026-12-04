@@ -49,6 +49,30 @@ describe('EpisodeDetailsDialog', () => {
     expect(text(root)).toContain('Adam Bernstein');
   });
 
+  it('lists other copies of the episode on disk and asks to delete one', async () => {
+    const { fixture, root } = create();
+    fixture.componentRef.setInput('otherFiles', [
+      { relativePath: 'Season 01/Breaking Bad - S01E03 (old).mkv', size: 900_000_000, modified: '2024-01-01T00:00:00Z', quality: 'HDTV-720p', episodes: 'S01E03', episodeIds: [7], problem: null },
+    ]);
+    const asked: string[] = [];
+    fixture.componentInstance.deleteOtherFile.subscribe(p => asked.push(p));
+    await settle(fixture);
+
+    expect(text(root, '[data-other-files]')).toContain('Breaking Bad - S01E03 (old).mkv');
+    expect(text(root, '[data-other-files]')).toContain('HDTV-720p');
+    (root.querySelector('[data-delete-other-file]') as HTMLButtonElement).click();
+    expect(asked).toEqual(['Season 01/Breaking Bad - S01E03 (old).mkv']);
+  });
+
+  it('shows no other files to plain users', async () => {
+    const { fixture, root } = create(undefined, 'User');
+    fixture.componentRef.setInput('otherFiles', [
+      { relativePath: 'x.mkv', size: 1, modified: '2024-01-01T00:00:00Z', quality: 'Unknown', episodes: 'S01E03', episodeIds: [7], problem: null },
+    ]);
+    await settle(fixture);
+    expect(root.querySelector('[data-other-files]')).toBeNull();
+  });
+
   it('links a downloaded episode to its Jellyfin page', async () => {
     const { api, fixture, root } = create(mockApi({ episodeDetails: async () => null, episodeJellyfinLink: async () => ({ url: 'https://tv.example.com/web/#/details?id=ep' }) }));
     await settle(fixture);

@@ -3,9 +3,9 @@ import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../../core/api';
 import { Auth } from '../../../core/auth';
-import { BytesPipe } from '../../../core/format';
+import { AgoPipe, BytesPipe } from '../../../core/format';
 import { JellyfinLink } from '../../../core/jellyfin-link';
-import { Episode, EpisodeDetails, MediaInfo, PlayState, SubtitleFile } from '../../../core/models';
+import { Episode, EpisodeDetails, MediaInfo, PlayState, SubtitleFile, UntrackedFile } from '../../../core/models';
 import { Modal } from '../../../shared/modal/modal';
 import { MoreMenu } from '../../../shared/more-menu/more-menu';
 import { CreditsView } from '../../../shared/credits/credits';
@@ -21,7 +21,7 @@ import { PlayStatus } from '../../../shared/play-status/play-status';
  */
 @Component({
   selector: 'kr-episode-details',
-  imports: [RouterLink, PlayStatus, Modal, MoreMenu, CreditsView, ExternalLinks, Progress, SubtitleList, MediaInfoView, DatePipe, BytesPipe],
+  imports: [RouterLink, PlayStatus, Modal, MoreMenu, CreditsView, ExternalLinks, Progress, SubtitleList, MediaInfoView, DatePipe, BytesPipe, AgoPipe],
   templateUrl: './episode-details.html',
   styleUrl: './episode-details.scss',
 })
@@ -33,6 +33,8 @@ export class EpisodeDetailsDialog {
   readonly episode = input.required<Episode>();
   /** Subtitles of the episode's file. */
   readonly subtitles = input<SubtitleFile[]>([]);
+  /** Staff: other copies of the episode in the series folder that the library doesn't use (see GET series/{id}/untrackedfiles). */
+  readonly otherFiles = input<UntrackedFile[]>([]);
   /** The episode's watched state on the media servers that report it (only watched or part-way watched episodes have one). */
   readonly playStatus = input<PlayState[]>([]);
   /** Plain users: whether a download request is already pending for this episode (or its season). */
@@ -47,6 +49,8 @@ export class EpisodeDetailsDialog {
   readonly manageSubtitles = output<string | null>();
   /** Asks to delete the episode's file. */
   readonly deleteFile = output<void>();
+  /** Asks to delete one of `otherFiles` (its path relative to the series folder). */
+  readonly deleteOtherFile = output<string>();
   /** A subtitle was deleted from the dialog. */
   readonly subtitlesChanged = output<void>();
   /** Plain users: asks to download this undownloaded episode. */
