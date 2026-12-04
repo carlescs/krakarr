@@ -84,7 +84,7 @@ export class Api {
   }
   private post<T>(url: string, body: unknown = {}) { return firstValueFrom(this.http.post<T>(`${API}/${url}`, body)); }
   private put<T>(url: string, body: unknown) { return firstValueFrom(this.http.put<T>(`${API}/${url}`, body)); }
-  private delete<T>(url: string, params?: Record<string, string | boolean>) {
+  private delete<T>(url: string, params?: Record<string, string | boolean | readonly string[]>) {
     return firstValueFrom(this.http.delete<T>(`${API}/${url}`, { params }));
   }
 
@@ -447,8 +447,19 @@ export class Api {
   deleteEpisodeFiles(ids: number[], unmonitor = false) { return this.post<BulkResult>('episodefiles/bulk/delete', { ids, unmonitor }); }
   /** Video files in the series folder that are not in the library. */
   untrackedFiles(seriesId: number) { return this.get<UntrackedFile[]>(`series/${seriesId}/untrackedfiles`); }
-  /** Deletes files listed by `untrackedFiles` (paths relative to the series folder) from disk. */
-  deleteUntrackedFiles(seriesId: number, paths: string[]) { return this.post<BulkResult>(`series/${seriesId}/untrackedfiles/delete`, { paths }); }
+  /**
+   * Deletes files listed by `untrackedFiles` (paths relative to the series folder) from disk. The paths travel in the query
+   * string, so larger selections go in batches (the server takes at most 50 per request).
+   */
+  async deleteUntrackedFiles(seriesId: number, paths: string[]): Promise<BulkResult> {
+    const total: BulkResult = { affected: 0, errors: [] };
+    for (let i = 0; i < paths.length; i += 25) {
+      const r = await this.delete<BulkResult>(`series/${seriesId}/untrackedfiles`, { path: paths.slice(i, i + 25) });
+      total.affected += r.affected;
+      total.errors.push(...r.errors);
+    }
+    return total;
+  }
 
   // Calendar
   /** Library releases between two ISO dates (inclusive); `user` = 'me' or a user id limits them to that user's titles. */

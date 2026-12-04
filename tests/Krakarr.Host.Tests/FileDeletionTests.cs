@@ -195,8 +195,9 @@ public sealed class FileDeletionTests(KrakarrFactory factory) : IClassFixture<Kr
         Assert.Equal(JsonValueKind.Null, byPath[Path.Combine("Extras", "Behind the scenes.mkv")].GetProperty("episodes").ValueKind);
 
         // The tracked file can't be deleted this way, nor anything outside the series folder.
-        var response = await client.PostAsJsonAsync($"/api/v1/series/{seriesId}/untrackedfiles/delete",
-            new { paths = new[] { Path.Combine("Season 01", "Dupes - S01E08.mkv"), Path.Combine("Season 01", "Dupes - S01E08 [WEBDL-2160p].mkv"), Path.Combine("..", "elsewhere.mkv") } }, ct);
+        var query = string.Join("&", new[] { Path.Combine("Season 01", "Dupes - S01E08.mkv"), Path.Combine("Season 01", "Dupes - S01E08 [WEBDL-2160p].mkv"), Path.Combine("..", "elsewhere.mkv") }
+            .Select(p => "path=" + Uri.EscapeDataString(p)));
+        var response = await client.DeleteAsync($"/api/v1/series/{seriesId}/untrackedfiles?{query}", ct);
         response.EnsureSuccessStatusCode();
         var result = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
         Assert.Equal(1, result.GetProperty("affected").GetInt32());
@@ -207,5 +208,7 @@ public sealed class FileDeletionTests(KrakarrFactory factory) : IClassFixture<Kr
         Assert.True(File.Exists(tracked));
         Assert.True(File.Exists(stray));
         Assert.True(await WithDbAsync(db => db.History.AnyAsync(h => h.SeriesId == seriesId && h.EventType == HistoryEventType.FileDeleted, ct)));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.DeleteAsync($"/api/v1/series/{seriesId}/untrackedfiles", ct)).StatusCode);
     }
 }
