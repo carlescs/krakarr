@@ -7,6 +7,10 @@ name: CI
 on:
   pull_request:
   workflow_call:
+    # A called workflow gets only the secrets its caller passes on (the Release workflow passes this one).
+    secrets:
+      LYDIUS_TOKEN:
+        required: false
   workflow_dispatch:
 
 permissions:
@@ -104,6 +108,63 @@ jobs:
           name: backend-test-results
           path: ${{ runner.temp }}/test-results
           retention-days: 7
+
+  # Scans the repository with the latest released Lydius CLI. Needs the LYDIUS_TOKEN secret (the project's CI token);
+  # without it (fork and Dependabot PRs get no secrets) the job does nothing. On pull requests the quality gate is
+  # blocking; on main (the Release workflow) a failed gate is reported but does not stop the release.
+  lydius:
+    name: Lydius scan
+    if: ${{ !github.event.pull_request.head.repo.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      checks: write # the Lydius check run with annotations
+      pull-requests: write # the summary comment
+    env:
+      LYDIUS_SERVER_URL: https://lydius.carlescs.synology.me/
+    steps:
+      - name: Check for the token
+        id: token
+        env:
+          LYDIUS_TOKEN: ${{ secrets.LYDIUS_TOKEN }}
+        run: |
+          if [ -n "$LYDIUS_TOKEN" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=Lydius scan skipped::No LYDIUS_TOKEN secret available to this run."
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.token.outputs.present == 'true'
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: steps.token.outputs.present == 'true'
+        with:
+          global-json-file: global.json
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.token.outputs.present == 'true'
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', 'Directory.Packages.props', '**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+      # Full type information for the C# rules.
+      - name: Restore
+        if: steps.token.outputs.present == 'true'
+        run: dotnet restore Krakarr.slnx -p:SkipWebBuild=true
+      # From the latest carlescs/lydius release (the GitHub Packages feed needs a token even to read).
+      - name: Install the Lydius CLI
+        if: steps.token.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo carlescs/lydius --pattern 'Lydius.Cli.*.nupkg' --dir "$RUNNER_TEMP/lydius-cli"
+          dotnet tool install --global Lydius.Cli --add-source "$RUNNER_TEMP/lydius-cli"
+      - name: Scan
+        if: steps.token.outputs.present == 'true'
+        continue-on-error: ${{ github.event_name != 'pull_request' }}
+        env:
+          LYDIUS_TOKEN: ${{ secrets.LYDIUS_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: lydius scan --path . --solution Krakarr.slnx
 
   frontend:
     name: Frontend (Angular)
