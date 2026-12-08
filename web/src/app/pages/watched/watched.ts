@@ -35,8 +35,8 @@ export class WatchedPage implements OnInit {
   protected readonly deleteAsks = computed(() => !this.staff() && !!this.page()?.requireApproval);
 
   ngOnInit() {
-    this.load();
-    this.events.notificationsUpdated.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.load());
+    void this.load();
+    this.events.notificationsUpdated.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => void this.load());
   }
 
   async load() {
