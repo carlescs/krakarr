@@ -21,6 +21,7 @@ interface NavItem {
 
 // Heroicons-style outline paths (24x24).
 const ICONS: Record<string, string> = {
+  eye: 'M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
   chart: 'M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 0 1 3 19.875v-6.75ZM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V8.625ZM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V4.125Z',
   film: 'M3.375 19.5h17.25M3.375 19.5A1.125 1.125 0 0 1 2.25 18.375V5.625C2.25 5.004 2.754 4.5 3.375 4.5h17.25c.621 0 1.125.504 1.125 1.125v12.75c0 .621-.504 1.125-1.125 1.125M3.375 19.5h1.5m15.75 0h-1.5M6 4.5v15m12-15v15M2.25 9h3.75m12 0h3.75M2.25 15h3.75m12 0h3.75',
   tv: 'M6 20.25h12m-7.5-3v3m3-3v3m-10.125-3h17.25c.621 0 1.125-.504 1.125-1.125V4.875c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125Z',
@@ -59,6 +60,8 @@ export class Shell implements OnInit, OnDestroy {
   private readonly backgroundTasks = inject(BackgroundTasks);
   /** Requests waiting for approval (staff), for the sidebar badge. */
   protected readonly pendingRequests = computed(() => this.notifications.count('requests.pending'));
+  /** Watched movies waiting for an answer (and, for staff, deletions to confirm), for the sidebar badge. */
+  protected readonly watchedToAnswer = computed(() => this.notifications.count('watched.pending') + this.notifications.count('watched.approval'));
   protected readonly menuOpen = signal(false);
   protected readonly userMenuOpen = signal(false);
   private readonly userMenu = viewChild<ElementRef<HTMLElement>>('userMenu');
@@ -69,6 +72,7 @@ export class Shell implements OnInit, OnDestroy {
     // The libraries (Movies, Series, Anime…) go here, in their configured order.
     { path: '/calendar', label: 'Calendar', icon: 'calendar' },
     { path: '/requests', label: 'Requests', icon: 'inbox' },
+    { path: '/watched', label: 'Watched', icon: 'eye' },
     { path: '/subtitles', label: 'Subtitles', icon: 'cc', access: 'staff' },
     { path: '/search', label: 'Search', icon: 'search', section: 'Sources', access: 'staff' },
     { path: '/indexers', label: 'Indexers', icon: 'server', access: 'admin' },

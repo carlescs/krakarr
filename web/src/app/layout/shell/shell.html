@@ -23,6 +23,9 @@
           @if (item.path === '/requests' && pendingRequests() > 0) {
             <span class="badge bg-amber-500/15 text-amber-300" title="Waiting for approval">{{ pendingRequests() }}</span>
           }
+          @if (item.path === '/watched' && watchedToAnswer() > 0) {
+            <span class="badge bg-amber-500/15 text-amber-300" title="Waiting for an answer">{{ watchedToAnswer() }}</span>
+          }
         </a>
       }
     </nav>

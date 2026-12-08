@@ -183,6 +183,25 @@ public sealed record AutomationSettings : ISettingsSection
     public TimeSpan? RssSyncInterval => RssSyncIntervalMinutes > 0 ? TimeSpan.FromMinutes(RssSyncIntervalMinutes) : null;
 }
 
+/// <summary>
+/// Asks whether to delete movies once they were watched on a media server set up to report play status (Jellyfin,
+/// Emby or Plex). The requester and staff are notified; movies nobody requested go to staff only.
+/// </summary>
+public sealed record WatchedMovieSettings : ISettingsSection
+{
+    public static string SectionKey => "watched";
+
+    public bool Enabled { get; init; }
+
+    /// <summary>A plain user's "Delete" waits for an admin or manager to confirm it.</summary>
+    public bool RequireApproval { get; init; } = true;
+
+    /// <summary>Days "Remind me later" hides the question for.</summary>
+    public int RemindAfterDays { get; init; } = 7;
+
+    public const int MaxRemindAfterDays = 365;
+}
+
 /// <summary>Scheduled backups of the database, data-protection keys and config files into <c>/config/Backups</c>.</summary>
 public sealed record BackupSettings : ISettingsSection
 {

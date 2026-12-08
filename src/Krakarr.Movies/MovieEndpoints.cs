@@ -597,7 +597,7 @@ public static class MovieEndpoints
     }
 
     /// <summary>Removes a tracked movie (loaded with its file), and its folder when asked. Returns why not, or null when deleted.</summary>
-    private static async Task<string?> DeleteAsync(KrakarrDbContext db, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, Movie movie, bool deleteFiles, CancellationToken ct)
+    public static async Task<string?> DeleteAsync(KrakarrDbContext db, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, Movie movie, bool deleteFiles, CancellationToken ct)
     {
         // Downloads still in progress (or finished but not imported) are useless once the title is gone: remove them
         // and their data first, so a failure leaves the title in place to retry.

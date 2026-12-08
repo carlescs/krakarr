@@ -63,6 +63,7 @@ export const routes: Routes = [
       { path: 'keywords', loadComponent: () => import('./pages/keyword-search/keyword-search').then(m => m.KeywordSearchPage), title: 'Keywords · Krakarr' },
       { path: 'people', pathMatch: 'full', redirectTo: '/discover/search?type=people' },
       { path: 'people/:id', loadComponent: () => import('./pages/person/person').then(m => m.PersonPage), title: 'Person · Krakarr' },
+      { path: 'watched', loadComponent: () => import('./pages/watched/watched').then(m => m.WatchedPage), title: 'Watched movies · Krakarr' },
       { path: 'requests', loadComponent: () => import('./pages/requests/requests').then(m => m.RequestsPage), title: 'Requests · Krakarr' },
       { matcher: calendarRouteMatcher, loadComponent: () => import('./pages/calendar/calendar').then(m => m.CalendarPage), title: 'Calendar · Krakarr' },
       { path: 'subtitles', canActivate: [roleGuard('Manager')], loadComponent: () => import('./pages/subtitles/subtitles').then(m => m.SubtitlesPage), title: 'Subtitles · Krakarr' },

@@ -23,7 +23,7 @@ async function render(overrides: Record<string, (...args: never[]) => unknown> =
   return { api, fixture, el: fixture.nativeElement as HTMLElement };
 }
 
-const headings = (el: HTMLElement) => [...el.querySelectorAll('section h2')].map(h => h.textContent);
+const headings = (el: HTMLElement) => [...el.querySelectorAll('section[data-server] h2')].map(h => h.textContent);
 const options = (el: HTMLElement, selector: string) => [...el.querySelectorAll<HTMLOptionElement>(`${selector} option`)].map(o => o.textContent?.trim());
 
 describe('MediaServerSettings', () => {
@@ -73,8 +73,25 @@ describe('MediaServerSettings', () => {
     const { api, el, fixture } = await render();
     button(el, 'Save').click();
     await settle(fixture);
-    expect(api.saveSettings).toHaveBeenCalledTimes(2);
+    // Jellyfin, Plex and the watched movies card.
+    expect(api.saveSettings).toHaveBeenCalledTimes(3);
     expect(api.saveSettings).not.toHaveBeenCalledWith('emby', expect.anything());
+  });
+
+  it('saves the watched movies options with the servers', async () => {
+    const { api, el, fixture } = await render();
+    expect(text(el, '[data-watched-settings] h2')).toBe('Watched movies');
+    // Off by default: the other options wait for it.
+    expect((el.querySelector('#watched-remind') as HTMLInputElement).disabled).toBe(true);
+    (el.querySelector('#watched-enabled') as HTMLInputElement).click();
+    await settle(fixture);
+    (el.querySelector('#watched-approval') as HTMLInputElement).click();
+    type(el, '#watched-remind', '14');
+    await settle(fixture);
+
+    button(el, 'Save').click();
+    await settle(fixture);
+    expect(api.saveSettings).toHaveBeenCalledWith('watched', { enabled: true, requireApproval: false, remindAfterDays: 14 });
   });
 
   it('removes a server after confirmation, clearing its settings', async () => {

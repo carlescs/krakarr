@@ -410,6 +410,18 @@ export interface JellyfinSettings {
 }
 export interface EmbySettings { url?: string | null; apiKey?: string | null; pathMappings?: PathMapping[]; playStatusUserId?: string | null; }
 export interface PlexSettings { url?: string | null; token?: string | null; pathMappings?: PathMapping[]; playStatus?: boolean; }
+/** Asks whether to delete movies once they were watched on a media server that reports play status. */
+export interface WatchedMovieSettings { enabled: boolean; requireApproval: boolean; remindAfterDays: number; }
+export type WatchedMovieStatus = 'Pending' | 'AwaitingApproval' | 'Kept';
+/** A watched movie waiting for an answer; `snoozed` while "Remind me later" hides it until `remindAt`. */
+export interface WatchedMovie {
+  id: number; movieId: number; title: string; year: number; posterUrl?: string | null; status: WatchedMovieStatus;
+  requestedById?: number | null; requestedBy?: string | null; watchedAt: string; remindAt?: string | null; snoozed: boolean;
+  deletionRequestedBy?: string | null; deletionRequestedAt?: string | null;
+}
+export interface WatchedMoviePage { enabled: boolean; requireApproval: boolean; remindAfterDays: number; results: WatchedMovie[]; total: number; }
+export type WatchedMovieAction = 'delete' | 'keep' | 'remind';
+export interface WatchedMovieResult { outcome: 'Deleted' | 'AwaitingApproval' | 'Kept' | 'Snoozed'; remindAt?: string | null; }
 export interface MediaServerTestResult { success: boolean; serverName?: string; version?: string; message?: string; }
 /** A user account on a Jellyfin or Emby server. */
 export interface MediaServerUser { id: string; name?: string | null; }
