@@ -223,46 +223,76 @@ public static class SubtitleEndpoints
                 : await service.MarkAllNotFoundAsync(ct),
         });
 
-    private static async Task<IResult> SearchAsync(SubtitleSearchRequest req, SubtitleService service, KrakarrDbContext db, ICommandQueue commands, CancellationToken ct)
+    /// <summary>The providers a search is limited to (null for all), or a validation problem naming the unknown ones.</summary>
+    private static (List<string>? Names, List<string>? DisplayNames, IResult? Error) SelectProviders(SubtitleService service, IReadOnlyList<string?>? requested)
     {
-        List<string>? selectedProviders = null;
-        List<string>? selectedDisplayNames = null;
-        if (req.Providers is { Count: > 0 })
+        if (requested is not { Count: > 0 }) return (null, null, null);
+        var known = service.Providers.ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase);
+        var normalized = new List<string>();
+        var displayNames = new List<string>();
+        var unknown = new List<string>();
+        foreach (var name in requested.Select(raw => raw?.Trim()).Where(n => !string.IsNullOrEmpty(n)).Cast<string>())
         {
-            var known = service.Providers.ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase);
-            var normalized = new List<string>();
-            var displayNames = new List<string>();
-            var unknown = new List<string>();
-            foreach (var raw in req.Providers)
+            if (!known.TryGetValue(name, out var provider))
             {
-                var name = raw?.Trim();
-                if (string.IsNullOrEmpty(name)) continue;
-                if (known.TryGetValue(name, out var provider))
-                {
-                    if (!normalized.Contains(provider.Name, StringComparer.OrdinalIgnoreCase))
-                    {
-                        normalized.Add(provider.Name);
-                        displayNames.Add(provider.DisplayName);
-                    }
-                }
-                else if (!unknown.Contains(name, StringComparer.OrdinalIgnoreCase))
-                {
-                    unknown.Add(name);
-                }
+                if (!unknown.Contains(name, StringComparer.OrdinalIgnoreCase)) unknown.Add(name);
             }
-
-            if (unknown.Count > 0)
-                return Results.ValidationProblem(new Dictionary<string, string[]>
-                {
-                    ["providers"] = [$"Unknown subtitle provider(s): {string.Join(", ", unknown)}"],
-                });
-
-            if (normalized.Count > 0)
+            else if (!normalized.Contains(provider.Name, StringComparer.OrdinalIgnoreCase))
             {
-                selectedProviders = normalized;
-                selectedDisplayNames = displayNames;
+                normalized.Add(provider.Name);
+                displayNames.Add(provider.DisplayName);
             }
         }
+
+        if (unknown.Count > 0)
+        {
+            return (null, null, Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["providers"] = [$"Unknown subtitle provider(s): {string.Join(", ", unknown)}"],
+            }));
+        }
+
+        return normalized.Count > 0 ? (normalized, displayNames, null) : (null, null, null);
+    }
+
+    private static CommandInfo EnqueueSeriesSearch(ICommandQueue commands, int seriesId, string title, List<string>? providers) =>
+        commands.Enqueue($"Subtitles: {title}", async (sp, token) =>
+        {
+            var svc = sp.GetRequiredService<SubtitleService>();
+            var scopedDb = sp.GetRequiredService<KrakarrDbContext>();
+            var ids = await scopedDb.EpisodeFiles.AsNoTracking().Where(f => f.SeriesId == seriesId)
+                .OrderBy(f => f.SeasonNumber).ThenBy(f => f.Id).Select(f => f.Id).ToListAsync(token);
+            foreach (var id in ids)
+            {
+                if (await svc.GetEpisodeTargetAsync(id, token) is { } t) await svc.SearchMissingAsync(t, token, upgrade: true, providers: providers);
+                scopedDb.ChangeTracker.Clear();
+            }
+            return $"{title}: searched {ids.Count} episode file(s)";
+        });
+
+    private static CommandInfo EnqueueWantedSearch(ICommandQueue commands, bool? notFound, List<string>? providers, List<string>? displayNames)
+    {
+        var commandName = displayNames is { Count: > 0 }
+            ? $"Search all missing subtitles ({string.Join(", ", displayNames)})"
+            : "Search all missing subtitles";
+        return commands.Enqueue(commandName, async (sp, token) =>
+        {
+            var svc = sp.GetRequiredService<SubtitleService>();
+            var scopedDb = sp.GetRequiredService<KrakarrDbContext>();
+            var wanted = await svc.WantedAsync(100, token, notFound);
+            foreach (var w in wanted)
+            {
+                await svc.SearchMissingAsync(w.Target, token, providers: providers);
+                scopedDb.ChangeTracker.Clear();
+            }
+            return $"Searched {wanted.Count} file(s)";
+        });
+    }
+
+    private static async Task<IResult> SearchAsync(SubtitleSearchRequest req, SubtitleService service, KrakarrDbContext db, ICommandQueue commands, CancellationToken ct)
+    {
+        var (selectedProviders, selectedDisplayNames, providerError) = SelectProviders(service, req.Providers);
+        if (providerError is not null) return providerError;
 
         // A whole movie or series from its detail page: every file, every wanted language.
         if (req.MovieId is { } movieId)
@@ -275,40 +305,12 @@ public static class SubtitleEndpoints
         {
             var title = await db.Series.AsNoTracking().Where(s => s.Id == seriesId).Select(s => s.Title).FirstOrDefaultAsync(ct);
             if (title is null) return Results.NotFound();
-            var series = commands.Enqueue($"Subtitles: {title}", async (sp, token) =>
-            {
-                var svc = sp.GetRequiredService<SubtitleService>();
-                var scopedDb = sp.GetRequiredService<KrakarrDbContext>();
-                var ids = await scopedDb.EpisodeFiles.AsNoTracking().Where(f => f.SeriesId == seriesId)
-                    .OrderBy(f => f.SeasonNumber).ThenBy(f => f.Id).Select(f => f.Id).ToListAsync(token);
-                foreach (var id in ids)
-                {
-                    if (await svc.GetEpisodeTargetAsync(id, token) is { } t) await svc.SearchMissingAsync(t, token, upgrade: true, providers: selectedProviders);
-                    scopedDb.ChangeTracker.Clear();
-                }
-                return $"{title}: searched {ids.Count} episode file(s)";
-            });
-            return Results.Accepted(value: series);
+            return Results.Accepted(value: EnqueueSeriesSearch(commands, seriesId, title, selectedProviders));
         }
 
         if (req.MovieFileId is null && req.EpisodeFileId is null)
         {
-            var commandName = selectedDisplayNames is { Count: > 0 }
-                ? $"Search all missing subtitles ({string.Join(", ", selectedDisplayNames)})"
-                : "Search all missing subtitles";
-            var command = commands.Enqueue(commandName, async (sp, token) =>
-            {
-                var svc = sp.GetRequiredService<SubtitleService>();
-                var scopedDb = sp.GetRequiredService<KrakarrDbContext>();
-                var wanted = await svc.WantedAsync(100, token, req.NotFound);
-                foreach (var w in wanted)
-                {
-                    await svc.SearchMissingAsync(w.Target, token, providers: selectedProviders);
-                    scopedDb.ChangeTracker.Clear();
-                }
-                return $"Searched {wanted.Count} file(s)";
-            });
-            return Results.Accepted(value: command);
+            return Results.Accepted(value: EnqueueWantedSearch(commands, req.NotFound, selectedProviders, selectedDisplayNames));
         }
 
         var target = await ResolveAsync(service, req.MovieFileId, req.EpisodeFileId, ct);
