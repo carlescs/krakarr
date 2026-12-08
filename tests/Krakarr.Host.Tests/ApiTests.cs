@@ -225,6 +225,26 @@ public abstract class ApiTests
     }
 
     [Fact]
+    public async Task Torrent_upload_takes_the_raw_file_body()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = await LoggedInClientAsync();
+
+        // A multipart form (what a cross-site HTML form can send) is refused.
+        using var form = new MultipartFormDataContent { { new ByteArrayContent([1, 2, 3]), "file", "a.torrent" } };
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, (await client.PostAsync("/api/v1/downloads/torrent", form, ct)).StatusCode);
+
+        using var empty = new ByteArrayContent([]);
+        empty.Headers.ContentType = new("application/x-bittorrent");
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/v1/downloads/torrent", empty, ct)).StatusCode);
+
+        // The link is validated before the torrent is added, so the query parameters are bound.
+        using var file = new ByteArrayContent([1, 2, 3]);
+        file.Headers.ContentType = new("application/x-bittorrent");
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync("/api/v1/downloads/torrent?movieId=424242", file, ct)).StatusCode);
+    }
+
+    [Fact]
     public async Task Bulk_download_actions_validate_and_skip_unknown_torrents()
     {
         var ct = TestContext.Current.CancellationToken;

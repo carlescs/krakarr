@@ -24,7 +24,8 @@ public class BoundedContentTests
     {
         var data = Enumerable.Range(0, 1000).Select(i => (byte)i).ToArray();
         Assert.Equal(data, await new ByteArrayContent(data).ReadAsByteArrayAsync(1000, Ct));
-        Assert.Equal(data, await new UnknownLengthContent(data).ReadAsByteArrayAsync(1000, Ct));
+        using var unknownLength = new UnknownLengthContent(data);
+        Assert.Equal(data, await unknownLength.ReadAsByteArrayAsync(1000, Ct));
     }
 
     [Fact]
@@ -38,13 +39,15 @@ public class BoundedContentTests
     [Fact]
     public async Task Rejects_undeclared_body_over_limit()
     {
-        await Assert.ThrowsAsync<ResponseTooLargeException>(() => new UnknownLengthContent(new byte[200_000]).ReadAsByteArrayAsync(100_000, Ct));
+        using var content = new UnknownLengthContent(new byte[200_000]);
+        await Assert.ThrowsAsync<ResponseTooLargeException>(() => content.ReadAsByteArrayAsync(100_000, Ct));
     }
 
     [Fact]
     public async Task Bounded_stream_throws_past_limit()
     {
-        await using var stream = await new UnknownLengthContent(new byte[200_000]).ReadAsBoundedStreamAsync(100_000, Ct);
+        using var content = new UnknownLengthContent(new byte[200_000]);
+        await using var stream = await content.ReadAsBoundedStreamAsync(100_000, Ct);
         await Assert.ThrowsAsync<ResponseTooLargeException>(() => stream.CopyToAsync(Stream.Null, Ct));
     }
 }

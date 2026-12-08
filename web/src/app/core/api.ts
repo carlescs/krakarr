@@ -230,13 +230,13 @@ export class Api {
   downloadClientStatus() { return this.get<DownloadClientStatus>('downloads/client'); }
   testDownloadClient(settings: DownloadClientSettings) { return this.post<DownloadClientTestResult>('downloads/client/test', settings); }
   addMagnet(magnet: string, category?: string, link: DownloadLink = {}) { return this.post<unknown>('downloads/magnet', { magnet, category, ...link }); }
+  /** Sends the .torrent file as the raw body (application/x-bittorrent), which needs no antiforgery token. */
   addTorrentFile(file: File, category?: string, link: DownloadLink = {}) {
-    const form = new FormData();
-    form.append('file', file);
-    if (category) form.append('category', category);
-    if (link.movieId != null) form.append('movieId', String(link.movieId));
-    if (link.seriesId != null) form.append('seriesId', String(link.seriesId));
-    return firstValueFrom(this.http.post(`${API}/downloads/torrent`, form));
+    let params = new HttpParams();
+    if (category) params = params.set('category', category);
+    if (link.movieId != null) params = params.set('movieId', link.movieId);
+    if (link.seriesId != null) params = params.set('seriesId', link.seriesId);
+    return firstValueFrom(this.http.post(`${API}/downloads/torrent`, file, { params, headers: { 'Content-Type': 'application/x-bittorrent' } }));
   }
   grabRelease(release: ReleaseInfo, category?: string, link: DownloadLink = {}) { return this.post<unknown>('downloads/release', { release, category, ...link }); }
   pauseDownload(hash: string) { return this.post<void>(`downloads/${hash}/pause`); }

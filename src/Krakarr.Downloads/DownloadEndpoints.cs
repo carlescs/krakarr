@@ -25,6 +25,9 @@ public static class DownloadEndpoints
     /// <summary>Most torrents one bulk request may name.</summary>
     private const int MaxBulkHashes = 5_000;
 
+    /// <summary>Content type of an uploaded .torrent file.</summary>
+    public const string TorrentContentType = "application/x-bittorrent";
+
     public static IEndpointRouteBuilder MapDownloadEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/downloads").WithTags("Downloads");
@@ -37,31 +40,9 @@ public static class DownloadEndpoints
                 new AddTorrentOptions { SavePath = req.SavePath, Paused = req.Paused },
                 o => engine.AddMagnetAsync(req.Magnet, o, ct), ct)));
 
-        group.MapPost("/torrent", async (
-            IFormFile file,
-            [Microsoft.AspNetCore.Mvc.FromForm] string? category,
-            [Microsoft.AspNetCore.Mvc.FromForm] int? movieId,
-            [Microsoft.AspNetCore.Mvc.FromForm] int? seriesId,
-            ITorrentEngine engine,
-            ManualDownloadLinks links,
-            CancellationToken ct) =>
-        {
-            if (file.Length is 0 or > BoundedContent.MaxTorrentBytes)
-            {
-                return Results.Problem("Torrent file must be between 1 byte and 10 MB", statusCode: 400);
-            }
-
-            // Read straight into an exactly sized array (a MemoryStream + ToArray would hold the file twice).
-            var data = new byte[file.Length];
-            await using (var upload = file.OpenReadStream())
-            {
-                await upload.ReadExactlyAsync(data, ct);
-            }
-
-            return await AddAsync(() => links.AddAsync(
-                new ManualDownloadLink(movieId, seriesId), category, new AddTorrentOptions(),
-                o => engine.AddTorrentAsync(data, o, ct), ct));
-        }).DisableAntiforgery();
+        // The .torrent file is the raw body (application/x-bittorrent). A cross-site HTML form cannot send that content
+        // type without a CORS preflight, so the endpoint needs no antiforgery token.
+        group.MapPost("/torrent", AddTorrentFileAsync);
 
         group.MapPost("/release", (GrabReleaseRequest req, IDownloadService downloads, ManualDownloadLinks links, CancellationToken ct) =>
             AddAsync(() => links.AddAsync(
@@ -180,6 +161,43 @@ public static class DownloadEndpoints
     }
 
     /// <summary>Adds a torrent and maps the expected failures to problem responses.</summary>
+    /// <summary>Adds an uploaded .torrent file, sent as the raw request body, optionally linked to a library title.</summary>
+    private static async Task<IResult> AddTorrentFileAsync(
+        HttpRequest request,
+        string? category,
+        int? movieId,
+        int? seriesId,
+        ITorrentEngine engine,
+        ManualDownloadLinks links,
+        CancellationToken ct)
+    {
+        if (!string.Equals(request.ContentType, TorrentContentType, StringComparison.OrdinalIgnoreCase))
+        {
+            return Results.Problem($"Send the torrent file as the request body with Content-Type {TorrentContentType}",
+                statusCode: StatusCodes.Status415UnsupportedMediaType);
+        }
+
+        if (request.ContentLength is not { } length || length is 0 or > BoundedContent.MaxTorrentBytes)
+        {
+            return Results.Problem("Torrent file must be between 1 byte and 10 MB", statusCode: 400);
+        }
+
+        // Read straight into an exactly sized array (a MemoryStream + ToArray would hold the file twice).
+        var data = new byte[length];
+        try
+        {
+            await request.Body.ReadExactlyAsync(data, ct);
+        }
+        catch (EndOfStreamException)
+        {
+            return Results.Problem("The torrent file is shorter than its Content-Length", statusCode: 400);
+        }
+
+        return await AddAsync(() => links.AddAsync(
+            new ManualDownloadLink(movieId, seriesId), category, new AddTorrentOptions(),
+            o => engine.AddTorrentAsync(data, o, ct), ct));
+    }
+
     private static async Task<IResult> AddAsync(Func<Task<Download>> add)
     {
         try
