@@ -17,15 +17,14 @@ public sealed class BackupTask(BackupService backups, ISettingsService settings,
     /// The schedule lives in memory, so count the first run from the newest scheduled backup on disk; otherwise every
     /// restart would make a new backup. Never sooner than a few minutes after startup.
     /// </summary>
-    public TimeSpan InitialDelay
+    public TimeSpan InitialDelay => MinimumDelay;
+
+    public async ValueTask<TimeSpan> GetInitialDelayAsync(CancellationToken cancellationToken)
     {
-        get
-        {
-            var interval = settings.GetAsync<BackupSettings>().GetAwaiter().GetResult().Interval ?? Interval;
-            if (backups.LastScheduled() is not { } last) return MinimumDelay;
-            var due = last + interval - time.GetUtcNow();
-            return due < MinimumDelay ? MinimumDelay : due > interval ? interval : due;
-        }
+        var interval = (await settings.GetAsync<BackupSettings>(cancellationToken)).Interval ?? Interval;
+        if (backups.LastScheduled() is not { } last) return MinimumDelay;
+        var due = last + interval - time.GetUtcNow();
+        return due < MinimumDelay ? MinimumDelay : due > interval ? interval : due;
     }
 
     public async ValueTask<TimeSpan?> GetIntervalAsync(CancellationToken cancellationToken) =>

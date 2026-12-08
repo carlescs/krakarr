@@ -53,10 +53,10 @@ public static class MediaInfoReader
     private const int MaxConfigBytes = 16 * 1024;
 
     /// <summary>Reads a file; falls back to ffprobe when the headers can't be read and it is available.</summary>
-    public static MediaInfo Read(string videoPath)
+    public static async Task<MediaInfo> ReadAsync(string videoPath, CancellationToken ct = default)
     {
         var info = ReadHeaders(videoPath);
-        return info.IsEmpty && File.Exists(videoPath) ? Ffprobe.TryRead(videoPath) ?? info : info;
+        return info.IsEmpty && File.Exists(videoPath) ? await Ffprobe.TryReadAsync(videoPath, ct) ?? info : info;
     }
 
     /// <summary>Reads only the container headers of a file (no ffprobe).</summary>

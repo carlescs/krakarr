@@ -142,7 +142,7 @@ public sealed class SeriesImportService(
             var targets = episodes.Cast<Episode>().ToList();
 
             // The headers tell the real resolution and length: a fake "2160p" is judged as what it is, and samples are refused.
-            var mediaInfo = MediaInfoReader.Read(path);
+            var mediaInfo = await MediaInfoReader.ReadAsync(path, ct);
             var summary = MediaInfoSummary.From(mediaInfo);
             quality = MediaInfoChecks.Correct(quality, summary);
             if (MediaInfoChecks.TooShort(summary, Runtime(series, targets)) is { } tooShort)

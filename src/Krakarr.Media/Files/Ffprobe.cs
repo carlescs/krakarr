@@ -17,7 +17,7 @@ internal static class Ffprobe
 
     public static bool IsAvailable => Executable.Value is not null;
 
-    public static MediaInfo? TryRead(string path)
+    public static async Task<MediaInfo?> TryReadAsync(string path, CancellationToken ct = default)
     {
         if (Executable.Value is not { } exe) return null;
         try
@@ -41,22 +41,43 @@ internal static class Ffprobe
 
             using var process = Process.Start(start);
             if (process is null) return null;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(Timeout);
             var buffer = new byte[MaxOutputBytes];
-            var readTask = process.StandardOutput.BaseStream.ReadAtLeastAsync(buffer, MaxOutputBytes, throwOnEndOfStream: false).AsTask();
-            // Output that fills the buffer is cut off (and ffprobe would block on the full pipe): give up on it.
-            if (!readTask.Wait(Timeout) || readTask.Result >= MaxOutputBytes || !process.WaitForExit(Timeout))
+            int read;
+            try
             {
-                try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
-                return null;
+                // WaitAsync: a pending read on a pipe may not observe the token; killing the process ends it.
+                read = await process.StandardOutput.BaseStream.ReadAtLeastAsync(buffer, MaxOutputBytes, throwOnEndOfStream: false, timeout.Token)
+                    .AsTask().WaitAsync(timeout.Token);
+                // Output that fills the buffer is cut off (and ffprobe would block on the full pipe): give up on it.
+                if (read >= MaxOutputBytes)
+                {
+                    Kill(process);
+                    return null;
+                }
+
+                await process.WaitForExitAsync(timeout.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                Kill(process);
+                ct.ThrowIfCancellationRequested();
+                return null; // timed out
             }
 
-            if (process.ExitCode != 0 || readTask.Result == 0) return null;
-            return Parse(buffer.AsSpan(0, readTask.Result));
+            if (process.ExitCode != 0 || read == 0) return null;
+            return Parse(buffer.AsSpan(0, read));
         }
-        catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException or JsonException or AggregateException)
+        catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException or JsonException)
         {
             return null;
         }
+    }
+
+    private static void Kill(Process process)
+    {
+        try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
     }
 
     internal static MediaInfo? Parse(ReadOnlySpan<byte> json)

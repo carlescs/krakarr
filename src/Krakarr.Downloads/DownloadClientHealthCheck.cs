@@ -12,9 +12,9 @@ public sealed class DownloadClientHealthCheck(DownloadClientRouter router) : IHe
     public string Id => "downloadclient";
     public string Name => "Download client";
 
-    public Task<IReadOnlyList<HealthProblem>> CheckAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<HealthProblem>> CheckAsync(CancellationToken ct = default)
     {
-        var selected = router.CurrentSettings.Client;
+        var selected = (await router.GetSettingsAsync(ct)).Client;
         var problems = router.All
             .Where(c => c.LastError is not null && (c.Kind == selected || c.IsActive))
             .Select(c => c.Kind == selected
@@ -23,7 +23,7 @@ public sealed class DownloadClientHealthCheck(DownloadClientRouter router) : IHe
                 : new HealthProblem(c.Kind.ToString(), HealthSeverity.Warning,
                     $"{Label(c.Kind)} still has downloads from before switching clients but is not working: {c.LastError}", "/downloads"))
             .ToList();
-        return Task.FromResult<IReadOnlyList<HealthProblem>>(problems);
+        return problems;
     }
 
     private static string Label(DownloadClientKind kind) => kind == DownloadClientKind.QBittorrent ? "qBittorrent" : "The built-in download client";

@@ -20,6 +20,12 @@ public interface IScheduledTask
     TimeSpan InitialDelay => TimeSpan.FromSeconds(10);
 
     /// <summary>
+    /// Delay before the first scheduled run, for tasks that work it out from settings or files; read once when the
+    /// task's loop starts. Defaults to <see cref="InitialDelay"/>.
+    /// </summary>
+    ValueTask<TimeSpan> GetInitialDelayAsync(CancellationToken cancellationToken) => ValueTask.FromResult(InitialDelay);
+
+    /// <summary>
     /// Interval to use right now, for tasks whose schedule comes from settings. <c>null</c> disables scheduled
     /// runs; the task can still be run manually. Re-read at least once a minute, so settings changes apply quickly.
     /// </summary>
@@ -86,6 +92,7 @@ public sealed class ScheduledTaskRunner : BackgroundService, IScheduledTaskManag
             return new TaskState(r.Id, r.TaskType, task.Name)
             {
                 Interval = task.Interval,
+                Created = now,
                 FirstRun = now + task.InitialDelay,
                 NextRun = now + task.InitialDelay,
             };
@@ -113,6 +120,15 @@ public sealed class ScheduledTaskRunner : BackgroundService, IScheduledTaskManag
 
     private async Task RunLoopAsync(TaskState state, CancellationToken ct)
     {
+        try
+        {
+            state.FirstRun = state.Created + await GetInitialDelayAsync(state, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
         while (!ct.IsCancellationRequested)
         {
             var interval = await GetIntervalAsync(state, ct);
@@ -143,6 +159,21 @@ public sealed class ScheduledTaskRunner : BackgroundService, IScheduledTaskManag
             }
 
             if (!await RunAsync(state, ct)) return;
+        }
+    }
+
+    private async Task<TimeSpan> GetInitialDelayAsync(TaskState state, CancellationToken ct)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var task = (IScheduledTask)scope.ServiceProvider.GetRequiredService(state.TaskType);
+        try
+        {
+            return await task.GetInitialDelayAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Could not work out the first run of {Task}", state.Name);
+            return task.InitialDelay;
         }
     }
 
@@ -249,7 +280,8 @@ public sealed class ScheduledTaskRunner : BackgroundService, IScheduledTaskManag
         public bool IsRunning { get; set; }
         public bool TriggerPending { get; set; }
         public TimeSpan? Interval { get; set; }
-        public DateTimeOffset FirstRun { get; init; }
+        public DateTimeOffset Created { get; init; }
+        public DateTimeOffset FirstRun { get; set; }
         public DateTimeOffset? LastRun { get; set; }
         public TimeSpan? LastDuration { get; set; }
         public bool? LastSucceeded { get; set; }
