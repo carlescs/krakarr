@@ -214,6 +214,39 @@ public sealed class OmdbRefreshTask(KrakarrDbContext db, ISettingsService settin
     /// <summary>Requests one run may make.</summary>
     public static int Budget(int dailyLimit) => dailyLimit <= 0 ? 0 : Math.Max(1, (int)Math.Ceiling(dailyLimit / 24.0));
 
+    /// <summary>The titles whose ratings are oldest (never looked up first), at most <paramref name="budget"/>.</summary>
+    private async Task<List<Due>> DueAsync(int budget, CancellationToken ct)
+    {
+        var staleBefore = time.GetUtcNow() - RefreshAfter;
+        var movies = await db.Movies.AsNoTracking()
+            .Where(m => m.ImdbId != null && (m.OmdbUpdated == null || m.OmdbUpdated < staleBefore))
+            .OrderBy(m => m.OmdbUpdated == null ? 0 : 1).ThenBy(m => m.OmdbUpdated).ThenBy(m => m.Id)
+            .Select(m => new Due(m.Id, true, m.ImdbId!, m.OmdbUpdated))
+            .Take(budget)
+            .ToListAsync(ct);
+        var series = await db.Series.AsNoTracking()
+            .Where(s => s.ImdbId != null && (s.OmdbUpdated == null || s.OmdbUpdated < staleBefore))
+            .OrderBy(s => s.OmdbUpdated == null ? 0 : 1).ThenBy(s => s.OmdbUpdated).ThenBy(s => s.Id)
+            .Select(s => new Due(s.Id, false, s.ImdbId!, s.OmdbUpdated))
+            .Take(budget)
+            .ToListAsync(ct);
+        return movies.Concat(series).OrderBy(d => d.Updated ?? DateTimeOffset.MinValue).Take(budget).ToList();
+    }
+
+    /// <summary>Saves the looked-up ratings on the title; false when it was removed or got another IMDb id meanwhile (left for the next run).</summary>
+    private async Task<bool> ApplyAsync(Due item, OmdbInfo? info, CancellationToken ct)
+    {
+        db.ChangeTracker.Clear();
+        IOmdbFields? entity = item.IsMovie
+            ? await db.Movies.FirstOrDefaultAsync(m => m.Id == item.Id, ct)
+            : await db.Series.FirstOrDefaultAsync(s => s.Id == item.Id, ct);
+        if (entity is null || entity.ImdbId != item.ImdbId) return false;
+
+        OmdbInfo.Apply(entity, info, time.GetUtcNow());
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
     public async Task ExecuteAsync(CancellationToken cancellationToken)
     {
         var meta = await settings.GetAsync<MetadataSettings>(cancellationToken);
@@ -221,20 +254,7 @@ public sealed class OmdbRefreshTask(KrakarrDbContext db, ISettingsService settin
         var budget = Budget(meta.OmdbDailyLimit > 0 ? meta.OmdbDailyLimit : 24);
         if (string.IsNullOrWhiteSpace(meta.OmdbApiKey)) return;
 
-        var staleBefore = time.GetUtcNow() - RefreshAfter;
-        var movies = await db.Movies.AsNoTracking()
-            .Where(m => m.ImdbId != null && (m.OmdbUpdated == null || m.OmdbUpdated < staleBefore))
-            .OrderBy(m => m.OmdbUpdated == null ? 0 : 1).ThenBy(m => m.OmdbUpdated).ThenBy(m => m.Id)
-            .Select(m => new Due(m.Id, true, m.ImdbId!, m.OmdbUpdated))
-            .Take(budget)
-            .ToListAsync(cancellationToken);
-        var series = await db.Series.AsNoTracking()
-            .Where(s => s.ImdbId != null && (s.OmdbUpdated == null || s.OmdbUpdated < staleBefore))
-            .OrderBy(s => s.OmdbUpdated == null ? 0 : 1).ThenBy(s => s.OmdbUpdated).ThenBy(s => s.Id)
-            .Select(s => new Due(s.Id, false, s.ImdbId!, s.OmdbUpdated))
-            .Take(budget)
-            .ToListAsync(cancellationToken);
-        var due = movies.Concat(series).OrderBy(d => d.Updated ?? DateTimeOffset.MinValue).Take(budget).ToList();
+        var due = await DueAsync(budget, cancellationToken);
         if (due.Count == 0) return;
 
         var updated = 0;
@@ -252,16 +272,7 @@ public sealed class OmdbRefreshTask(KrakarrDbContext db, ISettingsService settin
             if (lookup.Outcome is OmdbOutcome.Failed) continue;
             failures = 0;
 
-            db.ChangeTracker.Clear();
-            IOmdbFields? entity = item.IsMovie
-                ? await db.Movies.FirstOrDefaultAsync(m => m.Id == item.Id, cancellationToken)
-                : await db.Series.FirstOrDefaultAsync(s => s.Id == item.Id, cancellationToken);
-            // Removed meanwhile, or a refresh gave it another IMDb id: leave it for the next run.
-            if (entity is null || entity.ImdbId != item.ImdbId) continue;
-
-            OmdbInfo.Apply(entity, lookup.Info, time.GetUtcNow());
-            await db.SaveChangesAsync(cancellationToken);
-            updated++;
+            if (await ApplyAsync(item, lookup.Info, cancellationToken)) updated++;
         }
 
         db.ChangeTracker.Clear();

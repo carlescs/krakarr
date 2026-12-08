@@ -216,6 +216,41 @@ public static class RequestEndpoints
         return Results.NoContent();
     }
 
+    /// <summary>Adds the requested title to the library (and searches for it when asked); a problem when it can't be added.</summary>
+    private static async Task<IResult?> AddToLibraryAsync(MediaRequest request, ApproveMediaRequest req, MovieService movies, SeriesService series,
+        ICommandQueue commands, CancellationToken ct)
+    {
+        try
+        {
+            if (request.MediaType == MediaType.Movie)
+            {
+                var movie = await movies.AddAsync(new AddMovieRequest(request.TmdbId, req.QualityProfileId, req.RootFolderPath,
+                    req.Monitored, req.SearchNow, MinimumAvailability: req.MinimumAvailability), ct);
+                if (req.SearchNow && movie.Monitored)
+                {
+                    var movieId = movie.Id;
+                    commands.Enqueue($"Search: {movie.Title}", async (sp, token) => await sp.GetRequiredService<MovieService>().AutoSearchAsync(movieId, token));
+                }
+            }
+            else
+            {
+                var show = await series.AddAsync(new AddSeriesRequest(request.TmdbId, request.TvdbId, req.QualityProfileId, req.RootFolderPath,
+                    req.Monitor, req.SeasonFolder, req.SearchNow, Title: req.Title), ct);
+                if (req.SearchNow && req.Monitor != MonitorMode.None)
+                {
+                    var seriesId = show.Id;
+                    commands.Enqueue($"Search: {show.Title}", async (sp, token) => await sp.GetRequiredService<SeriesService>().AutoSearchAsync(seriesId, null, null, token));
+                }
+            }
+
+            return null;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or MetadataException)
+        {
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+        }
+    }
+
     private static async Task<IResult> ApproveAsync(int id, ApproveMediaRequest? body, HttpContext http, KrakarrDbContext db, MovieService movies,
         SeriesService series, ICommandQueue commands, IEventHub events, IPushNotifier push, TimeProvider time, CancellationToken ct)
     {
@@ -238,33 +273,7 @@ public static class RequestEndpoints
                 if (!await InLibraryAsync(db, request.MediaType, request.TmdbId, request.TvdbId, ct))
                 {
                     toldByAdd = request.Status == RequestStatus.Pending;
-                    try
-                    {
-                        if (request.MediaType == MediaType.Movie)
-                        {
-                            var movie = await movies.AddAsync(new AddMovieRequest(request.TmdbId, req.QualityProfileId, req.RootFolderPath,
-                                req.Monitored, req.SearchNow, MinimumAvailability: req.MinimumAvailability), ct);
-                            if (req.SearchNow && movie.Monitored)
-                            {
-                                var movieId = movie.Id;
-                                commands.Enqueue($"Search: {movie.Title}", async (sp, token) => await sp.GetRequiredService<MovieService>().AutoSearchAsync(movieId, token));
-                            }
-                        }
-                        else
-                        {
-                            var show = await series.AddAsync(new AddSeriesRequest(request.TmdbId, request.TvdbId, req.QualityProfileId, req.RootFolderPath,
-                                req.Monitor, req.SeasonFolder, req.SearchNow, Title: req.Title), ct);
-                            if (req.SearchNow && req.Monitor != MonitorMode.None)
-                            {
-                                var seriesId = show.Id;
-                                commands.Enqueue($"Search: {show.Title}", async (sp, token) => await sp.GetRequiredService<SeriesService>().AutoSearchAsync(seriesId, null, null, token));
-                            }
-                        }
-                    }
-                    catch (Exception ex) when (ex is InvalidOperationException or MetadataException)
-                    {
-                        return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-                    }
+                    if (await AddToLibraryAsync(request, req, movies, series, commands, ct) is { } problem) return problem;
                 }
 
                 libraryId = await LibraryIdAsync(db, request.MediaType, request.TmdbId, request.TvdbId, ct);
@@ -367,6 +376,63 @@ public static class RequestEndpoints
         return (request, null);
     }
 
+    private static async Task<(MediaRequest? Request, IResult? Error)> BuildMovieDownloadRequestAsync(
+        CreateMediaRequest req, int libraryId, int userId, KrakarrDbContext db, TimeProvider time, CancellationToken ct)
+    {
+        if (req.SeasonNumber is not null || req.EpisodeNumber is not null)
+            return (null, Results.Problem("Season and episode numbers only apply to series.", statusCode: StatusCodes.Status400BadRequest));
+
+        var movie = await db.Movies.AsNoTracking().FirstOrDefaultAsync(m => m.Id == libraryId, ct);
+        if (movie is null) return (null, Results.NotFound());
+        if (movie.MovieFileId is not null)
+            return (null, Results.Problem($"{movie.Title} is already downloaded.", statusCode: StatusCodes.Status409Conflict));
+        if (await db.MediaRequests.AsNoTracking().AnyAsync(r => r.Kind == RequestKind.Download && r.Status == RequestStatus.Pending && r.MovieId == movie.Id, ct))
+            return (null, Results.Problem($"A download for {movie.Title} has already been requested.", statusCode: StatusCodes.Status409Conflict));
+
+        return (new MediaRequest
+        {
+            Kind = RequestKind.Download,
+            MediaType = MediaType.Movie,
+            TmdbId = movie.TmdbId,
+            MovieId = movie.Id,
+            Title = movie.Title,
+            Year = movie.Year,
+            PosterUrl = movie.PosterUrl,
+            RequestedById = userId,
+            RequestedAt = time.GetUtcNow(),
+        }, null);
+    }
+
+    private static async Task<(MediaRequest? Request, IResult? Error)> BuildEpisodeDownloadRequestAsync(
+        Core.Domain.Series series, int seasonNumber, int episodeNumber, int userId, KrakarrDbContext db, TimeProvider time, CancellationToken ct)
+    {
+        var episode = await db.Episodes.AsNoTracking()
+            .FirstOrDefaultAsync(e => e.SeriesId == series.Id && e.SeasonNumber == seasonNumber && e.EpisodeNumber == episodeNumber, ct);
+        if (episode is null) return (null, Results.NotFound());
+        if (episode.EpisodeFileId is not null)
+            return (null, Results.Problem("This episode is already downloaded.", statusCode: StatusCodes.Status409Conflict));
+        if (await db.MediaRequests.AsNoTracking().AnyAsync(r => r.Kind == RequestKind.Download && r.Status == RequestStatus.Pending
+                && r.SeriesId == series.Id && r.SeasonNumber == seasonNumber && (r.EpisodeNumber == episodeNumber || r.EpisodeNumber == null), ct))
+            return (null, Results.Problem("A download for this episode has already been requested.", statusCode: StatusCodes.Status409Conflict));
+
+        return (new MediaRequest
+        {
+            Kind = RequestKind.Download,
+            MediaType = MediaType.Series,
+            TmdbId = series.TmdbId ?? 0,
+            TvdbId = series.TvdbId,
+            SeriesId = series.Id,
+            SeasonNumber = seasonNumber,
+            EpisodeNumber = episodeNumber,
+            EpisodeTitle = episode.Title,
+            Title = series.Title,
+            Year = series.Year,
+            PosterUrl = series.PosterUrl,
+            RequestedById = userId,
+            RequestedAt = time.GetUtcNow(),
+        }, null);
+    }
+
     private static async Task<(MediaRequest? Request, IResult? Error)> BuildDownloadRequestAsync(
         CreateMediaRequest req, int userId, KrakarrDbContext db, TimeProvider time, CancellationToken ct)
     {
@@ -375,31 +441,7 @@ public static class RequestEndpoints
         if (req.QualityProfileId is not null)
             return (null, Results.Problem("Quality profile is not used for download requests.", statusCode: StatusCodes.Status400BadRequest));
 
-        if (req.MediaType == MediaType.Movie)
-        {
-            if (req.SeasonNumber is not null || req.EpisodeNumber is not null)
-                return (null, Results.Problem("Season and episode numbers only apply to series.", statusCode: StatusCodes.Status400BadRequest));
-
-            var movie = await db.Movies.AsNoTracking().FirstOrDefaultAsync(m => m.Id == req.LibraryId.Value, ct);
-            if (movie is null) return (null, Results.NotFound());
-            if (movie.MovieFileId is not null)
-                return (null, Results.Problem($"{movie.Title} is already downloaded.", statusCode: StatusCodes.Status409Conflict));
-            if (await db.MediaRequests.AsNoTracking().AnyAsync(r => r.Kind == RequestKind.Download && r.Status == RequestStatus.Pending && r.MovieId == movie.Id, ct))
-                return (null, Results.Problem($"A download for {movie.Title} has already been requested.", statusCode: StatusCodes.Status409Conflict));
-
-            return (new MediaRequest
-            {
-                Kind = RequestKind.Download,
-                MediaType = MediaType.Movie,
-                TmdbId = movie.TmdbId,
-                MovieId = movie.Id,
-                Title = movie.Title,
-                Year = movie.Year,
-                PosterUrl = movie.PosterUrl,
-                RequestedById = userId,
-                RequestedAt = time.GetUtcNow(),
-            }, null);
-        }
+        if (req.MediaType == MediaType.Movie) return await BuildMovieDownloadRequestAsync(req, req.LibraryId.Value, userId, db, time, ct);
 
         if (req.SeasonNumber is not { } seasonNumber || seasonNumber < 0)
             return (null, Results.Problem("A season number is required to request a series download.", statusCode: StatusCodes.Status400BadRequest));
@@ -407,35 +449,14 @@ public static class RequestEndpoints
         var series = await db.Series.AsNoTracking().FirstOrDefaultAsync(s => s.Id == req.LibraryId.Value, ct);
         if (series is null) return (null, Results.NotFound());
 
-        if (req.EpisodeNumber is { } episodeNumber)
-        {
-            var episode = await db.Episodes.AsNoTracking()
-                .FirstOrDefaultAsync(e => e.SeriesId == series.Id && e.SeasonNumber == seasonNumber && e.EpisodeNumber == episodeNumber, ct);
-            if (episode is null) return (null, Results.NotFound());
-            if (episode.EpisodeFileId is not null)
-                return (null, Results.Problem("This episode is already downloaded.", statusCode: StatusCodes.Status409Conflict));
-            if (await db.MediaRequests.AsNoTracking().AnyAsync(r => r.Kind == RequestKind.Download && r.Status == RequestStatus.Pending
-                    && r.SeriesId == series.Id && r.SeasonNumber == seasonNumber && (r.EpisodeNumber == episodeNumber || r.EpisodeNumber == null), ct))
-                return (null, Results.Problem("A download for this episode has already been requested.", statusCode: StatusCodes.Status409Conflict));
+        if (req.EpisodeNumber is { } episodeNumber) return await BuildEpisodeDownloadRequestAsync(series, seasonNumber, episodeNumber, userId, db, time, ct);
 
-            return (new MediaRequest
-            {
-                Kind = RequestKind.Download,
-                MediaType = MediaType.Series,
-                TmdbId = series.TmdbId ?? 0,
-                TvdbId = series.TvdbId,
-                SeriesId = series.Id,
-                SeasonNumber = seasonNumber,
-                EpisodeNumber = episodeNumber,
-                EpisodeTitle = episode.Title,
-                Title = series.Title,
-                Year = series.Year,
-                PosterUrl = series.PosterUrl,
-                RequestedById = userId,
-                RequestedAt = time.GetUtcNow(),
-            }, null);
-        }
+        return await BuildSeasonDownloadRequestAsync(series, seasonNumber, userId, db, time, ct);
+    }
 
+    private static async Task<(MediaRequest? Request, IResult? Error)> BuildSeasonDownloadRequestAsync(
+        Core.Domain.Series series, int seasonNumber, int userId, KrakarrDbContext db, TimeProvider time, CancellationToken ct)
+    {
         var seasonEpisodes = await db.Episodes.AsNoTracking()
             .Where(e => e.SeriesId == series.Id && e.SeasonNumber == seasonNumber)
             .Select(e => e.EpisodeFileId).ToListAsync(ct);
@@ -462,6 +483,32 @@ public static class RequestEndpoints
         }, null);
     }
 
+    private static async Task<(MediaRequest? Request, IResult? Error)> BuildMovieQualityRequestAsync(
+        int libraryId, QualityProfile profile, int userId, KrakarrDbContext db, TimeProvider time, CancellationToken ct)
+    {
+        var movie = await db.Movies.AsNoTracking().FirstOrDefaultAsync(m => m.Id == libraryId, ct);
+        if (movie is null) return (null, Results.NotFound());
+        if (movie.QualityProfileId == profile.Id)
+            return (null, Results.Problem($"{movie.Title} already uses {profile.Name}.", statusCode: StatusCodes.Status409Conflict));
+        if (await db.MediaRequests.AsNoTracking().FirstOrDefaultAsync(r => r.Kind == RequestKind.Quality && r.Status == RequestStatus.Pending && r.MovieId == movie.Id, ct) is { } existing)
+            return (null, Results.Problem($"Another quality ({existing.QualityProfileName ?? "pending"}) has already been requested for {movie.Title}.", statusCode: StatusCodes.Status409Conflict));
+
+        return (new MediaRequest
+        {
+            Kind = RequestKind.Quality,
+            MediaType = MediaType.Movie,
+            TmdbId = movie.TmdbId,
+            MovieId = movie.Id,
+            QualityProfileId = profile.Id,
+            QualityProfileName = profile.Name,
+            Title = movie.Title,
+            Year = movie.Year,
+            PosterUrl = movie.PosterUrl,
+            RequestedById = userId,
+            RequestedAt = time.GetUtcNow(),
+        }, null);
+    }
+
     private static async Task<(MediaRequest? Request, IResult? Error)> BuildQualityRequestAsync(
         CreateMediaRequest req, int userId, KrakarrDbContext db, TimeProvider time, CancellationToken ct)
     {
@@ -476,30 +523,7 @@ public static class RequestEndpoints
         if (profile is null)
             return (null, Results.Problem("Quality profile not found.", statusCode: StatusCodes.Status400BadRequest));
 
-        if (req.MediaType == MediaType.Movie)
-        {
-            var movie = await db.Movies.AsNoTracking().FirstOrDefaultAsync(m => m.Id == req.LibraryId.Value, ct);
-            if (movie is null) return (null, Results.NotFound());
-            if (movie.QualityProfileId == profile.Id)
-                return (null, Results.Problem($"{movie.Title} already uses {profile.Name}.", statusCode: StatusCodes.Status409Conflict));
-            if (await db.MediaRequests.AsNoTracking().FirstOrDefaultAsync(r => r.Kind == RequestKind.Quality && r.Status == RequestStatus.Pending && r.MovieId == movie.Id, ct) is { } existing)
-                return (null, Results.Problem($"Another quality ({existing.QualityProfileName ?? "pending"}) has already been requested for {movie.Title}.", statusCode: StatusCodes.Status409Conflict));
-
-            return (new MediaRequest
-            {
-                Kind = RequestKind.Quality,
-                MediaType = MediaType.Movie,
-                TmdbId = movie.TmdbId,
-                MovieId = movie.Id,
-                QualityProfileId = profile.Id,
-                QualityProfileName = profile.Name,
-                Title = movie.Title,
-                Year = movie.Year,
-                PosterUrl = movie.PosterUrl,
-                RequestedById = userId,
-                RequestedAt = time.GetUtcNow(),
-            }, null);
-        }
+        if (req.MediaType == MediaType.Movie) return await BuildMovieQualityRequestAsync(req.LibraryId.Value, profile, userId, db, time, ct);
 
         var series = await db.Series.AsNoTracking().FirstOrDefaultAsync(s => s.Id == req.LibraryId.Value, ct);
         if (series is null) return (null, Results.NotFound());
@@ -525,32 +549,101 @@ public static class RequestEndpoints
         }, null);
     }
 
+    private static async Task<(int? LibraryId, IResult? Problem)> ApproveMovieDownloadAsync(
+        MediaRequest request, bool searchNow, KrakarrDbContext db, ICommandQueue commands, IEventHub events, CancellationToken ct)
+    {
+        var movie = await FindMovieAsync(db, request, ct);
+        if (movie is null)
+            return (null, Results.Problem("This movie is no longer in the library.", statusCode: StatusCodes.Status400BadRequest));
+
+        request.MovieId = movie.Id;
+        if (!movie.Monitored)
+        {
+            movie.Monitored = true;
+            await db.SaveChangesAsync(ct);
+            await events.PublishAsync(EventNames.MovieUpdated, new { movie.Id }, ct);
+        }
+
+        if (searchNow && movie.MovieFileId is null)
+        {
+            var movieId = movie.Id;
+            commands.Enqueue($"Search: {movie.Title}", async (sp, token) => await sp.GetRequiredService<MovieService>().AutoSearchAsync(movieId, token));
+        }
+
+        return (movie.Id, null);
+    }
+
+    private static async Task<(int? LibraryId, IResult? Problem)> ApproveEpisodeDownloadAsync(Core.Domain.Series show, int seasonNumber, int episodeNumber,
+        bool searchNow, KrakarrDbContext db, ICommandQueue commands, IEventHub events, CancellationToken ct)
+    {
+        var episode = await db.Episodes.FirstOrDefaultAsync(e => e.SeriesId == show.Id && e.SeasonNumber == seasonNumber && e.EpisodeNumber == episodeNumber, ct);
+        if (episode is null)
+            return (null, Results.Problem("This episode is no longer in the library.", statusCode: StatusCodes.Status400BadRequest));
+
+        var changed = false;
+        if (!show.Monitored) { show.Monitored = true; changed = true; }
+        if (!episode.Monitored) { episode.Monitored = true; changed = true; }
+        if (changed)
+        {
+            await db.SaveChangesAsync(ct);
+            await events.PublishAsync(EventNames.SeriesUpdated, new { show.Id }, ct);
+        }
+
+        if (searchNow && episode.EpisodeFileId is null)
+        {
+            var seriesId = show.Id;
+            var episodeId = episode.Id;
+            commands.Enqueue($"Search: {show.Title} S{seasonNumber:D2}E{episodeNumber:D2}",
+                async (sp, token) => await sp.GetRequiredService<SeriesService>().AutoSearchAsync(seriesId, null, [episodeId], token));
+        }
+
+        return (show.Id, null);
+    }
+
+    /// <summary>Monitors the series, the season and its missing episodes; true when anything changed.</summary>
+    private static bool MonitorSeason(Core.Domain.Series show, Season? season, List<Episode> episodes)
+    {
+        var changed = false;
+        if (!show.Monitored) { show.Monitored = true; changed = true; }
+        if (season is not null && !season.Monitored) { season.Monitored = true; changed = true; }
+        foreach (var ep in episodes.Where(e => e.EpisodeFileId is null && !e.Monitored))
+        {
+            ep.Monitored = true;
+            changed = true;
+        }
+
+        return changed;
+    }
+
+    /// <summary>Approving a whole season also covers any pending single-episode download requests in that season.</summary>
+    private static async Task ApproveCoveredEpisodeRequestsAsync(MediaRequest request, int seriesId, int seasonNumber, int? processorId,
+        DateTimeOffset now, KrakarrDbContext db, IPushNotifier push, CancellationToken ct)
+    {
+        var covered = await db.MediaRequests.Where(r => r.Id != request.Id && r.Kind == RequestKind.Download
+            && r.Status == RequestStatus.Pending && r.SeriesId == seriesId && r.SeasonNumber == seasonNumber && r.EpisodeNumber != null).ToListAsync(ct);
+        if (covered.Count == 0) return;
+
+        await MediaSubscriptions.SubscribeAsync(db, covered.Select(r => r.RequestedById).Distinct().ToList(), MediaType.Series, seriesId, ct);
+        foreach (var c in covered)
+        {
+            c.Status = RequestStatus.Approved;
+            c.ProcessedById = processorId;
+            c.ProcessedAt = now;
+            c.DeclineReason = null;
+            c.ResultUnseen = c.RequestedById != processorId;
+            if (c.ResultUnseen)
+            {
+                push.Send(RequestPush.Result(c.RequestedById, c.Title, c.Year, approved: true, MediaType.Series, seriesId, null,
+                    RequestKind.Download, c.SeasonNumber, c.EpisodeNumber));
+            }
+        }
+    }
+
     private static async Task<(int? LibraryId, IResult? Problem)> ApproveDownloadAsync(
         MediaRequest request, bool searchNow, int? processorId, DateTimeOffset now,
         KrakarrDbContext db, ICommandQueue commands, IEventHub events, IPushNotifier push, CancellationToken ct)
     {
-        if (request.MediaType == MediaType.Movie)
-        {
-            var movie = await FindMovieAsync(db, request, ct);
-            if (movie is null)
-                return (null, Results.Problem("This movie is no longer in the library.", statusCode: StatusCodes.Status400BadRequest));
-
-            request.MovieId = movie.Id;
-            if (!movie.Monitored)
-            {
-                movie.Monitored = true;
-                await db.SaveChangesAsync(ct);
-                await events.PublishAsync(EventNames.MovieUpdated, new { movie.Id }, ct);
-            }
-
-            if (searchNow && movie.MovieFileId is null)
-            {
-                var movieId = movie.Id;
-                commands.Enqueue($"Search: {movie.Title}", async (sp, token) => await sp.GetRequiredService<MovieService>().AutoSearchAsync(movieId, token));
-            }
-
-            return (movie.Id, null);
-        }
+        if (request.MediaType == MediaType.Movie) return await ApproveMovieDownloadAsync(request, searchNow, db, commands, events, ct);
 
         var show = await FindSeriesAsync(db, request, ct);
         if (show is null)
@@ -561,70 +654,20 @@ public static class RequestEndpoints
             return (null, Results.Problem("Season number is missing on this download request.", statusCode: StatusCodes.Status400BadRequest));
 
         if (request.EpisodeNumber is { } episodeNumber)
-        {
-            var episode = await db.Episodes.FirstOrDefaultAsync(e => e.SeriesId == show.Id && e.SeasonNumber == seasonNumber && e.EpisodeNumber == episodeNumber, ct);
-            if (episode is null)
-                return (null, Results.Problem("This episode is no longer in the library.", statusCode: StatusCodes.Status400BadRequest));
-
-            var changed = false;
-            if (!show.Monitored) { show.Monitored = true; changed = true; }
-            if (!episode.Monitored) { episode.Monitored = true; changed = true; }
-            if (changed)
-            {
-                await db.SaveChangesAsync(ct);
-                await events.PublishAsync(EventNames.SeriesUpdated, new { show.Id }, ct);
-            }
-
-            if (searchNow && episode.EpisodeFileId is null)
-            {
-                var seriesId = show.Id;
-                var episodeId = episode.Id;
-                commands.Enqueue($"Search: {show.Title} S{seasonNumber:D2}E{episodeNumber:D2}",
-                    async (sp, token) => await sp.GetRequiredService<SeriesService>().AutoSearchAsync(seriesId, null, [episodeId], token));
-            }
-
-            return (show.Id, null);
-        }
+            return await ApproveEpisodeDownloadAsync(show, seasonNumber, episodeNumber, searchNow, db, commands, events, ct);
 
         var season = await db.Seasons.FirstOrDefaultAsync(s => s.SeriesId == show.Id && s.SeasonNumber == seasonNumber, ct);
         var episodes = await db.Episodes.Where(e => e.SeriesId == show.Id && e.SeasonNumber == seasonNumber).ToListAsync(ct);
         if (season is null && episodes.Count == 0)
             return (null, Results.Problem("This season is no longer in the library.", statusCode: StatusCodes.Status400BadRequest));
 
-        var seasonChanged = false;
-        if (!show.Monitored) { show.Monitored = true; seasonChanged = true; }
-        if (season is not null && !season.Monitored) { season.Monitored = true; seasonChanged = true; }
-        foreach (var ep in episodes.Where(e => e.EpisodeFileId is null && !e.Monitored))
-        {
-            ep.Monitored = true;
-            seasonChanged = true;
-        }
-        if (seasonChanged)
+        if (MonitorSeason(show, season, episodes))
         {
             await db.SaveChangesAsync(ct);
             await events.PublishAsync(EventNames.SeriesUpdated, new { show.Id }, ct);
         }
 
-        // Approving a whole season also covers any pending single-episode download requests in that season.
-        var covered = await db.MediaRequests.Where(r => r.Id != request.Id && r.Kind == RequestKind.Download
-            && r.Status == RequestStatus.Pending && r.SeriesId == show.Id && r.SeasonNumber == seasonNumber && r.EpisodeNumber != null).ToListAsync(ct);
-        if (covered.Count > 0)
-        {
-            await MediaSubscriptions.SubscribeAsync(db, covered.Select(r => r.RequestedById).Distinct().ToList(), MediaType.Series, show.Id, ct);
-            foreach (var c in covered)
-            {
-                c.Status = RequestStatus.Approved;
-                c.ProcessedById = processorId;
-                c.ProcessedAt = now;
-                c.DeclineReason = null;
-                c.ResultUnseen = c.RequestedById != processorId;
-                if (c.ResultUnseen)
-                {
-                    push.Send(RequestPush.Result(c.RequestedById, c.Title, c.Year, approved: true, MediaType.Series, show.Id, null,
-                        RequestKind.Download, c.SeasonNumber, c.EpisodeNumber));
-                }
-            }
-        }
+        await ApproveCoveredEpisodeRequestsAsync(request, show.Id, seasonNumber, processorId, now, db, push, ct);
 
         if (searchNow)
         {
@@ -778,79 +821,98 @@ public static class RequestEndpoints
     {
         if (rows.Count == 0) return rows;
 
-        var movieLibIds = rows.Where(r => r.MediaType == MediaType.Movie && r.LibraryId is not null).Select(r => r.LibraryId!.Value).Distinct().ToList();
-        var movieTmdbIds = rows.Where(r => r.MediaType == MediaType.Movie && r.TmdbId > 0).Select(r => r.TmdbId).Distinct().ToList();
-        var movies = movieLibIds.Count == 0 && movieTmdbIds.Count == 0
-            ? []
-            : await db.Movies.AsNoTracking()
-                .Where(m => movieLibIds.Contains(m.Id) || movieTmdbIds.Contains(m.TmdbId))
-                .Select(m => new { m.TmdbId, m.Id, HasFile = m.MovieFileId != null })
-                .ToListAsync(ct);
+        var movies = await LoadRequestedMoviesAsync(db, rows, ct);
+        var shows = await LoadRequestedShowsAsync(db, rows, today, ct);
+        var scopedEpisodes = await LoadScopedEpisodesAsync(db, rows, shows, today, ct);
+        return rows.Select(r => r.MediaType == MediaType.Movie ? MovieAvailability(r, movies) : ShowAvailability(r, shows, scopedEpisodes)).ToList();
+    }
 
-        var showLibIds = rows.Where(r => r.MediaType == MediaType.Series && r.LibraryId is not null).Select(r => r.LibraryId!.Value).Distinct().ToList();
-        var showTmdb = rows.Where(r => r.MediaType == MediaType.Series && r.TmdbId > 0).Select(r => (int?)r.TmdbId).Distinct().ToList();
-        var showTvdb = rows.Where(r => r.MediaType == MediaType.Series && r.TvdbId != null).Select(r => r.TvdbId).Distinct().ToList();
-        var shows = showLibIds.Count == 0 && showTmdb.Count == 0 && showTvdb.Count == 0
-            ? []
-            : await db.Series.AsNoTracking()
-                .Where(s => showLibIds.Contains(s.Id) || showTmdb.Contains(s.TmdbId) || showTvdb.Contains(s.TvdbId))
-                .Select(s => new
-                {
-                    s.Id,
-                    s.TmdbId,
-                    s.TvdbId,
-                    Aired = db.Episodes.Count(e => e.SeriesId == s.Id && e.SeasonNumber > 0 && e.AirDate != null && e.AirDate <= today),
-                    WithFile = db.Episodes.Count(e => e.SeriesId == s.Id && e.SeasonNumber > 0 && e.AirDate != null && e.AirDate <= today && e.EpisodeFileId != null),
-                })
-                .ToListAsync(ct);
+    private sealed record RequestedMovie(int TmdbId, int Id, bool HasFile);
 
-        // For series Download requests (season or episode scoped), load just the referenced seasons' episodes in one query.
-        var scopedSeriesIds = rows.Where(r => r.Kind == RequestKind.Download && r.MediaType == MediaType.Series && r.SeasonNumber is not null)
+    private sealed record RequestedShow(int Id, int? TmdbId, int? TvdbId, int Aired, int WithFile);
+
+    private sealed record ScopedEpisode(int SeriesId, int SeasonNumber, int EpisodeNumber, bool HasFile, bool Aired);
+
+    private static async Task<List<RequestedMovie>> LoadRequestedMoviesAsync(KrakarrDbContext db, IReadOnlyList<MediaRequestDto> rows, CancellationToken ct)
+    {
+        var movieRows = rows.Where(r => r.MediaType == MediaType.Movie).ToList();
+        var libIds = movieRows.Where(r => r.LibraryId is not null).Select(r => r.LibraryId!.Value).Distinct().ToList();
+        var tmdbIds = movieRows.Where(r => r.TmdbId > 0).Select(r => r.TmdbId).Distinct().ToList();
+        if (libIds.Count == 0 && tmdbIds.Count == 0) return [];
+        return await db.Movies.AsNoTracking()
+            .Where(m => libIds.Contains(m.Id) || tmdbIds.Contains(m.TmdbId))
+            .Select(m => new RequestedMovie(m.TmdbId, m.Id, m.MovieFileId != null))
+            .ToListAsync(ct);
+    }
+
+    private static async Task<List<RequestedShow>> LoadRequestedShowsAsync(KrakarrDbContext db, IReadOnlyList<MediaRequestDto> rows, DateOnly today, CancellationToken ct)
+    {
+        var showRows = rows.Where(r => r.MediaType == MediaType.Series).ToList();
+        var libIds = showRows.Where(r => r.LibraryId is not null).Select(r => r.LibraryId!.Value).Distinct().ToList();
+        var tmdbIds = showRows.Where(r => r.TmdbId > 0).Select(r => (int?)r.TmdbId).Distinct().ToList();
+        var tvdbIds = showRows.Where(r => r.TvdbId != null).Select(r => r.TvdbId).Distinct().ToList();
+        if (libIds.Count == 0 && tmdbIds.Count == 0 && tvdbIds.Count == 0) return [];
+        return await db.Series.AsNoTracking()
+            .Where(s => libIds.Contains(s.Id) || tmdbIds.Contains(s.TmdbId) || tvdbIds.Contains(s.TvdbId))
+            .Select(s => new RequestedShow(
+                s.Id,
+                s.TmdbId,
+                s.TvdbId,
+                db.Episodes.Count(e => e.SeriesId == s.Id && e.SeasonNumber > 0 && e.AirDate != null && e.AirDate <= today),
+                db.Episodes.Count(e => e.SeriesId == s.Id && e.SeasonNumber > 0 && e.AirDate != null && e.AirDate <= today && e.EpisodeFileId != null)))
+            .ToListAsync(ct);
+    }
+
+    /// <summary>For series Download requests (season or episode scoped), loads just the referenced series' episodes in one query.</summary>
+    private static async Task<List<ScopedEpisode>> LoadScopedEpisodesAsync(KrakarrDbContext db, IReadOnlyList<MediaRequestDto> rows,
+        List<RequestedShow> shows, DateOnly today, CancellationToken ct)
+    {
+        var seriesIds = rows.Where(r => r.Kind == RequestKind.Download && r.MediaType == MediaType.Series && r.SeasonNumber is not null)
             .Select(r => r.LibraryId ?? shows.FirstOrDefault(x => (r.TmdbId > 0 && x.TmdbId == r.TmdbId) || (r.TvdbId != null && x.TvdbId == r.TvdbId))?.Id)
             .OfType<int>().Distinct().ToList();
-        var scopedEpisodes = scopedSeriesIds.Count == 0
-            ? []
-            : await db.Episodes.AsNoTracking()
-                .Where(e => scopedSeriesIds.Contains(e.SeriesId))
-                .Select(e => new { e.SeriesId, e.SeasonNumber, e.EpisodeNumber, HasFile = e.EpisodeFileId != null, Aired = e.AirDate != null && e.AirDate <= today })
-                .ToListAsync(ct);
+        if (seriesIds.Count == 0) return [];
+        return await db.Episodes.AsNoTracking()
+            .Where(e => seriesIds.Contains(e.SeriesId))
+            .Select(e => new ScopedEpisode(e.SeriesId, e.SeasonNumber, e.EpisodeNumber, e.EpisodeFileId != null, e.AirDate != null && e.AirDate <= today))
+            .ToListAsync(ct);
+    }
 
-        return rows.Select(r =>
+    private static MediaRequestDto MovieAvailability(MediaRequestDto r, List<RequestedMovie> movies)
+    {
+        var m = (r.LibraryId is { } libId ? movies.FirstOrDefault(x => x.Id == libId) : null)
+            ?? (r.TmdbId > 0 ? movies.FirstOrDefault(x => x.TmdbId == r.TmdbId) : null);
+        if (m is null) return r with { LibraryId = null, Availability = null };
+        if (r.Kind == RequestKind.Quality) return r with { LibraryId = m.Id, Availability = null };
+        return r with { LibraryId = m.Id, Availability = m.HasFile ? RequestAvailability.Available : RequestAvailability.Missing };
+    }
+
+    private static RequestedShow? FindRequestedShow(MediaRequestDto r, List<RequestedShow> shows) =>
+        (r.LibraryId is { } libId ? shows.FirstOrDefault(x => x.Id == libId) : null)
+        ?? (r.TmdbId > 0 ? shows.FirstOrDefault(x => x.TmdbId == r.TmdbId) : null)
+        ?? (r.TvdbId is not null ? shows.FirstOrDefault(x => x.TvdbId == r.TvdbId) : null);
+
+    private static MediaRequestDto ShowAvailability(MediaRequestDto r, List<RequestedShow> shows, List<ScopedEpisode> scopedEpisodes)
+    {
+        var s = FindRequestedShow(r, shows);
+        if (s is null) return r with { LibraryId = null, Availability = null };
+        if (r.Kind == RequestKind.Quality) return r with { LibraryId = s.Id, Availability = null };
+        if (r.Kind == RequestKind.Download && r.SeasonNumber is { } seasonNum)
+            return r with { LibraryId = s.Id, Availability = ScopedAvailability(s.Id, seasonNum, r.EpisodeNumber, scopedEpisodes) };
+        return r with { LibraryId = s.Id, Availability = SeriesAvailability(s.WithFile, s.Aired, allowZeroTarget: true) };
+    }
+
+    /// <summary>Availability of one requested episode, or of a requested season's (aired) episodes.</summary>
+    private static RequestAvailability ScopedAvailability(int seriesId, int seasonNum, int? episodeNumber, List<ScopedEpisode> scopedEpisodes)
+    {
+        if (episodeNumber is { } epNum)
         {
-            if (r.MediaType == MediaType.Movie)
-            {
-                var m = (r.LibraryId is { } libId ? movies.FirstOrDefault(x => x.Id == libId) : null)
-                    ?? (r.TmdbId > 0 ? movies.FirstOrDefault(x => x.TmdbId == r.TmdbId) : null);
-                if (m is null) return r with { LibraryId = null, Availability = null };
-                if (r.Kind == RequestKind.Quality) return r with { LibraryId = m.Id, Availability = null };
-                return r with { LibraryId = m.Id, Availability = m.HasFile ? RequestAvailability.Available : RequestAvailability.Missing };
-            }
+            var ep = scopedEpisodes.FirstOrDefault(e => e.SeriesId == seriesId && e.SeasonNumber == seasonNum && e.EpisodeNumber == epNum);
+            return ep is { HasFile: true } ? RequestAvailability.Available : RequestAvailability.Missing;
+        }
 
-            var s = (r.LibraryId is { } sLibId ? shows.FirstOrDefault(x => x.Id == sLibId) : null)
-                ?? (r.TmdbId > 0 ? shows.FirstOrDefault(x => x.TmdbId == r.TmdbId) : null)
-                ?? (r.TvdbId is not null ? shows.FirstOrDefault(x => x.TvdbId == r.TvdbId) : null);
-            if (s is null) return r with { LibraryId = null, Availability = null };
-            if (r.Kind == RequestKind.Quality)
-                return r with { LibraryId = s.Id, Availability = null };
-
-            if (r.Kind == RequestKind.Download && r.SeasonNumber is { } seasonNum)
-            {
-                if (r.EpisodeNumber is { } epNum)
-                {
-                    var ep = scopedEpisodes.FirstOrDefault(e => e.SeriesId == s.Id && e.SeasonNumber == seasonNum && e.EpisodeNumber == epNum);
-                    if (ep is null) return r with { LibraryId = s.Id, Availability = RequestAvailability.Missing };
-                    return r with { LibraryId = s.Id, Availability = ep.HasFile ? RequestAvailability.Available : RequestAvailability.Missing };
-                }
-
-                var seasonEps = scopedEpisodes.Where(e => e.SeriesId == s.Id && e.SeasonNumber == seasonNum).ToList();
-                var withFile = seasonEps.Count(e => e.HasFile);
-                var target = seasonEps.Any(e => e.Aired) ? seasonEps.Count(e => e.Aired) : seasonEps.Count;
-                var seasonAvail = SeriesAvailability(withFile, target);
-                return r with { LibraryId = s.Id, Availability = seasonAvail };
-            }
-
-            var availability = SeriesAvailability(s.WithFile, s.Aired, allowZeroTarget: true);
-            return r with { LibraryId = s.Id, Availability = availability };
-        }).ToList();
+        var seasonEps = scopedEpisodes.Where(e => e.SeriesId == seriesId && e.SeasonNumber == seasonNum).ToList();
+        var withFile = seasonEps.Count(e => e.HasFile);
+        var target = seasonEps.Any(e => e.Aired) ? seasonEps.Count(e => e.Aired) : seasonEps.Count;
+        return SeriesAvailability(withFile, target);
     }
 }

@@ -198,19 +198,24 @@ public sealed class PushDispatcher(
     }
 
     /// <summary>The devices that want <paramref name="m"/>, given their topics and their user's role.</summary>
+    /// <summary>Staff who want imports, plus followers of the imported title who want to hear when it's available.</summary>
+    private static IQueryable<PushSubscription> ImportedTargets(KrakarrDbContext db, IQueryable<PushSubscription> subs, PushMessage m) =>
+        subs.Where(s =>
+            ((s.Topics & PushTopics.Imported) != 0 && (s.User!.Role == UserRole.Admin || s.User.Role == UserRole.Manager))
+            || ((s.Topics & PushTopics.Available) != 0 && db.MediaSubscriptions.Any(f => f.UserId == s.UserId
+                && ((m.MovieId != null && f.MovieId == m.MovieId) || (m.SeriesId != null && f.SeriesId == m.SeriesId)))));
+
+    private static IQueryable<PushSubscription> StaffWithTopic(IQueryable<PushSubscription> subs, PushTopics topic) =>
+        subs.Where(s => (s.Topics & topic) != 0 && (s.User!.Role == UserRole.Admin || s.User.Role == UserRole.Manager));
+
     public static IQueryable<PushTarget> Targets(KrakarrDbContext db, PushMessage m)
     {
         var subs = db.PushSubscriptions.AsNoTracking();
         subs = m.Kind switch
         {
-            PushKind.Imported => subs.Where(s =>
-                ((s.Topics & PushTopics.Imported) != 0 && (s.User!.Role == UserRole.Admin || s.User.Role == UserRole.Manager))
-                || ((s.Topics & PushTopics.Available) != 0 && db.MediaSubscriptions.Any(f => f.UserId == s.UserId
-                    && ((m.MovieId != null && f.MovieId == m.MovieId) || (m.SeriesId != null && f.SeriesId == m.SeriesId))))),
-            PushKind.ImportFailed => subs.Where(s =>
-                (s.Topics & PushTopics.Failed) != 0 && (s.User!.Role == UserRole.Admin || s.User.Role == UserRole.Manager)),
-            PushKind.RequestCreated => subs.Where(s =>
-                (s.Topics & PushTopics.Requests) != 0 && (s.User!.Role == UserRole.Admin || s.User.Role == UserRole.Manager)),
+            PushKind.Imported => ImportedTargets(db, subs, m),
+            PushKind.ImportFailed => StaffWithTopic(subs, PushTopics.Failed),
+            PushKind.RequestCreated => StaffWithTopic(subs, PushTopics.Requests),
             PushKind.RequestResult => subs.Where(s => (s.Topics & PushTopics.RequestResults) != 0 && s.UserId == m.UserId),
             PushKind.Health => subs.Where(s => (s.Topics & PushTopics.Health) != 0 && s.User!.Role == UserRole.Admin),
             _ => subs.Where(_ => false),

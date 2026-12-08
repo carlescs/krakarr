@@ -63,6 +63,16 @@ public static class SubscriptionEndpoints
             .Select(u => new SubscriberDto(u.Id, u.Username, db.MediaSubscriptions.Count(s => s.UserId == u.Id)))
             .ToListAsync(ct));
 
+    private static Task<int> UnfollowAsync(KrakarrDbContext db, int userId, bool movies, IReadOnlyCollection<int> ids, CancellationToken ct) =>
+        movies
+            ? db.MediaSubscriptions.Where(s => s.UserId == userId && s.MovieId != null && ids.Contains(s.MovieId.Value)).ExecuteDeleteAsync(ct)
+            : db.MediaSubscriptions.Where(s => s.UserId == userId && s.SeriesId != null && ids.Contains(s.SeriesId.Value)).ExecuteDeleteAsync(ct);
+
+    private static Task<List<int>> ExistingTitlesAsync(KrakarrDbContext db, bool movies, IReadOnlyCollection<int> ids, CancellationToken ct) =>
+        movies
+            ? db.Movies.AsNoTracking().Where(m => ids.Contains(m.Id)).Select(m => m.Id).ToListAsync(ct)
+            : db.Series.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct);
+
     private static async Task<IResult> BulkAsync(BulkSubscriptionRequest req, HttpContext http, KrakarrDbContext db, CancellationToken ct)
     {
         if (http.User.GetUserId() is not { } userId)
@@ -71,17 +81,9 @@ public static class SubscriptionEndpoints
         if (BulkLimits.Clean(req.Ids) is not { } ids) return Results.Problem(BulkLimits.InvalidMessage, statusCode: StatusCodes.Status400BadRequest);
         var movies = req.MediaType == MediaType.Movie;
 
-        if (!req.Subscribed)
-        {
-            var removed = movies
-                ? await db.MediaSubscriptions.Where(s => s.UserId == userId && s.MovieId != null && ids.Contains(s.MovieId.Value)).ExecuteDeleteAsync(ct)
-                : await db.MediaSubscriptions.Where(s => s.UserId == userId && s.SeriesId != null && ids.Contains(s.SeriesId.Value)).ExecuteDeleteAsync(ct);
-            return Results.Ok(new BulkResult(removed, []));
-        }
+        if (!req.Subscribed) return Results.Ok(new BulkResult(await UnfollowAsync(db, userId, movies, ids, ct), []));
 
-        var titles = movies
-            ? await db.Movies.AsNoTracking().Where(m => ids.Contains(m.Id)).Select(m => m.Id).ToListAsync(ct)
-            : await db.Series.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct);
+        var titles = await ExistingTitlesAsync(db, movies, ids, ct);
         // Bounded by MaxPerUser.
         var followed = await MediaSubscriptions.Of(db, userId, req.MediaType).AsNoTracking()
             .Select(s => movies ? s.MovieId!.Value : s.SeriesId!.Value).ToListAsync(ct);

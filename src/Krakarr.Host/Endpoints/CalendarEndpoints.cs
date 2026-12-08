@@ -115,41 +115,43 @@ public sealed class CalendarService(KrakarrDbContext db, ISettingsService settin
             movies = movies.Where(m => db.MediaSubscriptions.Any(x => x.UserId == subscriber && x.MovieId == m.Id));
 
         var rows = await movies
-            .Select(m => new { m.Id, m.Title, m.Year, m.PosterUrl, m.Overview, m.Runtime, m.Monitored, m.MovieFileId, m.ReleaseDates })
+            .Select(m => new CalendarMovie(m.Id, m.Title, m.Year, m.PosterUrl, m.Overview, m.Runtime, m.Monitored, m.MovieFileId, m.ReleaseDates))
             .ToListAsync(ct);
 
-        var entries = new List<CalendarEntry>();
-        foreach (var m in rows)
-        {
-            foreach (var type in query.ReleaseTypes.Distinct())
-            {
-                var regional = MovieReleases.ForRegion(m.ReleaseDates, type, region);
-                var earliest = MovieReleases.Earliest(m.ReleaseDates, type);
-                var shown = regional ?? earliest;
-                if (shown is null || shown.Date < start || shown.Date > end) continue;
-                entries.Add(new CalendarEntry
-                {
-                    Kind = CalendarEntryKind.Movie,
-                    Date = shown.Date,
-                    ReleaseType = type,
-                    Country = shown.Country,
-                    IsRegionDate = regional is not null,
-                    EarliestDate = regional is not null && earliest is not null && earliest.Date < regional.Date ? earliest.Date : null,
-                    EarliestCountry = regional is not null && earliest is not null && earliest.Date < regional.Date ? earliest.Country : null,
-                    MovieId = m.Id,
-                    Title = m.Title,
-                    Year = m.Year,
-                    PosterUrl = m.PosterUrl,
-                    Overview = m.Overview,
-                    Runtime = m.Runtime,
-                    Monitored = m.Monitored,
-                    HasFile = m.MovieFileId is not null,
-                    Downloading = downloading.Contains(m.Id),
-                });
-            }
-        }
+        var types = query.ReleaseTypes.Distinct().ToList();
+        return rows.SelectMany(m => types.Select(type => MovieEntry(m, type, region, query, downloading)).OfType<CalendarEntry>()).ToList();
+    }
 
-        return entries;
+    private sealed record CalendarMovie(int Id, string Title, int Year, string? PosterUrl, string? Overview, int Runtime, bool Monitored,
+        int? MovieFileId, List<MovieReleaseDate> ReleaseDates);
+
+    /// <summary>The movie's <paramref name="type"/> release in the range: the region's date when known, else the earliest one.</summary>
+    private static CalendarEntry? MovieEntry(CalendarMovie m, ReleaseDateType type, string? region, CalendarQuery query, HashSet<int> downloading)
+    {
+        var regional = MovieReleases.ForRegion(m.ReleaseDates, type, region);
+        var earliest = MovieReleases.Earliest(m.ReleaseDates, type);
+        var shown = regional ?? earliest;
+        if (shown is null || shown.Date < query.Start || shown.Date > query.End) return null;
+        var earlierElsewhere = regional is not null && earliest is not null && earliest.Date < regional.Date ? earliest : null;
+        return new CalendarEntry
+        {
+            Kind = CalendarEntryKind.Movie,
+            Date = shown.Date,
+            ReleaseType = type,
+            Country = shown.Country,
+            IsRegionDate = regional is not null,
+            EarliestDate = earlierElsewhere?.Date,
+            EarliestCountry = earlierElsewhere?.Country,
+            MovieId = m.Id,
+            Title = m.Title,
+            Year = m.Year,
+            PosterUrl = m.PosterUrl,
+            Overview = m.Overview,
+            Runtime = m.Runtime,
+            Monitored = m.Monitored,
+            HasFile = m.MovieFileId is not null,
+            Downloading = downloading.Contains(m.Id),
+        };
     }
 
     private async Task<List<CalendarEntry>> EpisodesAsync(CalendarQuery query, HashSet<int> downloading, CancellationToken ct)

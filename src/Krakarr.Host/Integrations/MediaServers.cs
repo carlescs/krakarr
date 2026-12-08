@@ -333,6 +333,22 @@ public sealed class PlexClient(IHttpClientFactory httpClientFactory, ILogger<Ple
     /// Maps Plex items (the given elements, <c>&lt;Video&gt;</c> or <c>&lt;Directory&gt;</c>, directly under the container) onto <see cref="JellyfinItem"/>:
     /// <c>&lt;Guid id="tmdb://1"/&gt;</c> children become provider ids, <c>viewCount</c>/<c>viewOffset</c>/<c>lastViewedAt</c> the play state.
     /// </summary>
+    /// <summary>Reads the provider ids (<c>&lt;Guid id="tmdb://123"/&gt;</c>) of the item the reader is on, leaving it at its end.</summary>
+    private static async Task<Dictionary<string, string?>> ReadGuidsAsync(XmlReader reader)
+    {
+        var ids = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        if (reader.IsEmptyElement) return ids;
+        var depth = reader.Depth;
+        while (await reader.ReadAsync() && !(reader.NodeType == XmlNodeType.EndElement && reader.Depth == depth))
+        {
+            if (reader.NodeType == XmlNodeType.Element && reader.Depth == depth + 1 && reader.Name == "Guid"
+                && reader.GetAttribute("id") is { } guid && guid.IndexOf("://", StringComparison.Ordinal) is var sep and > 0)
+                ids.TryAdd(guid[..sep], guid[(sep + 3)..]);
+        }
+
+        return ids;
+    }
+
     public static async Task<List<JellyfinItem>> ReadItemsAsync(XmlReader reader, params string[] elements)
     {
         var items = new List<JellyfinItem>();
@@ -348,17 +364,7 @@ public sealed class PlexClient(IHttpClientFactory httpClientFactory, ILogger<Ple
             var viewCount = Int(reader.GetAttribute("viewCount")) ?? 0;
             var viewOffset = Long(reader.GetAttribute("viewOffset")) ?? 0;
             var lastViewed = Long(reader.GetAttribute("lastViewedAt")) is { } at ? DateTimeOffset.FromUnixTimeSeconds(at) : (DateTimeOffset?)null;
-            var ids = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-            if (!reader.IsEmptyElement)
-            {
-                var depth = reader.Depth;
-                while (await reader.ReadAsync() && !(reader.NodeType == XmlNodeType.EndElement && reader.Depth == depth))
-                {
-                    if (reader.NodeType == XmlNodeType.Element && reader.Depth == depth + 1 && reader.Name == "Guid"
-                        && reader.GetAttribute("id") is { } guid && guid.IndexOf("://", StringComparison.Ordinal) is var sep and > 0)
-                        ids.TryAdd(guid[..sep], guid[(sep + 3)..]);
-                }
-            }
+            var ids = await ReadGuidsAsync(reader);
             if (string.IsNullOrEmpty(key)) continue;
             // Plex counts in milliseconds, Jellyfin in ticks of 100 ns.
             items.Add(new(key, title, null, year, ids, season, index, null, duration * 10_000,

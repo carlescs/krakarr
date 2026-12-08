@@ -27,12 +27,8 @@ public static class SettingsEndpoints
             validate: ValidateDownloadClient);
         MapSection<AutomationSettings>(settings, "automation");
         MapSection<SubtitleSettings>(settings, "subtitles",
-            merge: (current, incoming) => incoming.OpenSubtitles.Password == SubtitleSettings.PasswordMask
-                ? incoming with { OpenSubtitles = incoming.OpenSubtitles with { Password = current.OpenSubtitles.Password } }
-                : incoming,
-            present: s => string.IsNullOrEmpty(s.OpenSubtitles.Password)
-                ? s
-                : s with { OpenSubtitles = s.OpenSubtitles with { Password = SubtitleSettings.PasswordMask } },
+            merge: MergeSubtitles,
+            present: PresentSubtitles,
             validate: ValidateSubtitles);
 
         MapSection<JellyfinSettings>(settings, "jellyfin",
@@ -43,20 +39,15 @@ public static class SettingsEndpoints
         MapSection<EmbySettings>(settings, "emby",
             merge: (current, incoming) => incoming.ApiKey == EmbySettings.ApiKeyMask ? incoming with { ApiKey = current.ApiKey } : incoming,
             present: s => string.IsNullOrEmpty(s.ApiKey) ? s : s with { ApiKey = EmbySettings.ApiKeyMask },
-            validate: s => !IsHttpUrl(s.Url) ? "Emby URL must be an absolute http(s) URL" : ValidateMappings(s.PathMappings));
+            validate: s => ValidateUrlAndMappings("Emby", s.Url, s.PathMappings));
 
         MapSection<PlexSettings>(settings, "plex",
             merge: (current, incoming) => incoming.Token == PlexSettings.TokenMask ? incoming with { Token = current.Token } : incoming,
             present: s => string.IsNullOrEmpty(s.Token) ? s : s with { Token = PlexSettings.TokenMask },
-            validate: s => !IsHttpUrl(s.Url) ? "Plex URL must be an absolute http(s) URL" : ValidateMappings(s.PathMappings));
+            validate: s => ValidateUrlAndMappings("Plex", s.Url, s.PathMappings));
 
         MapSection<TelemetrySettings>(settings, "telemetry",
-            merge: (current, incoming) => incoming with
-            {
-                Headers = incoming.Headers == TelemetrySettings.HeadersMask ? current.Headers : incoming.Headers,
-                Endpoint = string.IsNullOrWhiteSpace(incoming.Endpoint) ? null : incoming.Endpoint.Trim(),
-                ServiceName = incoming.ServiceName?.Trim() ?? string.Empty,
-            },
+            merge: MergeTelemetry,
             present: s => string.IsNullOrEmpty(s.Headers) ? s : s with { Headers = TelemetrySettings.HeadersMask },
             validate: s => s.Validate());
 
@@ -64,9 +55,7 @@ public static class SettingsEndpoints
             validate: ValidateBackup);
 
         MapSection<WatchedMovieSettings>(settings, "watched",
-            validate: s => s.RemindAfterDays is < 1 or > WatchedMovieSettings.MaxRemindAfterDays
-                ? $"Remind after between 1 and {WatchedMovieSettings.MaxRemindAfterDays} days"
-                : null);
+            validate: ValidateWatched);
 
         MapSection<LanguageSettings>(settings, "languages",
             merge: (_, incoming) => incoming with { Preferred = MediaLanguages.Clean(incoming.Preferred) });
@@ -90,6 +79,31 @@ public static class SettingsEndpoints
 
         return app;
     }
+
+    private static SubtitleSettings MergeSubtitles(SubtitleSettings current, SubtitleSettings incoming) =>
+        incoming.OpenSubtitles.Password == SubtitleSettings.PasswordMask
+            ? incoming with { OpenSubtitles = incoming.OpenSubtitles with { Password = current.OpenSubtitles.Password } }
+            : incoming;
+
+    private static SubtitleSettings PresentSubtitles(SubtitleSettings s) =>
+        string.IsNullOrEmpty(s.OpenSubtitles.Password)
+            ? s
+            : s with { OpenSubtitles = s.OpenSubtitles with { Password = SubtitleSettings.PasswordMask } };
+
+    private static TelemetrySettings MergeTelemetry(TelemetrySettings current, TelemetrySettings incoming) => incoming with
+    {
+        Headers = incoming.Headers == TelemetrySettings.HeadersMask ? current.Headers : incoming.Headers,
+        Endpoint = string.IsNullOrWhiteSpace(incoming.Endpoint) ? null : incoming.Endpoint.Trim(),
+        ServiceName = incoming.ServiceName?.Trim() ?? string.Empty,
+    };
+
+    private static string? ValidateWatched(WatchedMovieSettings s) =>
+        s.RemindAfterDays is < 1 or > WatchedMovieSettings.MaxRemindAfterDays
+            ? $"Remind after between 1 and {WatchedMovieSettings.MaxRemindAfterDays} days"
+            : null;
+
+    private static string? ValidateUrlAndMappings(string server, string? url, List<PathMapping>? mappings) =>
+        !IsHttpUrl(url) ? $"{server} URL must be an absolute http(s) URL" : ValidateMappings(mappings);
 
     private static async Task<object> GetLanguagesAsync(ISettingsService s, CancellationToken ct) =>
         new

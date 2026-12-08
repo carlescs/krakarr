@@ -51,45 +51,47 @@ public static class BackupArchive
 
     public static (BackupManifest? Manifest, string? Error) Validate(ZipArchive zip, string provider)
     {
-        foreach (var entry in zip.Entries)
-        {
-            var name = entry.FullName;
-            if (name is ManifestEntry or DatabaseEntry or SettingsEntry or ConfigEntry || IsKeyEntry(name) || name == KeysPrefix) continue;
-            return (null, $"Unexpected file in the backup: {name}");
-        }
+        if (zip.Entries.FirstOrDefault(e => !IsBackupEntry(e.FullName)) is { } unexpected)
+            return (null, $"Unexpected file in the backup: {unexpected.FullName}");
 
         var manifestEntry = zip.GetEntry(ManifestEntry);
         if (manifestEntry is null || manifestEntry.Length > MaxManifestBytes) return (null, "Not a Krakarr backup (backup.json is missing)");
-        BackupManifest? manifest;
-        try
-        {
-            using var stream = manifestEntry.Open();
-            manifest = JsonSerializer.Deserialize<BackupManifest>(stream, Json);
-        }
-        catch (JsonException)
-        {
-            manifest = null;
-        }
-
+        var manifest = ReadManifest(manifestEntry);
         if (manifest is null || string.IsNullOrEmpty(manifest.Provider)) return (null, "Not a Krakarr backup (backup.json is invalid)");
         if (manifest.FormatVersion > FormatVersion) return (null, $"The backup was made by a newer Krakarr ({manifest.AppVersion}); update Krakarr first");
         if (!string.Equals(manifest.Provider, provider, StringComparison.OrdinalIgnoreCase))
             return (null, $"The backup is of a {manifest.Provider} database, but Krakarr is using {provider}");
 
-        if (provider == "sqlite")
-        {
-            var db = zip.GetEntry(DatabaseEntry);
-            if (db is null) return (null, "The backup has no database");
-            Span<byte> header = stackalloc byte[16];
-            using var stream = db.Open();
-            if (stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) < header.Length || !header.SequenceEqual(SqliteHeader))
-                return (null, "The database in the backup is not a SQLite database");
-        }
-        else if (zip.GetEntry(SettingsEntry) is null)
-        {
-            return (null, "The backup has no settings");
-        }
-
-        return (manifest, null);
+        var dataError = provider == "sqlite" ? SqliteDatabaseError(zip) : SettingsError(zip);
+        return dataError is null ? (manifest, null) : (null, dataError);
     }
+
+    private static bool IsBackupEntry(string name) =>
+        name is ManifestEntry or DatabaseEntry or SettingsEntry or ConfigEntry || IsKeyEntry(name) || name == KeysPrefix;
+
+    private static BackupManifest? ReadManifest(ZipArchiveEntry entry)
+    {
+        try
+        {
+            using var stream = entry.Open();
+            return JsonSerializer.Deserialize<BackupManifest>(stream, Json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Why the backup's SQLite database can't be restored, or null when it starts with the SQLite header.</summary>
+    private static string? SqliteDatabaseError(ZipArchive zip)
+    {
+        var db = zip.GetEntry(DatabaseEntry);
+        if (db is null) return "The backup has no database";
+        Span<byte> header = stackalloc byte[16];
+        using var stream = db.Open();
+        var valid = stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) == header.Length && header.SequenceEqual(SqliteHeader);
+        return valid ? null : "The database in the backup is not a SQLite database";
+    }
+
+    private static string? SettingsError(ZipArchive zip) => zip.GetEntry(SettingsEntry) is null ? "The backup has no settings" : null;
 }
