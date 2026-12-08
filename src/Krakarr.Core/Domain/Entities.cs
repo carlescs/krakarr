@@ -807,6 +807,41 @@ public class MediaSubscription
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
+public enum WatchedMovieStatus
+{
+    /// <summary>Waiting for the requester or staff to delete, keep or snooze it.</summary>
+    Pending = 0,
+    /// <summary>The requester asked to delete it and staff have to confirm (<see cref="Configuration.WatchedMovieSettings.RequireApproval"/>).</summary>
+    AwaitingApproval = 1,
+    /// <summary>Kept: never asked about again.</summary>
+    Kept = 2,
+}
+
+/// <summary>
+/// A downloaded movie that was watched to the end on a media server: its requester (or, for a movie nobody requested,
+/// staff) is asked whether to delete it, keep it or be reminded later. One row per movie; deleting the movie deletes it.
+/// </summary>
+public class WatchedMovie
+{
+    public int Id { get; set; }
+    public int MovieId { get; set; }
+    public Movie? Movie { get; set; }
+    /// <summary>Who requested the movie; null when it was added without a request (staff decide alone).</summary>
+    public int? RequestedById { get; set; }
+    public User? RequestedBy { get; set; }
+    public WatchedMovieStatus Status { get; set; }
+    /// <summary>When the media server says it was played.</summary>
+    public DateTimeOffset WatchedAt { get; set; }
+    /// <summary>When Krakarr noticed it, i.e. when it first showed in the bell.</summary>
+    public DateTimeOffset DetectedAt { get; set; }
+    /// <summary>"Remind me later": hidden from the bell until then.</summary>
+    public DateTimeOffset? RemindAt { get; set; }
+    /// <summary>Who asked to delete it while <see cref="WatchedMovieStatus.AwaitingApproval"/>.</summary>
+    public int? DeletionRequestedById { get; set; }
+    public User? DeletionRequestedBy { get; set; }
+    public DateTimeOffset? DeletionRequestedAt { get; set; }
+}
+
 /// <summary>
 /// A notification the user dismissed from the bell. Hides that <see cref="NotificationId"/> until its source reports
 /// newer activity (a later <c>Date</c>, or a higher <c>Count</c> at the same date).

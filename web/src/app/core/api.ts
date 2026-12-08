@@ -10,7 +10,7 @@ import {
   AuthStatus, AutomationSettings, BlocklistItem, BackupInfo, BackupList, BackupSettings, CommandInfo, DirectoryListing, DownloadClientSettings, DownloadClientStatus, DownloadClientTestResult, GeneralSettings, HistoryPage, HistoryQuery, Indexer, SearchIndexer,
   IndexerTestResult, ProwlarrImportResult, ProwlarrListResult, SearchStreamEvent, Language, LanguageCatalog, LanguageSettings, TorrentDetails, MovieImportCandidate, SeriesImportCandidate, ScoredSubtitle, BestSubtitleMatches, SubtitleCandidate, SubtitleCandidates, SubtitleFile, SubtitleFileRef, SubtitleProvider, SubtitleSettings, SubtitleSyncTools, RedundantSubtitlePage, WantedSubtitleLanguages, WantedSubtitlePage, WantedSubtitleQuery, Episode, EpisodeDetails, EpisodeNumbering, SeasonDetails, EpisodeRelease, MediaInfo, MediaType, MonitorMode, Series, SeriesListPage, SeriesListQuery, MediaManagementSettings, MetadataSettings, OrganizePreview, Movie, MovieCollectionDetails, MovieCollectionSummary, MovieFilter, MovieListPage, MovieListQuery, MovieLookup, Quality, QualityProfile, CustomFormat, CustomFormatApp, CustomFormatImportResult, CustomFormatSchema, CustomFormatTestResult,
   Library, SaveLibrary, ReleaseDecision, ReleaseInfo, Credits, MovieDetails, SeriesDetails, PersonDetails, PersonLookup, KeywordLookup, CalendarEntry, MinimumAvailability, DiscoverPage, MovieDiscoverList, SeriesDiscoverList, RootFolder, ScheduledTaskInfo, SearchResult, SearchType, SeriesLookup, SystemStatus, TorrentStatus,
-  DashboardStats, OmdbInfo, UserAccount, UserRole, JellyfinSettings, EmbySettings, PlexSettings, MediaServerTestResult, MediaServerUser, MediaServerAccounts, PlayState, RecentlyPlayed, SeriesPlayStatus, TelemetrySettings, TelemetryStatus, MediaRequest, MediaRequestPage, RequestSortKey, RequestStatus, ApproveRequestOptions, AppNotification, BackgroundTask, Subscription, SubscriptionState, Subscriber, BulkResult, UntrackedFile, BulkDownloadAction, ImportIssue, DownloadMediaInfo, HealthReport, IndexerStatus,
+  DashboardStats, OmdbInfo, UserAccount, UserRole, JellyfinSettings, EmbySettings, PlexSettings, MediaServerTestResult, MediaServerUser, MediaServerAccounts, PlayState, RecentlyPlayed, SeriesPlayStatus, TelemetrySettings, TelemetryStatus, MediaRequest, MediaRequestPage, RequestSortKey, RequestStatus, ApproveRequestOptions, AppNotification, BackgroundTask, Subscription, SubscriptionState, Subscriber, BulkResult, UntrackedFile, BulkDownloadAction, ImportIssue, DownloadMediaInfo, HealthReport, IndexerStatus, WatchedMovieSettings, WatchedMoviePage, WatchedMovieAction, WatchedMovieResult,
   AlternateTitle, AlternateTitleInput, DatabaseDetails, DatabaseInfo, DatabaseTargetRequest, DatabaseTestResult, DatabaseSwitchStaged
 } from './models';
 
@@ -44,6 +44,7 @@ export type SettingsMap = {
   general: GeneralSettings; media: MediaManagementSettings; metadata: MetadataSettings;
   downloads: DownloadClientSettings; automation: AutomationSettings; subtitles: SubtitleSettings; languages: LanguageSettings;
   jellyfin: JellyfinSettings; emby: EmbySettings; plex: PlexSettings; telemetry: TelemetrySettings; backup: BackupSettings;
+  watched: WatchedMovieSettings;
 };
 
 @Injectable({ providedIn: 'root' })
@@ -316,6 +317,9 @@ export class Api {
   notifications() { return this.get<AppNotification[]>('notifications'); }
   dismissNotification(id: string) { return this.delete<void>(`notifications/${encodeURIComponent(id)}`); }
   dismissAllNotifications() { return this.delete<void>('notifications'); }
+  /** Watched movies waiting for an answer: the caller's requests, or every one for staff. */
+  watchedMovies() { return this.get<WatchedMoviePage>('watched'); }
+  answerWatchedMovie(id: number, action: WatchedMovieAction) { return this.post<WatchedMovieResult>(`watched/${id}/${action}`); }
 
   // Background tasks (the tasks menu in the top bar): long-running work such as subtitle syncs, the caller's own (plus automatic ones for staff).
   backgroundTasks() { return this.get<BackgroundTask[]>('system/background-tasks'); }

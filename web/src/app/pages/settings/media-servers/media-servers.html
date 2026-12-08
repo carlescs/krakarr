@@ -89,6 +89,31 @@
   }
 
   @if (loaded() && enabled().length) {
+    @let w = watched();
+    <section class="card grid grid-cols-1 gap-4 p-4 sm:p-5 sm:grid-cols-2" data-watched-settings>
+      <div class="sm:col-span-2">
+        <h2 class="font-semibold text-white">Watched movies</h2>
+        <p class="hint">
+          Once a downloaded movie was watched to the end, ask whether to delete it, keep it or be reminded later. Its requester is asked
+          (watched on their own account) together with admins and managers; movies nobody requested go to admins and managers only.
+          Needs a server above that reports watched state.
+        </p>
+      </div>
+      <label class="flex items-center gap-2 text-sm sm:col-span-2">
+        <input id="watched-enabled" type="checkbox" class="accent-accent-500" [(ngModel)]="w.enabled" /> Ask about watched movies
+      </label>
+      <div class="sm:col-span-2">
+        <label class="flex items-center gap-2 text-sm">
+          <input id="watched-approval" type="checkbox" class="accent-accent-500" [(ngModel)]="w.requireApproval" [disabled]="!w.enabled" />
+          Plain users' deletions need an admin or manager to confirm them
+        </label>
+        <p class="hint">Otherwise a requester's "Delete" removes the movie and its files straight away.</p>
+      </div>
+      <div>
+        <label class="label" for="watched-remind">"Remind me later" waits (days)</label>
+        <input id="watched-remind" class="input" type="number" min="1" max="365" [(ngModel)]="w.remindAfterDays" [disabled]="!w.enabled" />
+      </div>
+    </section>
     <div class="flex justify-end">
       <button type="button" class="btn-primary" [disabled]="saving()" (click)="save()">{{ saving() ? 'Saving…' : 'Save' }}</button>
     </div>

@@ -75,6 +75,11 @@ public static class SettingsEndpoints
                 : s.RetentionCount is < 1 or > 100 ? "Keep between 1 and 100 backups"
                 : null);
 
+        MapSection<WatchedMovieSettings>(settings, "watched",
+            validate: s => s.RemindAfterDays is < 1 or > WatchedMovieSettings.MaxRemindAfterDays
+                ? $"Remind after between 1 and {WatchedMovieSettings.MaxRemindAfterDays} days"
+                : null);
+
         MapSection<LanguageSettings>(settings, "languages",
             merge: (_, incoming) => incoming with { Preferred = MediaLanguages.Clean(incoming.Preferred) });
 

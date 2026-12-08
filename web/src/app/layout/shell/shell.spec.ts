@@ -26,7 +26,7 @@ describe('Shell', () => {
   it('shows admins every section', async () => {
     const { el, events } = await render('Admin');
     expect(events.start).toHaveBeenCalled();
-    expect(navLabels(el)).toEqual(['Dashboard', 'Discover', 'Movies', 'Series', 'Anime', 'Calendar', 'Requests', 'Subtitles', 'Search', 'Indexers', 'Downloads', 'Activity', 'Settings']);
+    expect(navLabels(el)).toEqual(['Dashboard', 'Discover', 'Movies', 'Series', 'Anime', 'Calendar', 'Requests', 'Watched', 'Subtitles', 'Search', 'Indexers', 'Downloads', 'Activity', 'Settings']);
     // Libraries link to their own list, with the icon they were given.
     const anime = [...el.querySelectorAll<HTMLAnchorElement>('aside nav a')].find(a => text(a) === 'Anime')!;
     expect(anime.getAttribute('href')).toBe('/library/3');
@@ -37,7 +37,7 @@ describe('Shell', () => {
 
   it('hides admin and staff pages from plain users', async () => {
     const { el } = await render('User');
-    expect(navLabels(el)).toEqual(['Discover', 'Movies', 'Series', 'Anime', 'Calendar', 'Requests']);
+    expect(navLabels(el)).toEqual(['Discover', 'Movies', 'Series', 'Anime', 'Calendar', 'Requests', 'Watched']);
     expect(text(el)).not.toContain('↓');
   });
 
@@ -47,11 +47,16 @@ describe('Shell', () => {
       { state: 'Downloading', downloadRate: 1024, uploadRate: 0 },
       { state: 'Seeding', downloadRate: 0, uploadRate: 2048 },
     ] as TorrentStatus[]);
-    TestBed.inject(Notifications).items.set([{ id: 'requests.pending', kind: 'request', title: 'Requests', count: 4, severity: 'Info', link: '/requests' }]);
+    TestBed.inject(Notifications).items.set([
+      { id: 'requests.pending', kind: 'request', title: 'Requests', count: 4, severity: 'Info', link: '/requests' },
+      { id: 'watched.pending', kind: 'movie', title: 'Watched', count: 2, severity: 'Info', link: '/watched' },
+      { id: 'watched.approval', kind: 'movie', title: 'Watched', count: 1, severity: 'Info', link: '/watched' },
+    ]);
     await settle(fixture);
     const nav = navLabels(el);
     expect(nav).toContain('Downloads1');
     expect(nav).toContain('Requests4');
+    expect(nav).toContain('Watched3');
   });
 
   for (const role of ['Admin', 'User'] as UserRole[]) {

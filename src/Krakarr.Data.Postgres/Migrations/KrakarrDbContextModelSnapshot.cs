@@ -17,7 +17,7 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261201185621_Libraries";
+    public override string LastMigrationId => "20261208180540_WatchedMovies";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1413,6 +1413,52 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("UserPasskeys");
             });
 
+        modelBuilder.Entity("Krakarr.Core.Domain.WatchedMovie", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<DateTimeOffset?>("DeletionRequestedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int?>("DeletionRequestedById")
+                    .HasColumnType("integer");
+
+                b.Property<DateTimeOffset>("DetectedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("MovieId")
+                    .HasColumnType("integer");
+
+                b.Property<DateTimeOffset?>("RemindAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int?>("RequestedById")
+                    .HasColumnType("integer");
+
+                b.Property<int>("Status")
+                    .HasColumnType("integer");
+
+                b.Property<DateTimeOffset>("WatchedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.HasIndex("DeletionRequestedById");
+
+                b.HasIndex("MovieId")
+                    .IsUnique();
+
+                b.HasIndex("RequestedById");
+
+                b.HasIndex("Status", "RequestedById");
+
+                b.ToTable("WatchedMovies");
+            });
+
         modelBuilder.Entity("Krakarr.Core.Domain.AlternateTitle", b =>
             {
                 b.HasOne("Krakarr.Core.Domain.Movie", null)
@@ -1652,6 +1698,31 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("User");
+            });
+
+        modelBuilder.Entity("Krakarr.Core.Domain.WatchedMovie", b =>
+            {
+                b.HasOne("Krakarr.Core.Domain.User", "DeletionRequestedBy")
+                    .WithMany()
+                    .HasForeignKey("DeletionRequestedById")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Krakarr.Core.Domain.Movie", "Movie")
+                    .WithMany()
+                    .HasForeignKey("MovieId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Krakarr.Core.Domain.User", "RequestedBy")
+                    .WithMany()
+                    .HasForeignKey("RequestedById")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.Navigation("DeletionRequestedBy");
+
+                b.Navigation("Movie");
+
+                b.Navigation("RequestedBy");
             });
 
         modelBuilder.Entity("Krakarr.Core.Domain.Library", b =>

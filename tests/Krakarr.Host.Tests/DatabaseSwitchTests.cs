@@ -81,6 +81,11 @@ public sealed class DatabaseCopyTests(Postgres.PostgresServer postgres) : IDispo
         db.MediaSubscriptions.Add(new MediaSubscription { UserId = user.Id, MovieId = movie.Id });
         db.NotificationDismissals.Add(new NotificationDismissal { UserId = user.Id, NotificationId = "health:disk" });
         db.PushSubscriptions.Add(new PushSubscription { UserId = user.Id, Endpoint = "https://fcm.googleapis.com/fcm/send/x", P256dh = "k", Auth = "a" });
+        db.WatchedMovies.Add(new WatchedMovie
+        {
+            MovieId = movie.Id, RequestedById = user.Id, WatchedAt = new DateTimeOffset(2026, 1, 3, 21, 0, 0, TimeSpan.Zero),
+            DetectedAt = new DateTimeOffset(2026, 1, 3, 21, 30, 0, TimeSpan.Zero),
+        });
         await db.SaveChangesAsync(ct);
     }
 

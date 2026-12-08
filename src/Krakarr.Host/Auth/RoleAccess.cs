@@ -43,6 +43,7 @@ public static class RoleAccess
         "/api/v1/notifications", // each source filters by role
         "/api/v1/push", // own devices only; topics are limited to the caller's role
         "/api/v1/system/background-tasks", // each user sees the tasks they started
+        "/api/v1/watched", // requesters answer for their own movies, staff for all (the endpoints check)
         "/hubs",
     ];
 

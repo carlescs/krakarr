@@ -1,0 +1,60 @@
+<div class="mb-4 sm:mb-6">
+  <h1 class="page-title">Watched movies</h1>
+  <p class="hint">Movies {{ staff() ? 'that were' : 'you' }} watched to the end. Delete them to free up space, keep them, or be reminded later.</p>
+</div>
+
+@if (error()) {
+  <p class="text-rose-300">{{ error() }}</p>
+} @else if (page() === null) {
+  <p class="text-slate-500">Loading…</p>
+} @else if (!page()!.enabled) {
+  <div class="card px-5 py-10 text-center text-sm text-slate-500">
+    Asking about watched movies is turned off.
+    @if (staff()) { An admin can turn it on in Settings → Media servers. }
+  </div>
+} @else if (items().length === 0) {
+  <div class="card px-5 py-10 text-center text-sm text-slate-500">Nothing to decide right now.</div>
+} @else {
+  <ul class="space-y-3">
+    @for (m of items(); track m.id) {
+      @let deleteLabelText = deleteLabel(m);
+      <li class="card flex gap-3 p-3 sm:gap-4 sm:p-4" [attr.data-watched]="m.id">
+        <a [routerLink]="['/movies', m.movieId]" class="w-14 shrink-0 sm:w-16"><kr-poster [url]="m.posterUrl" [title]="m.title" /></a>
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <a [routerLink]="['/movies', m.movieId]" class="truncate font-semibold text-white hover:text-accent-300">{{ m.title }}</a>
+            @if (m.year) { <span class="text-sm text-slate-400">({{ m.year }})</span> }
+          </div>
+          <div class="mt-1 flex flex-wrap items-center gap-2">
+            @if (m.status === 'AwaitingApproval') {
+              <span class="badge bg-amber-500/15 text-amber-300">Deletion waiting for approval</span>
+            } @else if (m.snoozed) {
+              <span class="badge bg-surface-700 text-slate-300">Reminder on {{ m.remindAt | date: 'mediumDate' }}</span>
+            }
+          </div>
+          <div class="mt-1.5 text-xs text-slate-500">
+            Watched {{ m.watchedAt | date: 'medium' }}
+            @if (staff()) { · {{ m.requestedBy ? 'Requested by ' + m.requestedBy : 'Not requested' }} }
+            @if (m.deletionRequestedBy) {
+              <br />Deletion asked by <span class="text-slate-300">{{ m.deletionRequestedBy }}</span> · {{ m.deletionRequestedAt | date: 'medium' }}
+            }
+          </div>
+        </div>
+        <div class="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-start">
+          @if (deleteLabelText) {
+            <button class="btn-danger btn-sm" [disabled]="busy() === m.id" (click)="answer(m, 'delete')">{{ deleteLabelText }}</button>
+          }
+          <button class="btn-secondary btn-sm" [disabled]="busy() === m.id" (click)="answer(m, 'keep')">
+            {{ m.status === 'AwaitingApproval' ? (staff() ? 'Decline, keep it' : 'Cancel, keep it') : 'Keep' }}
+          </button>
+          @if (m.status === 'Pending') {
+            <button class="btn-ghost btn-sm" [disabled]="busy() === m.id" (click)="answer(m, 'remind')">Remind me in {{ page()!.remindAfterDays }} days</button>
+          }
+        </div>
+      </li>
+    }
+  </ul>
+  @if (page()!.total > items().length) {
+    <p class="mt-4 text-center text-sm text-slate-500">Showing {{ items().length }} of {{ page()!.total }}.</p>
+  }
+}

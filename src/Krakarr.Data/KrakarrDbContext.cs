@@ -38,6 +38,7 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
     public DbSet<MediaRequest> MediaRequests => Set<MediaRequest>();
     public DbSet<MediaSubscription> MediaSubscriptions => Set<MediaSubscription>();
     public DbSet<NotificationDismissal> NotificationDismissals => Set<NotificationDismissal>();
+    public DbSet<WatchedMovie> WatchedMovies => Set<WatchedMovie>();
     public DbSet<AlternateTitle> AlternateTitles => Set<AlternateTitle>();
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
 
@@ -318,6 +319,16 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.Property(x => x.NotificationId).HasMaxLength(100);
             e.HasIndex(x => new { x.UserId, x.NotificationId }).IsUnique();
             e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<WatchedMovie>(e =>
+        {
+            e.HasIndex(x => x.MovieId).IsUnique();
+            e.HasIndex(x => new { x.Status, x.RequestedById });
+            // Deleting the movie or the requester drops the question; whoever asked for a deletion is just forgotten.
+            e.HasOne(x => x.Movie).WithMany().HasForeignKey(x => x.MovieId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.RequestedBy).WithMany().HasForeignKey(x => x.RequestedById).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.DeletionRequestedBy).WithMany().HasForeignKey(x => x.DeletionRequestedById).OnDelete(DeleteBehavior.SetNull);
         });
 
         b.Entity<PushSubscription>(e =>

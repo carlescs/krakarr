@@ -423,6 +423,20 @@ All requests are listed under **Requests**:
 - Once a requested title is in the library (or a download/quality request is approved), its requester follows it
   automatically.
 
+### Watched movies
+
+With a media server that reports watched state (Jellyfin, Emby or Plex, see *Settings → Media servers*), Krakarr can ask
+whether to delete movies once they were watched to the end. Turn it on under *Settings → Media servers → Watched movies*.
+
+- Every half hour Krakarr reads what was played last. A requested movie counts as watched once its **requester** finished
+  it (on the account linked to them); a movie nobody requested, once the default play status account did. Plays from
+  before the file was imported don't count.
+- The requester and the **admins and managers** get a notification in the bell, linking to **Watched** in the
+  navigation, where they pick *Delete* (the movie and its files), *Keep* (never asked again) or *Remind me in N days*
+  (the number of days is a setting, 7 by default).
+- With *Plain users' deletions need an admin or manager to confirm them* (on by default), a user's *Delete* only asks
+  staff: they confirm it with *Approve deletion* or turn it down with *Keep*.
+
 ### Following titles
 
 Anyone can **Follow** a movie or series that is already in the library from its page; followed titles show under

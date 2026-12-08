@@ -2,7 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Api, errorMessage } from '../../../core/api';
-import { EmbySettings, JellyfinSettings, MediaServerTestResult, MediaServerUser, PathMapping, PlexSettings } from '../../../core/models';
+import { EmbySettings, JellyfinSettings, MediaServerTestResult, MediaServerUser, PathMapping, PlexSettings, WatchedMovieSettings } from '../../../core/models';
 import { Toasts } from '../../../core/toast';
 
 type Server = 'jellyfin' | 'emby' | 'plex';
@@ -13,13 +13,15 @@ const NAMES: Record<Server, string> = { jellyfin: 'Jellyfin', emby: 'Emby', plex
 
 const blankJellyfin = (): JellyfinSettings => ({ url: null, apiKey: null, publicUrl: null, refreshLibrary: true, pathMappings: [], playStatusUserId: null });
 const blankEmby = (): EmbySettings => ({ url: null, apiKey: null, pathMappings: [], playStatusUserId: null });
+const defaultWatched = (): WatchedMovieSettings => ({ enabled: false, requireApproval: true, remindAfterDays: 7 });
 const blankPlex = (): PlexSettings => ({ url: null, token: null, pathMappings: [], playStatus: false });
 
 /**
  * Admin-only media servers. Only the servers in use show a panel: the picker at the top adds one, the ✕ on a panel
  * removes it (clearing its settings). Jellyfin adds an "Open in Jellyfin" button to titles; Jellyfin, Emby and Plex are
  * asked to rescan a folder right after Krakarr imports, renames or deletes files in it, and can report watched state.
- * Each server can map Krakarr's library paths to the paths it sees.
+ * Each server can map Krakarr's library paths to the paths it sees. With a server in use, the "Watched movies" card
+ * turns on asking requesters and staff whether to delete movies once they were watched.
  */
 @Component({
   selector: 'kr-media-server-settings',
@@ -35,6 +37,7 @@ export class MediaServerSettings implements OnInit {
   protected readonly jellyfin = signal<JellyfinSettings | null>(null);
   protected readonly emby = signal<EmbySettings | null>(null);
   protected readonly plex = signal<PlexSettings | null>(null);
+  protected readonly watched = signal<WatchedMovieSettings>(defaultWatched());
   /** Servers with a panel, in the fixed order of {@link SERVERS}. */
   protected readonly enabled = signal<Server[]>([]);
   /** Servers whose settings are stored (with a URL), so removing them has to clear them on the server too. */
@@ -53,8 +56,11 @@ export class MediaServerSettings implements OnInit {
 
   async ngOnInit() {
     try {
-      const [jellyfin, emby, plex] = await Promise.all([this.api.settings('jellyfin'), this.api.settings('emby'), this.api.settings('plex')]);
+      const [jellyfin, emby, plex, watched] = await Promise.all([
+        this.api.settings('jellyfin'), this.api.settings('emby'), this.api.settings('plex'), this.api.settings('watched'),
+      ]);
       this.apply(jellyfin, emby, plex);
+      this.watched.set({ ...defaultWatched(), ...watched });
       const stored = SERVERS.filter(s => this.isSet(s));
       this.stored.set(new Set(stored));
       this.enabled.set(stored);
@@ -118,12 +124,14 @@ export class MediaServerSettings implements OnInit {
     const enabled = this.enabled();
     this.saving.set(true);
     try {
-      const [j, e, p] = await Promise.all([
+      const [j, e, p, w] = await Promise.all([
         enabled.includes('jellyfin') ? this.api.saveSettings('jellyfin', jellyfin) : jellyfin,
         enabled.includes('emby') ? this.api.saveSettings('emby', emby) : emby,
         enabled.includes('plex') ? this.api.saveSettings('plex', plex) : plex,
+        this.api.saveSettings('watched', this.watched()),
       ]);
       this.apply(j, e, p);
+      this.watched.set({ ...defaultWatched(), ...w });
       this.stored.set(new Set(SERVERS.filter(s => this.isSet(s))));
       this.toasts.success('Settings saved');
     } catch (e) {
