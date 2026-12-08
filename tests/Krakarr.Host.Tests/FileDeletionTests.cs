@@ -81,6 +81,44 @@ public sealed class FileDeletionTests(KrakarrFactory factory) : IClassFixture<Kr
     }
 
     [Fact]
+    public async Task Refuses_to_delete_a_subtitle_path_outside_its_title_folder()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Touch("Guard (2003)", "Guard (2003).mkv");
+        var outside = Touch("Elsewhere", "keep.txt");
+        var traversal = Touch("Elsewhere", "keep-too.txt");
+        var ids = await WithDbAsync(async db =>
+        {
+            var profile = await db.QualityProfiles.MinAsync(p => p.Id, ct);
+            var movie = new Movie { TmdbId = 81_003, Title = "Guard", SortTitle = "guard", Year = 2003, Path = Path.Combine(_media, "Guard (2003)"), QualityProfileId = profile };
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync(ct);
+            var file = new MovieFile { MovieId = movie.Id, RelativePath = "Guard (2003).mkv", Size = 5, QualityId = Qualities.Bluray1080.Id };
+            db.MovieFiles.Add(file);
+            await db.SaveChangesAsync(ct);
+            var subtitles = new[] { outside, Path.Combine(movie.Path, "..", "Elsewhere", "keep-too.txt") }
+                .Select(path => new SubtitleFile { MovieFileId = file.Id, Language = "en", Path = path, Provider = "disk" })
+                .ToList();
+            db.SubtitleFiles.AddRange(subtitles);
+            await db.SaveChangesAsync(ct);
+            return subtitles.Select(s => s.Id).ToList();
+        });
+        var client = await AdminAsync(ct);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await client.DeleteAsync($"/api/v1/subtitles/{ids[0]}", ct)).StatusCode);
+
+        var response = await client.PostAsJsonAsync("/api/v1/subtitles/bulk/delete", new { ids }, ct);
+        response.EnsureSuccessStatusCode();
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+        Assert.Equal(0, result.GetProperty("affected").GetInt32());
+        Assert.Equal(2, result.GetProperty("errors").GetArrayLength());
+
+        Assert.True(File.Exists(outside));
+        Assert.True(File.Exists(traversal));
+        Assert.Equal(2, await WithDbAsync(db => db.SubtitleFiles.CountAsync(s => ids.Contains(s.Id), ct)));
+    }
+
+    [Fact]
     public async Task Deletes_a_movie_file_and_optionally_unmonitors_the_movie()
     {
         var ct = TestContext.Current.CancellationToken;

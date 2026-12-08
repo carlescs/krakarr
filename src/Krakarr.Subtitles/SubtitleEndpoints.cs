@@ -3,6 +3,7 @@ using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
 using Krakarr.Core.Jobs;
 using Krakarr.Data;
+using Krakarr.Media.Files;
 using Krakarr.Subtitles.Sync;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -380,7 +381,9 @@ public static class SubtitleEndpoints
         {
             var row = await db.SubtitleFiles.FirstOrDefaultAsync(s => s.Id == id, ct);
             if (row is null) return Results.NotFound();
-            if (File.Exists(row.Path)) File.Delete(row.Path);
+            var folder = await TitleFolderAsync(db, row.MovieFileId, row.EpisodeFileId, ct);
+            if (!TryDeleteSubtitleFile(folder, row.Path, out var error))
+                return Results.Problem(error, statusCode: StatusCodes.Status422UnprocessableEntity);
             db.SubtitleFiles.Remove(row);
             await db.SaveChangesAsync(ct);
             // Detail pages and other open lists refresh; they match on the movie or series id.
@@ -411,6 +414,7 @@ public static class SubtitleEndpoints
         var (deleted, errors) = (0, new List<string>());
         var movieFileIds = new HashSet<int>();
         var episodeFileIds = new HashSet<int>();
+        var folders = new Dictionary<(int?, int?), string?>(); // subtitles of one video share its title folder
         foreach (var chunk in ids.Chunk(DeleteChunk))
         {
             var rows = await db.SubtitleFiles.AsNoTracking().Where(s => chunk.Contains(s.Id))
@@ -418,17 +422,18 @@ public static class SubtitleEndpoints
             var removed = new List<int>(rows.Count);
             foreach (var row in rows)
             {
-                try
+                var key = (row.MovieFileId, row.EpisodeFileId);
+                if (!folders.TryGetValue(key, out var folder))
+                    folders[key] = folder = await TitleFolderAsync(db, row.MovieFileId, row.EpisodeFileId, ct);
+                if (!TryDeleteSubtitleFile(folder, row.Path, out var error))
                 {
-                    if (File.Exists(row.Path)) File.Delete(row.Path);
-                    removed.Add(row.Id);
-                    if (row.MovieFileId is { } mf) movieFileIds.Add(mf);
-                    if (row.EpisodeFileId is { } ef) episodeFileIds.Add(ef);
+                    errors.Add(error);
+                    continue;
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    errors.Add($"{Path.GetFileName(row.Path)}: {ex.Message}");
-                }
+
+                removed.Add(row.Id);
+                if (row.MovieFileId is { } mf) movieFileIds.Add(mf);
+                if (row.EpisodeFileId is { } ef) episodeFileIds.Add(ef);
             }
 
             if (removed.Count > 0) deleted += await db.SubtitleFiles.Where(s => removed.Contains(s.Id)).ExecuteDeleteAsync(ct);
@@ -458,6 +463,46 @@ public static class SubtitleEndpoints
         }
 
         return new BulkResult(deleted, errors);
+    }
+
+    /// <summary>Folder of the movie or series the subtitle's video belongs to, or null when it has none.</summary>
+    private static async Task<string?> TitleFolderAsync(KrakarrDbContext db, int? movieFileId, int? episodeFileId, CancellationToken ct)
+    {
+        if (movieFileId is { } mf)
+            return await db.MovieFiles.AsNoTracking().Where(f => f.Id == mf)
+                .Join(db.Movies, f => f.MovieId, m => m.Id, (f, m) => m.Path).FirstOrDefaultAsync(ct);
+        if (episodeFileId is { } ef)
+            return await db.EpisodeFiles.AsNoTracking().Where(f => f.Id == ef)
+                .Join(db.Series, f => f.SeriesId, s => s.Id, (f, s) => s.Path).FirstOrDefaultAsync(ct);
+        return null;
+    }
+
+    /// <summary>
+    /// Deletes a subtitle file, but only one inside its title's folder: a stored path that points anywhere else is refused
+    /// rather than deleted. A file that is already gone counts as deleted.
+    /// </summary>
+    private static bool TryDeleteSubtitleFile(string? titleFolder, string path, out string error)
+    {
+        error = "";
+        var name = Path.GetFileName(path);
+        if (string.IsNullOrWhiteSpace(titleFolder) || !Path.IsPathRooted(titleFolder) || !Path.IsPathRooted(path)
+            || !MediaFolder.IsInside(titleFolder, path))
+        {
+            error = $"{name}: refusing to delete a file outside its title's folder";
+            return false;
+        }
+
+        try
+        {
+            var fullPath = Path.GetFullPath(path);
+            if (File.Exists(fullPath)) File.Delete(fullPath);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            error = $"{name}: {ex.Message}";
+            return false;
+        }
     }
 
     private static Task<SubtitleTarget?> ResolveAsync(SubtitleService service, int? movieFileId, int? episodeFileId, CancellationToken ct) =>
