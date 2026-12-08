@@ -72,114 +72,136 @@ public static class SettingsEndpoints
             merge: (_, incoming) => incoming with { Preferred = MediaLanguages.Clean(incoming.Preferred) });
 
         // Language catalogue plus the global wanted languages, which movie and series pages show as their default.
-        app.MapGet("/api/v1/languages", async (ISettingsService s, CancellationToken ct) => new
+        app.MapGet("/api/v1/languages", GetLanguagesAsync).WithTags("Languages");
+        settings.MapPost("/general/regenerate-api-key", RegenerateApiKeyAsync);
+        app.MapGet("/api/v1/qualities", ListQualities).WithTags("Quality");
+
+        var profiles = app.MapGroup("/api/v1/qualityprofiles").WithTags("Quality");
+        profiles.MapGet("/", ListProfilesAsync);
+        profiles.MapPost("/", CreateProfileAsync);
+        profiles.MapPut("/{id:int}", UpdateProfileAsync);
+        profiles.MapDelete("/{id:int}", DeleteProfileAsync);
+
+        var roots = app.MapGroup("/api/v1/rootfolders").WithTags("Root folders");
+        roots.MapGet("/", ListRootFoldersAsync);
+        roots.MapPost("/", AddRootFolderAsync);
+        roots.MapDelete("/{id:int}", DeleteRootFolderAsync);
+        app.MapGet("/api/v1/filesystem", BrowseFileSystem).WithTags("Filesystem");
+
+        return app;
+    }
+
+    private static async Task<object> GetLanguagesAsync(ISettingsService s, CancellationToken ct) =>
+        new
         {
             All = MediaLanguages.All.Select(l => new { l.Code, l.Name }),
             (await s.GetAsync<LanguageSettings>(ct)).Preferred,
-        }).WithTags("Languages");
+        };
 
-        settings.MapPost("/general/regenerate-api-key", async (ISettingsService s, CancellationToken ct) =>
+    private static async Task<GeneralSettings> RegenerateApiKeyAsync(ISettingsService s, CancellationToken ct)
+    {
+        var general = await s.GetAsync<GeneralSettings>(ct);
+        var updated = general with { ApiKey = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)) };
+        await s.SaveAsync(updated, ct);
+        return updated;
+    }
+
+    private static IReadOnlyList<Quality> ListQualities() =>
+        Qualities.All;
+
+    private static async Task<List<QualityProfile>> ListProfilesAsync(KrakarrDbContext db, CancellationToken ct) =>
+        await db.QualityProfiles.AsNoTracking().OrderBy(p => p.Id).ToListAsync(ct);
+
+    private static async Task<IResult> CreateProfileAsync(QualityProfile input, KrakarrDbContext db, CancellationToken ct)
+    {
+        if (ValidateProfile(input) is { } problem) return problem;
+        if (await UnknownFormatsAsync(input, db, ct) is { } unknown) return unknown;
+        input.Id = 0;
+        db.QualityProfiles.Add(input);
+        await db.SaveChangesAsync(ct);
+        return Results.Created($"/api/v1/qualityprofiles/{input.Id}", input);
+    }
+
+    private static async Task<IResult> UpdateProfileAsync(int id, QualityProfile input, KrakarrDbContext db, CancellationToken ct)
+    {
+        if (ValidateProfile(input) is { } problem) return problem;
+        if (await UnknownFormatsAsync(input, db, ct) is { } unknown) return unknown;
+        var existing = await db.QualityProfiles.FindAsync([id], ct);
+        if (existing is null) return Results.NotFound();
+        existing.Name = input.Name;
+        existing.AllowedQualityIds = input.AllowedQualityIds;
+        existing.CutoffQualityId = input.CutoffQualityId;
+        existing.UpgradeAllowed = input.UpgradeAllowed;
+        existing.MinSizeMb = input.MinSizeMb;
+        existing.MaxSizeMb = input.MaxSizeMb;
+        existing.FormatScores = input.FormatScores;
+        existing.MinFormatScore = input.MinFormatScore;
+        existing.CutoffFormatScore = input.CutoffFormatScore;
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(existing);
+    }
+
+    private static async Task<IResult> DeleteProfileAsync(int id, KrakarrDbContext db, CancellationToken ct)
+    {
+        if (await db.Movies.AnyAsync(m => m.QualityProfileId == id, ct) || await db.Series.AnyAsync(s => s.QualityProfileId == id, ct))
+            return Results.Problem("Profile is in use", statusCode: StatusCodes.Status409Conflict);
+        return await db.QualityProfiles.Where(p => p.Id == id).ExecuteDeleteAsync(ct) > 0 ? Results.NoContent() : Results.NotFound();
+    }
+
+    private static async Task<IEnumerable<RootFolderDto>> ListRootFoldersAsync(KrakarrDbContext db, CancellationToken ct) =>
+        (await db.RootFolders.AsNoTracking().OrderBy(r => r.Path).ToListAsync(ct)).Select(ToDto);
+
+    private static async Task<IResult> AddRootFolderAsync(AddRootFolderRequest req, KrakarrDbContext db, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(req.Path) || !Path.IsPathRooted(req.Path))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["path"] = ["An absolute path is required"] });
+        var path = Path.TrimEndingDirectorySeparator(req.Path.Trim());
+        if (await db.RootFolders.AnyAsync(r => r.Path == path, ct))
+            return Results.Problem("Root folder already exists", statusCode: StatusCodes.Status409Conflict);
+        // A folder inside another root folder would make the library of its titles ambiguous.
+        var existing = await db.RootFolders.AsNoTracking().Select(r => r.Path).ToListAsync(ct);
+        if (existing.FirstOrDefault(r => Krakarr.Media.Files.MediaFolder.IsInside(r, path) || Krakarr.Media.Files.MediaFolder.IsInside(path, r)) is { } overlap)
+            return Results.Problem($"{path} overlaps the root folder {overlap}", statusCode: StatusCodes.Status409Conflict);
+        try
         {
-            var general = await s.GetAsync<GeneralSettings>(ct);
-            var updated = general with { ApiKey = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)) };
-            await s.SaveAsync(updated, ct);
-            return updated;
-        });
-
-        app.MapGet("/api/v1/qualities", () => Qualities.All).WithTags("Quality");
-
-        var profiles = app.MapGroup("/api/v1/qualityprofiles").WithTags("Quality");
-        profiles.MapGet("/", async (KrakarrDbContext db, CancellationToken ct) => await db.QualityProfiles.AsNoTracking().OrderBy(p => p.Id).ToListAsync(ct));
-        profiles.MapPost("/", async (QualityProfile input, KrakarrDbContext db, CancellationToken ct) =>
+            Directory.CreateDirectory(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            if (ValidateProfile(input) is { } problem) return problem;
-            if (await UnknownFormatsAsync(input, db, ct) is { } unknown) return unknown;
-            input.Id = 0;
-            db.QualityProfiles.Add(input);
-            await db.SaveChangesAsync(ct);
-            return Results.Created($"/api/v1/qualityprofiles/{input.Id}", input);
-        });
-        profiles.MapPut("/{id:int}", async (int id, QualityProfile input, KrakarrDbContext db, CancellationToken ct) =>
-        {
-            if (ValidateProfile(input) is { } problem) return problem;
-            if (await UnknownFormatsAsync(input, db, ct) is { } unknown) return unknown;
-            var existing = await db.QualityProfiles.FindAsync([id], ct);
-            if (existing is null) return Results.NotFound();
-            existing.Name = input.Name;
-            existing.AllowedQualityIds = input.AllowedQualityIds;
-            existing.CutoffQualityId = input.CutoffQualityId;
-            existing.UpgradeAllowed = input.UpgradeAllowed;
-            existing.MinSizeMb = input.MinSizeMb;
-            existing.MaxSizeMb = input.MaxSizeMb;
-            existing.FormatScores = input.FormatScores;
-            existing.MinFormatScore = input.MinFormatScore;
-            existing.CutoffFormatScore = input.CutoffFormatScore;
-            await db.SaveChangesAsync(ct);
-            return Results.Ok(existing);
-        });
-        profiles.MapDelete("/{id:int}", async (int id, KrakarrDbContext db, CancellationToken ct) =>
-        {
-            if (await db.Movies.AnyAsync(m => m.QualityProfileId == id, ct) || await db.Series.AnyAsync(s => s.QualityProfileId == id, ct))
-                return Results.Problem("Profile is in use", statusCode: StatusCodes.Status409Conflict);
-            return await db.QualityProfiles.Where(p => p.Id == id).ExecuteDeleteAsync(ct) > 0 ? Results.NoContent() : Results.NotFound();
-        });
+            return Results.Problem($"Cannot create folder: {ex.Message}", statusCode: StatusCodes.Status400BadRequest);
+        }
 
-        var roots = app.MapGroup("/api/v1/rootfolders").WithTags("Root folders");
-        roots.MapGet("/", async (KrakarrDbContext db, CancellationToken ct) =>
-            (await db.RootFolders.AsNoTracking().OrderBy(r => r.Path).ToListAsync(ct)).Select(ToDto));
-        roots.MapPost("/", async (AddRootFolderRequest req, KrakarrDbContext db, CancellationToken ct) =>
+        var library = req.LibraryId is { } libraryId
+            ? await db.Libraries.AsNoTracking().FirstOrDefaultAsync(l => l.Id == libraryId, ct)
+            : await db.Libraries.AsNoTracking().Where(l => l.MediaType == req.MediaType).OrderBy(l => l.SortOrder).ThenBy(l => l.Id).FirstOrDefaultAsync(ct);
+        if (library is null) return Results.Problem("Library does not exist", statusCode: StatusCodes.Status400BadRequest);
+        var folder = new RootFolder { Path = path, MediaType = library.MediaType, LibraryId = library.Id };
+        db.RootFolders.Add(folder);
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(ToDto(folder));
+    }
+
+    private static async Task<IResult> DeleteRootFolderAsync(int id, KrakarrDbContext db, CancellationToken ct) =>
+        await db.RootFolders.Where(r => r.Id == id).ExecuteDeleteAsync(ct) > 0 ? Results.NoContent() : Results.NotFound();
+
+    private static IResult BrowseFileSystem(string? path)
+    {
+        var target = string.IsNullOrWhiteSpace(path) ? "/" : path;
+        if (!Directory.Exists(target)) return Results.NotFound();
+        try
         {
-            if (string.IsNullOrWhiteSpace(req.Path) || !Path.IsPathRooted(req.Path))
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["path"] = ["An absolute path is required"] });
-            var path = Path.TrimEndingDirectorySeparator(req.Path.Trim());
-            if (await db.RootFolders.AnyAsync(r => r.Path == path, ct))
-                return Results.Problem("Root folder already exists", statusCode: StatusCodes.Status409Conflict);
-            // A folder inside another root folder would make the library of its titles ambiguous.
-            var existing = await db.RootFolders.AsNoTracking().Select(r => r.Path).ToListAsync(ct);
-            if (existing.FirstOrDefault(r => Krakarr.Media.Files.MediaFolder.IsInside(r, path) || Krakarr.Media.Files.MediaFolder.IsInside(path, r)) is { } overlap)
-                return Results.Problem($"{path} overlaps the root folder {overlap}", statusCode: StatusCodes.Status409Conflict);
-            try
-            {
-                Directory.CreateDirectory(path);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                return Results.Problem($"Cannot create folder: {ex.Message}", statusCode: StatusCodes.Status400BadRequest);
-            }
-
-            var library = req.LibraryId is { } libraryId
-                ? await db.Libraries.AsNoTracking().FirstOrDefaultAsync(l => l.Id == libraryId, ct)
-                : await db.Libraries.AsNoTracking().Where(l => l.MediaType == req.MediaType).OrderBy(l => l.SortOrder).ThenBy(l => l.Id).FirstOrDefaultAsync(ct);
-            if (library is null) return Results.Problem("Library does not exist", statusCode: StatusCodes.Status400BadRequest);
-            var folder = new RootFolder { Path = path, MediaType = library.MediaType, LibraryId = library.Id };
-            db.RootFolders.Add(folder);
-            await db.SaveChangesAsync(ct);
-            return Results.Ok(ToDto(folder));
-        });
-        roots.MapDelete("/{id:int}", async (int id, KrakarrDbContext db, CancellationToken ct) =>
-            await db.RootFolders.Where(r => r.Id == id).ExecuteDeleteAsync(ct) > 0 ? Results.NoContent() : Results.NotFound());
-
-        app.MapGet("/api/v1/filesystem", (string? path) =>
+            var dirs = new DirectoryInfo(target).EnumerateDirectories()
+                .Where(d => !d.Name.StartsWith('.'))
+                .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(d => new { d.Name, Path = d.FullName })
+                .Take(500)
+                .ToList();
+            return Results.Ok(new { Path = Path.GetFullPath(target), Parent = Directory.GetParent(target)?.FullName, Directories = dirs });
+        }
+        catch (UnauthorizedAccessException)
         {
-            var target = string.IsNullOrWhiteSpace(path) ? "/" : path;
-            if (!Directory.Exists(target)) return Results.NotFound();
-            try
-            {
-                var dirs = new DirectoryInfo(target).EnumerateDirectories()
-                    .Where(d => !d.Name.StartsWith('.'))
-                    .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
-                    .Select(d => new { d.Name, Path = d.FullName })
-                    .Take(500)
-                    .ToList();
-                return Results.Ok(new { Path = Path.GetFullPath(target), Parent = Directory.GetParent(target)?.FullName, Directories = dirs });
-            }
-            catch (UnauthorizedAccessException)
-            {
-                return Results.Problem("Access denied", statusCode: StatusCodes.Status403Forbidden);
-            }
-        }).WithTags("Filesystem");
-
-        return app;
+            return Results.Problem("Access denied", statusCode: StatusCodes.Status403Forbidden);
+        }
     }
 
     private static void MapSection<T>(

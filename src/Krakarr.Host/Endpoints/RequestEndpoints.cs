@@ -94,229 +94,243 @@ public static class RequestEndpoints
     {
         var group = app.MapGroup("/api/v1/requests").WithTags("Requests");
 
-        group.MapGet("/", async (string? status, int? page, string? sort, bool? desc, HttpContext http, KrakarrDbContext db, TimeProvider time, CancellationToken ct) =>
-        {
-            var query = Visible(db.MediaRequests.AsNoTracking(), http);
-            if (!string.IsNullOrEmpty(status))
-            {
-                if (!Enum.TryParse<RequestStatus>(status, ignoreCase: true, out var s) || !Enum.IsDefined(s))
-                    return Results.Problem($"Unknown status '{status}'", statusCode: StatusCodes.Status400BadRequest);
-                query = query.Where(r => r.Status == s);
-            }
-
-            if (!Sort.TryApply(query, sort, desc, out var ordered))
-                return Results.Problem(Sort.UnknownKeyMessage(sort), statusCode: StatusCodes.Status400BadRequest);
-
-            var total = await query.CountAsync(ct);
-            var totalPages = Math.Max(1, (total + PageSize - 1) / PageSize);
-            var current = Math.Clamp(page ?? 1, 1, totalPages);
-            var rows = await Project(ordered
-                .Skip((current - 1) * PageSize).Take(PageSize)).ToListAsync(ct);
-            return Results.Ok(new MediaRequestPage(await WithAvailabilityAsync(db, rows, Today(time), ct), current, totalPages, total));
-        });
+        group.MapGet("/", ListAsync);
 
         // The open add request for a title, if any (whoever made it), so TMDB preview pages can show "Requested".
-        group.MapGet("/tmdb/{mediaType}/{tmdbId:int}", async (MediaType mediaType, int tmdbId, KrakarrDbContext db, TimeProvider time, CancellationToken ct) =>
-        {
-            var rows = await Project(db.MediaRequests.AsNoTracking()
-                .Where(r => r.Kind == RequestKind.Add && r.MediaType == mediaType && r.TmdbId == tmdbId && r.Status == RequestStatus.Pending)
-                .OrderByDescending(r => r.RequestedAt).Take(1)).ToListAsync(ct);
-            return rows.Count == 0 ? Results.NoContent() : Results.Ok((await WithAvailabilityAsync(db, rows, Today(time), ct))[0]);
-        });
+        group.MapGet("/tmdb/{mediaType}/{tmdbId:int}", GetForTmdbAsync);
 
         // Open download and quality requests for a library movie or series (whoever made them), so detail pages can show "Requested".
-        group.MapGet("/library/{mediaType}/{libraryId:int}", async (MediaType mediaType, int libraryId, KrakarrDbContext db, TimeProvider time, CancellationToken ct) =>
-        {
-            if (!Enum.IsDefined(mediaType) || libraryId <= 0)
-                return Results.Problem("A valid media type and library id are required.", statusCode: StatusCodes.Status400BadRequest);
-            var query = db.MediaRequests.AsNoTracking()
-                .Where(r => r.Kind != RequestKind.Add && r.MediaType == mediaType && r.Status == RequestStatus.Pending
-                    && (mediaType == MediaType.Movie ? r.MovieId == libraryId : r.SeriesId == libraryId))
-                .OrderByDescending(r => r.RequestedAt);
-            var rows = await Project(query).ToListAsync(ct);
-            return Results.Ok(await WithAvailabilityAsync(db, rows, Today(time), ct));
-        });
-
-        group.MapPost("/", async (CreateMediaRequest req, HttpContext http, KrakarrDbContext db, ITmdbClient tmdb, ISeriesDiscovery seriesDiscovery,
-            IEventHub events, IPushNotifier push, TimeProvider time, CancellationToken ct) =>
-        {
-            if (http.User.GetUserId() is not { } userId)
-                return Results.Problem("Requests are made by user accounts, not the API key.", statusCode: StatusCodes.Status400BadRequest);
-            if (!Enum.IsDefined(req.MediaType) || !Enum.IsDefined(req.Kind))
-                return Results.Problem("A valid media type and request kind are required.", statusCode: StatusCodes.Status400BadRequest);
-            if (await db.MediaRequests.CountAsync(r => r.RequestedById == userId && r.Status == RequestStatus.Pending, ct) >= MaxPendingPerUser)
-                return Results.Problem($"You already have {MaxPendingPerUser} open requests. Wait for some to be handled first.", statusCode: StatusCodes.Status409Conflict);
-
-            var (request, error) = req.Kind switch
-            {
-                RequestKind.Add => await BuildAddRequestAsync(req, userId, db, tmdb, seriesDiscovery, time, ct),
-                RequestKind.Download => await BuildDownloadRequestAsync(req, userId, db, time, ct),
-                RequestKind.Quality => await BuildQualityRequestAsync(req, userId, db, time, ct),
-                _ => (null, Results.Problem("Unsupported request kind.", statusCode: StatusCodes.Status400BadRequest)),
-            };
-            if (error is not null || request is null) return error!;
-
-            request.Title = Truncate(request.Title, 500)!;
-            request.PosterUrl = Truncate(request.PosterUrl, 500);
-            request.EpisodeTitle = Truncate(request.EpisodeTitle, 500);
-            request.QualityProfileName = Truncate(request.QualityProfileName, 200);
-            db.MediaRequests.Add(request);
-            await db.SaveChangesAsync(ct);
-            await events.PublishAsync(EventNames.RequestsUpdated, null, ct);
-            push.Send(RequestPush.Created(http.User.Identity?.Name ?? "Someone", request.Title, request.Year, request.MediaType,
-                request.Kind, request.SeasonNumber, request.EpisodeNumber, request.QualityProfileName));
-            var dto = await DtoAsync(db, request.Id, Today(time), ct);
-            return Results.Created($"/api/v1/requests/{request.Id}", dto);
-        });
+        group.MapGet("/library/{mediaType}/{libraryId:int}", GetForLibraryAsync);
+        group.MapPost("/", CreateAsync);
 
         // The caller has seen how their requests were handled (the Requests page calls this), so the bell stops
         // reporting approvals and declines.
-        group.MapPost("/seen", async (HttpContext http, KrakarrDbContext db, IEventHub events, CancellationToken ct) =>
-        {
-            if (http.User.GetUserId() is not { } userId) return Results.NoContent();
-            var changed = await db.MediaRequests.Where(r => r.RequestedById == userId && r.ResultUnseen)
-                .ExecuteUpdateAsync(s => s.SetProperty(r => r.ResultUnseen, false), ct);
-            if (changed > 0) await events.PublishAsync(EventNames.NotificationsUpdated, null, ct);
-            return Results.NoContent();
-        });
+        group.MapPost("/seen", MarkSeenAsync);
 
         // Users withdraw their own pending requests; staff remove any request.
-        group.MapDelete("/{id:int}", async (int id, HttpContext http, KrakarrDbContext db, IEventHub events, CancellationToken ct) =>
-        {
-            var request = await db.MediaRequests.FirstOrDefaultAsync(r => r.Id == id, ct);
-            if (request is null) return Results.NotFound();
-            if (!IsStaff(http))
-            {
-                if (request.RequestedById != http.User.GetUserId()) return Results.NotFound();
-                if (request.Status != RequestStatus.Pending)
-                    return Results.Problem("Only pending requests can be withdrawn.", statusCode: StatusCodes.Status409Conflict);
-            }
-
-            db.MediaRequests.Remove(request);
-            await db.SaveChangesAsync(ct);
-            await events.PublishAsync(EventNames.RequestsUpdated, null, ct);
-            return Results.NoContent();
-        });
+        group.MapDelete("/{id:int}", DeleteAsync);
 
         // Staff only (RoleAccess): adds the title, monitors and searches the requested movie/season/episode, or updates the quality profile.
-        group.MapPost("/{id:int}/approve", async (int id, ApproveMediaRequest? body, HttpContext http, KrakarrDbContext db, MovieService movies,
-            SeriesService series, ICommandQueue commands, IEventHub events, IPushNotifier push, TimeProvider time, CancellationToken ct) =>
-        {
-            var req = body ?? new ApproveMediaRequest();
-            var request = await db.MediaRequests.Include(r => r.QualityProfile).FirstOrDefaultAsync(r => r.Id == id, ct);
-            if (request is null) return Results.NotFound();
-            if (request.Status == RequestStatus.Approved)
-                return Results.Problem("This request has already been approved.", statusCode: StatusCodes.Status409Conflict);
-
-            var processorId = http.User.GetUserId();
-            var now = time.GetUtcNow();
-            int? libraryId;
-            var toldByAdd = false;
-
-            switch (request.Kind)
-            {
-                case RequestKind.Add:
-                {
-                    // Adding the title approves its pending requests and tells their requesters (MediaRequestUpdates).
-                    if (!await InLibraryAsync(db, request.MediaType, request.TmdbId, request.TvdbId, ct))
-                    {
-                        toldByAdd = request.Status == RequestStatus.Pending;
-                        try
-                        {
-                            if (request.MediaType == MediaType.Movie)
-                            {
-                                var movie = await movies.AddAsync(new AddMovieRequest(request.TmdbId, req.QualityProfileId, req.RootFolderPath,
-                                    req.Monitored, req.SearchNow, MinimumAvailability: req.MinimumAvailability), ct);
-                                if (req.SearchNow && movie.Monitored)
-                                {
-                                    var movieId = movie.Id;
-                                    commands.Enqueue($"Search: {movie.Title}", async (sp, token) => await sp.GetRequiredService<MovieService>().AutoSearchAsync(movieId, token));
-                                }
-                            }
-                            else
-                            {
-                                var show = await series.AddAsync(new AddSeriesRequest(request.TmdbId, request.TvdbId, req.QualityProfileId, req.RootFolderPath,
-                                    req.Monitor, req.SeasonFolder, req.SearchNow, Title: req.Title), ct);
-                                if (req.SearchNow && req.Monitor != MonitorMode.None)
-                                {
-                                    var seriesId = show.Id;
-                                    commands.Enqueue($"Search: {show.Title}", async (sp, token) => await sp.GetRequiredService<SeriesService>().AutoSearchAsync(seriesId, null, null, token));
-                                }
-                            }
-                        }
-                        catch (Exception ex) when (ex is InvalidOperationException or MetadataException)
-                        {
-                            return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-                        }
-                    }
-
-                    libraryId = await LibraryIdAsync(db, request.MediaType, request.TmdbId, request.TvdbId, ct);
-                    break;
-                }
-
-                case RequestKind.Download:
-                {
-                    var (resolvedId, problem) = await ApproveDownloadAsync(request, req.SearchNow, processorId, now, db, commands, events, push, ct);
-                    if (problem is not null) return problem;
-                    libraryId = resolvedId;
-                    break;
-                }
-
-                case RequestKind.Quality:
-                {
-                    var (resolvedId, problem) = await ApproveQualityAsync(request, req.QualityProfileId, req.SearchNow, db, commands, events, ct);
-                    if (problem is not null) return problem;
-                    libraryId = resolvedId;
-                    break;
-                }
-
-                default:
-                    return Results.Problem("Unsupported request kind.", statusCode: StatusCodes.Status400BadRequest);
-            }
-
-            if (libraryId is { } inLibrary)
-                await MediaSubscriptions.SubscribeAsync(db, [request.RequestedById], request.MediaType, inLibrary, ct);
-            request.Status = RequestStatus.Approved;
-            request.ProcessedById = processorId;
-            request.ProcessedAt = now;
-            request.DeclineReason = null;
-            request.ResultUnseen = request.RequestedById != request.ProcessedById;
-            await db.SaveChangesAsync(ct);
-            await events.PublishAsync(EventNames.RequestsUpdated, null, ct);
-            if (request.ResultUnseen && !toldByAdd)
-            {
-                var profileName = request.QualityProfile?.Name ?? request.QualityProfileName;
-                push.Send(RequestPush.Result(request.RequestedById, request.Title, request.Year, approved: true, request.MediaType, libraryId, null,
-                    request.Kind, request.SeasonNumber, request.EpisodeNumber, profileName));
-            }
-            return Results.Ok(await DtoAsync(db, request.Id, Today(time), ct));
-        });
-
-        group.MapPost("/{id:int}/decline", async (int id, DeclineMediaRequest? req, HttpContext http, KrakarrDbContext db, IEventHub events,
-            IPushNotifier push, TimeProvider time, CancellationToken ct) =>
-        {
-            var request = await db.MediaRequests.Include(r => r.QualityProfile).FirstOrDefaultAsync(r => r.Id == id, ct);
-            if (request is null) return Results.NotFound();
-            if (request.Status != RequestStatus.Pending)
-                return Results.Problem("Only pending requests can be declined.", statusCode: StatusCodes.Status409Conflict);
-
-            request.Status = RequestStatus.Declined;
-            request.ProcessedById = http.User.GetUserId();
-            request.ProcessedAt = time.GetUtcNow();
-            request.DeclineReason = Truncate(string.IsNullOrWhiteSpace(req?.Reason) ? null : req.Reason.Trim(), 500);
-            request.ResultUnseen = request.RequestedById != request.ProcessedById;
-            await db.SaveChangesAsync(ct);
-            await events.PublishAsync(EventNames.RequestsUpdated, null, ct);
-            if (request.ResultUnseen)
-            {
-                var profileName = request.QualityProfile?.Name ?? request.QualityProfileName;
-                push.Send(RequestPush.Result(request.RequestedById, request.Title, request.Year, approved: false, request.MediaType, null, request.DeclineReason,
-                    request.Kind, request.SeasonNumber, request.EpisodeNumber, profileName));
-            }
-            return Results.Ok(await DtoAsync(db, request.Id, Today(time), ct));
-        });
+        group.MapPost("/{id:int}/approve", ApproveAsync);
+        group.MapPost("/{id:int}/decline", DeclineAsync);
 
         return app;
+    }
+
+    private static async Task<IResult> ListAsync(string? status, int? page, string? sort, bool? desc, HttpContext http, KrakarrDbContext db, TimeProvider time, CancellationToken ct)
+    {
+        var query = Visible(db.MediaRequests.AsNoTracking(), http);
+        if (!string.IsNullOrEmpty(status))
+        {
+            if (!Enum.TryParse<RequestStatus>(status, ignoreCase: true, out var s) || !Enum.IsDefined(s))
+                return Results.Problem($"Unknown status '{status}'", statusCode: StatusCodes.Status400BadRequest);
+            query = query.Where(r => r.Status == s);
+        }
+
+        if (!Sort.TryApply(query, sort, desc, out var ordered))
+            return Results.Problem(Sort.UnknownKeyMessage(sort), statusCode: StatusCodes.Status400BadRequest);
+
+        var total = await query.CountAsync(ct);
+        var totalPages = Math.Max(1, (total + PageSize - 1) / PageSize);
+        var current = Math.Clamp(page ?? 1, 1, totalPages);
+        var rows = await Project(ordered
+            .Skip((current - 1) * PageSize).Take(PageSize)).ToListAsync(ct);
+        return Results.Ok(new MediaRequestPage(await WithAvailabilityAsync(db, rows, Today(time), ct), current, totalPages, total));
+    }
+
+    private static async Task<IResult> GetForTmdbAsync(MediaType mediaType, int tmdbId, KrakarrDbContext db, TimeProvider time, CancellationToken ct)
+    {
+        var rows = await Project(db.MediaRequests.AsNoTracking()
+            .Where(r => r.Kind == RequestKind.Add && r.MediaType == mediaType && r.TmdbId == tmdbId && r.Status == RequestStatus.Pending)
+            .OrderByDescending(r => r.RequestedAt).Take(1)).ToListAsync(ct);
+        return rows.Count == 0 ? Results.NoContent() : Results.Ok((await WithAvailabilityAsync(db, rows, Today(time), ct))[0]);
+    }
+
+    private static async Task<IResult> GetForLibraryAsync(MediaType mediaType, int libraryId, KrakarrDbContext db, TimeProvider time, CancellationToken ct)
+    {
+        if (!Enum.IsDefined(mediaType) || libraryId <= 0)
+            return Results.Problem("A valid media type and library id are required.", statusCode: StatusCodes.Status400BadRequest);
+        var query = db.MediaRequests.AsNoTracking()
+            .Where(r => r.Kind != RequestKind.Add && r.MediaType == mediaType && r.Status == RequestStatus.Pending
+                && (mediaType == MediaType.Movie ? r.MovieId == libraryId : r.SeriesId == libraryId))
+            .OrderByDescending(r => r.RequestedAt);
+        var rows = await Project(query).ToListAsync(ct);
+        return Results.Ok(await WithAvailabilityAsync(db, rows, Today(time), ct));
+    }
+
+    private static async Task<IResult> CreateAsync(CreateMediaRequest req, HttpContext http, KrakarrDbContext db, ITmdbClient tmdb, ISeriesDiscovery seriesDiscovery,
+        IEventHub events, IPushNotifier push, TimeProvider time, CancellationToken ct)
+    {
+        if (http.User.GetUserId() is not { } userId)
+            return Results.Problem("Requests are made by user accounts, not the API key.", statusCode: StatusCodes.Status400BadRequest);
+        if (!Enum.IsDefined(req.MediaType) || !Enum.IsDefined(req.Kind))
+            return Results.Problem("A valid media type and request kind are required.", statusCode: StatusCodes.Status400BadRequest);
+        if (await db.MediaRequests.CountAsync(r => r.RequestedById == userId && r.Status == RequestStatus.Pending, ct) >= MaxPendingPerUser)
+            return Results.Problem($"You already have {MaxPendingPerUser} open requests. Wait for some to be handled first.", statusCode: StatusCodes.Status409Conflict);
+
+        var (request, error) = req.Kind switch
+        {
+            RequestKind.Add => await BuildAddRequestAsync(req, userId, db, tmdb, seriesDiscovery, time, ct),
+            RequestKind.Download => await BuildDownloadRequestAsync(req, userId, db, time, ct),
+            RequestKind.Quality => await BuildQualityRequestAsync(req, userId, db, time, ct),
+            _ => (null, Results.Problem("Unsupported request kind.", statusCode: StatusCodes.Status400BadRequest)),
+        };
+        if (error is not null || request is null) return error!;
+
+        request.Title = Truncate(request.Title, 500)!;
+        request.PosterUrl = Truncate(request.PosterUrl, 500);
+        request.EpisodeTitle = Truncate(request.EpisodeTitle, 500);
+        request.QualityProfileName = Truncate(request.QualityProfileName, 200);
+        db.MediaRequests.Add(request);
+        await db.SaveChangesAsync(ct);
+        await events.PublishAsync(EventNames.RequestsUpdated, null, ct);
+        push.Send(RequestPush.Created(http.User.Identity?.Name ?? "Someone", request.Title, request.Year, request.MediaType,
+            request.Kind, request.SeasonNumber, request.EpisodeNumber, request.QualityProfileName));
+        var dto = await DtoAsync(db, request.Id, Today(time), ct);
+        return Results.Created($"/api/v1/requests/{request.Id}", dto);
+    }
+
+    private static async Task<IResult> MarkSeenAsync(HttpContext http, KrakarrDbContext db, IEventHub events, CancellationToken ct)
+    {
+        if (http.User.GetUserId() is not { } userId) return Results.NoContent();
+        var changed = await db.MediaRequests.Where(r => r.RequestedById == userId && r.ResultUnseen)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.ResultUnseen, false), ct);
+        if (changed > 0) await events.PublishAsync(EventNames.NotificationsUpdated, null, ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> DeleteAsync(int id, HttpContext http, KrakarrDbContext db, IEventHub events, CancellationToken ct)
+    {
+        var request = await db.MediaRequests.FirstOrDefaultAsync(r => r.Id == id, ct);
+        if (request is null) return Results.NotFound();
+        if (!IsStaff(http))
+        {
+            if (request.RequestedById != http.User.GetUserId()) return Results.NotFound();
+            if (request.Status != RequestStatus.Pending)
+                return Results.Problem("Only pending requests can be withdrawn.", statusCode: StatusCodes.Status409Conflict);
+        }
+
+        db.MediaRequests.Remove(request);
+        await db.SaveChangesAsync(ct);
+        await events.PublishAsync(EventNames.RequestsUpdated, null, ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> ApproveAsync(int id, ApproveMediaRequest? body, HttpContext http, KrakarrDbContext db, MovieService movies,
+        SeriesService series, ICommandQueue commands, IEventHub events, IPushNotifier push, TimeProvider time, CancellationToken ct)
+    {
+        var req = body ?? new ApproveMediaRequest();
+        var request = await db.MediaRequests.Include(r => r.QualityProfile).FirstOrDefaultAsync(r => r.Id == id, ct);
+        if (request is null) return Results.NotFound();
+        if (request.Status == RequestStatus.Approved)
+            return Results.Problem("This request has already been approved.", statusCode: StatusCodes.Status409Conflict);
+
+        var processorId = http.User.GetUserId();
+        var now = time.GetUtcNow();
+        int? libraryId;
+        var toldByAdd = false;
+
+        switch (request.Kind)
+        {
+            case RequestKind.Add:
+            {
+                // Adding the title approves its pending requests and tells their requesters (MediaRequestUpdates).
+                if (!await InLibraryAsync(db, request.MediaType, request.TmdbId, request.TvdbId, ct))
+                {
+                    toldByAdd = request.Status == RequestStatus.Pending;
+                    try
+                    {
+                        if (request.MediaType == MediaType.Movie)
+                        {
+                            var movie = await movies.AddAsync(new AddMovieRequest(request.TmdbId, req.QualityProfileId, req.RootFolderPath,
+                                req.Monitored, req.SearchNow, MinimumAvailability: req.MinimumAvailability), ct);
+                            if (req.SearchNow && movie.Monitored)
+                            {
+                                var movieId = movie.Id;
+                                commands.Enqueue($"Search: {movie.Title}", async (sp, token) => await sp.GetRequiredService<MovieService>().AutoSearchAsync(movieId, token));
+                            }
+                        }
+                        else
+                        {
+                            var show = await series.AddAsync(new AddSeriesRequest(request.TmdbId, request.TvdbId, req.QualityProfileId, req.RootFolderPath,
+                                req.Monitor, req.SeasonFolder, req.SearchNow, Title: req.Title), ct);
+                            if (req.SearchNow && req.Monitor != MonitorMode.None)
+                            {
+                                var seriesId = show.Id;
+                                commands.Enqueue($"Search: {show.Title}", async (sp, token) => await sp.GetRequiredService<SeriesService>().AutoSearchAsync(seriesId, null, null, token));
+                            }
+                        }
+                    }
+                    catch (Exception ex) when (ex is InvalidOperationException or MetadataException)
+                    {
+                        return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+                    }
+                }
+
+                libraryId = await LibraryIdAsync(db, request.MediaType, request.TmdbId, request.TvdbId, ct);
+                break;
+            }
+
+            case RequestKind.Download:
+            {
+                var (resolvedId, problem) = await ApproveDownloadAsync(request, req.SearchNow, processorId, now, db, commands, events, push, ct);
+                if (problem is not null) return problem;
+                libraryId = resolvedId;
+                break;
+            }
+
+            case RequestKind.Quality:
+            {
+                var (resolvedId, problem) = await ApproveQualityAsync(request, req.QualityProfileId, req.SearchNow, db, commands, events, ct);
+                if (problem is not null) return problem;
+                libraryId = resolvedId;
+                break;
+            }
+
+            default:
+                return Results.Problem("Unsupported request kind.", statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        if (libraryId is { } inLibrary)
+            await MediaSubscriptions.SubscribeAsync(db, [request.RequestedById], request.MediaType, inLibrary, ct);
+        request.Status = RequestStatus.Approved;
+        request.ProcessedById = processorId;
+        request.ProcessedAt = now;
+        request.DeclineReason = null;
+        request.ResultUnseen = request.RequestedById != request.ProcessedById;
+        await db.SaveChangesAsync(ct);
+        await events.PublishAsync(EventNames.RequestsUpdated, null, ct);
+        if (request.ResultUnseen && !toldByAdd)
+        {
+            var profileName = request.QualityProfile?.Name ?? request.QualityProfileName;
+            push.Send(RequestPush.Result(request.RequestedById, request.Title, request.Year, approved: true, request.MediaType, libraryId, null,
+                request.Kind, request.SeasonNumber, request.EpisodeNumber, profileName));
+        }
+        return Results.Ok(await DtoAsync(db, request.Id, Today(time), ct));
+    }
+
+    private static async Task<IResult> DeclineAsync(int id, DeclineMediaRequest? req, HttpContext http, KrakarrDbContext db, IEventHub events,
+        IPushNotifier push, TimeProvider time, CancellationToken ct)
+    {
+        var request = await db.MediaRequests.Include(r => r.QualityProfile).FirstOrDefaultAsync(r => r.Id == id, ct);
+        if (request is null) return Results.NotFound();
+        if (request.Status != RequestStatus.Pending)
+            return Results.Problem("Only pending requests can be declined.", statusCode: StatusCodes.Status409Conflict);
+
+        request.Status = RequestStatus.Declined;
+        request.ProcessedById = http.User.GetUserId();
+        request.ProcessedAt = time.GetUtcNow();
+        request.DeclineReason = Truncate(string.IsNullOrWhiteSpace(req?.Reason) ? null : req.Reason.Trim(), 500);
+        request.ResultUnseen = request.RequestedById != request.ProcessedById;
+        await db.SaveChangesAsync(ct);
+        await events.PublishAsync(EventNames.RequestsUpdated, null, ct);
+        if (request.ResultUnseen)
+        {
+            var profileName = request.QualityProfile?.Name ?? request.QualityProfileName;
+            push.Send(RequestPush.Result(request.RequestedById, request.Title, request.Year, approved: false, request.MediaType, null, request.DeclineReason,
+                request.Kind, request.SeasonNumber, request.EpisodeNumber, profileName));
+        }
+        return Results.Ok(await DtoAsync(db, request.Id, Today(time), ct));
     }
 
     private static async Task<(MediaRequest? Request, IResult? Error)> BuildAddRequestAsync(

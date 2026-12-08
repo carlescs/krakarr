@@ -225,6 +225,18 @@ public abstract class ApiTests
     }
 
     [Fact]
+    public async Task OpenApi_document_describes_the_endpoints()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = await LoggedInClientAsync();
+        var doc = await client.GetFromJsonAsync<JsonElement>("/api/openapi/v1.json", ct);
+        var paths = doc.GetProperty("paths");
+        Assert.True(paths.TryGetProperty("/api/v1/series/{id}", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/movies/{id}/releases", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/customformats/schema", out _));
+    }
+
+    [Fact]
     public async Task Torrent_upload_takes_the_raw_file_body()
     {
         var ct = TestContext.Current.CancellationToken;

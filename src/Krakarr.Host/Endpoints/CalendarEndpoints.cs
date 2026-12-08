@@ -298,79 +298,83 @@ public static class CalendarEndpoints
 
         // user: "me" for the caller's subscriptions, or (staff only) another user's id; omitted = the whole library for staff,
         // and the caller's followed titles for plain users.
-        group.MapGet("/", async (DateOnly? start, DateOnly? end, bool? unmonitored, string? user, HttpContext http, CalendarService calendar, CancellationToken ct) =>
-        {
-            var isStaff = http.User.GetRole() is UserRole.Admin or UserRole.Manager;
-            int? subscriber = null;
-            if (!string.IsNullOrEmpty(user))
-            {
-                if (user.Equals("me", StringComparison.OrdinalIgnoreCase))
-                {
-                    subscriber = http.User.GetUserId();
-                    if (subscriber is null) return Results.Problem("user=me needs a user account, not the API key.", statusCode: 400);
-                }
-                else if (int.TryParse(user, NumberStyles.None, CultureInfo.InvariantCulture, out var id))
-                {
-                    if (id != http.User.GetUserId() && !isStaff)
-                        return Results.Problem("You can only see your own titles.", statusCode: StatusCodes.Status403Forbidden);
-                    subscriber = id;
-                }
-                else
-                {
-                    return Results.Problem("user must be \"me\" or a user id", statusCode: 400);
-                }
-            }
-            else if (!isStaff)
-            {
-                subscriber = http.User.GetUserId();
-                if (subscriber is null) return Results.Problem("A user account is required.", statusCode: 400);
-            }
-
-            var from = start ?? Today().AddDays(-7);
-            var to = end ?? from.AddDays(35);
-            if (to < from) return Results.Problem("end must not be before start", statusCode: 400);
-            if (to.DayNumber - from.DayNumber > CalendarService.MaxRangeDays)
-            {
-                return Results.Problem($"The range may span at most {CalendarService.MaxRangeDays} days", statusCode: 400);
-            }
-
-            return Results.Ok(await calendar.GetAsync(new CalendarQuery { Start = from, End = to, IncludeUnmonitored = unmonitored ?? true, SubscriberId = subscriber }, ct));
-        });
+        group.MapGet("/", ListAsync);
 
         // iCalendar feed for external calendar apps; authenticate with ?apikey=. userId limits it to that user's titles.
-        group.MapGet("/feed.ics", async (int? pastDays, int? futureDays, bool? movies, bool? series, string? releaseTypes, bool? unmonitored, int? userId,
-            HttpContext http, CalendarService calendar, ISettingsService settings, CancellationToken ct) =>
-        {
-            var isStaff = http.User.GetRole() is UserRole.Admin or UserRole.Manager;
-            int? subscriber = userId;
-            if (!isStaff)
-            {
-                var callerId = http.User.GetUserId();
-                if (userId is not null && userId != callerId)
-                    return Results.Problem("You can only see your own titles.", statusCode: StatusCodes.Status403Forbidden);
-                if (callerId is null) return Results.Problem("A user account is required.", statusCode: 400);
-                subscriber = callerId;
-            }
-
-            var types = ParseReleaseTypes(releaseTypes);
-            if (types is null) return Results.Problem("releaseTypes must be a comma-separated list of theatrical, digital and physical", statusCode: 400);
-            var today = Today();
-            var entries = await calendar.GetAsync(new CalendarQuery
-            {
-                Start = today.AddDays(-Math.Clamp(pastDays ?? 14, 0, 180)),
-                End = today.AddDays(Math.Clamp(futureDays ?? 90, 0, CalendarService.MaxRangeDays - 180)),
-                Movies = movies ?? true,
-                Series = series ?? true,
-                ReleaseTypes = types,
-                IncludeUnmonitored = unmonitored ?? false,
-                SubscriberId = subscriber,
-            }, ct);
-            var name = (await settings.GetAsync<GeneralSettings>(ct)).InstanceName;
-            var ics = ICalendarWriter.Write(entries, string.IsNullOrWhiteSpace(name) ? "Krakarr" : name, DateTimeOffset.UtcNow);
-            return Results.Text(ics, "text/calendar; charset=utf-8");
-        });
+        group.MapGet("/feed.ics", FeedAsync);
 
         return app;
+    }
+
+    private static async Task<IResult> ListAsync(DateOnly? start, DateOnly? end, bool? unmonitored, string? user, HttpContext http, CalendarService calendar, CancellationToken ct)
+    {
+        var isStaff = http.User.GetRole() is UserRole.Admin or UserRole.Manager;
+        int? subscriber = null;
+        if (!string.IsNullOrEmpty(user))
+        {
+            if (user.Equals("me", StringComparison.OrdinalIgnoreCase))
+            {
+                subscriber = http.User.GetUserId();
+                if (subscriber is null) return Results.Problem("user=me needs a user account, not the API key.", statusCode: 400);
+            }
+            else if (int.TryParse(user, NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+            {
+                if (id != http.User.GetUserId() && !isStaff)
+                    return Results.Problem("You can only see your own titles.", statusCode: StatusCodes.Status403Forbidden);
+                subscriber = id;
+            }
+            else
+            {
+                return Results.Problem("user must be \"me\" or a user id", statusCode: 400);
+            }
+        }
+        else if (!isStaff)
+        {
+            subscriber = http.User.GetUserId();
+            if (subscriber is null) return Results.Problem("A user account is required.", statusCode: 400);
+        }
+
+        var from = start ?? Today().AddDays(-7);
+        var to = end ?? from.AddDays(35);
+        if (to < from) return Results.Problem("end must not be before start", statusCode: 400);
+        if (to.DayNumber - from.DayNumber > CalendarService.MaxRangeDays)
+        {
+            return Results.Problem($"The range may span at most {CalendarService.MaxRangeDays} days", statusCode: 400);
+        }
+
+        return Results.Ok(await calendar.GetAsync(new CalendarQuery { Start = from, End = to, IncludeUnmonitored = unmonitored ?? true, SubscriberId = subscriber }, ct));
+    }
+
+    private static async Task<IResult> FeedAsync(int? pastDays, int? futureDays, bool? movies, bool? series, string? releaseTypes, bool? unmonitored, int? userId,
+        HttpContext http, CalendarService calendar, ISettingsService settings, CancellationToken ct)
+    {
+        var isStaff = http.User.GetRole() is UserRole.Admin or UserRole.Manager;
+        int? subscriber = userId;
+        if (!isStaff)
+        {
+            var callerId = http.User.GetUserId();
+            if (userId is not null && userId != callerId)
+                return Results.Problem("You can only see your own titles.", statusCode: StatusCodes.Status403Forbidden);
+            if (callerId is null) return Results.Problem("A user account is required.", statusCode: 400);
+            subscriber = callerId;
+        }
+
+        var types = ParseReleaseTypes(releaseTypes);
+        if (types is null) return Results.Problem("releaseTypes must be a comma-separated list of theatrical, digital and physical", statusCode: 400);
+        var today = Today();
+        var entries = await calendar.GetAsync(new CalendarQuery
+        {
+            Start = today.AddDays(-Math.Clamp(pastDays ?? 14, 0, 180)),
+            End = today.AddDays(Math.Clamp(futureDays ?? 90, 0, CalendarService.MaxRangeDays - 180)),
+            Movies = movies ?? true,
+            Series = series ?? true,
+            ReleaseTypes = types,
+            IncludeUnmonitored = unmonitored ?? false,
+            SubscriberId = subscriber,
+        }, ct);
+        var name = (await settings.GetAsync<GeneralSettings>(ct)).InstanceName;
+        var ics = ICalendarWriter.Write(entries, string.IsNullOrWhiteSpace(name) ? "Krakarr" : name, DateTimeOffset.UtcNow);
+        return Results.Text(ics, "text/calendar; charset=utf-8");
     }
 
     private static DateOnly Today() => DateOnly.FromDateTime(DateTime.Now);

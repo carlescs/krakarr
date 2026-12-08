@@ -28,99 +28,107 @@ public static class UserEndpoints
     {
         var group = app.MapGroup("/api/v1/users").WithTags("Users").RequireAuthorization(AuthConstants.AdminPolicy);
 
-        group.MapGet("/", (KrakarrDbContext db, CancellationToken ct) => db.Users.AsNoTracking()
-            .OrderBy(u => u.Role).ThenBy(u => u.Username)
-            .Select(u => new UserDto(u.Id, u.Username, u.Role, u.CreatedAt, u.JellyfinUserId, u.EmbyUserId))
-            .ToListAsync(ct));
+        group.MapGet("/", List);
 
         // Accounts to link users to (the media server settings themselves stay under /settings).
-        group.MapGet("/mediaserver-accounts", async (ISettingsService settings, MediaServerAccounts accounts, CancellationToken ct) =>
-        {
-            async Task<IReadOnlyList<MediaServerUser>?> ListAsync(MediaBrowserServer? server)
-            {
-                if (server is null) return null;
-                var users = await accounts.UsersAsync(server, ct);
-                return users.Count == 0 ? null : users;
-            }
-            return new MediaServerAccountsDto(
-                await ListAsync(MediaBrowserServer.From(await settings.GetAsync<JellyfinSettings>(ct))),
-                await ListAsync(MediaBrowserServer.From(await settings.GetAsync<EmbySettings>(ct))));
-        });
-
-        group.MapPost("/", async (CreateUserRequest req, KrakarrDbContext db, IPasswordHasher<User> hasher, CancellationToken ct) =>
-        {
-            if ((AuthEndpoints.ValidateUsername(req.Username) ?? AuthEndpoints.ValidatePassword(req.Password) ?? ValidateRole(req.Role) ?? ValidateAccounts(req.JellyfinUserId, req.EmbyUserId)) is { } problem)
-            {
-                return problem;
-            }
-
-            var username = req.Username.Trim();
-            if (await AuthEndpoints.UsernameTakenAsync(db, username, null, ct)) return AuthEndpoints.UsernameTaken();
-
-            var user = new User
-            {
-                Username = username, PasswordHash = string.Empty, Role = req.Role,
-                JellyfinUserId = Account(req.JellyfinUserId), EmbyUserId = Account(req.EmbyUserId),
-            };
-            user.PasswordHash = hasher.HashPassword(user, req.Password);
-            db.Users.Add(user);
-            await db.SaveChangesAsync(ct);
-            return Results.Created($"/api/v1/users/{user.Id}", ToDto(user));
-        });
-
-        group.MapPut("/{id:int}", async (int id, UpdateUserRequest req, HttpContext http, KrakarrDbContext db, IPasswordHasher<User> hasher,
-            UserSessions sessions, CancellationToken ct) =>
-        {
-            if ((AuthEndpoints.ValidateUsername(req.Username) ?? AuthEndpoints.ValidatePassword(req.Password, optional: true) ?? ValidateRole(req.Role)
-                ?? ValidateAccounts(req.JellyfinUserId, req.EmbyUserId)) is { } problem)
-            {
-                return problem;
-            }
-
-            var user = await db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
-            if (user is null) return Results.NotFound();
-
-            var username = req.Username.Trim();
-            if (await AuthEndpoints.UsernameTakenAsync(db, username, id, ct)) return AuthEndpoints.UsernameTaken();
-
-            if (user.Role == UserRole.Admin && req.Role != UserRole.Admin)
-            {
-                if (id == http.User.GetUserId()) return Conflict("You can't remove your own admin role. Ask another admin to do it.");
-                if (!await HasOtherAdminAsync(db, id, ct)) return Conflict("Krakarr needs at least one admin.");
-            }
-
-            user.Username = username;
-            user.Role = req.Role;
-            user.JellyfinUserId = Account(req.JellyfinUserId);
-            user.EmbyUserId = Account(req.EmbyUserId);
-            if (!string.IsNullOrEmpty(req.Password))
-            {
-                user.PasswordHash = hasher.HashPassword(user, req.Password);
-                user.SecurityStamp = User.NewSecurityStamp();
-                // A reset is how a compromised or lost account is recovered: passkeys must not survive it.
-                await db.UserPasskeys.Where(p => p.UserId == id).ExecuteDeleteAsync(ct);
-            }
-
-            await db.SaveChangesAsync(ct);
-            sessions.Invalidate(id);
-            return Results.Ok(ToDto(user));
-        });
-
-        group.MapDelete("/{id:int}", async (int id, HttpContext http, KrakarrDbContext db, UserSessions sessions, CancellationToken ct) =>
-        {
-            if (id == http.User.GetUserId()) return Conflict("You can't delete your own account.");
-
-            var user = await db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
-            if (user is null) return Results.NotFound();
-            if (user.Role == UserRole.Admin && !await HasOtherAdminAsync(db, id, ct)) return Conflict("Krakarr needs at least one admin.");
-
-            db.Users.Remove(user);
-            await db.SaveChangesAsync(ct);
-            sessions.Invalidate(id);
-            return Results.NoContent();
-        });
+        group.MapGet("/mediaserver-accounts", ListMediaServerAccountsAsync);
+        group.MapPost("/", CreateAsync);
+        group.MapPut("/{id:int}", UpdateAsync);
+        group.MapDelete("/{id:int}", DeleteAsync);
 
         return app;
+    }
+
+    private static Task<List<UserDto>> List(KrakarrDbContext db, CancellationToken ct) =>
+        db.Users.AsNoTracking()
+            .OrderBy(u => u.Role).ThenBy(u => u.Username)
+            .Select(u => new UserDto(u.Id, u.Username, u.Role, u.CreatedAt, u.JellyfinUserId, u.EmbyUserId))
+            .ToListAsync(ct);
+
+    private static async Task<MediaServerAccountsDto> ListMediaServerAccountsAsync(ISettingsService settings, MediaServerAccounts accounts, CancellationToken ct)
+    {
+        async Task<IReadOnlyList<MediaServerUser>?> ListAsync(MediaBrowserServer? server)
+        {
+            if (server is null) return null;
+            var users = await accounts.UsersAsync(server, ct);
+            return users.Count == 0 ? null : users;
+        }
+        return new MediaServerAccountsDto(
+            await ListAsync(MediaBrowserServer.From(await settings.GetAsync<JellyfinSettings>(ct))),
+            await ListAsync(MediaBrowserServer.From(await settings.GetAsync<EmbySettings>(ct))));
+    }
+
+    private static async Task<IResult> CreateAsync(CreateUserRequest req, KrakarrDbContext db, IPasswordHasher<User> hasher, CancellationToken ct)
+    {
+        if ((AuthEndpoints.ValidateUsername(req.Username) ?? AuthEndpoints.ValidatePassword(req.Password) ?? ValidateRole(req.Role) ?? ValidateAccounts(req.JellyfinUserId, req.EmbyUserId)) is { } problem)
+        {
+            return problem;
+        }
+
+        var username = req.Username.Trim();
+        if (await AuthEndpoints.UsernameTakenAsync(db, username, null, ct)) return AuthEndpoints.UsernameTaken();
+
+        var user = new User
+        {
+            Username = username, PasswordHash = string.Empty, Role = req.Role,
+            JellyfinUserId = Account(req.JellyfinUserId), EmbyUserId = Account(req.EmbyUserId),
+        };
+        user.PasswordHash = hasher.HashPassword(user, req.Password);
+        db.Users.Add(user);
+        await db.SaveChangesAsync(ct);
+        return Results.Created($"/api/v1/users/{user.Id}", ToDto(user));
+    }
+
+    private static async Task<IResult> UpdateAsync(int id, UpdateUserRequest req, HttpContext http, KrakarrDbContext db, IPasswordHasher<User> hasher,
+        UserSessions sessions, CancellationToken ct)
+    {
+        if ((AuthEndpoints.ValidateUsername(req.Username) ?? AuthEndpoints.ValidatePassword(req.Password, optional: true) ?? ValidateRole(req.Role)
+            ?? ValidateAccounts(req.JellyfinUserId, req.EmbyUserId)) is { } problem)
+        {
+            return problem;
+        }
+
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
+        if (user is null) return Results.NotFound();
+
+        var username = req.Username.Trim();
+        if (await AuthEndpoints.UsernameTakenAsync(db, username, id, ct)) return AuthEndpoints.UsernameTaken();
+
+        if (user.Role == UserRole.Admin && req.Role != UserRole.Admin)
+        {
+            if (id == http.User.GetUserId()) return Conflict("You can't remove your own admin role. Ask another admin to do it.");
+            if (!await HasOtherAdminAsync(db, id, ct)) return Conflict("Krakarr needs at least one admin.");
+        }
+
+        user.Username = username;
+        user.Role = req.Role;
+        user.JellyfinUserId = Account(req.JellyfinUserId);
+        user.EmbyUserId = Account(req.EmbyUserId);
+        if (!string.IsNullOrEmpty(req.Password))
+        {
+            user.PasswordHash = hasher.HashPassword(user, req.Password);
+            user.SecurityStamp = User.NewSecurityStamp();
+            // A reset is how a compromised or lost account is recovered: passkeys must not survive it.
+            await db.UserPasskeys.Where(p => p.UserId == id).ExecuteDeleteAsync(ct);
+        }
+
+        await db.SaveChangesAsync(ct);
+        sessions.Invalidate(id);
+        return Results.Ok(ToDto(user));
+    }
+
+    private static async Task<IResult> DeleteAsync(int id, HttpContext http, KrakarrDbContext db, UserSessions sessions, CancellationToken ct)
+    {
+        if (id == http.User.GetUserId()) return Conflict("You can't delete your own account.");
+
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
+        if (user is null) return Results.NotFound();
+        if (user.Role == UserRole.Admin && !await HasOtherAdminAsync(db, id, ct)) return Conflict("Krakarr needs at least one admin.");
+
+        db.Users.Remove(user);
+        await db.SaveChangesAsync(ct);
+        sessions.Invalidate(id);
+        return Results.NoContent();
     }
 
     private static UserDto ToDto(User u) => new(u.Id, u.Username, u.Role, u.CreatedAt, u.JellyfinUserId, u.EmbyUserId);

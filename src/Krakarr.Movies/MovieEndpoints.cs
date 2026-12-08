@@ -122,479 +122,510 @@ public static class MovieEndpoints
     {
         var group = app.MapGroup("/api/v1/movies").WithTags("Movies");
 
-        group.MapGet("/", async (int? page, int? pageSize, string? q, string? filter, string? sort, bool? desc, string? groupBy, double? minRating, int? library,
-            HttpContext http, KrakarrDbContext db, ITorrentEngine engine, CancellationToken ct) =>
-        {
-            var currentPage = Math.Max(1, page ?? 1);
-            var size = Math.Clamp(pageSize ?? DefaultPageSize, 1, MaxPageSize);
-            var progress = ActiveProgress(engine);
-            var downloadingIds = progress.Keys.ToList();
-            var userId = MediaSubscriptions.GetUserId(http.User);
-            var grouped = string.Equals(groupBy, "collection", StringComparison.OrdinalIgnoreCase);
-
-            var (filtered, isFiltered) = FilterMovies(db, q, filter, userId, downloadingIds, minRating, library);
-            var total = await filtered.CountAsync(ct);
-            var libraryTotal = isFiltered ? await db.Movies.CountAsync(m => library == null || m.LibraryId == library, ct) : total;
-
-            // Groups describe the whole result, so only the first page (which the client reads them from) carries them.
-            List<MovieCollectionGroupDto>? groups = null;
-            if (grouped && currentPage == 1)
-            {
-                groups = await LoadGroupsAsync(db, filtered, ct);
-            }
-
-            var skip = (currentPage - 1) * size;
-            IReadOnlyList<MovieListItemDto> items;
-            if (skip >= total)
-            {
-                items = [];
-            }
-            else
-            {
-                // The grid only needs a handful of columns: skip overviews, paths and release dates.
-                var rows = await SortMovies(filtered, sort, desc == true, grouped, downloadingIds)
-                    .Skip(skip).Take(size)
-                    .Select(MovieReleases.WithAvailability(MovieService.Today, (m, available) => new ListRow(
-                        m.Id, m.Title, m.Year, m.PosterUrl, m.Monitored, m.CollectionId, m.MovieFile != null ? m.MovieFile.QualityId : (int?)null, m.ImdbRating, m.RottenTomatoes, available)))
-                    .ToListAsync(ct);
-                items = rows.Select(m => new MovieListItemDto(
-                    m.Id, m.Title, m.Year, m.PosterUrl, m.Monitored, m.QualityId is not null,
-                    m.QualityId is { } qual ? Qualities.FindById(qual).Name : null,
-                    progress.TryGetValue(m.Id, out var p) ? p : null,
-                    m.CollectionId, m.ImdbRating, m.RottenTomatoes, m.IsAvailable)).ToList();
-            }
-
-            return new MovieListPageDto(items, currentPage, size, total, libraryTotal, groups);
-        });
+        group.MapGet("/", ListAsync);
 
         // Matching movie ids in display order, for "Select all" and Shift+click range selection across pages.
-        group.MapGet("/ids", async (string? q, string? filter, string? sort, bool? desc, string? groupBy, double? minRating, int? library,
-            HttpContext http, KrakarrDbContext db, ITorrentEngine engine, CancellationToken ct) =>
-        {
-            var downloadingIds = ActiveProgress(engine).Keys.ToList();
-            var userId = MediaSubscriptions.GetUserId(http.User);
-            var grouped = string.Equals(groupBy, "collection", StringComparison.OrdinalIgnoreCase);
-            var (filtered, _) = FilterMovies(db, q, filter, userId, downloadingIds, minRating, library);
-            return await SortMovies(filtered, sort, desc == true, grouped, downloadingIds)
-                .Select(m => m.Id)
-                .Take(BulkLimits.MaxIds)
-                .ToListAsync(ct);
-        });
+        group.MapGet("/ids", ListIdsAsync);
 
         // Collections with at least one library movie matching the movie list's search and filter, as cards.
-        group.MapGet("/collections", async (string? q, string? filter, double? minRating, int? library, HttpContext http, KrakarrDbContext db, ITorrentEngine engine, CancellationToken ct) =>
-        {
-            var downloadingIds = ActiveProgress(engine).Keys.ToList();
-            var (filtered, _) = FilterMovies(db, q, filter, MediaSubscriptions.GetUserId(http.User), downloadingIds, minRating, library);
-            var counts = await filtered
-                .Where(m => m.CollectionId != null)
-                .GroupBy(m => m.CollectionId!.Value)
-                .Select(g => new { Id = g.Key, Count = g.Count(), Downloaded = g.Count(m => m.MovieFileId != null) })
-                .ToDictionaryAsync(g => g.Id, ct);
-            if (counts.Count == 0) return new List<MovieCollectionDto>();
-
-            var ids = counts.Keys.ToList();
-            var collections = await db.MovieCollections.AsNoTracking()
-                .Where(c => ids.Contains(c.Id))
-                .OrderBy(c => c.SortName).ThenBy(c => c.Id)
-                .Select(c => new { c.Id, c.TmdbId, c.Name, c.PosterUrl })
-                .ToListAsync(ct);
-            return collections
-                .Select(c => new MovieCollectionDto(c.Id, c.TmdbId, c.Name, c.PosterUrl, counts[c.Id].Count, counts[c.Id].Downloaded))
-                .ToList();
-        });
-
-        group.MapGet("/collections/{id:int}", async (int id, KrakarrDbContext db, ITorrentEngine engine, CancellationToken ct) =>
-        {
-            var collection = await db.MovieCollections.AsNoTracking()
-                .Where(c => c.Id == id)
-                .Select(c => new { c.Id, c.TmdbId, c.Name, c.PosterUrl, c.FanartUrl })
-                .FirstOrDefaultAsync(ct);
-            if (collection is null) return Results.NotFound();
-
-            var progress = ActiveProgress(engine);
-            var rows = await db.Movies.AsNoTracking()
-                .Where(m => m.CollectionId == id)
-                .OrderBy(m => m.Year == 0 ? 9999 : m.Year).ThenBy(m => m.SortTitle).ThenBy(m => m.Id)
-                .Select(MovieReleases.WithAvailability(MovieService.Today, (m, available) => new ListRow(
-                    m.Id, m.Title, m.Year, m.PosterUrl, m.Monitored, m.CollectionId, m.MovieFile != null ? m.MovieFile.QualityId : (int?)null, null, null, available)))
-                .ToListAsync(ct);
-            var movies = rows.Select(m => new MovieListItemDto(
-                m.Id, m.Title, m.Year, m.PosterUrl, m.Monitored, m.QualityId is not null,
-                m.QualityId is { } qual ? Qualities.FindById(qual).Name : null,
-                progress.TryGetValue(m.Id, out var p) ? p : null,
-                id, IsAvailable: m.IsAvailable)).ToList();
-            return Results.Ok(new MovieCollectionDetailsDto(collection.Id, collection.TmdbId, collection.Name, collection.PosterUrl, collection.FanartUrl, movies));
-        });
-
-        group.MapGet("/{id:int}", async (int id, KrakarrDbContext db, ITorrentEngine engine, Krakarr.Data.ISettingsService settings, CancellationToken ct) =>
-        {
-            var movie = await db.Movies.AsNoTracking().Include(m => m.MovieFile).FirstOrDefaultAsync(m => m.Id == id, ct);
-            if (movie is null) return Results.NotFound();
-            var wanted = (await settings.GetAsync<Krakarr.Core.Configuration.LanguageSettings>(ct)).For(movie.Languages);
-            return Results.Ok(ToDto(movie, ActiveProgress(engine), await ReleaseRegionAsync(settings, ct), wanted));
-        });
+        group.MapGet("/collections", ListCollectionsAsync);
+        group.MapGet("/collections/{id:int}", GetCollectionAsync);
+        group.MapGet("/{id:int}", GetAsync);
 
         // Library import: scan a root folder for existing movie folders, then import selected ones in place.
-        group.MapGet("/import/scan", async (int rootFolderId, KrakarrDbContext db, LibraryImport.MovieLibraryImport import, CancellationToken ct) =>
-        {
-            var root = await db.RootFolders.AsNoTracking().FirstOrDefaultAsync(r => r.Id == rootFolderId && r.MediaType == MediaType.Movie, ct);
-            if (root is null) return Results.NotFound();
-            if (!Directory.Exists(root.Path)) return Results.Problem($"Root folder {root.Path} is not accessible", statusCode: 400);
-            return Results.Ok(await import.ScanAsync(root, ct));
-        });
-
-        group.MapPost("/import", async (List<LibraryImport.MovieImportItem> items, KrakarrDbContext db, ICommandQueue commands, CancellationToken ct) =>
-        {
-            if (items.Count == 0) return Results.Problem("Nothing to import", statusCode: 400);
-            var roots = await db.RootFolders.AsNoTracking().Where(r => r.MediaType == MediaType.Movie).Select(r => r.Path).ToListAsync(ct);
-            var invalid = items.Where(i => !roots.Any(r => Krakarr.Media.Files.MediaFolder.IsDirectChild(r, i.Path)) || !Directory.Exists(i.Path)).ToList();
-            if (invalid.Count > 0)
-            {
-                return Results.Problem($"Not a folder inside a movie root folder: {string.Join(", ", invalid.Select(i => i.Path))}", statusCode: 400);
-            }
-
-            var command = commands.Enqueue($"Library import ({items.Count} movie(s))", async (sp, token) =>
-            {
-                var import = sp.GetRequiredService<LibraryImport.MovieLibraryImport>();
-                var lines = new List<string>();
-                foreach (var item in items)
-                {
-                    try
-                    {
-                        var line = await import.ImportAsync(item, token);
-                        lines.Add(line);
-                        if (item.SearchForMovie && line.Contains("no video file", StringComparison.Ordinal))
-                        {
-                            var movieId = await sp.GetRequiredService<KrakarrDbContext>().Movies.Where(m => m.TmdbId == item.TmdbId).Select(m => m.Id).FirstAsync(token);
-                            await sp.GetRequiredService<MovieService>().AutoSearchAsync(movieId, token);
-                        }
-                    }
-                    catch (Exception ex) when (ex is InvalidOperationException or MetadataException)
-                    {
-                        lines.Add($"{System.IO.Path.GetFileName(item.Path)}: {ex.Message}");
-                    }
-                }
-
-                return string.Join(" · ", lines);
-            });
-            return Results.Accepted(value: command);
-        });
-
-        group.MapGet("/lookup", async (string term, ITmdbClient tmdb, KrakarrDbContext db, CancellationToken ct) =>
-        {
-            try
-            {
-                var (query, year) = SplitYear(term);
-                var results = await tmdb.SearchAsync(query, year, ct);
-                var ids = results.Select(r => r.TmdbId).ToList();
-                var existing = await db.Movies.AsNoTracking().Where(m => ids.Contains(m.TmdbId)).ToDictionaryAsync(m => m.TmdbId, m => m.Id, ct);
-                return Results.Ok(results.Select(r => r with { MovieId = existing.TryGetValue(r.TmdbId, out var mid) ? mid : null }));
-            }
-            catch (MetadataException ex)
-            {
-                return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-            }
-        });
-
-        group.MapPost("/", async (AddMovieRequest req, HttpContext http, MovieService movies, KrakarrDbContext db, ICommandQueue commands,
-            Krakarr.Data.ISettingsService settings, CancellationToken ct) =>
-        {
-            try
-            {
-                var movie = await movies.AddAsync(req, ct);
-                await MediaSubscriptions.FollowAsAdderAsync(db, http.User, MediaType.Movie, movie.Id, ct);
-                if (req.SearchForMovie && movie.Monitored)
-                {
-                    var id = movie.Id;
-                    commands.Enqueue($"Search: {movie.Title}", async (sp, token) => await sp.GetRequiredService<MovieService>().AutoSearchAsync(id, token));
-                }
-
-                return Results.Created($"/api/v1/movies/{movie.Id}", ToDto(movie, new Dictionary<int, double>(), await ReleaseRegionAsync(settings, ct)));
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or MetadataException)
-            {
-                return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-            }
-        });
-
-        group.MapPut("/{id:int}", async (int id, UpdateMovieRequest req, KrakarrDbContext db, CancellationToken ct) =>
-        {
-            var movie = await db.Movies.FindAsync([id], ct);
-            if (movie is null) return Results.NotFound();
-            if (!await db.QualityProfiles.AnyAsync(p => p.Id == req.QualityProfileId, ct))
-                return Results.Problem("Quality profile does not exist", statusCode: 400);
-            movie.Monitored = req.Monitored;
-            movie.QualityProfileId = req.QualityProfileId;
-            if (req.MinimumAvailability is { } availability) movie.MinimumAvailability = availability;
-            movie.Languages = req.Languages is null ? null : MediaLanguages.Clean(req.Languages);
-            if (req.LibraryId is { } libraryId && libraryId != movie.LibraryId)
-            {
-                if (!await db.LibraryHoldsAsync(libraryId, MediaType.Movie, ct))
-                    return Results.Problem("Library does not exist", statusCode: 400);
-                movie.LibraryId = libraryId;
-            }
-
-            await db.SaveChangesAsync(ct);
-            return Results.NoContent();
-        });
+        group.MapGet("/import/scan", ScanImportAsync);
+        group.MapPost("/import", ImportAsync);
+        group.MapGet("/lookup", LookupAsync);
+        group.MapPost("/", AddAsync);
+        group.MapPut("/{id:int}", UpdateAsync);
 
         // Alternate titles: metadata and scene titles are read-only, the user's own can be replaced.
-        group.MapGet("/{id:int}/titles", async (int id, KrakarrDbContext db, CancellationToken ct) =>
-        {
-            if (!await db.Movies.AnyAsync(m => m.Id == id, ct)) return Results.NotFound();
-            var titles = await db.AlternateTitles.AsNoTracking().Where(t => t.MovieId == id).ToListAsync(ct);
-            return Results.Ok(Media.Parsing.AlternateTitles.ToDtos(titles));
-        });
-
-        group.MapPut("/{id:int}/titles", async (int id, UpdateAlternateTitlesRequest req, KrakarrDbContext db, CancellationToken ct) =>
-        {
-            var movie = await db.Movies.Include(m => m.AlternateTitles).FirstOrDefaultAsync(m => m.Id == id, ct);
-            if (movie is null) return Results.NotFound();
-            var (removed, error) = Media.Parsing.AlternateTitles.SetUserTitles(
-                movie.AlternateTitles, req.Titles, [movie.Title], Media.Parsing.ReleaseParser.NormalizeTitle);
-            if (error is not null) return Results.Problem(error, statusCode: StatusCodes.Status400BadRequest);
-            db.AlternateTitles.RemoveRange(removed);
-            await db.SaveChangesAsync(ct);
-            return Results.Ok(Media.Parsing.AlternateTitles.ToDtos(movie.AlternateTitles));
-        });
-
-        group.MapDelete("/{id:int}", async (int id, bool? deleteFiles, KrakarrDbContext db, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct) =>
-        {
-            var movie = await db.Movies.Include(m => m.MovieFile).FirstOrDefaultAsync(m => m.Id == id, ct);
-            if (movie is null) return Results.NotFound();
-            if (await DeleteAsync(db, engine, mediaServers, movie, deleteFiles == true, ct) is { } error)
-                return Results.Problem(error, statusCode: StatusCodes.Status400BadRequest);
-            await MovieService.PruneCollectionsAsync(db, ct);
-            return Results.NoContent();
-        });
+        group.MapGet("/{id:int}/titles", GetTitlesAsync);
+        group.MapPut("/{id:int}/titles", UpdateTitlesAsync);
+        group.MapDelete("/{id:int}", DeleteMovieAsync);
 
         // Bulk actions on a multi-selection of the movie table.
-        group.MapPut("/bulk", async (BulkEditRequest req, KrakarrDbContext db, CancellationToken ct) =>
-        {
-            if (BulkLimits.Clean(req.Ids) is not { } ids) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
-            if (req.Monitored is null && req.QualityProfileId is null && req.LibraryId is null) return Results.Problem("Nothing to change", statusCode: 400);
-            if (req.LibraryId is { } targetLibrary && !await db.LibraryHoldsAsync(targetLibrary, MediaType.Movie, ct))
-                return Results.Problem("Library does not exist", statusCode: 400);
-            if (req.QualityProfileId is { } profileId && !await db.QualityProfiles.AnyAsync(p => p.Id == profileId, ct))
-                return Results.Problem("Quality profile does not exist", statusCode: 400);
-            var affected = await db.Movies.Where(m => ids.Contains(m.Id)).ExecuteUpdateAsync(s =>
-            {
-                if (req.Monitored is { } monitored) s.SetProperty(m => m.Monitored, monitored);
-                if (req.QualityProfileId is { } qualityProfileId) s.SetProperty(m => m.QualityProfileId, qualityProfileId);
-                if (req.LibraryId is { } libraryId) s.SetProperty(m => m.LibraryId, libraryId);
-            }, ct);
-            return Results.Ok(new BulkResult(affected, []));
-        });
-
-        group.MapPost("/bulk/search", async (BulkIdsRequest req, KrakarrDbContext db, ICommandQueue commands, CancellationToken ct) =>
-        {
-            if (BulkLimits.Clean(req.Ids) is not { } requested) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
-            var ids = await db.Movies.AsNoTracking().Where(m => requested.Contains(m.Id)).OrderBy(m => m.SortTitle).Select(m => m.Id).ToListAsync(ct);
-            if (ids.Count == 0) return Results.NotFound();
-            var command = commands.Enqueue($"Search: {ids.Count} movie(s)", async (sp, token) =>
-            {
-                var scopedDb = sp.GetRequiredService<KrakarrDbContext>();
-                var service = sp.GetRequiredService<MovieService>();
-                var (searched, grabbed, failures) = (0, 0, new List<string>());
-                foreach (var id in ids)
-                {
-                    scopedDb.ChangeTracker.Clear(); // keep only the current movie tracked
-                    try
-                    {
-                        var result = await service.AutoSearchAsync(id, token);
-                        searched++;
-                        if (result.Contains(": grabbed ", StringComparison.Ordinal)) grabbed++;
-                    }
-                    catch (KeyNotFoundException)
-                    {
-                        // Deleted since the command was queued.
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                    {
-                        failures.Add(ex.Message);
-                    }
-                }
-
-                return BulkLimits.Summary($"Searched {searched} movie(s), grabbed {grabbed}", failures);
-            });
-            return Results.Accepted(value: command);
-        });
-
-        group.MapPost("/bulk/refresh", async (BulkIdsRequest req, KrakarrDbContext db, ICommandQueue commands, CancellationToken ct) =>
-        {
-            if (BulkLimits.Clean(req.Ids) is not { } requested) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
-            var ids = await db.Movies.AsNoTracking().Where(m => requested.Contains(m.Id)).OrderBy(m => m.SortTitle).Select(m => m.Id).ToListAsync(ct);
-            if (ids.Count == 0) return Results.NotFound();
-            var command = commands.Enqueue($"Refresh: {ids.Count} movie(s)", async (sp, token) =>
-            {
-                var scopedDb = sp.GetRequiredService<KrakarrDbContext>();
-                var service = sp.GetRequiredService<MovieService>();
-                var (refreshed, failures, skipMetadata) = (0, new List<string>(), false);
-                foreach (var id in ids)
-                {
-                    scopedDb.ChangeTracker.Clear(); // RefreshAsync saves; keep only the current movie tracked
-                    var movie = await scopedDb.Movies.Include(m => m.MovieFile).FirstOrDefaultAsync(m => m.Id == id, token);
-                    if (movie is null) continue;
-                    if (skipMetadata)
-                    {
-                        await service.RescanDiskAsync(movie, token);
-                        continue;
-                    }
-
-                    try
-                    {
-                        await service.RefreshAsync(movie, token);
-                        refreshed++;
-                    }
-                    catch (MetadataException ex)
-                    {
-                        failures.Add($"{movie.Title}: {ex.Message}");
-                        if (failures.Count >= 3 && refreshed == 0) skipMetadata = true; // likely a missing API key: don't hammer TMDB, still rescan disk
-                    }
-                }
-
-                await MovieService.PruneCollectionsAsync(scopedDb, token);
-                return BulkLimits.Summary($"Refreshed {refreshed} movie(s)", failures);
-            });
-            return Results.Accepted(value: command);
-        });
-
-        group.MapPost("/bulk/delete", async (BulkDeleteRequest req, KrakarrDbContext db, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct) =>
-        {
-            if (BulkLimits.Clean(req.Ids) is not { } ids) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
-            var (deleted, errors) = (0, new List<string>());
-            foreach (var id in ids)
-            {
-                db.ChangeTracker.Clear(); // one movie (and its file) tracked at a time
-                var movie = await db.Movies.Include(m => m.MovieFile).FirstOrDefaultAsync(m => m.Id == id, ct);
-                if (movie is null) continue;
-                try
-                {
-                    if (await DeleteAsync(db, engine, mediaServers, movie, req.DeleteFiles, ct) is { } error) errors.Add(error);
-                    else deleted++;
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    errors.Add($"{movie.Title}: {ex.Message}");
-                }
-            }
-
-            await MovieService.PruneCollectionsAsync(db, ct);
-            return Results.Ok(new BulkResult(deleted, errors));
-        });
-
-        group.MapPost("/{id:int}/refresh", async (int id, KrakarrDbContext db, ICommandQueue commands, CancellationToken ct) =>
-        {
-            var movie = await db.Movies.AsNoTracking().FirstOrDefaultAsync(m => m.Id == id, ct);
-            if (movie is null) return Results.NotFound();
-            var command = commands.Enqueue($"Refresh: {movie.Title}", async (sp, token) =>
-            {
-                var scopedDb = sp.GetRequiredService<KrakarrDbContext>();
-                var service = sp.GetRequiredService<MovieService>();
-                var loaded = await scopedDb.Movies.Include(m => m.MovieFile).FirstOrDefaultAsync(m => m.Id == id, token)
-                    ?? throw new KeyNotFoundException();
-                await service.RefreshAsync(loaded, token);
-                await MovieService.PruneCollectionsAsync(scopedDb, token);
-                return loaded.MovieFile is { } f
-                    ? $"{loaded.Title}: {Qualities.FindById(f.QualityId).Name}"
-                    : $"{loaded.Title}: no video file";
-            });
-            return Results.Accepted(value: command);
-        });
-
-        group.MapPost("/{id:int}/search", async (int id, KrakarrDbContext db, ICommandQueue commands, CancellationToken ct) =>
-        {
-            var movie = await db.Movies.AsNoTracking().FirstOrDefaultAsync(m => m.Id == id, ct);
-            if (movie is null) return Results.NotFound();
-            var command = commands.Enqueue($"Search: {movie.Title}", async (sp, token) => await sp.GetRequiredService<MovieService>().AutoSearchAsync(id, token));
-            return Results.Accepted(value: command);
-        });
+        group.MapPut("/bulk", BulkEditAsync);
+        group.MapPost("/bulk/search", BulkSearchAsync);
+        group.MapPost("/bulk/refresh", BulkRefreshAsync);
+        group.MapPost("/bulk/delete", BulkDeleteAsync);
+        group.MapPost("/{id:int}/refresh", RefreshAsync);
+        group.MapPost("/{id:int}/search", SearchAsync);
 
         // With "Accept: application/x-ndjson" the releases stream in as each indexer answers (SearchStream).
-        group.MapGet("/{id:int}/releases", async (int id, HttpRequest request, KrakarrDbContext db, MovieService movies, CancellationToken ct) =>
-        {
-            var movie = await db.Movies.Include(m => m.QualityProfile).FirstOrDefaultAsync(m => m.Id == id, ct);
-            if (movie is null) return Results.NotFound();
-            if (SearchStream.Requested(request)) return SearchStream.Result(movies.SearchStreamAsync(movie, ct));
-
-            var (decisions, errors, indexers) = await movies.SearchAsync(movie, ct);
-            return Results.Ok(new
-            {
-                Releases = decisions.Select(ReleaseDecisionDto.From),
-                Errors = errors,
-                Indexers = indexers,
-            });
-        });
-
-        group.MapPost("/{id:int}/releases/grab", async (int id, GrabMovieReleaseRequest req, KrakarrDbContext db, MovieService movies, CancellationToken ct) =>
-        {
-            var movie = await db.Movies.FirstOrDefaultAsync(m => m.Id == id, ct);
-            if (movie is null) return Results.NotFound();
-            try
-            {
-                var download = await movies.GrabAsync(movie, req.Release, ct);
-                return Results.Ok(download);
-            }
-            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException)
-            {
-                return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-            }
-        });
-
-        app.MapDelete("/api/v1/moviefiles/{id:int}", async (int id, bool? unmonitor, KrakarrDbContext db, Krakarr.Core.Events.IEventHub eventHub, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct) =>
-        {
-            try
-            {
-                return await MovieFileDeletion.DeleteAsync(db, eventHub, mediaServers, id, unmonitor == true, ct) ? Results.NoContent() : Results.NotFound();
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
-            {
-                return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-            }
-        }).WithTags("Movies");
+        group.MapGet("/{id:int}/releases", ListReleasesAsync);
+        group.MapPost("/{id:int}/releases/grab", GrabReleaseAsync);
+        app.MapDelete("/api/v1/moviefiles/{id:int}", DeleteMovieFileAsync).WithTags("Movies");
 
         // Activity history, sorted, filtered and paged in SQL so every entry can be reached however long it grows.
-        app.MapGet("/api/v1/history", async (int? movieId, int? seriesId, int? page, int? pageSize, string? sort, bool? desc, string? eventType, string? q,
-            KrakarrDbContext db, CancellationToken ct) =>
-        {
-            var paging = PageRequest.From(page, pageSize, HistoryDefaultPageSize, HistoryMaxPageSize);
-            var query = db.History.AsNoTracking();
-            if (movieId is { } mid) query = query.Where(h => h.MovieId == mid);
-            if (seriesId is { } sid) query = query.Where(h => h.SeriesId == sid);
-            if (!string.IsNullOrWhiteSpace(eventType))
-            {
-                if (!Enum.TryParse<HistoryEventType>(eventType, ignoreCase: true, out var type) || !Enum.IsDefined(type) || int.TryParse(eventType, out _))
-                    return Results.Problem($"Unknown event type '{eventType}'", statusCode: StatusCodes.Status400BadRequest);
-                query = query.Where(h => h.EventType == type);
-            }
-            if (!string.IsNullOrWhiteSpace(q))
-            {
-                var term = q.Trim().ToLowerInvariant();
-                query = query.Where(h => h.SourceTitle.ToLower().Contains(term) || (h.Indexer != null && h.Indexer.ToLower().Contains(term)));
-            }
-            if (!HistorySort.TryApply(query, sort, desc, out var ordered))
-                return Results.Problem(HistorySort.UnknownKeyMessage(sort), statusCode: StatusCodes.Status400BadRequest);
-
-            var total = await query.CountAsync(ct);
-            var items = paging.Skip >= total ? [] : await ordered.Skip(paging.Skip).Take(paging.PageSize)
-                .Select(h => new { h.Id, h.EventType, h.Date, h.SourceTitle, h.MovieId, h.SeriesId, h.Indexer, h.Message, h.QualityId })
-                .ToListAsync(ct);
-            return Results.Ok(new
-            {
-                Total = total,
-                paging.Page,
-                paging.PageSize,
-                Items = items.Select(h => new
-                {
-                    h.Id, h.EventType, h.Date, h.SourceTitle, h.MovieId, h.SeriesId, h.Indexer, h.Message,
-                    Quality = h.QualityId is { } qid ? Qualities.FindById(qid).Name : null,
-                }),
-            });
-        }).WithTags("History");
+        app.MapGet("/api/v1/history", ListHistoryAsync).WithTags("History");
 
         app.MapMovieDiscoveryEndpoints();
         return app;
+    }
+
+    private static async Task<MovieListPageDto> ListAsync(int? page, int? pageSize, string? q, string? filter, string? sort, bool? desc, string? groupBy, double? minRating, int? library,
+        HttpContext http, KrakarrDbContext db, ITorrentEngine engine, CancellationToken ct)
+    {
+        var currentPage = Math.Max(1, page ?? 1);
+        var size = Math.Clamp(pageSize ?? DefaultPageSize, 1, MaxPageSize);
+        var progress = ActiveProgress(engine);
+        var downloadingIds = progress.Keys.ToList();
+        var userId = MediaSubscriptions.GetUserId(http.User);
+        var grouped = string.Equals(groupBy, "collection", StringComparison.OrdinalIgnoreCase);
+
+        var (filtered, isFiltered) = FilterMovies(db, q, filter, userId, downloadingIds, minRating, library);
+        var total = await filtered.CountAsync(ct);
+        var libraryTotal = isFiltered ? await db.Movies.CountAsync(m => library == null || m.LibraryId == library, ct) : total;
+
+        // Groups describe the whole result, so only the first page (which the client reads them from) carries them.
+        List<MovieCollectionGroupDto>? groups = null;
+        if (grouped && currentPage == 1)
+        {
+            groups = await LoadGroupsAsync(db, filtered, ct);
+        }
+
+        var skip = (currentPage - 1) * size;
+        IReadOnlyList<MovieListItemDto> items;
+        if (skip >= total)
+        {
+            items = [];
+        }
+        else
+        {
+            // The grid only needs a handful of columns: skip overviews, paths and release dates.
+            var rows = await SortMovies(filtered, sort, desc == true, grouped, downloadingIds)
+                .Skip(skip).Take(size)
+                .Select(MovieReleases.WithAvailability(MovieService.Today, (m, available) => new ListRow(
+                    m.Id, m.Title, m.Year, m.PosterUrl, m.Monitored, m.CollectionId, m.MovieFile != null ? m.MovieFile.QualityId : (int?)null, m.ImdbRating, m.RottenTomatoes, available)))
+                .ToListAsync(ct);
+            items = rows.Select(m => new MovieListItemDto(
+                m.Id, m.Title, m.Year, m.PosterUrl, m.Monitored, m.QualityId is not null,
+                m.QualityId is { } qual ? Qualities.FindById(qual).Name : null,
+                progress.TryGetValue(m.Id, out var p) ? p : null,
+                m.CollectionId, m.ImdbRating, m.RottenTomatoes, m.IsAvailable)).ToList();
+        }
+
+        return new MovieListPageDto(items, currentPage, size, total, libraryTotal, groups);
+    }
+
+    private static async Task<List<int>> ListIdsAsync(string? q, string? filter, string? sort, bool? desc, string? groupBy, double? minRating, int? library,
+        HttpContext http, KrakarrDbContext db, ITorrentEngine engine, CancellationToken ct)
+    {
+        var downloadingIds = ActiveProgress(engine).Keys.ToList();
+        var userId = MediaSubscriptions.GetUserId(http.User);
+        var grouped = string.Equals(groupBy, "collection", StringComparison.OrdinalIgnoreCase);
+        var (filtered, _) = FilterMovies(db, q, filter, userId, downloadingIds, minRating, library);
+        return await SortMovies(filtered, sort, desc == true, grouped, downloadingIds)
+            .Select(m => m.Id)
+            .Take(BulkLimits.MaxIds)
+            .ToListAsync(ct);
+    }
+
+    private static async Task<List<MovieCollectionDto>> ListCollectionsAsync(string? q, string? filter, double? minRating, int? library, HttpContext http, KrakarrDbContext db, ITorrentEngine engine, CancellationToken ct)
+    {
+        var downloadingIds = ActiveProgress(engine).Keys.ToList();
+        var (filtered, _) = FilterMovies(db, q, filter, MediaSubscriptions.GetUserId(http.User), downloadingIds, minRating, library);
+        var counts = await filtered
+            .Where(m => m.CollectionId != null)
+            .GroupBy(m => m.CollectionId!.Value)
+            .Select(g => new { Id = g.Key, Count = g.Count(), Downloaded = g.Count(m => m.MovieFileId != null) })
+            .ToDictionaryAsync(g => g.Id, ct);
+        if (counts.Count == 0) return new List<MovieCollectionDto>();
+
+        var ids = counts.Keys.ToList();
+        var collections = await db.MovieCollections.AsNoTracking()
+            .Where(c => ids.Contains(c.Id))
+            .OrderBy(c => c.SortName).ThenBy(c => c.Id)
+            .Select(c => new { c.Id, c.TmdbId, c.Name, c.PosterUrl })
+            .ToListAsync(ct);
+        return collections
+            .Select(c => new MovieCollectionDto(c.Id, c.TmdbId, c.Name, c.PosterUrl, counts[c.Id].Count, counts[c.Id].Downloaded))
+            .ToList();
+    }
+
+    private static async Task<IResult> GetCollectionAsync(int id, KrakarrDbContext db, ITorrentEngine engine, CancellationToken ct)
+    {
+        var collection = await db.MovieCollections.AsNoTracking()
+            .Where(c => c.Id == id)
+            .Select(c => new { c.Id, c.TmdbId, c.Name, c.PosterUrl, c.FanartUrl })
+            .FirstOrDefaultAsync(ct);
+        if (collection is null) return Results.NotFound();
+
+        var progress = ActiveProgress(engine);
+        var rows = await db.Movies.AsNoTracking()
+            .Where(m => m.CollectionId == id)
+            .OrderBy(m => m.Year == 0 ? 9999 : m.Year).ThenBy(m => m.SortTitle).ThenBy(m => m.Id)
+            .Select(MovieReleases.WithAvailability(MovieService.Today, (m, available) => new ListRow(
+                m.Id, m.Title, m.Year, m.PosterUrl, m.Monitored, m.CollectionId, m.MovieFile != null ? m.MovieFile.QualityId : (int?)null, null, null, available)))
+            .ToListAsync(ct);
+        var movies = rows.Select(m => new MovieListItemDto(
+            m.Id, m.Title, m.Year, m.PosterUrl, m.Monitored, m.QualityId is not null,
+            m.QualityId is { } qual ? Qualities.FindById(qual).Name : null,
+            progress.TryGetValue(m.Id, out var p) ? p : null,
+            id, IsAvailable: m.IsAvailable)).ToList();
+        return Results.Ok(new MovieCollectionDetailsDto(collection.Id, collection.TmdbId, collection.Name, collection.PosterUrl, collection.FanartUrl, movies));
+    }
+
+    private static async Task<IResult> GetAsync(int id, KrakarrDbContext db, ITorrentEngine engine, Krakarr.Data.ISettingsService settings, CancellationToken ct)
+    {
+        var movie = await db.Movies.AsNoTracking().Include(m => m.MovieFile).FirstOrDefaultAsync(m => m.Id == id, ct);
+        if (movie is null) return Results.NotFound();
+        var wanted = (await settings.GetAsync<Krakarr.Core.Configuration.LanguageSettings>(ct)).For(movie.Languages);
+        return Results.Ok(ToDto(movie, ActiveProgress(engine), await ReleaseRegionAsync(settings, ct), wanted));
+    }
+
+    private static async Task<IResult> ScanImportAsync(int rootFolderId, KrakarrDbContext db, LibraryImport.MovieLibraryImport import, CancellationToken ct)
+    {
+        var root = await db.RootFolders.AsNoTracking().FirstOrDefaultAsync(r => r.Id == rootFolderId && r.MediaType == MediaType.Movie, ct);
+        if (root is null) return Results.NotFound();
+        if (!Directory.Exists(root.Path)) return Results.Problem($"Root folder {root.Path} is not accessible", statusCode: 400);
+        return Results.Ok(await import.ScanAsync(root, ct));
+    }
+
+    private static async Task<IResult> ImportAsync(List<LibraryImport.MovieImportItem> items, KrakarrDbContext db, ICommandQueue commands, CancellationToken ct)
+    {
+        if (items.Count == 0) return Results.Problem("Nothing to import", statusCode: 400);
+        var roots = await db.RootFolders.AsNoTracking().Where(r => r.MediaType == MediaType.Movie).Select(r => r.Path).ToListAsync(ct);
+        var invalid = items.Where(i => !roots.Any(r => Krakarr.Media.Files.MediaFolder.IsDirectChild(r, i.Path)) || !Directory.Exists(i.Path)).ToList();
+        if (invalid.Count > 0)
+        {
+            return Results.Problem($"Not a folder inside a movie root folder: {string.Join(", ", invalid.Select(i => i.Path))}", statusCode: 400);
+        }
+
+        var command = commands.Enqueue($"Library import ({items.Count} movie(s))", async (sp, token) =>
+        {
+            var import = sp.GetRequiredService<LibraryImport.MovieLibraryImport>();
+            var lines = new List<string>();
+            foreach (var item in items)
+            {
+                try
+                {
+                    var line = await import.ImportAsync(item, token);
+                    lines.Add(line);
+                    if (item.SearchForMovie && line.Contains("no video file", StringComparison.Ordinal))
+                    {
+                        var movieId = await sp.GetRequiredService<KrakarrDbContext>().Movies.Where(m => m.TmdbId == item.TmdbId).Select(m => m.Id).FirstAsync(token);
+                        await sp.GetRequiredService<MovieService>().AutoSearchAsync(movieId, token);
+                    }
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or MetadataException)
+                {
+                    lines.Add($"{System.IO.Path.GetFileName(item.Path)}: {ex.Message}");
+                }
+            }
+
+            return string.Join(" · ", lines);
+        });
+        return Results.Accepted(value: command);
+    }
+
+    private static async Task<IResult> LookupAsync(string term, ITmdbClient tmdb, KrakarrDbContext db, CancellationToken ct)
+    {
+        try
+        {
+            var (query, year) = SplitYear(term);
+            var results = await tmdb.SearchAsync(query, year, ct);
+            var ids = results.Select(r => r.TmdbId).ToList();
+            var existing = await db.Movies.AsNoTracking().Where(m => ids.Contains(m.TmdbId)).ToDictionaryAsync(m => m.TmdbId, m => m.Id, ct);
+            return Results.Ok(results.Select(r => r with { MovieId = existing.TryGetValue(r.TmdbId, out var mid) ? mid : null }));
+        }
+        catch (MetadataException ex)
+        {
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+        }
+    }
+
+    private static async Task<IResult> AddAsync(AddMovieRequest req, HttpContext http, MovieService movies, KrakarrDbContext db, ICommandQueue commands,
+        Krakarr.Data.ISettingsService settings, CancellationToken ct)
+    {
+        try
+        {
+            var movie = await movies.AddAsync(req, ct);
+            await MediaSubscriptions.FollowAsAdderAsync(db, http.User, MediaType.Movie, movie.Id, ct);
+            if (req.SearchForMovie && movie.Monitored)
+            {
+                var id = movie.Id;
+                commands.Enqueue($"Search: {movie.Title}", async (sp, token) => await sp.GetRequiredService<MovieService>().AutoSearchAsync(id, token));
+            }
+
+            return Results.Created($"/api/v1/movies/{movie.Id}", ToDto(movie, new Dictionary<int, double>(), await ReleaseRegionAsync(settings, ct)));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or MetadataException)
+        {
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+        }
+    }
+
+    private static async Task<IResult> UpdateAsync(int id, UpdateMovieRequest req, KrakarrDbContext db, CancellationToken ct)
+    {
+        var movie = await db.Movies.FindAsync([id], ct);
+        if (movie is null) return Results.NotFound();
+        if (!await db.QualityProfiles.AnyAsync(p => p.Id == req.QualityProfileId, ct))
+            return Results.Problem("Quality profile does not exist", statusCode: 400);
+        movie.Monitored = req.Monitored;
+        movie.QualityProfileId = req.QualityProfileId;
+        if (req.MinimumAvailability is { } availability) movie.MinimumAvailability = availability;
+        movie.Languages = req.Languages is null ? null : MediaLanguages.Clean(req.Languages);
+        if (req.LibraryId is { } libraryId && libraryId != movie.LibraryId)
+        {
+            if (!await db.LibraryHoldsAsync(libraryId, MediaType.Movie, ct))
+                return Results.Problem("Library does not exist", statusCode: 400);
+            movie.LibraryId = libraryId;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> GetTitlesAsync(int id, KrakarrDbContext db, CancellationToken ct)
+    {
+        if (!await db.Movies.AnyAsync(m => m.Id == id, ct)) return Results.NotFound();
+        var titles = await db.AlternateTitles.AsNoTracking().Where(t => t.MovieId == id).ToListAsync(ct);
+        return Results.Ok(Media.Parsing.AlternateTitles.ToDtos(titles));
+    }
+
+    private static async Task<IResult> UpdateTitlesAsync(int id, UpdateAlternateTitlesRequest req, KrakarrDbContext db, CancellationToken ct)
+    {
+        var movie = await db.Movies.Include(m => m.AlternateTitles).FirstOrDefaultAsync(m => m.Id == id, ct);
+        if (movie is null) return Results.NotFound();
+        var (removed, error) = Media.Parsing.AlternateTitles.SetUserTitles(
+            movie.AlternateTitles, req.Titles, [movie.Title], Media.Parsing.ReleaseParser.NormalizeTitle);
+        if (error is not null) return Results.Problem(error, statusCode: StatusCodes.Status400BadRequest);
+        db.AlternateTitles.RemoveRange(removed);
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(Media.Parsing.AlternateTitles.ToDtos(movie.AlternateTitles));
+    }
+
+    private static async Task<IResult> DeleteMovieAsync(int id, bool? deleteFiles, KrakarrDbContext db, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
+    {
+        var movie = await db.Movies.Include(m => m.MovieFile).FirstOrDefaultAsync(m => m.Id == id, ct);
+        if (movie is null) return Results.NotFound();
+        if (await DeleteAsync(db, engine, mediaServers, movie, deleteFiles == true, ct) is { } error)
+            return Results.Problem(error, statusCode: StatusCodes.Status400BadRequest);
+        await MovieService.PruneCollectionsAsync(db, ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> BulkEditAsync(BulkEditRequest req, KrakarrDbContext db, CancellationToken ct)
+    {
+        if (BulkLimits.Clean(req.Ids) is not { } ids) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
+        if (req.Monitored is null && req.QualityProfileId is null && req.LibraryId is null) return Results.Problem("Nothing to change", statusCode: 400);
+        if (req.LibraryId is { } targetLibrary && !await db.LibraryHoldsAsync(targetLibrary, MediaType.Movie, ct))
+            return Results.Problem("Library does not exist", statusCode: 400);
+        if (req.QualityProfileId is { } profileId && !await db.QualityProfiles.AnyAsync(p => p.Id == profileId, ct))
+            return Results.Problem("Quality profile does not exist", statusCode: 400);
+        var affected = await db.Movies.Where(m => ids.Contains(m.Id)).ExecuteUpdateAsync(s =>
+        {
+            if (req.Monitored is { } monitored) s.SetProperty(m => m.Monitored, monitored);
+            if (req.QualityProfileId is { } qualityProfileId) s.SetProperty(m => m.QualityProfileId, qualityProfileId);
+            if (req.LibraryId is { } libraryId) s.SetProperty(m => m.LibraryId, libraryId);
+        }, ct);
+        return Results.Ok(new BulkResult(affected, []));
+    }
+
+    private static async Task<IResult> BulkSearchAsync(BulkIdsRequest req, KrakarrDbContext db, ICommandQueue commands, CancellationToken ct)
+    {
+        if (BulkLimits.Clean(req.Ids) is not { } requested) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
+        var ids = await db.Movies.AsNoTracking().Where(m => requested.Contains(m.Id)).OrderBy(m => m.SortTitle).Select(m => m.Id).ToListAsync(ct);
+        if (ids.Count == 0) return Results.NotFound();
+        var command = commands.Enqueue($"Search: {ids.Count} movie(s)", async (sp, token) =>
+        {
+            var scopedDb = sp.GetRequiredService<KrakarrDbContext>();
+            var service = sp.GetRequiredService<MovieService>();
+            var (searched, grabbed, failures) = (0, 0, new List<string>());
+            foreach (var id in ids)
+            {
+                scopedDb.ChangeTracker.Clear(); // keep only the current movie tracked
+                try
+                {
+                    var result = await service.AutoSearchAsync(id, token);
+                    searched++;
+                    if (result.Contains(": grabbed ", StringComparison.Ordinal)) grabbed++;
+                }
+                catch (KeyNotFoundException)
+                {
+                    // Deleted since the command was queued.
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    failures.Add(ex.Message);
+                }
+            }
+
+            return BulkLimits.Summary($"Searched {searched} movie(s), grabbed {grabbed}", failures);
+        });
+        return Results.Accepted(value: command);
+    }
+
+    private static async Task<IResult> BulkRefreshAsync(BulkIdsRequest req, KrakarrDbContext db, ICommandQueue commands, CancellationToken ct)
+    {
+        if (BulkLimits.Clean(req.Ids) is not { } requested) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
+        var ids = await db.Movies.AsNoTracking().Where(m => requested.Contains(m.Id)).OrderBy(m => m.SortTitle).Select(m => m.Id).ToListAsync(ct);
+        if (ids.Count == 0) return Results.NotFound();
+        var command = commands.Enqueue($"Refresh: {ids.Count} movie(s)", async (sp, token) =>
+        {
+            var scopedDb = sp.GetRequiredService<KrakarrDbContext>();
+            var service = sp.GetRequiredService<MovieService>();
+            var (refreshed, failures, skipMetadata) = (0, new List<string>(), false);
+            foreach (var id in ids)
+            {
+                scopedDb.ChangeTracker.Clear(); // RefreshAsync saves; keep only the current movie tracked
+                var movie = await scopedDb.Movies.Include(m => m.MovieFile).FirstOrDefaultAsync(m => m.Id == id, token);
+                if (movie is null) continue;
+                if (skipMetadata)
+                {
+                    await service.RescanDiskAsync(movie, token);
+                    continue;
+                }
+
+                try
+                {
+                    await service.RefreshAsync(movie, token);
+                    refreshed++;
+                }
+                catch (MetadataException ex)
+                {
+                    failures.Add($"{movie.Title}: {ex.Message}");
+                    if (failures.Count >= 3 && refreshed == 0) skipMetadata = true; // likely a missing API key: don't hammer TMDB, still rescan disk
+                }
+            }
+
+            await MovieService.PruneCollectionsAsync(scopedDb, token);
+            return BulkLimits.Summary($"Refreshed {refreshed} movie(s)", failures);
+        });
+        return Results.Accepted(value: command);
+    }
+
+    private static async Task<IResult> BulkDeleteAsync(BulkDeleteRequest req, KrakarrDbContext db, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
+    {
+        if (BulkLimits.Clean(req.Ids) is not { } ids) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
+        var (deleted, errors) = (0, new List<string>());
+        foreach (var id in ids)
+        {
+            db.ChangeTracker.Clear(); // one movie (and its file) tracked at a time
+            var movie = await db.Movies.Include(m => m.MovieFile).FirstOrDefaultAsync(m => m.Id == id, ct);
+            if (movie is null) continue;
+            try
+            {
+                if (await DeleteAsync(db, engine, mediaServers, movie, req.DeleteFiles, ct) is { } error) errors.Add(error);
+                else deleted++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                errors.Add($"{movie.Title}: {ex.Message}");
+            }
+        }
+
+        await MovieService.PruneCollectionsAsync(db, ct);
+        return Results.Ok(new BulkResult(deleted, errors));
+    }
+
+    private static async Task<IResult> RefreshAsync(int id, KrakarrDbContext db, ICommandQueue commands, CancellationToken ct)
+    {
+        var movie = await db.Movies.AsNoTracking().FirstOrDefaultAsync(m => m.Id == id, ct);
+        if (movie is null) return Results.NotFound();
+        var command = commands.Enqueue($"Refresh: {movie.Title}", async (sp, token) =>
+        {
+            var scopedDb = sp.GetRequiredService<KrakarrDbContext>();
+            var service = sp.GetRequiredService<MovieService>();
+            var loaded = await scopedDb.Movies.Include(m => m.MovieFile).FirstOrDefaultAsync(m => m.Id == id, token)
+                ?? throw new KeyNotFoundException();
+            await service.RefreshAsync(loaded, token);
+            await MovieService.PruneCollectionsAsync(scopedDb, token);
+            return loaded.MovieFile is { } f
+                ? $"{loaded.Title}: {Qualities.FindById(f.QualityId).Name}"
+                : $"{loaded.Title}: no video file";
+        });
+        return Results.Accepted(value: command);
+    }
+
+    private static async Task<IResult> SearchAsync(int id, KrakarrDbContext db, ICommandQueue commands, CancellationToken ct)
+    {
+        var movie = await db.Movies.AsNoTracking().FirstOrDefaultAsync(m => m.Id == id, ct);
+        if (movie is null) return Results.NotFound();
+        var command = commands.Enqueue($"Search: {movie.Title}", async (sp, token) => await sp.GetRequiredService<MovieService>().AutoSearchAsync(id, token));
+        return Results.Accepted(value: command);
+    }
+
+    private static async Task<IResult> ListReleasesAsync(int id, HttpRequest request, KrakarrDbContext db, MovieService movies, CancellationToken ct)
+    {
+        var movie = await db.Movies.Include(m => m.QualityProfile).FirstOrDefaultAsync(m => m.Id == id, ct);
+        if (movie is null) return Results.NotFound();
+        if (SearchStream.Requested(request)) return SearchStream.Result(movies.SearchStreamAsync(movie, ct));
+
+        var (decisions, errors, indexers) = await movies.SearchAsync(movie, ct);
+        return Results.Ok(new
+        {
+            Releases = decisions.Select(ReleaseDecisionDto.From),
+            Errors = errors,
+            Indexers = indexers,
+        });
+    }
+
+    private static async Task<IResult> GrabReleaseAsync(int id, GrabMovieReleaseRequest req, KrakarrDbContext db, MovieService movies, CancellationToken ct)
+    {
+        var movie = await db.Movies.FirstOrDefaultAsync(m => m.Id == id, ct);
+        if (movie is null) return Results.NotFound();
+        try
+        {
+            var download = await movies.GrabAsync(movie, req.Release, ct);
+            return Results.Ok(download);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException)
+        {
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+        }
+    }
+
+    private static async Task<IResult> DeleteMovieFileAsync(int id, bool? unmonitor, KrakarrDbContext db, Krakarr.Core.Events.IEventHub eventHub, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
+    {
+        try
+        {
+            return await MovieFileDeletion.DeleteAsync(db, eventHub, mediaServers, id, unmonitor == true, ct) ? Results.NoContent() : Results.NotFound();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+        }
+    }
+
+    private static async Task<IResult> ListHistoryAsync(int? movieId, int? seriesId, int? page, int? pageSize, string? sort, bool? desc, string? eventType, string? q,
+        KrakarrDbContext db, CancellationToken ct)
+    {
+        var paging = PageRequest.From(page, pageSize, HistoryDefaultPageSize, HistoryMaxPageSize);
+        var query = db.History.AsNoTracking();
+        if (movieId is { } mid) query = query.Where(h => h.MovieId == mid);
+        if (seriesId is { } sid) query = query.Where(h => h.SeriesId == sid);
+        if (!string.IsNullOrWhiteSpace(eventType))
+        {
+            if (!Enum.TryParse<HistoryEventType>(eventType, ignoreCase: true, out var type) || !Enum.IsDefined(type) || int.TryParse(eventType, out _))
+                return Results.Problem($"Unknown event type '{eventType}'", statusCode: StatusCodes.Status400BadRequest);
+            query = query.Where(h => h.EventType == type);
+        }
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim().ToLowerInvariant();
+            query = query.Where(h => h.SourceTitle.ToLower().Contains(term) || (h.Indexer != null && h.Indexer.ToLower().Contains(term)));
+        }
+        if (!HistorySort.TryApply(query, sort, desc, out var ordered))
+            return Results.Problem(HistorySort.UnknownKeyMessage(sort), statusCode: StatusCodes.Status400BadRequest);
+
+        var total = await query.CountAsync(ct);
+        var items = paging.Skip >= total ? [] : await ordered.Skip(paging.Skip).Take(paging.PageSize)
+            .Select(h => new { h.Id, h.EventType, h.Date, h.SourceTitle, h.MovieId, h.SeriesId, h.Indexer, h.Message, h.QualityId })
+            .ToListAsync(ct);
+        return Results.Ok(new
+        {
+            Total = total,
+            paging.Page,
+            paging.PageSize,
+            Items = items.Select(h => new
+            {
+                h.Id, h.EventType, h.Date, h.SourceTitle, h.MovieId, h.SeriesId, h.Indexer, h.Message,
+                Quality = h.QualityId is { } qid ? Qualities.FindById(qid).Name : null,
+            }),
+        });
     }
 
     /// <summary>Removes a tracked movie (loaded with its file), and its folder when asked. Returns why not, or null when deleted.</summary>
