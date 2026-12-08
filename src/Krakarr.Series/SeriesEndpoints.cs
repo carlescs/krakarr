@@ -2,6 +2,7 @@ using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Jobs;
 using Krakarr.Core.Metadata;
+using Krakarr.Core.Querying;
 using Krakarr.Data;
 using Krakarr.Downloads;
 using Krakarr.Indexers;
@@ -763,68 +764,50 @@ public static class SeriesEndpoints
             isFiltered = true;
         }
 
-        switch (filter?.ToLowerInvariant())
+        if (ApplyFilter(db, query, filter, userId, today) is { } filtered)
         {
-            case "following":
-                isFiltered = true;
-                query = userId is { } uid
-                    ? query.Where(s => db.MediaSubscriptions.Any(sub => sub.UserId == uid && sub.SeriesId == s.Id))
-                    : query.Where(_ => false);
-                break;
-            case "missing":
-                isFiltered = true;
-                query = query.Where(s => s.Monitored && s.Episodes.Any(e => e.SeasonNumber > 0 && e.EpisodeFileId == null && e.Monitored && e.AirDate != null && e.AirDate <= today));
-                break;
-            case "continuing":
-                isFiltered = true;
-                query = query.Where(s => s.Status != SeriesStatus.Ended);
-                break;
-            case "ended":
-                isFiltered = true;
-                query = query.Where(s => s.Status == SeriesStatus.Ended);
-                break;
-            case "unmonitored":
-                isFiltered = true;
-                query = query.Where(s => !s.Monitored);
-                break;
+            query = filtered;
+            isFiltered = true;
         }
 
         return (query, isFiltered);
     }
 
+    /// <summary>The list filter (<c>filter</c> query parameter); null when it names none.</summary>
+    private static IQueryable<Core.Domain.Series>? ApplyFilter(
+        KrakarrDbContext db, IQueryable<Core.Domain.Series> query, string? filter, int? userId, DateOnly today) =>
+        filter?.ToLowerInvariant() switch
+        {
+            "following" => userId is { } uid
+                ? query.Where(s => db.MediaSubscriptions.Any(sub => sub.UserId == uid && sub.SeriesId == s.Id))
+                : query.Where(_ => false),
+            "missing" => query.Where(s => s.Monitored && s.Episodes.Any(e => e.SeasonNumber > 0 && e.EpisodeFileId == null && e.Monitored && e.AirDate != null && e.AirDate <= today)),
+            "continuing" => query.Where(s => s.Status != SeriesStatus.Ended),
+            "ended" => query.Where(s => s.Status == SeriesStatus.Ended),
+            "unmonitored" => query.Where(s => !s.Monitored),
+            _ => null,
+        };
+
     private static IOrderedQueryable<Core.Domain.Series> SortSeries(IQueryable<Core.Domain.Series> query, string? sort, bool desc) =>
         sort switch
         {
             // Scores from OMDb; shows without one always go last.
-            "imdb" => (desc
-                    ? query.OrderBy(s => s.ImdbRating == null ? 1 : 0).ThenByDescending(s => s.ImdbRating).ThenByDescending(s => s.ImdbVotes)
-                    : query.OrderBy(s => s.ImdbRating == null ? 1 : 0).ThenBy(s => s.ImdbRating).ThenBy(s => s.ImdbVotes))
-                .ThenBy(s => s.SortTitle)
-                .ThenBy(s => s.Id),
-            "tomatoes" => (desc
-                    ? query.OrderBy(s => s.RottenTomatoes == null ? 1 : 0).ThenByDescending(s => s.RottenTomatoes)
-                    : query.OrderBy(s => s.RottenTomatoes == null ? 1 : 0).ThenBy(s => s.RottenTomatoes))
-                .ThenBy(s => s.SortTitle)
-                .ThenBy(s => s.Id),
-            "year" => (desc
-                    ? query.OrderBy(s => s.Year == 0 ? 1 : 0).ThenByDescending(s => s.Year)
-                    : query.OrderBy(s => s.Year == 0 ? 1 : 0).ThenBy(s => s.Year))
-                .ThenBy(s => s.SortTitle)
-                .ThenBy(s => s.Id),
+            "imdb" => query.OrderBy(s => s.ImdbRating == null ? 1 : 0)
+                .ThenByDirection(s => s.ImdbRating, desc).ThenByDirection(s => s.ImdbVotes, desc)
+                .ThenBy(s => s.SortTitle).ThenBy(s => s.Id),
+            "tomatoes" => query.OrderBy(s => s.RottenTomatoes == null ? 1 : 0)
+                .ThenByDirection(s => s.RottenTomatoes, desc)
+                .ThenBy(s => s.SortTitle).ThenBy(s => s.Id),
+            "year" => query.OrderBy(s => s.Year == 0 ? 1 : 0)
+                .ThenByDirection(s => s.Year, desc)
+                .ThenBy(s => s.SortTitle).ThenBy(s => s.Id),
             // Shows without a network always go last.
-            "network" => (desc
-                    ? query.OrderBy(s => s.Network == null ? 1 : 0).ThenByDescending(s => s.Network)
-                    : query.OrderBy(s => s.Network == null ? 1 : 0).ThenBy(s => s.Network))
-                .ThenBy(s => s.SortTitle)
-                .ThenBy(s => s.Id),
-            "status" => (desc
-                    ? query.OrderByDescending(s => s.Status == SeriesStatus.Ended ? 1 : 0)
-                    : query.OrderBy(s => s.Status == SeriesStatus.Ended ? 1 : 0))
-                .ThenBy(s => s.SortTitle)
-                .ThenBy(s => s.Id),
-            _ => desc
-                ? query.OrderByDescending(s => s.SortTitle).ThenByDescending(s => s.Id)
-                : query.OrderBy(s => s.SortTitle).ThenBy(s => s.Id),
+            "network" => query.OrderBy(s => s.Network == null ? 1 : 0)
+                .ThenByDirection(s => s.Network, desc)
+                .ThenBy(s => s.SortTitle).ThenBy(s => s.Id),
+            "status" => query.OrderByDirection(s => s.Status == SeriesStatus.Ended ? 1 : 0, desc)
+                .ThenBy(s => s.SortTitle).ThenBy(s => s.Id),
+            _ => query.OrderByDirection(s => s.SortTitle, desc).ThenByDirection(s => s.Id, desc),
         };
 
     private static IOrderedQueryable<SeriesWithEpisodeStats> SortSeriesByEpisodeStats(

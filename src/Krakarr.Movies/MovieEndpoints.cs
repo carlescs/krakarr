@@ -695,111 +695,88 @@ public static class MovieEndpoints
             isFiltered = true;
         }
 
-        switch (filter?.ToLowerInvariant())
+        if (ApplyFilter(db, query, filter, userId, downloadingIds) is { } filtered)
         {
-            case "following":
-                isFiltered = true;
-                query = userId is { } uid
-                    ? query.Where(m => db.MediaSubscriptions.Any(s => s.UserId == uid && s.MovieId == m.Id))
-                    : query.Where(_ => false);
-                break;
-            case "missing":
-                isFiltered = true;
-                query = query.Where(m => m.Monitored && m.MovieFileId == null).Where(MovieReleases.IsAvailableExpression(MovieService.Today));
-                break;
-            case "unreleased":
-                // Monitored, but not out yet (below its minimum availability), so not searched for.
-                isFiltered = true;
-                query = query.Where(m => m.Monitored && m.MovieFileId == null)
-                    .Where(MovieReleases.WithAvailability(MovieService.Today, (m, available) => !available));
-                break;
-            case "downloading":
-                isFiltered = true;
-                query = downloadingIds.Count == 0
-                    ? query.Where(_ => false)
-                    : query.Where(m => downloadingIds.Contains(m.Id));
-                break;
-            case "downloaded":
-                isFiltered = true;
-                query = query.Where(m => m.MovieFileId != null);
-                break;
-            case "unmonitored":
-                isFiltered = true;
-                query = query.Where(m => !m.Monitored);
-                break;
+            query = filtered;
+            isFiltered = true;
         }
 
         return (query, isFiltered);
     }
 
+    /// <summary>The list filter (<c>filter</c> query parameter); null when it names none.</summary>
+    private static IQueryable<Movie>? ApplyFilter(
+        KrakarrDbContext db, IQueryable<Movie> query, string? filter, int? userId, IReadOnlyCollection<int> downloadingIds) =>
+        filter?.ToLowerInvariant() switch
+        {
+            "following" => userId is { } uid
+                ? query.Where(m => db.MediaSubscriptions.Any(s => s.UserId == uid && s.MovieId == m.Id))
+                : query.Where(_ => false),
+            "missing" => query.Where(m => m.Monitored && m.MovieFileId == null).Where(MovieReleases.IsAvailableExpression(MovieService.Today)),
+            // Monitored, but not out yet (below its minimum availability), so not searched for.
+            "unreleased" => query.Where(m => m.Monitored && m.MovieFileId == null)
+                .Where(MovieReleases.WithAvailability(MovieService.Today, (m, available) => !available)),
+            "downloading" => downloadingIds.Count == 0
+                ? query.Where(_ => false)
+                : query.Where(m => downloadingIds.Contains(m.Id)),
+            "downloaded" => query.Where(m => m.MovieFileId != null),
+            "unmonitored" => query.Where(m => !m.Monitored),
+            _ => null,
+        };
+
     private static IOrderedQueryable<Movie> SortMovies(
         IQueryable<Movie> query, string? sort, bool desc, bool groupByCollection, IReadOnlyCollection<int> downloadingIds)
     {
-        if (groupByCollection)
-        {
-            return query
-                .OrderBy(m => m.CollectionId == null ? 1 : 0)
-                .ThenBy(m => m.Collection != null ? m.Collection.SortName : string.Empty)
-                .ThenBy(m => m.CollectionId)
-                // Within a collection: by year, unknown years (0) last.
-                .ThenBy(m => m.CollectionId != null && m.Year == 0 ? 1 : 0)
-                .ThenBy(m => m.CollectionId != null ? m.Year : 0)
-                .ThenBy(m => m.CollectionId != null ? m.Title : m.SortTitle)
-                .ThenBy(m => m.Id);
-        }
+        if (groupByCollection) return SortByCollection(query);
 
-        switch (sort?.ToLowerInvariant())
+        return sort?.ToLowerInvariant() switch
         {
             // Scores from OMDb; movies without one always go last.
-            case "imdb":
-            {
-                var byKnown = query.OrderBy(m => m.ImdbRating == null ? 1 : 0);
-                return (desc ? byKnown.ThenByDescending(m => m.ImdbRating).ThenByDescending(m => m.ImdbVotes) : byKnown.ThenBy(m => m.ImdbRating).ThenBy(m => m.ImdbVotes))
-                    .ThenBy(m => m.SortTitle)
-                    .ThenBy(m => m.Id);
-            }
-            case "tomatoes":
-            {
-                var byKnown = query.OrderBy(m => m.RottenTomatoes == null ? 1 : 0);
-                return (desc ? byKnown.ThenByDescending(m => m.RottenTomatoes) : byKnown.ThenBy(m => m.RottenTomatoes))
-                    .ThenBy(m => m.SortTitle)
-                    .ThenBy(m => m.Id);
-            }
-            case "year":
-            {
-                // Unknown years (0) always go last, whatever the sort direction.
-                var byKnown = query.OrderBy(m => m.Year == 0 ? 1 : 0);
-                return (desc ? byKnown.ThenByDescending(m => m.Year) : byKnown.ThenBy(m => m.Year))
-                    .ThenBy(m => m.SortTitle)
-                    .ThenBy(m => m.Id);
-            }
-            case "status":
-            {
-                // Status order: missing (0), not released yet (1), unmonitored (2), downloading (3), downloaded (4).
-                // The terms are mutually exclusive, so their sum is the rank (expression trees take no switch).
-                Expression<Func<Movie, int>> rank;
-                if (downloadingIds.Count > 0)
-                {
-                    rank = MovieReleases.WithAvailability(MovieService.Today, (m, available) =>
-                        (m.MovieFileId != null ? 4 : 0)
-                        + (m.MovieFileId == null && downloadingIds.Contains(m.Id) ? 3 : 0)
-                        + (m.MovieFileId == null && !downloadingIds.Contains(m.Id) && !m.Monitored ? 2 : 0)
-                        + (m.MovieFileId == null && !downloadingIds.Contains(m.Id) && m.Monitored && !available ? 1 : 0));
-                }
-                else
-                {
-                    rank = MovieReleases.WithAvailability(MovieService.Today, (m, available) =>
-                        (m.MovieFileId != null ? 4 : 0)
-                        + (m.MovieFileId == null && !m.Monitored ? 2 : 0)
-                        + (m.MovieFileId == null && m.Monitored && !available ? 1 : 0));
-                }
-                return (desc ? query.OrderByDescending(rank) : query.OrderBy(rank)).ThenBy(m => m.SortTitle).ThenBy(m => m.Id);
-            }
-            default:
-                return desc
-                    ? query.OrderByDescending(m => m.SortTitle).ThenByDescending(m => m.Id)
-                    : query.OrderBy(m => m.SortTitle).ThenBy(m => m.Id);
+            "imdb" => query.OrderBy(m => m.ImdbRating == null ? 1 : 0)
+                .ThenByDirection(m => m.ImdbRating, desc).ThenByDirection(m => m.ImdbVotes, desc)
+                .ThenBy(m => m.SortTitle).ThenBy(m => m.Id),
+            "tomatoes" => query.OrderBy(m => m.RottenTomatoes == null ? 1 : 0)
+                .ThenByDirection(m => m.RottenTomatoes, desc)
+                .ThenBy(m => m.SortTitle).ThenBy(m => m.Id),
+            // Unknown years (0) always go last, whatever the sort direction.
+            "year" => query.OrderBy(m => m.Year == 0 ? 1 : 0)
+                .ThenByDirection(m => m.Year, desc)
+                .ThenBy(m => m.SortTitle).ThenBy(m => m.Id),
+            "status" => query.OrderByDirection(StatusRank(downloadingIds), desc).ThenBy(m => m.SortTitle).ThenBy(m => m.Id),
+            _ => query.OrderByDirection(m => m.SortTitle, desc).ThenByDirection(m => m.Id, desc),
+        };
+    }
+
+    private static IOrderedQueryable<Movie> SortByCollection(IQueryable<Movie> query) =>
+        query
+            .OrderBy(m => m.CollectionId == null ? 1 : 0)
+            .ThenBy(m => m.Collection != null ? m.Collection.SortName : string.Empty)
+            .ThenBy(m => m.CollectionId)
+            // Within a collection: by year, unknown years (0) last.
+            .ThenBy(m => m.CollectionId != null && m.Year == 0 ? 1 : 0)
+            .ThenBy(m => m.CollectionId != null ? m.Year : 0)
+            .ThenBy(m => m.CollectionId != null ? m.Title : m.SortTitle)
+            .ThenBy(m => m.Id);
+
+    /// <summary>
+    /// Status order: missing (0), not released yet (1), unmonitored (2), downloading (3), downloaded (4).
+    /// The terms are mutually exclusive, so their sum is the rank (expression trees take no switch).
+    /// </summary>
+    private static Expression<Func<Movie, int>> StatusRank(IReadOnlyCollection<int> downloadingIds)
+    {
+        if (downloadingIds.Count == 0)
+        {
+            return MovieReleases.WithAvailability(MovieService.Today, (m, available) =>
+                (m.MovieFileId != null ? 4 : 0)
+                + (m.MovieFileId == null && !m.Monitored ? 2 : 0)
+                + (m.MovieFileId == null && m.Monitored && !available ? 1 : 0));
         }
+
+        return MovieReleases.WithAvailability(MovieService.Today, (m, available) =>
+            (m.MovieFileId != null ? 4 : 0)
+            + (m.MovieFileId == null && downloadingIds.Contains(m.Id) ? 3 : 0)
+            + (m.MovieFileId == null && !downloadingIds.Contains(m.Id) && !m.Monitored ? 2 : 0)
+            + (m.MovieFileId == null && !downloadingIds.Contains(m.Id) && m.Monitored && !available ? 1 : 0));
     }
 
     private static async Task<List<MovieCollectionGroupDto>> LoadGroupsAsync(KrakarrDbContext db, IQueryable<Movie> filtered, CancellationToken ct)

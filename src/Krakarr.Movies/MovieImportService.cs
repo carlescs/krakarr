@@ -82,11 +82,7 @@ public sealed class MovieImportService(
         }
 
         var parsed = ReleaseParser.Parse(download.Name);
-        var quality = download.QualityId is { } qid && qid > 0 ? Qualities.FindById(qid) : parsed.Quality;
-        if (quality == Qualities.Unknown)
-        {
-            quality = ReleaseParser.ParseQuality(Path.GetFileName(video.Value.Path));
-        }
+        var quality = ImportQuality(download, parsed, video.Value.Path);
 
         // The headers tell the real resolution and length: a fake "2160p" is judged as what it is, and samples are refused.
         var mediaInfo = await MediaInfoReader.ReadAsync(video.Value.Path, ct);
@@ -114,17 +110,7 @@ public sealed class MovieImportService(
         var upgraded = movie.MovieFile is not null;
         if (movie.MovieFile is { } old)
         {
-            var oldPath = Path.Combine(movie.Path, old.RelativePath);
-            if (File.Exists(oldPath) && !string.Equals(oldPath, destination, StringComparison.Ordinal))
-            {
-                File.Delete(oldPath);
-            }
-
-            SidecarFiles.DeleteFor(oldPath); // subtitles of the old file; rows cascade with the MovieFile
-
-            movie.MovieFileId = null;
-            db.MovieFiles.Remove(old);
-            await db.SaveChangesAsync(ct);
+            await RemoveOldFileAsync(movie, old, destination, ct);
         }
 
         var mode = fileTransfer.Transfer(video.Value.Path, destination, media.UseHardlinks ? TransferMode.HardLink : TransferMode.Copy);
@@ -169,10 +155,35 @@ public sealed class MovieImportService(
         mediaServers.PathChanged(movie.Path);
         await eventHub.PublishAsync(EventNames.MovieUpdated, new { movie.Id }, ct);
         await eventHub.PublishAsync(EventNames.HistoryAdded, entry, ct);
-        push.Send(new PushMessage(PushKind.Imported, movie.Year > 0 ? $"{movie.Title} ({movie.Year})" : movie.Title,
-            upgraded ? $"Upgraded to {quality.Name}" : $"Downloaded in {quality.Name}", $"/movies/{movie.Id}", $"movie-{movie.Id}",
-            MovieId: movie.Id));
+        push.Send(ImportedPush(movie, quality, upgraded));
     }
+
+    /// <summary>The grabbed quality, else the release name's, else the video file name's.</summary>
+    private static Quality ImportQuality(Download download, ParsedRelease parsed, string videoPath)
+    {
+        var quality = download.QualityId is { } qid && qid > 0 ? Qualities.FindById(qid) : parsed.Quality;
+        return quality == Qualities.Unknown ? ReleaseParser.ParseQuality(Path.GetFileName(videoPath)) : quality;
+    }
+
+    private async Task RemoveOldFileAsync(Movie movie, MovieFile old, string destination, CancellationToken ct)
+    {
+        var oldPath = Path.Combine(movie.Path, old.RelativePath);
+        if (File.Exists(oldPath) && !string.Equals(oldPath, destination, StringComparison.Ordinal))
+        {
+            File.Delete(oldPath);
+        }
+
+        SidecarFiles.DeleteFor(oldPath); // subtitles of the old file; rows cascade with the MovieFile
+
+        movie.MovieFileId = null;
+        db.MovieFiles.Remove(old);
+        await db.SaveChangesAsync(ct);
+    }
+
+    private static PushMessage ImportedPush(Movie movie, Quality quality, bool upgraded) =>
+        new(PushKind.Imported, movie.Year > 0 ? $"{movie.Title} ({movie.Year})" : movie.Title,
+            upgraded ? $"Upgraded to {quality.Name}" : $"Downloaded in {quality.Name}", $"/movies/{movie.Id}", $"movie-{movie.Id}",
+            MovieId: movie.Id);
 
     /// <summary>Media info warnings worth keeping in the history entry (mislabelled resolution, unwanted audio).</summary>
     private static string Warnings(MediaInfoSummary? summary, string releaseName, IReadOnlyList<string> wantedLanguages)

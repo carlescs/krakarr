@@ -148,7 +148,7 @@ public static class MediaInfoReader
     }
 
     /// <summary>Bit depth from a Matroska track's codec private data (HEVC hvcC or AVC avcC); null for other codecs.</summary>
-    private static int? ProfileBitDepth(string videoCodec, byte[]? codecPrivate) => (videoCodec, codecPrivate) switch
+    private static int? ProfileBitDepth(string? videoCodec, byte[]? codecPrivate) => (videoCodec, codecPrivate) switch
     {
         ("HEVC", not null) => HevcBitDepth(codecPrivate),
         ("AVC", not null) => AvcBitDepth(codecPrivate),

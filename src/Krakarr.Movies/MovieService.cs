@@ -142,113 +142,25 @@ public sealed class MovieService(
             ?? await db.MovieFiles.FirstOrDefaultAsync(f => f.MovieId == movie.Id, ct);
         var files = MediaFolder.VideoFiles(movie.Path);
         var historyEntries = new List<HistoryEntry>();
-        var subtitlesChanged = false;
+        bool subtitlesChanged;
 
         if (files.Count == 0)
         {
+            subtitlesChanged = existing is not null;
             if (existing is not null)
             {
-                movie.MovieFileId = null;
-                movie.MovieFile = null;
-                db.MovieFiles.Remove(existing);
-                var deleted = new HistoryEntry
-                {
-                    EventType = HistoryEventType.FileDeleted,
-                    SourceTitle = existing.RelativePath,
-                    MovieId = movie.Id,
-                    QualityId = existing.QualityId,
-                    Message = "File no longer on disk",
-                };
-                db.History.Add(deleted);
-                historyEntries.Add(deleted);
-                subtitlesChanged = true;
+                ForgetFile(movie, existing);
+                historyEntries.Add(FileDeleted(movie, existing));
             }
         }
         else
         {
             var (source, size) = files[0];
             var relativePath = Path.GetRelativePath(movie.Path, source);
-            var folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(movie.Path));
-            var fileName = Path.GetFileNameWithoutExtension(source);
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-
-            if (existing is not null && string.Equals(existing.RelativePath, relativePath, comparison))
-            {
-                existing.RelativePath = relativePath;
-                if (existing.Size != size)
-                {
-                    existing.Size = size;
-                    var parsedQuality = QualityOf(source, folderName);
-                    if (parsedQuality != Qualities.Unknown) existing.QualityId = parsedQuality.Id;
-                    var parsedGroup = ReleaseParser.Parse(fileName).ReleaseGroup ?? ReleaseParser.Parse(folderName).ReleaseGroup;
-                    if (parsedGroup is not null) existing.ReleaseGroup = parsedGroup;
-                    existing.EmbeddedSubtitles = null;
-                    existing.MediaInfo = null; // read again below, which also corrects the quality
-                    existing.LastSubtitleSearch = null;
-                    existing.SubtitlesNotFound = null;
-                    subtitlesChanged = true;
-                }
-
-                movie.MovieFileId = existing.Id;
-                movie.MovieFile = existing;
-                if (await SubtitleService.SyncMovieFileAsync(db, movie.Path, existing, ct))
-                {
-                    subtitlesChanged = true;
-                }
-            }
-            else
-            {
-                if (existing is not null)
-                {
-                    if (!File.Exists(Path.Combine(movie.Path, existing.RelativePath)))
-                    {
-                        var deleted = new HistoryEntry
-                        {
-                            EventType = HistoryEventType.FileDeleted,
-                            SourceTitle = existing.RelativePath,
-                            MovieId = movie.Id,
-                            QualityId = existing.QualityId,
-                            Message = "File no longer on disk",
-                        };
-                        db.History.Add(deleted);
-                        historyEntries.Add(deleted);
-                    }
-
-                    movie.MovieFileId = null;
-                    movie.MovieFile = null;
-                    db.MovieFiles.Remove(existing);
-                    await db.SaveChangesAsync(ct);
-                }
-
-                var quality = QualityOf(source, folderName);
-                var movieFile = new MovieFile
-                {
-                    MovieId = movie.Id,
-                    RelativePath = relativePath,
-                    Size = size,
-                    QualityId = quality.Id,
-                    ReleaseGroup = ReleaseParser.Parse(fileName).ReleaseGroup ?? ReleaseParser.Parse(folderName).ReleaseGroup,
-                    SceneName = fileName,
-                };
-                db.MovieFiles.Add(movieFile);
-                await db.SaveChangesAsync(ct);
-
-                movie.MovieFileId = movieFile.Id;
-                movie.MovieFile = movieFile;
-                // Reads the headers too, which may correct the quality.
-                await SubtitleService.SyncMovieFileAsync(db, movie.Path, movieFile, ct);
-                var imported = new HistoryEntry
-                {
-                    EventType = HistoryEventType.Imported,
-                    SourceTitle = Path.GetFileName(source),
-                    MovieId = movie.Id,
-                    QualityId = movieFile.QualityId,
-                    Message = "Imported existing file",
-                };
-                db.History.Add(imported);
-                historyEntries.Add(imported);
-                subtitlesChanged = true;
-            }
+            subtitlesChanged = existing is not null && string.Equals(existing.RelativePath, relativePath, comparison)
+                ? await KeepFileAsync(movie, existing, source, size, relativePath, ct)
+                : await ReplaceFileAsync(movie, existing, source, size, relativePath, historyEntries, ct);
         }
 
         await db.SaveChangesAsync(ct);
@@ -263,6 +175,103 @@ public sealed class MovieService(
         }
 
         await eventHub.PublishAsync(EventNames.MovieUpdated, new { movie.Id }, ct);
+    }
+
+    private void ForgetFile(Movie movie, MovieFile file)
+    {
+        movie.MovieFileId = null;
+        movie.MovieFile = null;
+        db.MovieFiles.Remove(file);
+    }
+
+    private HistoryEntry FileDeleted(Movie movie, MovieFile file)
+    {
+        var deleted = new HistoryEntry
+        {
+            EventType = HistoryEventType.FileDeleted,
+            SourceTitle = file.RelativePath,
+            MovieId = movie.Id,
+            QualityId = file.QualityId,
+            Message = "File no longer on disk",
+        };
+        db.History.Add(deleted);
+        return deleted;
+    }
+
+    private static string FolderName(Movie movie) => Path.GetFileName(Path.TrimEndingDirectorySeparator(movie.Path));
+
+    private static string? ReleaseGroupOf(string fileName, string folderName) =>
+        ReleaseParser.Parse(fileName).ReleaseGroup ?? ReleaseParser.Parse(folderName).ReleaseGroup;
+
+    /// <summary>The known file is still there: refreshes it if its size changed. True when its subtitles may have changed.</summary>
+    private async Task<bool> KeepFileAsync(Movie movie, MovieFile existing, string source, long size, string relativePath, CancellationToken ct)
+    {
+        var changed = false;
+        existing.RelativePath = relativePath;
+        if (existing.Size != size)
+        {
+            var folderName = FolderName(movie);
+            existing.Size = size;
+            var parsedQuality = QualityOf(source, folderName);
+            if (parsedQuality != Qualities.Unknown) existing.QualityId = parsedQuality.Id;
+            var parsedGroup = ReleaseGroupOf(Path.GetFileNameWithoutExtension(source), folderName);
+            if (parsedGroup is not null) existing.ReleaseGroup = parsedGroup;
+            existing.EmbeddedSubtitles = null;
+            existing.MediaInfo = null; // read again below, which also corrects the quality
+            existing.LastSubtitleSearch = null;
+            existing.SubtitlesNotFound = null;
+            changed = true;
+        }
+
+        movie.MovieFileId = existing.Id;
+        movie.MovieFile = existing;
+        return await SubtitleService.SyncMovieFileAsync(db, movie.Path, existing, ct) || changed;
+    }
+
+    /// <summary>Another file is on disk: drops the known one and imports the found one.</summary>
+    private async Task<bool> ReplaceFileAsync(Movie movie, MovieFile? existing, string source, long size, string relativePath,
+        List<HistoryEntry> historyEntries, CancellationToken ct)
+    {
+        if (existing is not null)
+        {
+            if (!File.Exists(Path.Combine(movie.Path, existing.RelativePath)))
+            {
+                historyEntries.Add(FileDeleted(movie, existing));
+            }
+
+            ForgetFile(movie, existing);
+            await db.SaveChangesAsync(ct);
+        }
+
+        var folderName = FolderName(movie);
+        var fileName = Path.GetFileNameWithoutExtension(source);
+        var movieFile = new MovieFile
+        {
+            MovieId = movie.Id,
+            RelativePath = relativePath,
+            Size = size,
+            QualityId = QualityOf(source, folderName).Id,
+            ReleaseGroup = ReleaseGroupOf(fileName, folderName),
+            SceneName = fileName,
+        };
+        db.MovieFiles.Add(movieFile);
+        await db.SaveChangesAsync(ct);
+
+        movie.MovieFileId = movieFile.Id;
+        movie.MovieFile = movieFile;
+        // Reads the headers too, which may correct the quality.
+        await SubtitleService.SyncMovieFileAsync(db, movie.Path, movieFile, ct);
+        var imported = new HistoryEntry
+        {
+            EventType = HistoryEventType.Imported,
+            SourceTitle = Path.GetFileName(source),
+            MovieId = movie.Id,
+            QualityId = movieFile.QualityId,
+            Message = "Imported existing file",
+        };
+        db.History.Add(imported);
+        historyEntries.Add(imported);
+        return true;
     }
 
     public static Quality QualityOf(string file, string folderName)

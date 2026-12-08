@@ -42,6 +42,39 @@ public static class MovieDecisionEngine
     /// <param name="formats">The library's custom formats (null = none).</param>
     /// <param name="existingFormatScore">Custom format score of the existing file under <paramref name="profile"/>.</param>
     /// <param name="blocklist">The movie's blocklisted releases (null = none).</param>
+    /// <summary>True when the indexer tagged the release with the movie's TMDB or IMDb id.</summary>
+    private static bool IdMatches(Movie movie, ReleaseInfo release) =>
+        (release.TmdbId is { } tmdb && tmdb == movie.TmdbId)
+        || (release.ImdbId is { } imdb && movie.ImdbId is not null && $"tt{imdb:D7}".Equals(movie.ImdbId, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Without an id match, the parsed title and year must be the movie's (and not an episode).</summary>
+    private static void CheckIdentity(Movie movie, ParsedRelease parsed, List<string> rejections)
+    {
+        if (parsed.IsEpisode || parsed.IsSeasonPack)
+        {
+            rejections.Add("Release is a TV episode/season");
+        }
+
+        if (!TitleMatches(movie, parsed.Title))
+        {
+            rejections.Add($"Title mismatch (parsed \"{parsed.Title}\")");
+        }
+
+        if (parsed.Year is { } year && movie.Year > 0 && Math.Abs(year - movie.Year) > 1)
+        {
+            rejections.Add($"Year mismatch ({year} vs {movie.Year})");
+        }
+    }
+
+    private static string? UpgradeRejection(QualityProfile profile, Quality existingQuality, int existingScore, Quality quality, int score) =>
+        FormatUpgrade.Evaluate(profile, existingQuality, existingScore, quality, score) switch
+        {
+            UpgradeVerdict.UpgradesDisabled => "Movie already has a file and upgrades are disabled",
+            UpgradeVerdict.CutoffMet => $"Existing file meets cutoff ({FormatUpgrade.Describe(existingQuality, existingScore)})",
+            UpgradeVerdict.NotBetter => $"Not an upgrade over existing {FormatUpgrade.Describe(existingQuality, existingScore)}",
+            _ => null,
+        };
+
     public static ReleaseDecision Evaluate(Movie movie, QualityProfile profile, Quality? existingFileQuality, ReleaseInfo release,
         IReadOnlyList<string>? languages = null, CustomFormatSet? formats = null, int existingFormatScore = 0, ReleaseBlocklist? blocklist = null)
     {
@@ -59,25 +92,9 @@ public static class MovieDecisionEngine
             : [];
         var score = profile.FormatScore(matched.Select(m => m.Id));
 
-        var idMatch = (release.TmdbId is { } tmdb && tmdb == movie.TmdbId)
-            || (release.ImdbId is { } imdb && movie.ImdbId is not null && $"tt{imdb:D7}".Equals(movie.ImdbId, StringComparison.OrdinalIgnoreCase));
-
-        if (!idMatch)
+        if (!IdMatches(movie, release))
         {
-            if (parsed.IsEpisode || parsed.IsSeasonPack)
-            {
-                rejections.Add("Release is a TV episode/season");
-            }
-
-            if (!TitleMatches(movie, parsed.Title))
-            {
-                rejections.Add($"Title mismatch (parsed \"{parsed.Title}\")");
-            }
-
-            if (parsed.Year is { } year && movie.Year > 0 && Math.Abs(year - movie.Year) > 1)
-            {
-                rejections.Add($"Year mismatch ({year} vs {movie.Year})");
-            }
+            CheckIdentity(movie, parsed, rejections);
         }
 
         if (languageRank is null)
@@ -85,51 +102,17 @@ public static class MovieDecisionEngine
             rejections.Add(ReleaseLanguages.Rejection(releaseLanguages, languages!));
         }
 
-        if (parsed.Quality == Qualities.Unknown)
+        ProfileChecks.CheckQuality(profile, parsed.Quality, rejections);
+        if (release.Size > 0)
         {
-            rejections.Add("Unknown quality");
-        }
-        else if (!profile.AllowedQualityIds.Contains(parsed.Quality.Id))
-        {
-            rejections.Add($"{parsed.Quality.Name} is not wanted in profile {profile.Name}");
+            ProfileChecks.CheckSize(profile, release.Size / 1024 / 1024, "", rejections);
         }
 
-        var sizeMb = release.Size / 1024 / 1024;
-        if (profile.MinSizeMb > 0 && release.Size > 0 && sizeMb < profile.MinSizeMb)
+        ProfileChecks.CheckSeedersAndScore(profile, release, score, rejections);
+        if (existingFileQuality is not null
+            && UpgradeRejection(profile, existingFileQuality, existingFormatScore, parsed.Quality, score) is { } upgrade)
         {
-            rejections.Add($"Too small ({sizeMb} MB < {profile.MinSizeMb} MB)");
-        }
-
-        if (profile.MaxSizeMb > 0 && sizeMb > profile.MaxSizeMb)
-        {
-            rejections.Add($"Too large ({sizeMb} MB > {profile.MaxSizeMb} MB)");
-        }
-
-        if (release.Seeders is 0)
-        {
-            rejections.Add("No seeders");
-        }
-
-        if (score < profile.MinFormatScore)
-        {
-            rejections.Add($"Custom format score {score} is below the minimum ({profile.MinFormatScore})");
-        }
-
-        if (existingFileQuality is not null)
-        {
-            var existing = FormatUpgrade.Describe(existingFileQuality, existingFormatScore);
-            switch (FormatUpgrade.Evaluate(profile, existingFileQuality, existingFormatScore, parsed.Quality, score))
-            {
-                case UpgradeVerdict.UpgradesDisabled:
-                    rejections.Add("Movie already has a file and upgrades are disabled");
-                    break;
-                case UpgradeVerdict.CutoffMet:
-                    rejections.Add($"Existing file meets cutoff ({existing})");
-                    break;
-                case UpgradeVerdict.NotBetter:
-                    rejections.Add($"Not an upgrade over existing {existing}");
-                    break;
-            }
+            rejections.Add(upgrade);
         }
 
         return new ReleaseDecision
