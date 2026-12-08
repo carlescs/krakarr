@@ -22,7 +22,7 @@ describe('MediaRow', () => {
   it('renders a card per item and the see-all link', async () => {
     const fixture = await render({ items, link: ['/discover', 'movies', 'trending'] });
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelectorAll('kr-media-card').length).toBe(2);
+    expect(el.querySelectorAll('kr-media-card')).toHaveLength(2);
     expect(el.querySelector('a[href="/discover/movies/trending"]')?.textContent).toContain('See all');
   });
 
@@ -35,8 +35,8 @@ describe('MediaRow', () => {
   });
 
   it('shows loading, error and empty states', async () => {
-    let fixture = await render({ loading: true });
-    expect(fixture.nativeElement.querySelectorAll('.animate-pulse').length).toBe(8);
+    const fixture = await render({ loading: true });
+    expect(fixture.nativeElement.querySelectorAll('.animate-pulse')).toHaveLength(8);
     fixture.componentRef.setInput('loading', false);
     fixture.componentRef.setInput('empty', 'Nothing trending.');
     await settle(fixture);
