@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Frozen;
 using System.Text;
 
 namespace Krakarr.Media.Files;
@@ -193,13 +194,36 @@ public static class MediaInfoReader
             var segmentStart = s.Position;
             var segmentEnd = size == UnknownSize ? s.Length : Math.Min(s.Length, segmentStart + (long)size);
 
+            var top = ScanSegment(s, segmentStart, segmentEnd);
+            var tracks = top.Tracks ?? LoadAt(s, top.TracksAt, Tracks, segmentEnd);
+            var info = top.Info ?? LoadAt(s, top.InfoAt, Info, segmentEnd);
+            if (tracks is null && info is null) return MediaInfo.Empty;
+
+            var (pending, audio, subtitles) = tracks is null ? ([], [], []) : ParseTracks(tracks);
+            if (pending.FirstOrDefault(v => v.Stream is not null) is { } main && top.ClusterSearchFrom is { } from)
+            {
+                ScanFirstFrame(s, from, segmentEnd, main);
+            }
+
+            var video = pending.Select(ToVideoTrack).ToList();
+            return new MediaInfo(info is null ? null : ParseDuration(info), video, audio, subtitles);
+        }
+
+        private static VideoTrackInfo ToVideoTrack(PendingVideo v) =>
+            new(v.Codec, v.Width, v.Height, v.Bits ?? v.Stream?.BitDepth ?? v.ProfileBits, Range(v.Transfer, v.Stream, v.DolbyVision));
+
+        /// <param name="ClusterSearchFrom">Where to look for the first Cluster (null when the scan stopped inside an element of unknown size).</param>
+        private sealed record SegmentScan(byte[]? Tracks, byte[]? Info, long? TracksAt, long? InfoAt, long? ClusterSearchFrom);
+
+        /// <summary>Reads the Segment's Tracks and Info, or where its SeekHead says they are, up to the first Cluster.</summary>
+        private static SegmentScan ScanSegment(Stream s, long segmentStart, long segmentEnd)
+        {
             byte[]? tracks = null, info = null;
-            long? tracksAt = null, infoAt = null, clusterAt = null;
-            var unknownSize = false;
+            long? tracksAt = null, infoAt = null;
             while (s.Position < segmentEnd && (tracks is null || info is null))
             {
                 var at = s.Position;
-                (id, size) = ReadHeader(s);
+                var (id, size) = ReadHeader(s);
                 if (id == Tracks) tracks = Load(s, size);
                 else if (id == Info) info = Load(s, size);
                 else if (id == SeekHead && size != UnknownSize && size <= MaxElementBytes)
@@ -209,30 +233,12 @@ public static class MediaInfoReader
                     infoAt ??= Find(seekHead, Info, segmentStart);
                 }
                 // Media data starts: jump to the elements the SeekHead pointed at, if any.
-                else if (id == Cluster || size == UnknownSize)
-                {
-                    if (id == Cluster) clusterAt = at;
-                    else unknownSize = true;
-                    break;
-                }
+                else if (id == Cluster) return new(tracks, info, tracksAt, infoAt, at);
+                else if (size == UnknownSize) return new(tracks, info, tracksAt, infoAt, null);
                 else Skip(s, size);
             }
 
-            // Where to look for the first Cluster: here, unless we stopped inside an element of unknown size.
-            var clusterSearchFrom = clusterAt ?? (unknownSize ? null : s.Position);
-            tracks ??= LoadAt(s, tracksAt, Tracks, segmentEnd);
-            info ??= LoadAt(s, infoAt, Info, segmentEnd);
-            if (tracks is null && info is null) return MediaInfo.Empty;
-
-            var (pending, audio, subtitles) = tracks is null ? ([], [], []) : ParseTracks(tracks);
-            if (pending.FirstOrDefault(v => v.Stream is not null) is { } main && clusterSearchFrom is { } from)
-            {
-                ScanFirstFrame(s, from, segmentEnd, main);
-            }
-
-            var video = pending.Select(v => new VideoTrackInfo(v.Codec, v.Width, v.Height,
-                v.Bits ?? v.Stream?.BitDepth ?? v.ProfileBits, Range(v.Transfer, v.Stream, v.DolbyVision))).ToList();
-            return new MediaInfo(info is null ? null : ParseDuration(info), video, audio, subtitles);
+            return new(tracks, info, tracksAt, infoAt, s.Position);
         }
 
         /// <summary>A video track whose bitstream details may still be completed from the first frame.</summary>
@@ -372,78 +378,116 @@ public static class MediaInfoReader
             foreach (var (id, entry) in Children(tracks))
             {
                 if (id != TrackEntry) continue;
-                ulong number = 0, type = 0, channels = 0, width = 0, height = 0, bits = 0, transfer = 0;
-                bool forced = false, hi = false, enabled = true, dolbyVision = false;
-                string? language = null, bcp47 = null, name = null, codec = null;
-                byte[]? codecPrivate = null;
-                foreach (var (cid, body) in Children(entry))
-                {
-                    switch (cid)
-                    {
-                        case TrackNumber: number = UInt(body); break;
-                        case TrackType: type = UInt(body); break;
-                        case CodecId: codec = Str(body); break;
-                        case CodecPrivate: codecPrivate = body; break;
-                        case Language: language = Str(body); break;
-                        case LanguageBcp47: bcp47 = Str(body); break;
-                        case Name: name = Str(body); break;
-                        case FlagForced: forced = UInt(body) != 0; break;
-                        case FlagHearingImpaired: hi = UInt(body) != 0; break;
-                        case FlagEnabled: enabled = UInt(body) != 0; break;
-                        case BlockAdditionMapping:
-                            foreach (var (mid, mbody) in Children(body))
-                            {
-                                // 'dvcC' / 'dvvC': Dolby Vision configuration.
-                                if (mid == BlockAddIdType && UInt(mbody) is 0x64766343 or 0x64767643) dolbyVision = true;
-                            }
-                            break;
-                        case Video:
-                            foreach (var (vid, vbody) in Children(body))
-                            {
-                                if (vid == PixelWidth) width = UInt(vbody);
-                                else if (vid == PixelHeight) height = UInt(vbody);
-                                else if (vid == Colour)
-                                {
-                                    foreach (var (kid, kbody) in Children(vbody))
-                                    {
-                                        if (kid == BitsPerChannel) bits = UInt(kbody);
-                                        else if (kid == TransferCharacteristics) transfer = UInt(kbody);
-                                    }
-                                }
-                            }
-                            break;
-                        case Audio:
-                            foreach (var (aid, abody) in Children(body))
-                            {
-                                if (aid == Channels) channels = UInt(abody);
-                            }
-                            break;
-                    }
-                }
-
-                if (!enabled) continue;
-                // The Matroska default language is English when the element is absent; "und" means unknown.
-                var lang = bcp47 ?? language ?? "eng";
-                if (lang.Equals("und", StringComparison.OrdinalIgnoreCase)) lang = null;
-                switch (type)
+                var t = ReadTrackEntry(entry);
+                if (!t.Enabled) continue;
+                switch (t.Type)
                 {
                     case VideoTrack:
-                        var videoCodec = VideoCodec(codec);
-                        var profileBits = ProfileBitDepth(videoCodec, codecPrivate);
-                        video.Add(new PendingVideo(number, videoCodec, (int)Math.Min(width, 65535), (int)Math.Min(height, 65535),
-                            bits is > 0 and <= 16 ? (int)bits : null, profileBits, transfer, dolbyVision,
-                            StreamDetails(videoCodec, codecPrivate)));
+                        video.Add(ToPendingVideo(t));
                         break;
                     case AudioTrack:
-                        audio.Add(new AudioTrackInfo(AudioCodec(codec, name), (int)Math.Min(channels, 32), lang, name));
+                        audio.Add(new AudioTrackInfo(AudioCodec(t.Codec, t.Name), (int)Math.Min(t.Channels, 32), t.LanguageOrDefault, t.Name));
                         break;
                     case SubtitleTrack:
-                        subtitles.Add(new EmbeddedSubtitleTrack(lang, name, codec, forced || NameSays(name, "forced"), hi || IsHearingImpaired(name)));
+                        subtitles.Add(new EmbeddedSubtitleTrack(t.LanguageOrDefault, t.Name, t.Codec,
+                            t.Forced || NameSays(t.Name, "forced"), t.HearingImpaired || IsHearingImpaired(t.Name)));
                         break;
                 }
             }
 
             return (video, audio, subtitles);
+        }
+
+        /// <summary>The fields of a TrackEntry that Krakarr reads.</summary>
+        private sealed class TrackFields
+        {
+            public ulong Number, Type, Channels, Width, Height, Bits, Transfer;
+            public bool Forced, HearingImpaired, Enabled = true, DolbyVision;
+            public string? Language, Bcp47, Name, Codec;
+            public byte[]? CodecPrivate;
+
+            /// <summary>The Matroska default language is English when the element is absent; "und" means unknown.</summary>
+            public string? LanguageOrDefault
+            {
+                get
+                {
+                    var lang = Bcp47 ?? Language ?? "eng";
+                    return lang.Equals("und", StringComparison.OrdinalIgnoreCase) ? null : lang;
+                }
+            }
+        }
+
+        private static TrackFields ReadTrackEntry(byte[] entry)
+        {
+            var t = new TrackFields();
+            foreach (var (cid, body) in Children(entry))
+            {
+                switch (cid)
+                {
+                    case TrackNumber: t.Number = UInt(body); break;
+                    case TrackType: t.Type = UInt(body); break;
+                    case CodecId: t.Codec = Str(body); break;
+                    case CodecPrivate: t.CodecPrivate = body; break;
+                    case Language: t.Language = Str(body); break;
+                    case LanguageBcp47: t.Bcp47 = Str(body); break;
+                    case Name: t.Name = Str(body); break;
+                    case FlagForced: t.Forced = UInt(body) != 0; break;
+                    case FlagHearingImpaired: t.HearingImpaired = UInt(body) != 0; break;
+                    case FlagEnabled: t.Enabled = UInt(body) != 0; break;
+                    case BlockAdditionMapping: t.DolbyVision |= HasDolbyVisionMapping(body); break;
+                    case Video: ReadVideoSettings(body, t); break;
+                    case Audio: ReadAudioSettings(body, t); break;
+                }
+            }
+
+            return t;
+        }
+
+        /// <summary>'dvcC' / 'dvvC': Dolby Vision configuration.</summary>
+        private static bool HasDolbyVisionMapping(byte[] body)
+        {
+            var found = false;
+            foreach (var (mid, mbody) in Children(body))
+            {
+                if (mid == BlockAddIdType && UInt(mbody) is 0x64766343 or 0x64767643) found = true;
+            }
+
+            return found;
+        }
+
+        private static void ReadVideoSettings(byte[] body, TrackFields t)
+        {
+            foreach (var (vid, vbody) in Children(body))
+            {
+                if (vid == PixelWidth) t.Width = UInt(vbody);
+                else if (vid == PixelHeight) t.Height = UInt(vbody);
+                else if (vid == Colour) ReadColour(vbody, t);
+            }
+        }
+
+        private static void ReadColour(byte[] body, TrackFields t)
+        {
+            foreach (var (kid, kbody) in Children(body))
+            {
+                if (kid == BitsPerChannel) t.Bits = UInt(kbody);
+                else if (kid == TransferCharacteristics) t.Transfer = UInt(kbody);
+            }
+        }
+
+        private static void ReadAudioSettings(byte[] body, TrackFields t)
+        {
+            foreach (var (aid, abody) in Children(body))
+            {
+                if (aid == Channels) t.Channels = UInt(abody);
+            }
+        }
+
+        private static PendingVideo ToPendingVideo(TrackFields t)
+        {
+            var videoCodec = VideoCodec(t.Codec);
+            return new PendingVideo(t.Number, videoCodec, (int)Math.Min(t.Width, 65535), (int)Math.Min(t.Height, 65535),
+                t.Bits is > 0 and <= 16 ? (int)t.Bits : null, ProfileBitDepth(videoCodec, t.CodecPrivate), t.Transfer, t.DolbyVision,
+                StreamDetails(videoCodec, t.CodecPrivate));
         }
 
         private static string? VideoCodec(string? id) => id switch
@@ -461,27 +505,30 @@ public static class MediaInfoReader
             _ => id.StartsWith("V_", StringComparison.Ordinal) ? id[2..] : id,
         };
 
+        /// <summary>Matroska audio codec ids and their names (A_DTS depends on the track name, see <see cref="AudioCodec"/>).</summary>
+        private static readonly FrozenDictionary<string, string> AudioCodecs = new Dictionary<string, string>
+        {
+            ["A_EAC3"] = "EAC3", ["A_AC3"] = "AC3", ["A_AC3/BSID9"] = "AC3", ["A_AC3/BSID10"] = "AC3", ["A_TRUEHD"] = "TrueHD",
+            ["A_DTS/EXPRESS"] = "DTS-HD MA", ["A_DTS/LOSSLESS"] = "DTS-HD MA", ["A_FLAC"] = "FLAC", ["A_OPUS"] = "Opus",
+            ["A_VORBIS"] = "Vorbis", ["A_MPEG/L3"] = "MP3", ["A_MPEG/L2"] = "MP2", ["A_ALAC"] = "ALAC",
+        }.ToFrozenDictionary(StringComparer.Ordinal);
+
         private static string? AudioCodec(string? id, string? name)
         {
-            string? codec = id switch
-            {
-                null => null,
-                "A_EAC3" => "EAC3",
-                "A_AC3" or "A_AC3/BSID9" or "A_AC3/BSID10" => "AC3",
-                "A_TRUEHD" => "TrueHD",
-                "A_DTS" => NameSays(name, "dts-hd ma", "dts-hd master", "dts:x", "dts-x") ? "DTS-HD MA" : "DTS",
-                "A_DTS/EXPRESS" or "A_DTS/LOSSLESS" => "DTS-HD MA",
-                "A_FLAC" => "FLAC",
-                "A_OPUS" => "Opus",
-                "A_VORBIS" => "Vorbis",
-                "A_MPEG/L3" => "MP3",
-                "A_MPEG/L2" => "MP2",
-                "A_ALAC" => "ALAC",
-                _ when id.StartsWith("A_AAC", StringComparison.Ordinal) => "AAC",
-                _ when id.StartsWith("A_PCM", StringComparison.Ordinal) => "PCM",
-                _ => id.StartsWith("A_", StringComparison.Ordinal) ? id[2..] : id,
-            };
-            return codec is null ? null : AppendAtmos(codec, name);
+            if (id is null) return null;
+            var codec = id == "A_DTS" ? DtsCodec(name) : AudioCodecs.GetValueOrDefault(id) ?? AudioCodecByPrefix(id);
+            return AppendAtmos(codec, name);
+        }
+
+        /// <summary>Plain A_DTS tracks are often DTS-HD MA or DTS:X, which only the track name tells.</summary>
+        private static string DtsCodec(string? name) =>
+            NameSays(name, "dts-hd ma", "dts-hd master", "dts:x", "dts-x") ? "DTS-HD MA" : "DTS";
+
+        private static string AudioCodecByPrefix(string id)
+        {
+            if (id.StartsWith("A_AAC", StringComparison.Ordinal)) return "AAC";
+            if (id.StartsWith("A_PCM", StringComparison.Ordinal)) return "PCM";
+            return id.StartsWith("A_", StringComparison.Ordinal) ? id[2..] : id;
         }
 
         private static IEnumerable<(uint Id, byte[] Body)> Children(byte[] data)
@@ -593,45 +640,46 @@ public static class MediaInfoReader
 
         public static MediaInfo Read(Stream s)
         {
+            var moov = Boxes(s, 0, s.Length).FirstOrDefault(b => b.Type == "moov");
+            if (moov.Type is null) return MediaInfo.Empty;
             var tracks = new List<Track>();
-            TimeSpan? duration = null;
-            var found = false;
-            foreach (var (type, start, end) in Boxes(s, 0, s.Length))
-            {
-                if (type != "moov") continue;
-                foreach (var (ctype, cstart, cend) in Boxes(s, start, end))
-                {
-                    if (ctype == "mvhd") duration = ParseMvhd(Load(s, cstart, cend, 32));
-                    if (ctype != "trak") continue;
-                    var track = new Track();
-                    ParseTrak(s, cstart, cend, track);
-                    tracks.Add(track);
-                }
-
-                found = true;
-                break;
-            }
-
-            if (!found) return MediaInfo.Empty;
+            var duration = ReadMoov(s, moov.Start, moov.End, tracks);
             // QuickTime chapters are text tracks referenced through tref/chap; they are not subtitles.
             var chapters = tracks.SelectMany(t => t.ChapterRefs).ToHashSet();
             var videoTracks = tracks.Where(t => t.Handler == "vide" && VideoCodec(t.Codec) is not null).ToList();
             foreach (var t in videoTracks) t.Stream = StreamDetails(VideoCodec(t.Codec), t.Config);
             if (videoTracks.FirstOrDefault(t => t.Stream is not null) is { } main) ScanFirstSample(s, main);
-            var video = videoTracks
-                .Select(t => new VideoTrackInfo(VideoCodec(t.Codec), t.Width, t.Height, t.Stream?.BitDepth ?? t.BitDepth,
-                    Range(t.Transfer, t.Stream, t.DolbyVision || t.Codec is "dvh1" or "dvhe" or "dav1")))
-                .ToList();
-            var audio = tracks.Where(t => t.Handler == "soun")
-                .Select(t => new AudioTrackInfo(t.AudioCodecDetail ?? AudioCodec(t.Codec, t.Name), t.Channels, t.ExtendedLanguage ?? t.Language, t.Name))
-                .ToList();
-            var subtitles = tracks
-                .Where(t => IsSubtitle(t) && !chapters.Contains(t.Id))
-                .Select(t => new EmbeddedSubtitleTrack(t.ExtendedLanguage ?? t.Language, t.Name, t.Codec,
-                    NameSays(t.Name, "forced"), t.Handler == "clcp" || IsHearingImpaired(t.Name)))
-                .ToList();
+            var video = videoTracks.Select(ToVideoTrack).ToList();
+            var audio = tracks.Where(t => t.Handler == "soun").Select(ToAudioTrack).ToList();
+            var subtitles = tracks.Where(t => IsSubtitle(t) && !chapters.Contains(t.Id)).Select(ToSubtitleTrack).ToList();
             return new MediaInfo(duration, video, audio, subtitles);
         }
+
+        /// <summary>Reads the movie header's duration and every track of the moov box.</summary>
+        private static TimeSpan? ReadMoov(Stream s, long start, long end, List<Track> tracks)
+        {
+            TimeSpan? duration = null;
+            foreach (var (ctype, cstart, cend) in Boxes(s, start, end))
+            {
+                if (ctype == "mvhd") duration = ParseMvhd(Load(s, cstart, cend, 32));
+                if (ctype != "trak") continue;
+                var track = new Track();
+                ParseTrak(s, cstart, cend, track);
+                tracks.Add(track);
+            }
+
+            return duration;
+        }
+
+        private static VideoTrackInfo ToVideoTrack(Track t) =>
+            new(VideoCodec(t.Codec), t.Width, t.Height, t.Stream?.BitDepth ?? t.BitDepth,
+                Range(t.Transfer, t.Stream, t.DolbyVision || t.Codec is "dvh1" or "dvhe" or "dav1"));
+
+        private static AudioTrackInfo ToAudioTrack(Track t) =>
+            new(t.AudioCodecDetail ?? AudioCodec(t.Codec, t.Name), t.Channels, t.ExtendedLanguage ?? t.Language, t.Name);
+
+        private static EmbeddedSubtitleTrack ToSubtitleTrack(Track t) =>
+            new(t.ExtendedLanguage ?? t.Language, t.Name, t.Codec, NameSays(t.Name, "forced"), t.Handler == "clcp" || IsHearingImpaired(t.Name));
 
         /// <summary>
         /// Scans the start of the track's first sample (at its first chunk offset) for HDR10+ and in-band parameter sets.
@@ -684,52 +732,82 @@ public static class MediaInfoReader
                 switch (type)
                 {
                     case "tkhd":
-                        // Subtitle tracks are often flagged disabled (not shown by default), so the enabled flag is ignored.
-                        var tkhd = Load(s, cstart, cend, 32);
-                        if (tkhd.Length < 24) break;
-                        track.Id = BinaryPrimitives.ReadUInt32BigEndian(tkhd.AsSpan(tkhd[0] == 1 ? 20 : 12));
+                        ReadTkhd(Load(s, cstart, cend, 32), track);
                         break;
                     case "tref":
-                        foreach (var (rtype, rstart, rend) in Boxes(s, cstart, cend))
-                        {
-                            if (rtype != "chap") continue;
-                            var refs = Load(s, rstart, rend, 256);
-                            for (var i = 0; i + 4 <= refs.Length; i += 4) track.ChapterRefs.Add(BinaryPrimitives.ReadUInt32BigEndian(refs.AsSpan(i)));
-                        }
+                        ReadChapterRefs(s, cstart, cend, track);
                         break;
                     case "mdhd":
-                        var mdhd = Load(s, cstart, cend, 40);
-                        var at = mdhd.Length > 0 && mdhd[0] == 1 ? 32 : 20;
-                        if (mdhd.Length >= at + 2) track.Language = PackedLanguage(BinaryPrimitives.ReadUInt16BigEndian(mdhd.AsSpan(at)));
+                        ReadMdhd(Load(s, cstart, cend, 40), track);
                         break;
                     case "elng":
-                        var elng = Load(s, cstart, cend, 64);
-                        if (elng.Length > 4) track.ExtendedLanguage = Clean(Encoding.ASCII.GetString(elng, 4, elng.Length - 4));
+                        ReadElng(Load(s, cstart, cend, 64), track);
                         break;
                     case "hdlr":
-                        var hdlr = Load(s, cstart, cend, 12);
-                        if (hdlr.Length >= 12) track.Handler = Encoding.ASCII.GetString(hdlr, 8, 4);
+                        ReadHandler(Load(s, cstart, cend, 12), track);
                         break;
                     case "stsd":
                         ParseStsd(s, cstart, cend, track);
                         break;
                     case "stco" or "co64":
-                        // version/flags(4) entry_count(4), then 32- or 64-bit offsets.
-                        var stco = Load(s, cstart, cend, 16);
-                        if (stco.Length < 12 || BinaryPrimitives.ReadUInt32BigEndian(stco.AsSpan(4)) == 0) break;
-                        if (type == "stco") track.FirstChunk = BinaryPrimitives.ReadUInt32BigEndian(stco.AsSpan(8));
-                        else if (stco.Length >= 16 && BinaryPrimitives.ReadUInt64BigEndian(stco.AsSpan(8)) is var offset and < long.MaxValue / 2) track.FirstChunk = (long)offset;
+                        ReadFirstChunk(type, Load(s, cstart, cend, 16), track);
                         break;
                     case "udta":
-                        foreach (var (utype, ustart, uend) in Boxes(s, cstart, cend))
-                        {
-                            if (utype == "name") track.Name = Clean(Encoding.UTF8.GetString(Load(s, ustart, uend, MaxStringBytes)));
-                        }
+                        ReadUserDataName(s, cstart, cend, track);
                         break;
                     case "mdia" or "minf" or "stbl":
                         ParseTrak(s, cstart, cend, track, depth + 1);
                         break;
                 }
+            }
+        }
+
+        private static void ReadElng(byte[] elng, Track track)
+        {
+            if (elng.Length > 4) track.ExtendedLanguage = Clean(Encoding.ASCII.GetString(elng, 4, elng.Length - 4));
+        }
+
+        private static void ReadHandler(byte[] hdlr, Track track)
+        {
+            if (hdlr.Length >= 12) track.Handler = Encoding.ASCII.GetString(hdlr, 8, 4);
+        }
+
+        /// <summary>Subtitle tracks are often flagged disabled (not shown by default), so the enabled flag is ignored.</summary>
+        private static void ReadTkhd(byte[] tkhd, Track track)
+        {
+            if (tkhd.Length < 24) return;
+            track.Id = BinaryPrimitives.ReadUInt32BigEndian(tkhd.AsSpan(tkhd[0] == 1 ? 20 : 12));
+        }
+
+        private static void ReadChapterRefs(Stream s, long start, long end, Track track)
+        {
+            foreach (var (rtype, rstart, rend) in Boxes(s, start, end))
+            {
+                if (rtype != "chap") continue;
+                var refs = Load(s, rstart, rend, 256);
+                for (var i = 0; i + 4 <= refs.Length; i += 4) track.ChapterRefs.Add(BinaryPrimitives.ReadUInt32BigEndian(refs.AsSpan(i)));
+            }
+        }
+
+        private static void ReadMdhd(byte[] mdhd, Track track)
+        {
+            var at = mdhd.Length > 0 && mdhd[0] == 1 ? 32 : 20;
+            if (mdhd.Length >= at + 2) track.Language = PackedLanguage(BinaryPrimitives.ReadUInt16BigEndian(mdhd.AsSpan(at)));
+        }
+
+        /// <summary>version/flags(4) entry_count(4), then 32- or 64-bit offsets.</summary>
+        private static void ReadFirstChunk(string type, byte[] stco, Track track)
+        {
+            if (stco.Length < 12 || BinaryPrimitives.ReadUInt32BigEndian(stco.AsSpan(4)) == 0) return;
+            if (type == "stco") track.FirstChunk = BinaryPrimitives.ReadUInt32BigEndian(stco.AsSpan(8));
+            else if (stco.Length >= 16 && BinaryPrimitives.ReadUInt64BigEndian(stco.AsSpan(8)) is var offset and < long.MaxValue / 2) track.FirstChunk = (long)offset;
+        }
+
+        private static void ReadUserDataName(Stream s, long start, long end, Track track)
+        {
+            foreach (var (utype, ustart, uend) in Boxes(s, start, end))
+            {
+                if (utype == "name") track.Name = Clean(Encoding.UTF8.GetString(Load(s, ustart, uend, MaxStringBytes)));
             }
         }
 
@@ -743,126 +821,130 @@ public static class MediaInfoReader
             track.Codec = entry.Type;
 
             var head = Load(s, entry.Start, entry.End, 64);
-            long childrenAt;
+            if (ReadSampleEntryHeader(head, track) is not { } headerSize || entry.Start + headerSize >= entry.End) return;
+            foreach (var (type, cstart, cend) in Boxes(s, entry.Start + headerSize, entry.End))
+            {
+                ReadSampleEntryChild(s, type, cstart, cend, track);
+            }
+        }
+
+        /// <summary>Reads the video or audio sample entry's fixed fields; returns their size (where its child boxes start), or null.</summary>
+        private static int? ReadSampleEntryHeader(byte[] head, Track track)
+        {
             switch (track.Handler)
             {
                 case "vide":
                     // reserved(6) data_ref(2) pre_defined(2) reserved(2) pre_defined(12) width(2) height(2) ... = 78 bytes.
-                    if (head.Length < 28) return;
+                    if (head.Length < 28) return null;
                     track.Width = BinaryPrimitives.ReadUInt16BigEndian(head.AsSpan(24));
                     track.Height = BinaryPrimitives.ReadUInt16BigEndian(head.AsSpan(26));
-                    childrenAt = entry.Start + 78;
-                    break;
+                    return 78;
                 case "soun":
                     // reserved(6) data_ref(2) version(2) revision(2) vendor(4) channels(2) sample_size(2) ... = 28 bytes (v0).
-                    if (head.Length < 18) return;
+                    if (head.Length < 18) return null;
                     var version = BinaryPrimitives.ReadUInt16BigEndian(head.AsSpan(8));
                     track.Channels = BinaryPrimitives.ReadUInt16BigEndian(head.AsSpan(16));
-                    childrenAt = entry.Start + version switch { 1 => 44, 2 => 64, _ => 28 };
                     if (version == 2 && head.Length >= 48) track.Channels = (int)BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(40));
-                    break;
+                    return version switch { 1 => 44, 2 => 64, _ => 28 };
                 default:
-                    return;
+                    return null;
             }
+        }
 
-            if (childrenAt >= entry.End) return;
-            foreach (var (type, cstart, cend) in Boxes(s, childrenAt, entry.End))
+        private static void ReadSampleEntryChild(Stream s, string type, long start, long end, Track track)
+        {
+            switch (type)
             {
-                switch (type)
-                {
-                    case "hvcC":
-                        track.Config = Load(s, cstart, cend, MaxConfigBytes);
-                        track.BitDepth = HevcBitDepth(track.Config);
-                        break;
-                    case "avcC":
-                        track.Config = Load(s, cstart, cend, MaxConfigBytes);
-                        track.BitDepth = AvcBitDepth(track.Config);
-                        break;
-                    case "av1C":
-                        // marker/version(1) seq_profile(3)+level(5) tier(1) high_bitdepth(1) twelve_bit(1) ...
-                        var av1 = Load(s, cstart, cend, 4);
-                        if (av1.Length >= 3) track.BitDepth = Av1BitDepth(av1[2]);
-                        break;
-                    case "vpcC":
-                        // version(1) flags(3) profile(1) level(1) bitDepth(4 bits) chroma(3) range(1) primaries(1) transfer(1)
-                        var vp = Load(s, cstart, cend, 12);
-                        if (vp.Length >= 10)
-                        {
-                            track.BitDepth = vp[6] >> 4;
-                            track.Transfer = vp[8];
-                        }
-                        break;
-                    case "colr":
-                        var colr = Load(s, cstart, cend, 16);
-                        if (colr.Length >= 10 && Encoding.ASCII.GetString(colr, 0, 4) is "nclx" or "nclc")
-                        {
-                            track.Transfer = BinaryPrimitives.ReadUInt16BigEndian(colr.AsSpan(6));
-                        }
-                        break;
-                    case "dvcC" or "dvvC" or "dvwC":
-                        track.DolbyVision = true;
-                        break;
-                    case "dac3":
-                        var dac3 = Load(s, cstart, cend, 3);
-                        if (dac3.Length >= 2) track.Channels = Ac3Channels((dac3[1] >> 3) & 0x07, (dac3[1] >> 2) & 0x01);
-                        break;
-                    case "dec3":
-                        var dec3 = Load(s, cstart, cend, 8);
-                        if (dec3.Length >= 5)
-                        {
-                            // data_rate(13) num_ind_sub(3), then fscod(2) bsid(5) reserved(1) asvc(1) bsmod(3) acmod(3) lfeon(1) reserved(3) num_dep_sub(4) chan_loc(9)
-                            var acmod = (dec3[3] >> 1) & 0x07;
-                            var lfe = dec3[3] & 0x01;
-                            var channels = Ac3Channels(acmod, lfe);
-                            var dependent = (dec3[4] >> 1) & 0x0F;
-                            // A dependent substream adds the back surrounds of 7.1.
-                            if (dependent > 0) channels += 2;
-                            track.Channels = channels;
-                            // Atmos (JOC) is flagged after the first substream: reserved(7) flag_ec3_extension_type_a(1).
-                            var extensionAt = dependent > 0 ? 6 : 5;
-                            if (dec3.Length > extensionAt && (dec3[extensionAt] & 0x01) != 0) track.AudioCodecDetail = "EAC3 Atmos";
-                        }
-                        break;
-                }
+                case "hvcC":
+                    track.Config = Load(s, start, end, MaxConfigBytes);
+                    track.BitDepth = HevcBitDepth(track.Config);
+                    break;
+                case "avcC":
+                    track.Config = Load(s, start, end, MaxConfigBytes);
+                    track.BitDepth = AvcBitDepth(track.Config);
+                    break;
+                case "av1C":
+                    // marker/version(1) seq_profile(3)+level(5) tier(1) high_bitdepth(1) twelve_bit(1) ...
+                    var av1 = Load(s, start, end, 4);
+                    if (av1.Length >= 3) track.BitDepth = Av1BitDepth(av1[2]);
+                    break;
+                case "vpcC":
+                    ReadVpcC(Load(s, start, end, 12), track);
+                    break;
+                case "colr":
+                    ReadColr(Load(s, start, end, 16), track);
+                    break;
+                case "dvcC" or "dvvC" or "dvwC":
+                    track.DolbyVision = true;
+                    break;
+                case "dac3":
+                    var dac3 = Load(s, start, end, 3);
+                    if (dac3.Length >= 2) track.Channels = Ac3Channels((dac3[1] >> 3) & 0x07, (dac3[1] >> 2) & 0x01);
+                    break;
+                case "dec3":
+                    ReadDec3(Load(s, start, end, 8), track);
+                    break;
             }
+        }
+
+        /// <summary>version(1) flags(3) profile(1) level(1) bitDepth(4 bits) chroma(3) range(1) primaries(1) transfer(1)</summary>
+        private static void ReadVpcC(byte[] vp, Track track)
+        {
+            if (vp.Length < 10) return;
+            track.BitDepth = vp[6] >> 4;
+            track.Transfer = vp[8];
+        }
+
+        private static void ReadColr(byte[] colr, Track track)
+        {
+            if (colr.Length >= 10 && Encoding.ASCII.GetString(colr, 0, 4) is "nclx" or "nclc")
+            {
+                track.Transfer = BinaryPrimitives.ReadUInt16BigEndian(colr.AsSpan(6));
+            }
+        }
+
+        /// <summary>
+        /// data_rate(13) num_ind_sub(3), then fscod(2) bsid(5) reserved(1) asvc(1) bsmod(3) acmod(3) lfeon(1) reserved(3) num_dep_sub(4) chan_loc(9)
+        /// </summary>
+        private static void ReadDec3(byte[] dec3, Track track)
+        {
+            if (dec3.Length < 5) return;
+            var acmod = (dec3[3] >> 1) & 0x07;
+            var lfe = dec3[3] & 0x01;
+            var channels = Ac3Channels(acmod, lfe);
+            var dependent = (dec3[4] >> 1) & 0x0F;
+            // A dependent substream adds the back surrounds of 7.1.
+            if (dependent > 0) channels += 2;
+            track.Channels = channels;
+            // Atmos (JOC) is flagged after the first substream: reserved(7) flag_ec3_extension_type_a(1).
+            var extensionAt = dependent > 0 ? 6 : 5;
+            if (dec3.Length > extensionAt && (dec3[extensionAt] & 0x01) != 0) track.AudioCodecDetail = "EAC3 Atmos";
         }
 
         private static int Ac3Channels(int acmod, int lfe) => (acmod switch { 0 => 2, 1 => 1, 2 => 2, 3 => 3, 4 => 3, 5 => 4, 6 => 4, _ => 5 }) + lfe;
 
-        private static string? VideoCodec(string? fourcc) => fourcc switch
+        /// <summary>MP4 sample entry types of video and their codec names.</summary>
+        private static readonly FrozenDictionary<string, string> VideoCodecs = new Dictionary<string, string>
         {
-            "hvc1" or "hev1" or "dvh1" or "dvhe" => "HEVC",
-            "avc1" or "avc3" or "dva1" or "dvav" => "AVC",
-            "av01" or "dav1" => "AV1",
-            "vp09" => "VP9",
-            "vp08" => "VP8",
-            "mp4v" => "MPEG-4",
-            "mp2v" or "m2v1" => "MPEG-2",
-            "apch" or "apcn" or "apcs" or "apco" or "ap4h" or "ap4x" => "ProRes",
-            _ => null,
-        };
+            ["hvc1"] = "HEVC", ["hev1"] = "HEVC", ["dvh1"] = "HEVC", ["dvhe"] = "HEVC",
+            ["avc1"] = "AVC", ["avc3"] = "AVC", ["dva1"] = "AVC", ["dvav"] = "AVC",
+            ["av01"] = "AV1", ["dav1"] = "AV1", ["vp09"] = "VP9", ["vp08"] = "VP8", ["mp4v"] = "MPEG-4", ["mp2v"] = "MPEG-2", ["m2v1"] = "MPEG-2",
+            ["apch"] = "ProRes", ["apcn"] = "ProRes", ["apcs"] = "ProRes", ["apco"] = "ProRes", ["ap4h"] = "ProRes", ["ap4x"] = "ProRes",
+        }.ToFrozenDictionary(StringComparer.Ordinal);
 
-        private static string? AudioCodec(string? fourcc, string? name)
+        /// <summary>MP4 sample entry types of audio and their codec names; others are shown as they are.</summary>
+        private static readonly FrozenDictionary<string, string> AudioCodecs = new Dictionary<string, string>
         {
-            string? codec = fourcc switch
-            {
-                null => null,
-                "mp4a" => "AAC",
-                "ac-3" => "AC3",
-                "ec-3" => "EAC3",
-                "ac-4" => "AC4",
-                "mlpa" => "TrueHD",
-                "dtsc" or "dtse" => "DTS",
-                "dtsh" or "dtsl" or "dtsx" => "DTS-HD MA",
-                "Opus" => "Opus",
-                "fLaC" => "FLAC",
-                "alac" => "ALAC",
-                ".mp3" => "MP3",
-                "lpcm" or "sowt" or "twos" or "in24" or "in32" or "fl32" or "fl64" => "PCM",
-                _ => fourcc.Trim(),
-            };
-            return codec is null ? null : AppendAtmos(codec, name);
-        }
+            ["mp4a"] = "AAC", ["ac-3"] = "AC3", ["ec-3"] = "EAC3", ["ac-4"] = "AC4", ["mlpa"] = "TrueHD",
+            ["dtsc"] = "DTS", ["dtse"] = "DTS", ["dtsh"] = "DTS-HD MA", ["dtsl"] = "DTS-HD MA", ["dtsx"] = "DTS-HD MA",
+            ["Opus"] = "Opus", ["fLaC"] = "FLAC", ["alac"] = "ALAC", [".mp3"] = "MP3",
+            ["lpcm"] = "PCM", ["sowt"] = "PCM", ["twos"] = "PCM", ["in24"] = "PCM", ["in32"] = "PCM", ["fl32"] = "PCM", ["fl64"] = "PCM",
+        }.ToFrozenDictionary(StringComparer.Ordinal);
+
+        private static string? VideoCodec(string? fourcc) => fourcc is null ? null : VideoCodecs.GetValueOrDefault(fourcc);
+
+        private static string? AudioCodec(string? fourcc, string? name) =>
+            fourcc is null ? null : AppendAtmos(AudioCodecs.GetValueOrDefault(fourcc) ?? fourcc.Trim(), name);
 
         private static string? PackedLanguage(ushort packed)
         {

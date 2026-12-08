@@ -165,6 +165,46 @@ public static class CustomFormatJson
             ["specifications"] = new JsonArray(f.Specifications.Select(s => (JsonNode)WriteSpecification(s, app)).ToArray()),
         }).ToArray());
 
+    private static (CustomFormatSpecification Spec, string? Error) ReadLanguage(CustomFormatSpecification spec, JsonNode? value,
+        Dictionary<string, JsonNode?> fields, CustomFormatApp app)
+    {
+        var languageIds = app == CustomFormatApp.Radarr ? RadarrLanguages : SharedLanguages;
+        var code = Int(value) is { } lid ? languageIds.GetValueOrDefault(lid) : Str(value);
+        if (code is null || !MediaLanguages.All.Any(l => l.Code == code))
+        {
+            return (spec, $"uses a language Krakarr cannot match ({Str(value)})");
+        }
+
+        return (spec with { Value = code, ExceptLanguage = Bool(fields.GetValueOrDefault("exceptLanguage")) }, null);
+    }
+
+    /// <summary>Sonarr's "Bluray Raw" source (7) is Krakarr's Remux quality modifier.</summary>
+    private static (CustomFormatSpecification Spec, string? Error) ReadSource(CustomFormatSpecification spec, JsonNode? value, CustomFormatApp app)
+    {
+        if (Int(value) is not { } sourceId) return (spec with { Value = Str(value) ?? string.Empty }, null);
+        if (app == CustomFormatApp.Sonarr && sourceId == 7) return (spec with { Condition = CustomFormatCondition.QualityModifier, Value = "Remux" }, null);
+        var sources = app == CustomFormatApp.Radarr ? RadarrSources : SonarrSources;
+        return sources.TryGetValue(sourceId, out var source)
+            ? (spec with { Value = source.ToString() }, null)
+            : (spec, $"uses an unknown source ({sourceId})");
+    }
+
+    private static (CustomFormatSpecification Spec, string? Error) ReadQualityModifier(CustomFormatSpecification spec, JsonNode? value)
+    {
+        var modifier = Int(value);
+        return modifier is not null && modifier != 5
+            ? (spec, $"uses a quality modifier Krakarr does not track ({modifier})")
+            : (spec with { Value = "Remux" }, null);
+    }
+
+    private static string ReleaseTypeValue(JsonNode? value) => Int(value) switch
+    {
+        1 => CustomFormatSet.SingleEpisode,
+        2 => CustomFormatSet.MultiEpisode,
+        3 => CustomFormatSet.SeasonPack,
+        _ => Str(value) ?? string.Empty,
+    };
+
     private static (CustomFormatSpecification? Spec, string? Error) ReadSpecification(JsonObject node, CustomFormatApp app)
     {
         var name = Str(node["name"]) ?? string.Empty;
@@ -184,69 +224,21 @@ public static class CustomFormatJson
             Required = Bool(node["required"]),
         };
 
-        switch (condition)
+        var (read, error) = condition switch
         {
-            case CustomFormatCondition.Size:
-                spec = spec with { Min = Number(fields.GetValueOrDefault("min")) ?? 0, Max = Number(fields.GetValueOrDefault("max")) ?? 0 };
-                break;
-            case CustomFormatCondition.Language:
-                var languageId = Int(value);
-                var languageIds = app == CustomFormatApp.Radarr ? RadarrLanguages : SharedLanguages;
-                string? code = languageId is { } lid ? languageIds.GetValueOrDefault(lid) : Str(value);
-                if (code is null || !MediaLanguages.All.Any(l => l.Code == code))
-                {
-                    return (null, $"condition \"{name}\" uses a language Krakarr cannot match ({Str(value)})");
-                }
-
-                spec = spec with { Value = code, ExceptLanguage = Bool(fields.GetValueOrDefault("exceptLanguage")) };
-                break;
-            case CustomFormatCondition.Source:
-                var sourceId = Int(value);
-                if (sourceId is null)
-                {
-                    spec = spec with { Value = Str(value) ?? string.Empty };
-                    break;
-                }
-
-                if (app == CustomFormatApp.Sonarr && sourceId == 7)
-                {
-                    spec = spec with { Condition = CustomFormatCondition.QualityModifier, Value = "Remux" };
-                    break;
-                }
-
-                if (!(app == CustomFormatApp.Radarr ? RadarrSources : SonarrSources).TryGetValue(sourceId.Value, out var source))
-                {
-                    return (null, $"condition \"{name}\" uses an unknown source ({sourceId})");
-                }
-
-                spec = spec with { Value = source.ToString() };
-                break;
-            case CustomFormatCondition.QualityModifier:
-                var modifier = Int(value);
-                if (modifier is not null && modifier != 5)
-                {
-                    return (null, $"condition \"{name}\" uses a quality modifier Krakarr does not track ({modifier})");
-                }
-
-                spec = spec with { Value = "Remux" };
-                break;
-            case CustomFormatCondition.ReleaseType:
-                spec = spec with
-                {
-                    Value = Int(value) switch
-                    {
-                        1 => CustomFormatSet.SingleEpisode,
-                        2 => CustomFormatSet.MultiEpisode,
-                        3 => CustomFormatSet.SeasonPack,
-                        _ => Str(value) ?? string.Empty,
-                    },
-                };
-                break;
-            default:
-                spec = spec with { Value = Str(value) ?? string.Empty };
-                break;
+            CustomFormatCondition.Size => (spec with { Min = Number(fields.GetValueOrDefault("min")) ?? 0, Max = Number(fields.GetValueOrDefault("max")) ?? 0 }, null),
+            CustomFormatCondition.Language => ReadLanguage(spec, value, fields, app),
+            CustomFormatCondition.Source => ReadSource(spec, value, app),
+            CustomFormatCondition.QualityModifier => ReadQualityModifier(spec, value),
+            CustomFormatCondition.ReleaseType => (spec with { Value = ReleaseTypeValue(value) }, null),
+            _ => (spec with { Value = Str(value) ?? string.Empty }, (string?)null),
+        };
+        if (error is not null)
+        {
+            return (null, $"condition \"{name}\" {error}");
         }
 
+        spec = read;
         if (CustomFormatSet.Validate(spec) is { } invalid)
         {
             return (null, $"condition \"{name}\": {invalid}");
@@ -255,46 +247,40 @@ public static class CustomFormatJson
         return (spec, null);
     }
 
+    private static JsonObject LanguageFields(CustomFormatSpecification spec, CustomFormatApp app)
+    {
+        var map = app == CustomFormatApp.Radarr ? RadarrLanguages : SharedLanguages;
+        var id = map.Where(kv => kv.Value == spec.Value).Select(kv => (int?)kv.Key).FirstOrDefault();
+        return new JsonObject { ["value"] = id is { } i ? JsonValue.Create(i) : JsonValue.Create(spec.Value), ["exceptLanguage"] = spec.ExceptLanguage };
+    }
+
+    private static JsonObject SourceFields(CustomFormatSpecification spec, QualitySource source, CustomFormatApp app)
+    {
+        var sources = app == CustomFormatApp.Radarr ? RadarrSources : SonarrSources;
+        var sid = sources.Where(kv => kv.Value == source).Select(kv => (int?)kv.Key).FirstOrDefault();
+        return new JsonObject { ["value"] = sid is { } s ? JsonValue.Create(s) : JsonValue.Create(spec.Value) };
+    }
+
+    private static int ReleaseTypeNumber(string value) => value switch
+    {
+        CustomFormatSet.SingleEpisode => 1,
+        CustomFormatSet.MultiEpisode => 2,
+        CustomFormatSet.SeasonPack => 3,
+        _ => 0,
+    };
+
     private static JsonObject WriteSpecification(CustomFormatSpecification spec, CustomFormatApp app)
     {
-        JsonObject fields;
-        switch (spec.Condition)
+        var fields = spec.Condition switch
         {
-            case CustomFormatCondition.Size:
-                fields = new JsonObject { ["min"] = spec.Min, ["max"] = spec.Max };
-                break;
-            case CustomFormatCondition.Language:
-                var map = app == CustomFormatApp.Radarr ? RadarrLanguages : SharedLanguages;
-                var id = map.Where(kv => kv.Value == spec.Value).Select(kv => (int?)kv.Key).FirstOrDefault();
-                fields = new JsonObject { ["value"] = id is { } i ? JsonValue.Create(i) : JsonValue.Create(spec.Value), ["exceptLanguage"] = spec.ExceptLanguage };
-                break;
-            case CustomFormatCondition.Source when Enum.TryParse<QualitySource>(spec.Value, true, out var source):
-                var sources = app == CustomFormatApp.Radarr ? RadarrSources : SonarrSources;
-                var sid = sources.Where(kv => kv.Value == source).Select(kv => (int?)kv.Key).FirstOrDefault();
-                fields = new JsonObject { ["value"] = sid is { } s ? JsonValue.Create(s) : JsonValue.Create(spec.Value) };
-                break;
-            case CustomFormatCondition.QualityModifier:
-                fields = new JsonObject { ["value"] = 5 };
-                break;
-            case CustomFormatCondition.Resolution when int.TryParse(spec.Value, out var resolution):
-                fields = new JsonObject { ["value"] = resolution };
-                break;
-            case CustomFormatCondition.ReleaseType:
-                fields = new JsonObject
-                {
-                    ["value"] = spec.Value switch
-                    {
-                        CustomFormatSet.SingleEpisode => 1,
-                        CustomFormatSet.MultiEpisode => 2,
-                        CustomFormatSet.SeasonPack => 3,
-                        _ => 0,
-                    },
-                };
-                break;
-            default:
-                fields = new JsonObject { ["value"] = spec.Value };
-                break;
-        }
+            CustomFormatCondition.Size => new JsonObject { ["min"] = spec.Min, ["max"] = spec.Max },
+            CustomFormatCondition.Language => LanguageFields(spec, app),
+            CustomFormatCondition.Source when Enum.TryParse<QualitySource>(spec.Value, true, out var source) => SourceFields(spec, source, app),
+            CustomFormatCondition.QualityModifier => new JsonObject { ["value"] = 5 },
+            CustomFormatCondition.Resolution when int.TryParse(spec.Value, out var resolution) => new JsonObject { ["value"] = resolution },
+            CustomFormatCondition.ReleaseType => new JsonObject { ["value"] = ReleaseTypeNumber(spec.Value) },
+            _ => new JsonObject { ["value"] = spec.Value },
+        };
 
         var implementation = spec.Condition == CustomFormatCondition.QualityModifier && app == CustomFormatApp.Sonarr
             ? "SourceSpecification"

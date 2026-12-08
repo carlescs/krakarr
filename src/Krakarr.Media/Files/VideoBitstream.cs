@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Frozen;
 
 namespace Krakarr.Media.Files;
 
@@ -71,6 +72,25 @@ internal static class VideoBitstream
     /// Scans the length-prefixed NAL units at the start of a frame (possibly cut off) up to its first slice: in-band
     /// parameter sets fill what the configuration record lacked, and HEVC prefix SEI flag HDR10+.
     /// </summary>
+    /// <summary>Reads an HEVC parameter set or SEI; true at a slice, as the SEI and parameter sets come before it.</summary>
+    private static bool IsHevcSlice(ReadOnlySpan<byte> nal, VideoStreamDetails details)
+    {
+        var type = (nal[0] >> 1) & 0x3F;
+        if (type < 32) return true;
+        if (type == 33 && details.BitDepth is null) ReadHevcSps(nal, details);
+        else if (type == 39 && IsHdr10PlusSei(nal)) details.Hdr10Plus = true;
+        return false;
+    }
+
+    /// <summary>Reads an AVC sequence parameter set; true at a slice.</summary>
+    private static bool IsAvcSlice(ReadOnlySpan<byte> nal, VideoStreamDetails details)
+    {
+        var type = nal[0] & 0x1F;
+        if (type is >= 1 and <= 5) return true;
+        if (type == 7 && details.BitDepth is null) ReadAvcSps(nal, details);
+        return false;
+    }
+
     public static void ScanFrame(ReadOnlySpan<byte> frame, bool hevc, VideoStreamDetails details)
     {
         var lengthSize = details.LengthSize;
@@ -83,20 +103,7 @@ internal static class VideoBitstream
             pos += lengthSize;
             if (length == 0) continue;
             var nal = frame.Slice(pos, (int)Math.Min(length, (uint)(frame.Length - pos)));
-            if (hevc)
-            {
-                var type = (nal[0] >> 1) & 0x3F;
-                if (type < 32) return; // a slice: the SEI and parameter sets come before it
-                if (type == 33 && details.BitDepth is null) ReadHevcSps(nal, details);
-                else if (type == 39 && IsHdr10PlusSei(nal)) details.Hdr10Plus = true;
-            }
-            else
-            {
-                var type = nal[0] & 0x1F;
-                if (type is >= 1 and <= 5) return;
-                if (type == 7 && details.BitDepth is null) ReadAvcSps(nal, details);
-            }
-
+            if (hevc ? IsHevcSlice(nal, details) : IsAvcSlice(nal, details)) return;
             if (length > (uint)(frame.Length - pos)) return;
             pos += (int)length;
         }
@@ -132,40 +139,53 @@ internal static class VideoBitstream
         var r = new BitReader(Unescape(nal[2..]));
         try
         {
-            r.Skip(4); // sps_video_parameter_set_id
-            var maxSubLayersMinus1 = (int)r.Bits(3);
-            r.Skip(1);
-            SkipProfileTierLevel(ref r, maxSubLayersMinus1);
-            r.Ue(); // sps_seq_parameter_set_id
-            if (r.Ue() == 3) r.Skip(1); // chroma_format_idc, separate_colour_plane_flag
-            r.Ue();
-            r.Ue(); // pic width/height
-            if (r.Flag()) { r.Ue(); r.Ue(); r.Ue(); r.Ue(); } // conformance window
-            var bitDepthLuma = r.Ue() + 8;
-            if (bitDepthLuma <= 16) details.BitDepth = (int)bitDepthLuma;
-            r.Ue(); // bit_depth_chroma_minus8
-            var log2MaxPocLsb = (int)r.Ue() + 4;
-            if (log2MaxPocLsb > 16) return;
-            var orderingInfo = r.Flag();
-            for (var i = orderingInfo ? 0 : maxSubLayersMinus1; i <= maxSubLayersMinus1; i++) { r.Ue(); r.Ue(); r.Ue(); }
-            for (var i = 0; i < 6; i++) r.Ue(); // coding/transform block sizes and hierarchy depths
-            if (r.Flag() && r.Flag()) SkipHevcScalingListData(ref r);
-            r.Skip(2); // amp_enabled_flag, sample_adaptive_offset_enabled_flag
-            if (r.Flag()) { r.Skip(8); r.Ue(); r.Ue(); r.Skip(1); } // PCM
-            if (!SkipShortTermRefPicSets(ref r)) return;
-            if (r.Flag())
-            {
-                var longTerm = r.Ue();
-                if (longTerm > 32) return;
-                for (var i = 0u; i < longTerm; i++) r.Skip(log2MaxPocLsb + 1);
-            }
-
-            r.Skip(2); // sps_temporal_mvp_enabled_flag, strong_intra_smoothing_enabled_flag
-            if (r.Flag()) details.Transfer = ReadVuiTransfer(ref r) ?? details.Transfer;
+            var maxSubLayersMinus1 = ReadHevcSpsBitDepth(ref r, details);
+            ReadHevcSpsVuiTransfer(ref r, maxSubLayersMinus1, details);
         }
         catch (EndOfStreamException)
         {
         }
+    }
+
+    /// <summary>Reads the SPS up to its luma bit depth; returns sps_max_sub_layers_minus1.</summary>
+    private static int ReadHevcSpsBitDepth(ref BitReader r, VideoStreamDetails details)
+    {
+        r.Skip(4); // sps_video_parameter_set_id
+        var maxSubLayersMinus1 = (int)r.Bits(3);
+        r.Skip(1);
+        SkipProfileTierLevel(ref r, maxSubLayersMinus1);
+        r.Ue(); // sps_seq_parameter_set_id
+        if (r.Ue() == 3) r.Skip(1); // chroma_format_idc, separate_colour_plane_flag
+        r.Ue();
+        r.Ue(); // pic width/height
+        if (r.Flag()) { r.Ue(); r.Ue(); r.Ue(); r.Ue(); } // conformance window
+        var bitDepthLuma = r.Ue() + 8;
+        if (bitDepthLuma <= 16) details.BitDepth = (int)bitDepthLuma;
+        r.Ue(); // bit_depth_chroma_minus8
+        return maxSubLayersMinus1;
+    }
+
+    /// <summary>Skips the rest of the SPS to its VUI, for the transfer characteristics.</summary>
+    private static void ReadHevcSpsVuiTransfer(ref BitReader r, int maxSubLayersMinus1, VideoStreamDetails details)
+    {
+        var log2MaxPocLsb = (int)r.Ue() + 4;
+        if (log2MaxPocLsb > 16) return;
+        var orderingInfo = r.Flag();
+        for (var i = orderingInfo ? 0 : maxSubLayersMinus1; i <= maxSubLayersMinus1; i++) { r.Ue(); r.Ue(); r.Ue(); }
+        for (var i = 0; i < 6; i++) r.Ue(); // coding/transform block sizes and hierarchy depths
+        if (r.Flag() && r.Flag()) SkipHevcScalingListData(ref r);
+        r.Skip(2); // amp_enabled_flag, sample_adaptive_offset_enabled_flag
+        if (r.Flag()) { r.Skip(8); r.Ue(); r.Ue(); r.Skip(1); } // PCM
+        if (!SkipShortTermRefPicSets(ref r)) return;
+        if (r.Flag())
+        {
+            var longTerm = r.Ue();
+            if (longTerm > 32) return;
+            for (var i = 0u; i < longTerm; i++) r.Skip(log2MaxPocLsb + 1);
+        }
+
+        r.Skip(2); // sps_temporal_mvp_enabled_flag, strong_intra_smoothing_enabled_flag
+        if (r.Flag()) details.Transfer = ReadVuiTransfer(ref r) ?? details.Transfer;
     }
 
     private static void SkipProfileTierLevel(ref BitReader r, int maxSubLayersMinus1)
@@ -290,6 +310,47 @@ internal static class VideoBitstream
 
     // ---- AVC (ITU-T H.264 7.3.2.1.1) -----------------------------------------------------------------------------
 
+    /// <summary>The AVC profiles whose SPS carries chroma format and bit depth.</summary>
+    private static readonly FrozenSet<ulong> HighProfiles = new ulong[] { 100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135 }.ToFrozenSet();
+
+    private static int ReadAvcHighProfileBitDepth(ref BitReader r)
+    {
+        var chroma = r.Ue();
+        if (chroma == 3) r.Skip(1);
+        var bitDepth = (int)Math.Min(r.Ue() + 8, 17);
+        r.Ue(); // bit_depth_chroma_minus8
+        r.Skip(1); // qpprime_y_zero_transform_bypass_flag
+        if (r.Flag())
+        {
+            for (var i = 0; i < (chroma != 3 ? 8 : 12); i++)
+            {
+                if (r.Flag()) SkipAvcScalingList(ref r, i < 6 ? 16 : 64);
+            }
+        }
+
+        return bitDepth;
+    }
+
+    /// <summary>Skips pic_order_cnt_type and its fields; false when the cycle is implausibly long.</summary>
+    private static bool SkipPictureOrderCount(ref BitReader r)
+    {
+        var pocType = r.Ue();
+        if (pocType == 0)
+        {
+            r.Ue();
+            return true;
+        }
+
+        if (pocType != 1) return true;
+        r.Skip(1);
+        r.Ue();
+        r.Ue();
+        var cycle = r.Ue();
+        if (cycle > 255) return false;
+        for (var i = 0u; i < cycle; i++) r.Ue();
+        return true;
+    }
+
     internal static void ReadAvcSps(ReadOnlySpan<byte> nal, VideoStreamDetails details)
     {
         if (nal.Length < 4) return;
@@ -299,36 +360,10 @@ internal static class VideoBitstream
             var profile = r.Bits(8);
             r.Skip(16); // constraint flags, level_idc
             r.Ue(); // seq_parameter_set_id
-            var bitDepth = 8;
-            if (profile is 100 or 110 or 122 or 244 or 44 or 83 or 86 or 118 or 128 or 138 or 139 or 134 or 135)
-            {
-                var chroma = r.Ue();
-                if (chroma == 3) r.Skip(1);
-                bitDepth = (int)Math.Min(r.Ue() + 8, 17);
-                r.Ue(); // bit_depth_chroma_minus8
-                r.Skip(1); // qpprime_y_zero_transform_bypass_flag
-                if (r.Flag())
-                {
-                    for (var i = 0; i < (chroma != 3 ? 8 : 12); i++)
-                    {
-                        if (r.Flag()) SkipAvcScalingList(ref r, i < 6 ? 16 : 64);
-                    }
-                }
-            }
-
+            var bitDepth = HighProfiles.Contains(profile) ? ReadAvcHighProfileBitDepth(ref r) : 8;
             if (bitDepth <= 16) details.BitDepth = bitDepth;
             r.Ue(); // log2_max_frame_num_minus4
-            var pocType = r.Ue();
-            if (pocType == 0) r.Ue();
-            else if (pocType == 1)
-            {
-                r.Skip(1);
-                r.Ue();
-                r.Ue();
-                var cycle = r.Ue();
-                if (cycle > 255) return;
-                for (var i = 0u; i < cycle; i++) r.Ue();
-            }
+            if (!SkipPictureOrderCount(ref r)) return;
 
             r.Ue(); // max_num_ref_frames
             r.Skip(1);
