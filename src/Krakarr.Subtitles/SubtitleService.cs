@@ -150,7 +150,7 @@ public sealed class SubtitleService(
     {
         var changed = false;
         // One read of the headers gives both the media info and the subtitle tracks.
-        if (MediaFileProbe.Probe(videoPath, file) is { } tracks)
+        if (await MediaFileProbe.ProbeAsync(videoPath, file, ct) is { } tracks)
         {
             file.EmbeddedSubtitles ??= EmbeddedSubtitleList.Format(EmbeddedSubtitleList.FromTracks(tracks));
             changed = true;

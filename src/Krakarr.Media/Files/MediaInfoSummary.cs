@@ -110,7 +110,8 @@ public sealed record MediaInfoSummary
     }
 
     /// <summary>Reads a file and returns its stored form ("" when nothing could be read).</summary>
-    public static string ReadFile(string path) => Serialize(From(MediaInfoReader.Read(path)));
+    public static async Task<string> ReadFileAsync(string path, CancellationToken ct = default) =>
+        Serialize(From(await MediaInfoReader.ReadAsync(path, ct)));
 
     /// <summary>Track language tag ("spa", "pt-BR", "es-ES") to a Krakarr code when known, else the lower-cased tag; "und" gives null.</summary>
     public static string? TrackLanguage(string? tag)

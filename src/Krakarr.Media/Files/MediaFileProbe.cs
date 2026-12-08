@@ -10,12 +10,12 @@ public static class MediaFileProbe
     /// corrects the file's quality to the resolution the video really has. Returns the subtitle tracks read, or null
     /// when nothing needed reading (or the file is missing); the caller stores those.
     /// </summary>
-    public static IReadOnlyList<EmbeddedSubtitleTrack>? Probe(string videoPath, ILibraryFile file)
+    public static async Task<IReadOnlyList<EmbeddedSubtitleTrack>?> ProbeAsync(string videoPath, ILibraryFile file, CancellationToken ct = default)
     {
         if ((file.MediaInfo is not null && file.EmbeddedSubtitles is not null) || !File.Exists(videoPath)) return null;
         if (file.MediaInfo is not null) return MediaInfoReader.ReadHeaders(videoPath).Subtitles;
 
-        var info = MediaInfoReader.Read(videoPath);
+        var info = await MediaInfoReader.ReadAsync(videoPath, ct);
         Apply(file, MediaInfoSummary.From(info));
         return info.Subtitles;
     }

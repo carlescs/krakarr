@@ -89,7 +89,7 @@ public sealed class MovieImportService(
         }
 
         // The headers tell the real resolution and length: a fake "2160p" is judged as what it is, and samples are refused.
-        var mediaInfo = MediaInfoReader.Read(video.Value.Path);
+        var mediaInfo = await MediaInfoReader.ReadAsync(video.Value.Path, ct);
         var summary = MediaInfoSummary.From(mediaInfo);
         quality = MediaInfoChecks.Correct(quality, summary);
         if (MediaInfoChecks.TooShort(summary, movie.Runtime) is { } tooShort)

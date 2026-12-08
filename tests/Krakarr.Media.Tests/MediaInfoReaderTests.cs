@@ -73,9 +73,9 @@ public class MediaInfoReaderTests
     }
 
     [Fact]
-    public void Summarizes_a_file_for_storage()
+    public async Task Summarizes_a_file_for_storage()
     {
-        var summary = MediaInfoSummary.Parse(MediaInfoSummary.ReadFile(Fixture("hdr10-hevc.mkv")))!;
+        var summary = MediaInfoSummary.Parse(await MediaInfoSummary.ReadFileAsync(Fixture("hdr10-hevc.mkv"), TestContext.Current.CancellationToken))!;
 
         Assert.Equal(1080, summary.Resolution); // 1920x800 is a cropped 1080p frame
         Assert.Equal(DynamicRange.Hdr10, summary.DynamicRange);

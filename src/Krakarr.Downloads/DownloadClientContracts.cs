@@ -229,22 +229,20 @@ public sealed class DownloadClientRouter(
 
     public IReadOnlyList<IDownloadClientImpl> All => _all;
 
-    public DownloadClientSettings CurrentSettings
+    /// <summary>The download client settings, from the cache when they are in it.</summary>
+    public async ValueTask<DownloadClientSettings> GetSettingsAsync(CancellationToken ct = default)
     {
-        get
+        if (settingsCache.TryGet(DownloadClientSettings.SectionKey, out var cached))
         {
-            if (settingsCache.TryGet(DownloadClientSettings.SectionKey, out var cached))
-            {
-                return (DownloadClientSettings)cached;
-            }
-
-            using var scope = scopeFactory.CreateScope();
-            return scope.ServiceProvider.GetRequiredService<ISettingsService>().GetAsync<DownloadClientSettings>().GetAwaiter().GetResult();
+            return (DownloadClientSettings)cached;
         }
+
+        using var scope = scopeFactory.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<ISettingsService>().GetAsync<DownloadClientSettings>(ct);
     }
 
     /// <summary>The client new torrents are added to.</summary>
-    public IDownloadClientImpl Current => Get(CurrentSettings.Client);
+    public async ValueTask<IDownloadClientImpl> GetCurrentAsync(CancellationToken ct = default) => Get((await GetSettingsAsync(ct)).Client);
 
     public IDownloadClientImpl Get(DownloadClientKind kind) =>
         _clients.TryGetValue(kind, out var client) ? client : throw new InvalidOperationException($"Download client {kind} is not available");
@@ -256,7 +254,7 @@ public sealed class DownloadClientRouter(
         var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
         var hash = infoHash.ToLowerInvariant();
         var name = await db.Downloads.AsNoTracking().Where(d => d.InfoHash == hash).Select(d => d.Client).FirstOrDefaultAsync(ct);
-        return Array.Find(_all, c => c.Name == name) ?? Current;
+        return Array.Find(_all, c => c.Name == name) ?? await GetCurrentAsync(ct);
     }
 
     public Task<Download> AddMagnetAsync(string magnetUri, AddTorrentOptions options, CancellationToken ct = default) =>
@@ -272,7 +270,7 @@ public sealed class DownloadClientRouter(
     /// </summary>
     private async Task<Download> AddAsync(Func<IDownloadClientImpl, Task<Download>> add, CancellationToken ct)
     {
-        var client = Current;
+        var client = await GetCurrentAsync(ct);
         try
         {
             return await add(client);

@@ -16,6 +16,7 @@ public sealed class ScheduledTaskRunnerTests
         public TaskCompletionSource Ran { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource? Gate { get; set; }
         public TimeSpan? Interval { get; set; } = TimeSpan.FromHours(1);
+        public TimeSpan? FirstDelay { get; set; }
     }
 
     private sealed class ProbeTask(Probe probe) : IScheduledTask
@@ -24,6 +25,12 @@ public sealed class ScheduledTaskRunnerTests
         public TimeSpan Interval => TimeSpan.FromHours(1);
         public TimeSpan InitialDelay => TimeSpan.FromHours(1);
         public ValueTask<TimeSpan?> GetIntervalAsync(CancellationToken cancellationToken) => ValueTask.FromResult(probe.Interval);
+
+        public async ValueTask<TimeSpan> GetInitialDelayAsync(CancellationToken cancellationToken)
+        {
+            await Task.Yield();
+            return probe.FirstDelay ?? InitialDelay;
+        }
 
         public async Task ExecuteAsync(CancellationToken cancellationToken)
         {
@@ -75,6 +82,25 @@ public sealed class ScheduledTaskRunnerTests
             Assert.NotNull(info.LastRun);
             Assert.Equal(info.LastRun + TimeSpan.FromHours(1), info.NextRun);
             Assert.Equal(TaskTriggerResult.NotFound, runner.Trigger("missing"));
+        }
+        finally
+        {
+            await runner.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task The_first_run_comes_from_the_tasks_async_initial_delay()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (runner, probe) = Create();
+        probe.FirstDelay = TimeSpan.FromHours(3);
+        var started = DateTimeOffset.UtcNow;
+        await runner.StartAsync(ct);
+        try
+        {
+            await WaitUntilAsync(() => runner.GetTasks()[0].NextRun > started + TimeSpan.FromHours(2));
+            Assert.InRange(runner.GetTasks()[0].NextRun!.Value, started + TimeSpan.FromHours(3) - TimeSpan.FromMinutes(1), DateTimeOffset.UtcNow + TimeSpan.FromHours(3));
         }
         finally
         {
