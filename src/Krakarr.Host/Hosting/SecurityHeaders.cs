@@ -43,15 +43,19 @@ public static class SecurityHeaders
 
     private sealed record Policy(string? Csp, bool Hsts);
 
+    /// <summary>The configured policy, the default when none is set, or null when it is <c>off</c>.</summary>
+    private static string? ContentSecurityPolicy(string? configured)
+    {
+        if (string.IsNullOrWhiteSpace(configured)) return DefaultContentSecurityPolicy;
+        var value = configured.Trim();
+        return value.Equals("off", StringComparison.OrdinalIgnoreCase) ? null : value;
+    }
+
     /// <summary>Must run after <c>UseForwardedHeaders</c> so HTTPS behind a trusted proxy is recognised for HSTS.</summary>
     public static IApplicationBuilder UseSecurityHeaders(this IApplicationBuilder app, IConfiguration configuration)
     {
         var configured = configuration[CspSettingName];
-        var policy = new Policy(
-            string.IsNullOrWhiteSpace(configured) ? DefaultContentSecurityPolicy
-                : configured.Trim().Equals("off", StringComparison.OrdinalIgnoreCase) ? null
-                : configured.Trim(),
-            configuration.GetValue<bool>(HstsSettingName));
+        var policy = new Policy(ContentSecurityPolicy(configured), configuration.GetValue<bool>(HstsSettingName));
 
         return app.Use((context, next) =>
         {

@@ -568,7 +568,12 @@ public static class SeriesEndpoints
         {
             var series = await db.Series.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id, ct);
             if (series is null) return Results.NotFound();
-            var label = req?.EpisodeIds is { Count: > 0 } ? "episode" : req?.SeasonNumber is { } n ? $"season {n}" : "missing";
+            var label = req switch
+            {
+                { EpisodeIds.Count: > 0 } => "episode",
+                { SeasonNumber: { } n } => $"season {n}",
+                _ => "missing",
+            };
             var command = commands.Enqueue($"Search {label}: {series.Title}", async (sp, token) =>
                 await sp.GetRequiredService<SeriesService>().AutoSearchAsync(id, req?.SeasonNumber, req?.EpisodeIds, token));
             return Results.Accepted(value: command);

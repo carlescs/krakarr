@@ -505,10 +505,11 @@ public static class SubtitleEndpoints
         }
     }
 
-    private static Task<SubtitleTarget?> ResolveAsync(SubtitleService service, int? movieFileId, int? episodeFileId, CancellationToken ct) =>
-        movieFileId is { } mf ? service.GetMovieTargetAsync(mf, ct)
-        : episodeFileId is { } ef ? service.GetEpisodeTargetAsync(ef, ct)
-        : Task.FromResult<SubtitleTarget?>(null);
+    private static Task<SubtitleTarget?> ResolveAsync(SubtitleService service, int? movieFileId, int? episodeFileId, CancellationToken ct)
+    {
+        if (movieFileId is { } mf) return service.GetMovieTargetAsync(mf, ct);
+        return episodeFileId is { } ef ? service.GetEpisodeTargetAsync(ef, ct) : Task.FromResult<SubtitleTarget?>(null);
+    }
 
     private static IEnumerable<SubtitleFileDto> EmbeddedDtos(int? movieFileId, int? episodeFileId, string relativePath, string? embedded, DateTimeOffset dateAdded) =>
         EmbeddedSubtitleList.Parse(embedded).Select(e => new SubtitleFileDto(

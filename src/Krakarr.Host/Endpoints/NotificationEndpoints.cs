@@ -163,11 +163,16 @@ public sealed class RequestNotificationSource(KrakarrDbContext db) : INotificati
         if (summary is null) return null;
 
         var n = summary.Count;
-        return context.IsStaff
-            ? new Notification("requests.pending", "request", n == 1 ? "1 request waiting for approval" : $"{n} requests waiting for approval",
-                "Approve or decline them on the Requests page.", "/requests", n, Date: summary.Latest)
-            : new Notification("requests.mine", "request", n == 1 ? "1 of your requests is pending" : $"{n} of your requests are pending",
-                "An admin or manager will review them.", "/requests", n, Date: summary.Latest);
+        if (context.IsStaff)
+        {
+            var staffTitle = n == 1 ? "1 request waiting for approval" : $"{n} requests waiting for approval";
+            return new Notification("requests.pending", "request", staffTitle,
+                "Approve or decline them on the Requests page.", "/requests", n, Date: summary.Latest);
+        }
+
+        var title = n == 1 ? "1 of your requests is pending" : $"{n} of your requests are pending";
+        return new Notification("requests.mine", "request", title,
+            "An admin or manager will review them.", "/requests", n, Date: summary.Latest);
     }
 
     /// <summary>The caller's requests that ended up <paramref name="status"/> and that they haven't seen yet.</summary>
@@ -185,10 +190,9 @@ public sealed class RequestNotificationSource(KrakarrDbContext db) : INotificati
             : r.Title));
         var message = count > latest.Count ? $"{titles} and {count - latest.Count} more" : titles;
 
-        return status == RequestStatus.Approved
-            ? new Notification("requests.approved", "request", count == 1 ? "Your request was approved" : $"{count} of your requests were approved",
-                message, "/requests", count, Date: latest[0].ProcessedAt)
-            : new Notification("requests.declined", "request", count == 1 ? "Your request was declined" : $"{count} of your requests were declined",
-                message, "/requests", count, Date: latest[0].ProcessedAt);
+        var approved = status == RequestStatus.Approved;
+        var verb = approved ? "approved" : "declined";
+        var title = count == 1 ? $"Your request was {verb}" : $"{count} of your requests were {verb}";
+        return new Notification($"requests.{verb}", "request", title, message, "/requests", count, Date: latest[0].ProcessedAt);
     }
 }

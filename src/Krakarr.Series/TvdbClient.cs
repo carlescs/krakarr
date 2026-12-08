@@ -274,7 +274,7 @@ public sealed class TvdbClient(IHttpClientFactory httpClientFactory, ISettingsSe
         if (!series.TryGetProperty("artworks", out var arts) || arts.ValueKind != JsonValueKind.Array) return null;
         return arts.EnumerateArray()
             .Where(a => Int(Str(a, "type")) == type && !string.IsNullOrEmpty(Str(a, "image")))
-            .OrderByDescending(a => Str(a, "language") == lang ? 2 : Str(a, "language") is null ? 1 : 0)
+            .OrderByDescending(a => LanguageRank(Str(a, "language"), lang))
             .ThenByDescending(a => Int(Str(a, "score")) ?? 0)
             .Select(a => Str(a, "image"))
             .FirstOrDefault();
@@ -282,6 +282,13 @@ public sealed class TvdbClient(IHttpClientFactory httpClientFactory, ISettingsSe
 
     private static string? Translation(JsonElement item, string property, string lang) =>
         item.TryGetProperty(property, out var tr) && tr.ValueKind == JsonValueKind.Object ? Str(tr, lang) : null;
+
+    /// <summary>2 for artwork in the wanted language, 1 for language-neutral artwork, 0 for any other.</summary>
+    private static int LanguageRank(string? language, string? wanted)
+    {
+        if (language == wanted) return 2;
+        return language is null ? 1 : 0;
+    }
 
     private static string? Str(JsonElement e, string name)
     {

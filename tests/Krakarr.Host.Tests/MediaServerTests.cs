@@ -210,11 +210,14 @@ public sealed class MediaServerClientTests
 
     private static FakeMediaServer Plex() => new()
     {
-        Respond = c => c.Headers.GetValueOrDefault("X-Plex-Token") != "token" ? new HttpResponseMessage(HttpStatusCode.Unauthorized)
-            : c.PathAndQuery == "/library/sections" ? FakeMediaServer.Xml(PlexSections)
-            : c.PathAndQuery == "/" ? FakeMediaServer.Xml("""<MediaContainer friendlyName="Den" version="1.41.2" />""")
-            : c.PathAndQuery.Contains("/refresh", StringComparison.Ordinal) ? new HttpResponseMessage(HttpStatusCode.OK)
-            : null,
+        Respond = c => c switch
+        {
+            _ when c.Headers.GetValueOrDefault("X-Plex-Token") != "token" => new HttpResponseMessage(HttpStatusCode.Unauthorized),
+            { PathAndQuery: "/library/sections" } => FakeMediaServer.Xml(PlexSections),
+            { PathAndQuery: "/" } => FakeMediaServer.Xml("""<MediaContainer friendlyName="Den" version="1.41.2" />"""),
+            _ when c.PathAndQuery.Contains("/refresh", StringComparison.Ordinal) => new HttpResponseMessage(HttpStatusCode.OK),
+            _ => null,
+        },
     };
 
     [Fact]
@@ -293,13 +296,18 @@ public sealed class MediaServerEndpointTests(MediaServerFactory factory) : IClas
         var ct = TestContext.Current.CancellationToken;
         var client = await AdminAsync(ct);
 
-        factory.Emby.Respond = c => c.Headers.GetValueOrDefault("X-Emby-Token") != "emby-key" ? new HttpResponseMessage(HttpStatusCode.Unauthorized)
-            : c.PathAndQuery == "/System/Info" ? FakeMediaServer.Json("""{"ServerName":"Attic","Version":"4.8.10"}""")
-            : new HttpResponseMessage(HttpStatusCode.NoContent);
-        factory.Plex.Respond = c => c.PathAndQuery == "/library/sections"
-            ? FakeMediaServer.Xml("""<MediaContainer><Directory key="7" title="TV"><Location path="/tv" /></Directory></MediaContainer>""")
-            : c.PathAndQuery == "/" ? FakeMediaServer.Xml("""<MediaContainer friendlyName="Den" version="1.41.2" />""")
-            : new HttpResponseMessage(HttpStatusCode.OK);
+        factory.Emby.Respond = c => c switch
+        {
+            _ when c.Headers.GetValueOrDefault("X-Emby-Token") != "emby-key" => new HttpResponseMessage(HttpStatusCode.Unauthorized),
+            { PathAndQuery: "/System/Info" } => FakeMediaServer.Json("""{"ServerName":"Attic","Version":"4.8.10"}"""),
+            _ => new HttpResponseMessage(HttpStatusCode.NoContent),
+        };
+        factory.Plex.Respond = c => c.PathAndQuery switch
+        {
+            "/library/sections" => FakeMediaServer.Xml("""<MediaContainer><Directory key="7" title="TV"><Location path="/tv" /></Directory></MediaContainer>"""),
+            "/" => FakeMediaServer.Xml("""<MediaContainer friendlyName="Den" version="1.41.2" />"""),
+            _ => new HttpResponseMessage(HttpStatusCode.OK),
+        };
 
         // Secrets are masked on the way out and kept when the mask comes back.
         var emby = await client.PutAsJsonAsync("/api/v1/settings/emby", new { url = "http://emby:8096", apiKey = "emby-key", pathMappings = new[] { new { from = "/data/tv", to = "/tv" } } }, ct);

@@ -18,9 +18,12 @@ public static partial class ReleaseParser
 
         var (season, episodes) = ParseEpisodes(normalized);
         var absolute = season is null ? ParseAbsoluteEpisodes(normalized) : null;
-        var (mediaTitle, year) = absolute is not null ? ParseAbsoluteTitle(normalized[..absolute.Value.Index])
-            : season is not null ? ParseSeriesTitle(normalized)
-            : ParseMovieTitle(normalized);
+        var (mediaTitle, year) = (absolute, season) switch
+        {
+            ({ } abs, _) => ParseAbsoluteTitle(normalized[..abs.Index]),
+            (_, not null) => ParseSeriesTitle(normalized),
+            _ => ParseMovieTitle(normalized),
+        };
 
         // Language tags come after the title, so titles like "French Kiss" or "The Italian Job" are not mistaken for one.
         var titleEnd = mediaTitle is null ? -1 : normalized.IndexOf(mediaTitle, StringComparison.OrdinalIgnoreCase);

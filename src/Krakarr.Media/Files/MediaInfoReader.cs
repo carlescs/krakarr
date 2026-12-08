@@ -141,7 +141,26 @@ public static class MediaInfoReader
     private static int? HevcBitDepth(ReadOnlySpan<byte> hvcC) => hvcC.Length > 17 && hvcC[0] == 1 ? (hvcC[17] & 0x07) + 8 : null;
 
     /// <summary>Bit depth implied by an AVC decoder configuration record (avcC) when its SPS can't be read: High 10 and above are 10-bit.</summary>
-    private static int? AvcBitDepth(ReadOnlySpan<byte> avcC) => avcC.Length > 1 && avcC[0] == 1 ? avcC[1] is 110 or 122 or 244 ? 10 : 8 : null;
+    private static int? AvcBitDepth(ReadOnlySpan<byte> avcC)
+    {
+        if (avcC.Length <= 1 || avcC[0] != 1) return null;
+        return avcC[1] is 110 or 122 or 244 ? 10 : 8;
+    }
+
+    /// <summary>Bit depth from a Matroska track's codec private data (HEVC hvcC or AVC avcC); null for other codecs.</summary>
+    private static int? ProfileBitDepth(string videoCodec, byte[]? codecPrivate) => (videoCodec, codecPrivate) switch
+    {
+        ("HEVC", not null) => HevcBitDepth(codecPrivate),
+        ("AVC", not null) => AvcBitDepth(codecPrivate),
+        _ => null,
+    };
+
+    /// <summary>av1C byte 2: high_bitdepth (0x40) then twelve_bit (0x20).</summary>
+    private static int Av1BitDepth(byte flags)
+    {
+        if ((flags & 0x40) == 0) return 8;
+        return (flags & 0x20) != 0 ? 12 : 10;
+    }
 
     private static string AppendAtmos(string codec, string? name) =>
         codec is "EAC3" or "TrueHD" && NameSays(name, "atmos") ? codec + " Atmos" : codec;
@@ -410,9 +429,7 @@ public static class MediaInfoReader
                 {
                     case VideoTrack:
                         var videoCodec = VideoCodec(codec);
-                        int? profileBits = videoCodec == "HEVC" && codecPrivate is not null ? HevcBitDepth(codecPrivate)
-                            : videoCodec == "AVC" && codecPrivate is not null ? AvcBitDepth(codecPrivate)
-                            : null;
+                        var profileBits = ProfileBitDepth(videoCodec, codecPrivate);
                         video.Add(new PendingVideo(number, videoCodec, (int)Math.Min(width, 65535), (int)Math.Min(height, 65535),
                             bits is > 0 and <= 16 ? (int)bits : null, profileBits, transfer, dolbyVision,
                             StreamDetails(videoCodec, codecPrivate)));
@@ -764,7 +781,7 @@ public static class MediaInfoReader
                     case "av1C":
                         // marker/version(1) seq_profile(3)+level(5) tier(1) high_bitdepth(1) twelve_bit(1) ...
                         var av1 = Load(s, cstart, cend, 4);
-                        if (av1.Length >= 3) track.BitDepth = (av1[2] & 0x40) == 0 ? 8 : (av1[2] & 0x20) != 0 ? 12 : 10;
+                        if (av1.Length >= 3) track.BitDepth = Av1BitDepth(av1[2]);
                         break;
                     case "vpcC":
                         // version(1) flags(3) profile(1) level(1) bitDepth(4 bits) chroma(3) range(1) primaries(1) transfer(1)

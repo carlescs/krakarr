@@ -243,10 +243,14 @@ public static class PasskeyEndpoints
     private static string[] SplitTransports(string? value) =>
         string.IsNullOrEmpty(value) ? [] : value.Split(',', StringSplitOptions.RemoveEmptyEntries);
 
-    private static IResult? ValidateName(string? name) =>
-        string.IsNullOrWhiteSpace(name) ? Results.ValidationProblem(new Dictionary<string, string[]> { ["name"] = ["Name is required"] })
-        : name.Trim().Length > MaxNameLength ? Results.ValidationProblem(new Dictionary<string, string[]> { ["name"] = [$"Name must be at most {MaxNameLength} characters"] })
-        : null;
+    private static IResult? ValidateName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["name"] = ["Name is required"] });
+        return name.Trim().Length > MaxNameLength
+            ? Results.ValidationProblem(new Dictionary<string, string[]> { ["name"] = [$"Name must be at most {MaxNameLength} characters"] })
+            : null;
+    }
 
     private static IResult NoRpId() => Results.Problem(
         "Passkeys need Krakarr to be opened through a domain name (not an IP address) over HTTPS, or on localhost.",

@@ -134,15 +134,17 @@ public sealed partial class OmdbClient(IHttpClientFactory httpClientFactory, ICo
             ? OmdbOutcome.Rejected : OmdbOutcome.Failed);
     }
 
+    private static int? ParseInt(string? value) =>
+        int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : null;
+
     private static OmdbInfo Parse(OmdbTitle title)
     {
         string? Rating(string source) => title.Ratings?.FirstOrDefault(r => string.Equals(r.Source, source, StringComparison.OrdinalIgnoreCase))?.Value;
 
         var imdb = double.TryParse(title.ImdbRating, NumberStyles.Float, CultureInfo.InvariantCulture, out var i) ? i : (double?)null;
         var votes = long.TryParse(title.ImdbVotes?.Replace(",", ""), NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : (long?)null;
-        var tomatoes = int.TryParse(Rating("Rotten Tomatoes")?.TrimEnd('%'), NumberStyles.Integer, CultureInfo.InvariantCulture, out var t) ? t : (int?)null;
-        var meta = int.TryParse(title.Metascore, NumberStyles.Integer, CultureInfo.InvariantCulture, out var m) ? m
-            : int.TryParse(Rating("Metacritic")?.Split('/')[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out m) ? m : (int?)null;
+        var tomatoes = ParseInt(Rating("Rotten Tomatoes")?.TrimEnd('%'));
+        var meta = ParseInt(title.Metascore) ?? ParseInt(Rating("Metacritic")?.Split('/')[0]);
         // Only pass on genuine Rotten Tomatoes links; the UI falls back to a search for the title.
         var tomatoUrl = Uri.TryCreate(title.TomatoUrl, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps
             && (u.Host == "rottentomatoes.com" || u.Host.EndsWith(".rottentomatoes.com", StringComparison.OrdinalIgnoreCase))

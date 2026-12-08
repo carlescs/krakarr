@@ -191,9 +191,8 @@ public static class CustomFormatJson
                 break;
             case CustomFormatCondition.Language:
                 var languageId = Int(value);
-                string? code = languageId is { } lid
-                    ? (app == CustomFormatApp.Radarr ? RadarrLanguages : SharedLanguages).GetValueOrDefault(lid)
-                    : Str(value);
+                var languageIds = app == CustomFormatApp.Radarr ? RadarrLanguages : SharedLanguages;
+                string? code = languageId is { } lid ? languageIds.GetValueOrDefault(lid) : Str(value);
                 if (code is null || !MediaLanguages.All.Any(l => l.Code == code))
                 {
                     return (null, $"condition \"{name}\" uses a language Krakarr cannot match ({Str(value)})");
@@ -349,10 +348,16 @@ public static class CustomFormatJson
 
     private static bool Bool(JsonNode? node) => node is JsonValue v && v.GetValueKind() == JsonValueKind.True;
 
-    private static int? Int(JsonNode? node) =>
-        node is JsonValue v && v.GetValueKind() == JsonValueKind.Number && v.TryGetValue<int>(out var i) ? i
-        : node is JsonValue s && s.GetValueKind() == JsonValueKind.String && int.TryParse(s.GetValue<string>(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var p) ? p
-        : null;
+    private static int? Int(JsonNode? node)
+    {
+        if (node is not JsonValue v) return null;
+        return v.GetValueKind() switch
+        {
+            JsonValueKind.Number when v.TryGetValue<int>(out var i) => i,
+            JsonValueKind.String when int.TryParse(v.GetValue<string>(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var p) => p,
+            _ => null,
+        };
+    }
 
     private static double? Number(JsonNode? node) =>
         node is JsonValue v && v.GetValueKind() == JsonValueKind.Number && v.TryGetValue<double>(out var d) ? d : null;

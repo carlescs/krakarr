@@ -91,10 +91,7 @@ public sealed class CustomFormatSet
                     return $"invalid regular expression: {ex.Message}";
                 }
             case CustomFormatCondition.Size:
-                return spec.Min < 0 || spec.Max < 0 ? "sizes cannot be negative"
-                    : spec.Max > 0 && spec.Min > spec.Max ? "the minimum size is larger than the maximum"
-                    : spec.Min == 0 && spec.Max == 0 ? "set a minimum or a maximum size"
-                    : null;
+                return ValidateSize(spec);
             default:
                 var allowed = AllowedValues(spec.Condition);
                 return allowed.Contains(spec.Value, StringComparer.OrdinalIgnoreCase) ? null : $"\"{spec.Value}\" is not one of {string.Join(", ", allowed)}";
@@ -130,6 +127,13 @@ public sealed class CustomFormatSet
         nameof(QualitySource.Cam), nameof(QualitySource.Telesync), nameof(QualitySource.Telecine), nameof(QualitySource.Workprint),
         nameof(QualitySource.Dvd), nameof(QualitySource.Tv), nameof(QualitySource.WebDl), nameof(QualitySource.WebRip), nameof(QualitySource.Bluray),
     ];
+
+    private static string? ValidateSize(CustomFormatSpecification spec)
+    {
+        if (spec.Min < 0 || spec.Max < 0) return "sizes cannot be negative";
+        if (spec.Max > 0 && spec.Min > spec.Max) return "the minimum size is larger than the maximum";
+        return spec.Min == 0 && spec.Max == 0 ? "set a minimum or a maximum size" : null;
+    }
 
     private static CompiledFormat Compile(CustomFormat format) =>
         new(format.Id, format.Name, format.Specifications
@@ -254,6 +258,13 @@ public sealed class CustomFormatSet
 /// <summary>Records on a library file which custom formats its release matched, so upgrades compare against them later.</summary>
 public static class LibraryFileFormats
 {
+    private static long SizeOf(ILibraryFile file) => file switch
+    {
+        MovieFile m => m.Size,
+        EpisodeFile e => e.Size,
+        _ => 0,
+    };
+
     public static void Apply(ILibraryFile file, CustomFormatSet formats, QualityProfile? profile, string? releaseTitle, string? indexerName)
     {
         if (string.IsNullOrWhiteSpace(releaseTitle))
@@ -264,7 +275,7 @@ public static class LibraryFileFormats
         }
 
         var parsed = ReleaseParser.Parse(releaseTitle);
-        var release = new ReleaseInfo { Title = releaseTitle, Guid = string.Empty, IndexerName = indexerName ?? string.Empty, Size = file is MovieFile m ? m.Size : file is EpisodeFile e ? e.Size : 0 };
+        var release = new ReleaseInfo { Title = releaseTitle, Guid = string.Empty, IndexerName = indexerName ?? string.Empty, Size = SizeOf(file) };
         var ids = formats.Match(CustomFormatInput.From(parsed, release)).Select(f => f.Id).ToList();
         file.CustomFormatIds = ids;
         file.CustomFormatScore = profile?.FormatScore(ids) ?? 0;

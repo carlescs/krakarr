@@ -428,32 +428,11 @@ public sealed class QBittorrentEngine(
         static long? Positive(long? v) => v is >= 0 ? v : null;
 
         var fileList = files.ValueKind == System.Text.Json.JsonValueKind.Array
-            ? files.EnumerateArray().Select((f, i) => new TorrentFileDetails(
-                (int)(J.Long(f, "index") ?? i),
-                J.Str(f, "name") ?? $"file {i}",
-                J.Long(f, "size") ?? 0,
-                Math.Round((J.Double(f, "progress") ?? 0) * 100, 2),
-                (J.Long(f, "priority") ?? 1) switch { 0 => "Skip", 6 => "High", 7 => "Maximum", _ => "Normal" },
-                J.Double(f, "availability") is >= 0 and var a ? Math.Round(a, 3) : null)).ToList()
+            ? files.EnumerateArray().Select(MapFile).ToList()
             : [];
 
         var trackerList = trackers.ValueKind == System.Text.Json.JsonValueKind.Array
-            ? trackers.EnumerateArray().Select(t => (J.Long(t, "status") ?? 1) == 0
-                ? new TorrentTrackerDetails { Url = J.Str(t, "url") ?? "?", Tier = (int)(J.Long(t, "tier") ?? -1), Status = "Disabled", Message = J.Str(t, "msg") }
-                : new TorrentTrackerDetails
-            {
-                Url = J.Str(t, "url") ?? "?",
-                Tier = (int)(J.Long(t, "tier") ?? -1),
-                Status = (J.Long(t, "status") ?? 1) switch
-                {
-                    0 => "Disabled", 1 => "Not contacted", 2 => "Working", 3 => "Updating", 4 => "Not working", _ => "Unknown",
-                },
-                Seeds = J.Long(t, "num_seeds") is >= 0 and var s ? (int)s : null,
-                Leechers = J.Long(t, "num_leeches") is >= 0 and var l ? (int)l : null,
-                Peers = J.Long(t, "num_peers") is >= 0 and var p ? (int)p : null,
-                Downloaded = J.Long(t, "num_downloaded") is >= 0 and var d ? (int)d : null,
-                Message = J.Str(t, "msg"),
-            }).ToList()
+            ? trackers.EnumerateArray().Select(MapTracker).ToList()
             : [];
 
         var peerList = new List<TorrentPeerDetails>();
@@ -536,6 +515,40 @@ public sealed class QBittorrentEngine(
         };
     }
 
+    private static TorrentFileDetails MapFile(System.Text.Json.JsonElement f, int i) => new(
+        (int)(J.Long(f, "index") ?? i),
+        J.Str(f, "name") ?? $"file {i}",
+        J.Long(f, "size") ?? 0,
+        Math.Round((J.Double(f, "progress") ?? 0) * 100, 2),
+        (J.Long(f, "priority") ?? 1) switch { 0 => "Skip", 6 => "High", 7 => "Maximum", _ => "Normal" },
+        J.Double(f, "availability") is >= 0 and var a ? Math.Round(a, 3) : null);
+
+    private static TorrentTrackerDetails MapTracker(System.Text.Json.JsonElement t)
+    {
+        var url = J.Str(t, "url") ?? "?";
+        var tier = (int)(J.Long(t, "tier") ?? -1);
+        var status = J.Long(t, "status") ?? 1;
+        if (status == 0)
+        {
+            return new TorrentTrackerDetails { Url = url, Tier = tier, Status = "Disabled", Message = J.Str(t, "msg") };
+        }
+
+        return new TorrentTrackerDetails
+        {
+            Url = url,
+            Tier = tier,
+            Status = status switch
+            {
+                1 => "Not contacted", 2 => "Working", 3 => "Updating", 4 => "Not working", _ => "Unknown",
+            },
+            Seeds = J.Count(t, "num_seeds"),
+            Leechers = J.Count(t, "num_leeches"),
+            Peers = J.Count(t, "num_peers"),
+            Downloaded = J.Count(t, "num_downloaded"),
+            Message = J.Str(t, "msg"),
+        };
+    }
+
     private static async Task<T?> SafeAsync<T>(Func<Task<T>> call) where T : class
     {
         try
@@ -554,13 +567,21 @@ public sealed class QBittorrentEngine(
         private static System.Text.Json.JsonElement? Get(System.Text.Json.JsonElement e, string name) =>
             e.ValueKind == System.Text.Json.JsonValueKind.Object && e.TryGetProperty(name, out var v) ? v : null;
 
-        public static string? Str(System.Text.Json.JsonElement e, string name) => Get(e, name) is { } v && v.ValueKind == System.Text.Json.JsonValueKind.String
-            ? (string.IsNullOrWhiteSpace(v.GetString()) ? null : v.GetString())
-            : null;
+        public static string? Str(System.Text.Json.JsonElement e, string name)
+        {
+            if (Get(e, name) is not { ValueKind: System.Text.Json.JsonValueKind.String } v) return null;
+            var value = v.GetString();
+            return string.IsNullOrWhiteSpace(value) ? null : value;
+        }
 
-        public static long? Long(System.Text.Json.JsonElement e, string name) => Get(e, name) is { } v && v.ValueKind == System.Text.Json.JsonValueKind.Number
-            ? (v.TryGetInt64(out var l) ? l : (long)v.GetDouble())
-            : null;
+        public static long? Long(System.Text.Json.JsonElement e, string name)
+        {
+            if (Get(e, name) is not { ValueKind: System.Text.Json.JsonValueKind.Number } v) return null;
+            return v.TryGetInt64(out var l) ? l : (long)v.GetDouble();
+        }
+
+        /// <summary>A non-negative count as an int; null when missing or negative (qBittorrent's "unknown").</summary>
+        public static int? Count(System.Text.Json.JsonElement e, string name) => Long(e, name) is >= 0 and var n ? (int)n : null;
 
         public static double? Double(System.Text.Json.JsonElement e, string name) => Get(e, name) is { } v && v.ValueKind == System.Text.Json.JsonValueKind.Number ? v.GetDouble() : null;
 

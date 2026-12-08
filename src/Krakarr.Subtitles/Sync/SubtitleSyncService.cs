@@ -278,9 +278,9 @@ public sealed class SubtitleSyncService(
         {
             var movie = await db.MovieFiles.AsNoTracking().Where(f => f.Id == mf)
                 .Join(db.Movies.AsNoTracking(), f => f.MovieId, m => m.Id, (f, m) => new { m.Id, m.Title, m.Year }).FirstOrDefaultAsync(ct);
-            return movie is null
-                ? ($"{Path.GetFileName(row.Path)}", "/subtitles")
-                : ($"{movie.Title}{(movie.Year > 0 ? $" ({movie.Year})" : "")} · {language}", $"/movies/{movie.Id}");
+            if (movie is null) return ($"{Path.GetFileName(row.Path)}", "/subtitles");
+            var year = movie.Year > 0 ? $" ({movie.Year})" : "";
+            return ($"{movie.Title}{year} · {language}", $"/movies/{movie.Id}");
         }
 
         var file = await db.EpisodeFiles.AsNoTracking().Where(f => f.Id == row.EpisodeFileId)

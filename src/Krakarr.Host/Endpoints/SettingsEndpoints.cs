@@ -20,17 +20,11 @@ public static class SettingsEndpoints
         MapSection<MediaManagementSettings>(settings, "media");
         MapSection<MetadataSettings>(settings, "metadata",
             merge: (_, incoming) => incoming with { ReleaseRegion = MovieReleases.NormalizeRegion(incoming.ReleaseRegion) },
-            validate: s => s.ReleaseRegion is { } r && (r.Length != 2 || !r.All(char.IsAsciiLetterUpper))
-                ? "Release region must be a two-letter country code (ISO 3166-1), e.g. US or ES"
-                : s.OmdbDailyLimit is < 0 or > 100_000 ? "OMDb daily requests must be between 0 (off) and 100,000"
-                : null);
+            validate: ValidateMetadata);
         MapSection<DownloadClientSettings>(settings, "downloads",
             merge: (current, incoming) => incoming with { QBittorrent = incoming.QBittorrent.WithSecretsFrom(current.QBittorrent) },
             present: s => s with { QBittorrent = s.QBittorrent.Masked() },
-            validate: s => s.Client != DownloadClientKind.QBittorrent ? null
-                : string.IsNullOrWhiteSpace(s.QBittorrent.Tag) ? "A qBittorrent tag is required so Krakarr only manages its own torrents"
-                : !Uri.TryCreate(s.QBittorrent.Url, UriKind.Absolute, out var u) || (u.Scheme != "http" && u.Scheme != "https") ? "qBittorrent URL must be an absolute http(s) URL"
-                : null);
+            validate: ValidateDownloadClient);
         MapSection<AutomationSettings>(settings, "automation");
         MapSection<SubtitleSettings>(settings, "subtitles",
             merge: (current, incoming) => incoming.OpenSubtitles.Password == SubtitleSettings.PasswordMask
@@ -39,16 +33,12 @@ public static class SettingsEndpoints
             present: s => string.IsNullOrEmpty(s.OpenSubtitles.Password)
                 ? s
                 : s with { OpenSubtitles = s.OpenSubtitles with { Password = SubtitleSettings.PasswordMask } },
-            validate: s => s.Languages.Any(l => string.IsNullOrWhiteSpace(l)) ? "Languages must not be empty"
-                : s.MinimumScoreMovies is < 0 or > 100 || s.MinimumScoreEpisodes is < 0 or > 100 ? "Minimum scores must be between 0 and 100"
-                : null);
+            validate: ValidateSubtitles);
 
         MapSection<JellyfinSettings>(settings, "jellyfin",
             merge: (current, incoming) => incoming.ApiKey == JellyfinSettings.ApiKeyMask ? incoming with { ApiKey = current.ApiKey } : incoming,
             present: s => string.IsNullOrEmpty(s.ApiKey) ? s : s with { ApiKey = JellyfinSettings.ApiKeyMask },
-            validate: s => !IsHttpUrl(s.Url) ? "Jellyfin URL must be an absolute http(s) URL"
-                : !IsHttpUrl(s.PublicUrl) ? "Jellyfin public URL must be an absolute http(s) URL"
-                : ValidateMappings(s.PathMappings));
+            validate: s => ValidateMediaServer("Jellyfin", s.Url, s.PublicUrl, s.PathMappings));
 
         MapSection<EmbySettings>(settings, "emby",
             merge: (current, incoming) => incoming.ApiKey == EmbySettings.ApiKeyMask ? incoming with { ApiKey = current.ApiKey } : incoming,
@@ -71,9 +61,7 @@ public static class SettingsEndpoints
             validate: s => s.Validate());
 
         MapSection<BackupSettings>(settings, "backup",
-            validate: s => s.IntervalDays is < 0 or > 365 ? "Backup interval must be between 0 (off) and 365 days"
-                : s.RetentionCount is < 1 or > 100 ? "Keep between 1 and 100 backups"
-                : null);
+            validate: ValidateBackup);
 
         MapSection<WatchedMovieSettings>(settings, "watched",
             validate: s => s.RemindAfterDays is < 1 or > WatchedMovieSettings.MaxRemindAfterDays
@@ -218,11 +206,48 @@ public static class SettingsEndpoints
     }
 
     /// <summary>True for an empty value or an absolute http(s) URL.</summary>
-    private static string? ValidateMappings(List<PathMapping>? mappings) =>
-        mappings is null ? "Path mappings must be a list"
-            : mappings.Count > 20 ? "Add at most 20 path mappings"
-            : mappings.Any(m => string.IsNullOrWhiteSpace(m.From) || string.IsNullOrWhiteSpace(m.To)) ? "Each path mapping needs both a Krakarr path and a server path"
+    private static string? ValidateMappings(List<PathMapping>? mappings)
+    {
+        if (mappings is null) return "Path mappings must be a list";
+        if (mappings.Count > 20) return "Add at most 20 path mappings";
+        return mappings.Any(m => string.IsNullOrWhiteSpace(m.From) || string.IsNullOrWhiteSpace(m.To))
+            ? "Each path mapping needs both a Krakarr path and a server path"
             : null;
+    }
+
+    private static string? ValidateMediaServer(string name, string? url, string? publicUrl, List<PathMapping>? mappings)
+    {
+        if (!IsHttpUrl(url)) return $"{name} URL must be an absolute http(s) URL";
+        if (!IsHttpUrl(publicUrl)) return $"{name} public URL must be an absolute http(s) URL";
+        return ValidateMappings(mappings);
+    }
+
+    private static string? ValidateMetadata(MetadataSettings s)
+    {
+        if (s.ReleaseRegion is { } r && (r.Length != 2 || !r.All(char.IsAsciiLetterUpper)))
+            return "Release region must be a two-letter country code (ISO 3166-1), e.g. US or ES";
+        return s.OmdbDailyLimit is < 0 or > 100_000 ? "OMDb daily requests must be between 0 (off) and 100,000" : null;
+    }
+
+    private static string? ValidateDownloadClient(DownloadClientSettings s)
+    {
+        if (s.Client != DownloadClientKind.QBittorrent) return null;
+        if (string.IsNullOrWhiteSpace(s.QBittorrent.Tag)) return "A qBittorrent tag is required so Krakarr only manages its own torrents";
+        var valid = Uri.TryCreate(s.QBittorrent.Url, UriKind.Absolute, out var u) && (u.Scheme == "http" || u.Scheme == "https");
+        return valid ? null : "qBittorrent URL must be an absolute http(s) URL";
+    }
+
+    private static string? ValidateSubtitles(SubtitleSettings s)
+    {
+        if (s.Languages.Any(string.IsNullOrWhiteSpace)) return "Languages must not be empty";
+        return s.MinimumScoreMovies is < 0 or > 100 || s.MinimumScoreEpisodes is < 0 or > 100 ? "Minimum scores must be between 0 and 100" : null;
+    }
+
+    private static string? ValidateBackup(BackupSettings s)
+    {
+        if (s.IntervalDays is < 0 or > 365) return "Backup interval must be between 0 (off) and 365 days";
+        return s.RetentionCount is < 1 or > 100 ? "Keep between 1 and 100 backups" : null;
+    }
 
     private static bool IsHttpUrl(string? value) =>
         string.IsNullOrWhiteSpace(value)

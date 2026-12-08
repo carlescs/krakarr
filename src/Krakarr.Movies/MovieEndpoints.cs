@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Krakarr.Core.Metadata;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Jobs;
@@ -709,7 +710,9 @@ public static class MovieEndpoints
                 .OrderBy(m => m.CollectionId == null ? 1 : 0)
                 .ThenBy(m => m.Collection != null ? m.Collection.SortName : string.Empty)
                 .ThenBy(m => m.CollectionId)
-                .ThenBy(m => m.CollectionId != null ? (m.Year == 0 ? 9999 : m.Year) : 0)
+                // Within a collection: by year, unknown years (0) last.
+                .ThenBy(m => m.CollectionId != null && m.Year == 0 ? 1 : 0)
+                .ThenBy(m => m.CollectionId != null ? m.Year : 0)
                 .ThenBy(m => m.CollectionId != null ? m.Title : m.SortTitle)
                 .ThenBy(m => m.Id);
         }
@@ -742,11 +745,23 @@ public static class MovieEndpoints
             case "status":
             {
                 // Status order: missing (0), not released yet (1), unmonitored (2), downloading (3), downloaded (4).
-                var rank = downloadingIds.Count > 0
-                    ? MovieReleases.WithAvailability(MovieService.Today, (m, available) =>
-                        m.MovieFileId != null ? 4 : downloadingIds.Contains(m.Id) ? 3 : !m.Monitored ? 2 : !available ? 1 : 0)
-                    : MovieReleases.WithAvailability(MovieService.Today, (m, available) =>
-                        m.MovieFileId != null ? 4 : !m.Monitored ? 2 : !available ? 1 : 0);
+                // The terms are mutually exclusive, so their sum is the rank (expression trees take no switch).
+                Expression<Func<Movie, int>> rank;
+                if (downloadingIds.Count > 0)
+                {
+                    rank = MovieReleases.WithAvailability(MovieService.Today, (m, available) =>
+                        (m.MovieFileId != null ? 4 : 0)
+                        + (m.MovieFileId == null && downloadingIds.Contains(m.Id) ? 3 : 0)
+                        + (m.MovieFileId == null && !downloadingIds.Contains(m.Id) && !m.Monitored ? 2 : 0)
+                        + (m.MovieFileId == null && !downloadingIds.Contains(m.Id) && m.Monitored && !available ? 1 : 0));
+                }
+                else
+                {
+                    rank = MovieReleases.WithAvailability(MovieService.Today, (m, available) =>
+                        (m.MovieFileId != null ? 4 : 0)
+                        + (m.MovieFileId == null && !m.Monitored ? 2 : 0)
+                        + (m.MovieFileId == null && m.Monitored && !available ? 1 : 0));
+                }
                 return (desc ? query.OrderByDescending(rank) : query.OrderBy(rank)).ThenBy(m => m.SortTitle).ThenBy(m => m.Id);
             }
             default:

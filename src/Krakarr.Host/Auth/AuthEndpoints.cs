@@ -178,10 +178,14 @@ public static class AuthEndpoints
 
     private static IResult? Validate(CredentialsRequest req) => ValidateUsername(req.Username) ?? ValidatePassword(req.Password);
 
-    internal static IResult? ValidateUsername(string? username) =>
-        string.IsNullOrWhiteSpace(username) ? Results.ValidationProblem(new Dictionary<string, string[]> { ["username"] = ["Username is required"] })
-        : username.Trim().Length > 100 ? Results.ValidationProblem(new Dictionary<string, string[]> { ["username"] = ["Username must be at most 100 characters"] })
-        : null;
+    internal static IResult? ValidateUsername(string? username)
+    {
+        if (string.IsNullOrWhiteSpace(username))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["username"] = ["Username is required"] });
+        return username.Trim().Length > 100
+            ? Results.ValidationProblem(new Dictionary<string, string[]> { ["username"] = ["Username must be at most 100 characters"] })
+            : null;
+    }
 
     internal static IResult? ValidatePassword(string? password, bool optional = false) =>
         (optional && string.IsNullOrEmpty(password)) || password?.Length >= MinPasswordLength

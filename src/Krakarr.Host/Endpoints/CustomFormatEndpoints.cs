@@ -148,6 +148,9 @@ public static class CustomFormatEndpoints
         return app;
     }
 
+    private static string ConditionLabel(CustomFormatSpecification spec, int index) =>
+        string.IsNullOrWhiteSpace(spec.Name) ? $"Condition {index + 1}" : spec.Name;
+
     private static IResult? Validate(CustomFormat format)
     {
         var errors = new Dictionary<string, string[]>();
@@ -160,7 +163,7 @@ public static class CustomFormatEndpoints
         else
         {
             var problems = format.Specifications
-                .Select((s, i) => CustomFormatSet.Validate(s) is { } e ? $"{(string.IsNullOrWhiteSpace(s.Name) ? $"Condition {i + 1}" : s.Name)}: {e}" : null)
+                .Select((s, i) => CustomFormatSet.Validate(s) is { } e ? $"{ConditionLabel(s, i)}: {e}" : null)
                 .OfType<string>()
                 .ToArray();
             if (problems.Length > 0) errors["specifications"] = problems;

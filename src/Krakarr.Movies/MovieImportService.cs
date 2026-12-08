@@ -188,7 +188,8 @@ public sealed class MovieImportService(
 
         // Prefer files above the minimum size; fall back to the largest video if all are small.
         var big = candidates.FirstOrDefault(f => f.Length >= (long)minSizeMb * 1024 * 1024);
-        return big != default ? big : candidates.Count > 0 ? candidates[0] : null;
+        if (big != default) return big;
+        return candidates.Count > 0 ? candidates[0] : null;
     }
 
     /// <param name="blocklist">The release itself is bad (not the library's state): blocklist it and, when enabled, search for another.</param>

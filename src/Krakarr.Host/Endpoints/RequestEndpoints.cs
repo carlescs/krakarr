@@ -680,12 +680,21 @@ public static class RequestEndpoints
         return (show.Id, null);
     }
 
-    private static Task<Movie?> FindMovieAsync(KrakarrDbContext db, MediaRequest request, CancellationToken ct) =>
-        request.MovieId is { } id
-            ? db.Movies.FirstOrDefaultAsync(m => m.Id == id, ct)
-            : request.TmdbId > 0
-                ? db.Movies.FirstOrDefaultAsync(m => m.TmdbId == request.TmdbId, ct)
-                : Task.FromResult<Movie?>(null);
+    /// <summary>Missing with no files, Available once <paramref name="withFile"/> reaches the target, Partial in between.
+    /// A zero target counts as reached only when <paramref name="allowZeroTarget"/> is set.</summary>
+    private static RequestAvailability SeriesAvailability(int withFile, int target, bool allowZeroTarget = false)
+    {
+        if (withFile == 0) return RequestAvailability.Missing;
+        return (target > 0 || allowZeroTarget) && withFile >= target ? RequestAvailability.Available : RequestAvailability.Partial;
+    }
+
+    private static Task<Movie?> FindMovieAsync(KrakarrDbContext db, MediaRequest request, CancellationToken ct)
+    {
+        if (request.MovieId is { } id) return db.Movies.FirstOrDefaultAsync(m => m.Id == id, ct);
+        return request.TmdbId > 0
+            ? db.Movies.FirstOrDefaultAsync(m => m.TmdbId == request.TmdbId, ct)
+            : Task.FromResult<Movie?>(null);
+    }
 
     private static Task<Core.Domain.Series?> FindSeriesAsync(KrakarrDbContext db, MediaRequest request, CancellationToken ct) =>
         request.SeriesId is { } id
@@ -799,9 +808,8 @@ public static class RequestEndpoints
                 var m = (r.LibraryId is { } libId ? movies.FirstOrDefault(x => x.Id == libId) : null)
                     ?? (r.TmdbId > 0 ? movies.FirstOrDefault(x => x.TmdbId == r.TmdbId) : null);
                 if (m is null) return r with { LibraryId = null, Availability = null };
-                return r.Kind == RequestKind.Quality
-                    ? r with { LibraryId = m.Id, Availability = null }
-                    : r with { LibraryId = m.Id, Availability = m.HasFile ? RequestAvailability.Available : RequestAvailability.Missing };
+                if (r.Kind == RequestKind.Quality) return r with { LibraryId = m.Id, Availability = null };
+                return r with { LibraryId = m.Id, Availability = m.HasFile ? RequestAvailability.Available : RequestAvailability.Missing };
             }
 
             var s = (r.LibraryId is { } sLibId ? shows.FirstOrDefault(x => x.Id == sLibId) : null)
@@ -823,15 +831,11 @@ public static class RequestEndpoints
                 var seasonEps = scopedEpisodes.Where(e => e.SeriesId == s.Id && e.SeasonNumber == seasonNum).ToList();
                 var withFile = seasonEps.Count(e => e.HasFile);
                 var target = seasonEps.Any(e => e.Aired) ? seasonEps.Count(e => e.Aired) : seasonEps.Count;
-                var seasonAvail = withFile == 0 ? RequestAvailability.Missing
-                    : target > 0 && withFile >= target ? RequestAvailability.Available
-                    : RequestAvailability.Partial;
+                var seasonAvail = SeriesAvailability(withFile, target);
                 return r with { LibraryId = s.Id, Availability = seasonAvail };
             }
 
-            var availability = s.WithFile == 0 ? RequestAvailability.Missing
-                : s.WithFile >= s.Aired ? RequestAvailability.Available
-                : RequestAvailability.Partial;
+            var availability = SeriesAvailability(s.WithFile, s.Aired, allowZeroTarget: true);
             return r with { LibraryId = s.Id, Availability = availability };
         }).ToList();
     }

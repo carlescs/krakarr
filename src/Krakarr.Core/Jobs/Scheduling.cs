@@ -132,7 +132,12 @@ public sealed class ScheduledTaskRunner : BackgroundService, IScheduledTaskManag
         while (!ct.IsCancellationRequested)
         {
             var interval = await GetIntervalAsync(state, ct);
-            var due = state.LastRun is { } last ? last + interval : interval is null ? null : state.FirstRun;
+            var due = (state.LastRun, interval) switch
+            {
+                ({ } last, _) => last + interval,
+                (null, null) => null,
+                _ => state.FirstRun,
+            };
             state.Interval = interval;
             state.NextRun = due;
 

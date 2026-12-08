@@ -26,6 +26,12 @@ public sealed class DatabaseSwitchService(KrakarrPaths paths, DatabaseSwitchStat
 
     public IReadOnlyList<string> Pinned => DatabaseSwitch.PinnedSettings((IConfigurationRoot)configuration, paths.ConfigFile);
 
+    private static object PendingInfo(DatabaseSwitchPlan plan) => new
+    {
+        plan.Target.Provider, Location = plan.Target.Describe(), plan.Created,
+        DeleteSource = plan.DeleteSource ? plan.Source.SqliteFile() : null,
+    };
+
     public object Info()
     {
         var plan = DatabaseSwitch.ReadPlan(paths);
@@ -34,11 +40,7 @@ public sealed class DatabaseSwitchService(KrakarrPaths paths, DatabaseSwitchStat
             status.Current.Provider,
             Location = status.Current.Describe(),
             Pinned,
-            Pending = plan is null ? null : new
-            {
-                plan.Target.Provider, Location = plan.Target.Describe(), plan.Created,
-                DeleteSource = plan.DeleteSource ? plan.Source.SqliteFile() : null,
-            },
+            Pending = plan is null ? null : PendingInfo(plan),
             PendingEnvironment = plan is null ? null : EnvironmentFor(plan.Target),
             LastSwitch = status.Last,
             OldDatabase = OldDatabaseInfo(),

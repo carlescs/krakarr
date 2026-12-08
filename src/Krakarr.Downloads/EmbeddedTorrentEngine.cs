@@ -641,7 +641,7 @@ public sealed class EmbeddedTorrentEngine(
                     Seeds = active ? scrape?.Complete : null,
                     Leechers = active ? scrape?.Incomplete : null,
                     Downloaded = active ? scrape?.Downloaded : null,
-                    Message = !string.IsNullOrEmpty(tracker.FailureMessage) ? tracker.FailureMessage : string.IsNullOrEmpty(tracker.WarningMessage) ? null : tracker.WarningMessage,
+                    Message = NullIfEmpty(tracker.FailureMessage) ?? NullIfEmpty(tracker.WarningMessage),
                     NextAnnounceSeconds = active && tracker.UpdateInterval > TimeSpan.Zero
                         ? (long)Math.Max(0, (tracker.UpdateInterval - tracker.TimeSinceLastAnnounce).TotalSeconds)
                         : null,
@@ -701,6 +701,8 @@ public sealed class EmbeddedTorrentEngine(
             Pieces = pieces,
         };
     }
+
+    private static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
 
     private static string PriorityName(MonoTorrent.Priority p) => p switch
     {

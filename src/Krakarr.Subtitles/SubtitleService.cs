@@ -361,7 +361,8 @@ public sealed class SubtitleService(
         var parts = new List<string>();
         if (downloaded.Count > 0) parts.Add($"downloaded {string.Join(", ", downloaded)}");
         if (upgraded.Count > 0) parts.Add($"upgraded {string.Join(", ", upgraded)}");
-        var summary = parts.Count > 0 ? string.Join("; ", parts) : current.Count > 0 && missing.Count == 0 ? "no better subtitles found" : "nothing suitable found";
+        var nothingNew = current.Count > 0 && missing.Count == 0 ? "no better subtitles found" : "nothing suitable found";
+        var summary = parts.Count > 0 ? string.Join("; ", parts) : nothingNew;
         if (stillMissing.Count > 0 && parts.Count > 0) summary += $"; still missing {string.Join(", ", stillMissing)}";
         if (errors.Count > 0) summary += $" ({string.Join("; ", errors.Distinct())})";
         return $"{target.Label}: {summary}";
@@ -580,11 +581,11 @@ public sealed class SubtitleService(
     public async Task<int> MarkFileNotFoundAsync(int? movieFileId, int? episodeFileId, CancellationToken ct = default)
     {
         var now = time.GetUtcNow();
-        var count = movieFileId is { } mf
-            ? await db.MovieFiles.Where(f => f.Id == mf && f.SubtitlesNotFound == null).ExecuteUpdateAsync(x => x.SetProperty(f => f.SubtitlesNotFound, now), ct)
-            : episodeFileId is { } ef
-                ? await db.EpisodeFiles.Where(f => f.Id == ef && f.SubtitlesNotFound == null).ExecuteUpdateAsync(x => x.SetProperty(f => f.SubtitlesNotFound, now), ct)
-                : 0;
+        var count = 0;
+        if (movieFileId is { } mf)
+            count = await db.MovieFiles.Where(f => f.Id == mf && f.SubtitlesNotFound == null).ExecuteUpdateAsync(x => x.SetProperty(f => f.SubtitlesNotFound, now), ct);
+        else if (episodeFileId is { } ef)
+            count = await db.EpisodeFiles.Where(f => f.Id == ef && f.SubtitlesNotFound == null).ExecuteUpdateAsync(x => x.SetProperty(f => f.SubtitlesNotFound, now), ct);
         if (count > 0) await eventHub.PublishAsync(EventNames.SubtitlesUpdated, new { MovieId = (int?)null, SeriesId = (int?)null }, ct);
         return count;
     }
@@ -706,7 +707,8 @@ public sealed class SubtitleService(
                 WantedSort.Title => CompareTitles(a.File, b.File),
                 _ => a.Index.CompareTo(b.Index),
             };
-            return (desc ? -c : c) is var d && d != 0 ? d : a.Index.CompareTo(b.Index);
+            if (c == 0) return a.Index.CompareTo(b.Index);
+            return desc ? -c : c;
         }
         keyed.Sort(Compare);
 

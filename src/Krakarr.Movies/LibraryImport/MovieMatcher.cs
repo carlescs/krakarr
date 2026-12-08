@@ -38,8 +38,8 @@ public static class MovieMatcher
 
         // No title match: offer the top result for review, unless the year contradicts it.
         var top = candidates[0];
-        return folder.Year is { } year && top.Year > 0 && Math.Abs(top.Year - year) > 1
-            ? new MovieMatch(top, MatchConfidence.Low)
-            : new MovieMatch(top, folder.Year == top.Year ? MatchConfidence.Medium : MatchConfidence.Low);
+        var yearsFarApart = folder.Year is { } year && top.Year > 0 && Math.Abs(top.Year - year) > 1;
+        var topConfidence = !yearsFarApart && folder.Year == top.Year ? MatchConfidence.Medium : MatchConfidence.Low;
+        return new MovieMatch(top, topConfidence);
     }
 }

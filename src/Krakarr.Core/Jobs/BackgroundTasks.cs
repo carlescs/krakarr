@@ -212,7 +212,12 @@ public sealed class BackgroundTasks(IEventHub eventHub, TimeProvider time, ILogg
         {
             if (entry.Finished is not null) return;
             entry.Finished = time.GetUtcNow();
-            entry.Outcome = cancelled ? BackgroundTaskState.Cancelled : success ? BackgroundTaskState.Succeeded : BackgroundTaskState.Failed;
+            entry.Outcome = (cancelled, success) switch
+            {
+                (true, _) => BackgroundTaskState.Cancelled,
+                (_, true) => BackgroundTaskState.Succeeded,
+                _ => BackgroundTaskState.Failed,
+            };
             entry.Message = message;
             entry.Percent = success && !cancelled ? 100 : entry.Percent;
             entry.RemainingSeconds = null;
@@ -324,10 +329,13 @@ public sealed class BackgroundTasks(IEventHub eventHub, TimeProvider time, ILogg
         {
             lock (this)
             {
-                var state = Finished is not null ? Outcome
-                    : CancelRequested ? BackgroundTaskState.Cancelling
-                    : Started is null ? BackgroundTaskState.Waiting
-                    : BackgroundTaskState.Running;
+                var state = this switch
+                {
+                    { Finished: not null } => Outcome,
+                    { CancelRequested: true } => BackgroundTaskState.Cancelling,
+                    { Started: null } => BackgroundTaskState.Waiting,
+                    _ => BackgroundTaskState.Running,
+                };
                 var canCancel = cancellable && state is BackgroundTaskState.Waiting or BackgroundTaskState.Running;
                 return new BackgroundTaskInfo(id, kind, title, link, state, Message, Percent is { } p ? Math.Floor(p) : null, RemainingSeconds,
                     queued, Started, Finished, canCancel);

@@ -266,10 +266,16 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
             ? v.GetString()
             : null;
 
-    private static string? Raw(JsonElement e, string name) =>
-        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind is JsonValueKind.Number or JsonValueKind.String
-            ? (v.ValueKind == JsonValueKind.String ? v.GetString() : v.GetRawText())
-            : null;
+    private static string? Raw(JsonElement e, string name)
+    {
+        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(name, out var v)) return null;
+        return v.ValueKind switch
+        {
+            JsonValueKind.String => v.GetString(),
+            JsonValueKind.Number => v.GetRawText(),
+            _ => null,
+        };
+    }
 
     private static bool Bool(JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;

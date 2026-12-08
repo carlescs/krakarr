@@ -135,9 +135,9 @@ public sealed class SeriesImportService(
                 }
             }
 
-            var quality = parsed.Quality != Qualities.Unknown ? parsed.Quality
-                : download.QualityId is { } qid && qid > 0 ? Qualities.FindById(qid)
-                : downloadParsed.Quality;
+            var quality = parsed.Quality;
+            if (quality == Qualities.Unknown)
+                quality = download.QualityId is > 0 and var qid ? Qualities.FindById(qid) : downloadParsed.Quality;
 
             var targets = episodes.Cast<Episode>().ToList();
 

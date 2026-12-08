@@ -11,9 +11,14 @@ public sealed class ManualDownloadLinksTests
         public string DefaultCategory => category;
 
         public Task<AddTorrentOptions?> PrepareAsync(int id, AddTorrentOptions options, CancellationToken ct = default) =>
-            Task.FromResult(known.Contains(id)
-                ? options with { MediaType = type, MovieId = type == MediaType.Movie ? id : null, SeriesId = type == MediaType.Series ? id : null }
-                : null);
+            Task.FromResult(known.Contains(id) ? Linked(options, id) : null);
+
+        private AddTorrentOptions Linked(AddTorrentOptions options, int id)
+        {
+            int? movieId = type == MediaType.Movie ? id : null;
+            int? seriesId = type == MediaType.Series ? id : null;
+            return options with { MediaType = type, MovieId = movieId, SeriesId = seriesId };
+        }
 
         public Task OnAddedAsync(Download download, CancellationToken ct = default)
         {

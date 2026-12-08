@@ -231,11 +231,13 @@ public static class ICalendarWriter
         _ => "Physical",
     };
 
-    public static string Summary(CalendarEntry e) => e.Kind == CalendarEntryKind.Movie
-        ? $"{e.Title} ({ReleaseLabel(e.ReleaseType ?? ReleaseDateType.Theatrical)})"
-        : string.IsNullOrWhiteSpace(e.EpisodeTitle)
+    public static string Summary(CalendarEntry e)
+    {
+        if (e.Kind == CalendarEntryKind.Movie) return $"{e.Title} ({ReleaseLabel(e.ReleaseType ?? ReleaseDateType.Theatrical)})";
+        return string.IsNullOrWhiteSpace(e.EpisodeTitle)
             ? $"{e.Title} - {EpisodeCode(e)}"
             : $"{e.Title} - {EpisodeCode(e)} - {e.EpisodeTitle}";
+    }
 
     private static string EpisodeCode(CalendarEntry e) =>
         string.Create(CultureInfo.InvariantCulture, $"S{e.SeasonNumber ?? 0:00}E{e.EpisodeNumber ?? 0:00}");

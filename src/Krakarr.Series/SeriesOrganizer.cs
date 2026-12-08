@@ -111,7 +111,8 @@ public sealed class SeriesOrganizer(KrakarrDbContext db, ISettingsService settin
         if (renamed > 0) mediaServers.PathChanged(series.Path);
         await eventHub.PublishAsync(EventNames.SeriesUpdated, new { series.Id }, ct);
 
-        summary.Insert(0, renamed == 0 && summary.Count == 0 && problems.Count == 0 ? "already organized" : $"renamed {renamed} file{(renamed == 1 ? "" : "s")}");
+        var plural = renamed == 1 ? "" : "s";
+        summary.Insert(0, renamed == 0 && summary.Count == 0 && problems.Count == 0 ? "already organized" : $"renamed {renamed} file{plural}");
         return $"{series.Title}: {string.Join(", ", summary)}" + (problems.Count > 0 ? $" · skipped: {string.Join("; ", problems)}" : string.Empty);
     }
 
