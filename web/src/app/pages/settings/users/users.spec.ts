@@ -8,6 +8,9 @@ const users = [
   { id: 2, username: 'kim', role: 'User', createdAt: '2026-02-01T00:00:00Z' },
 ];
 
+/** Password typed for a new user; generated so no credential is written in the source. */
+const newPassword = crypto.randomUUID();
+
 describe('UsersSettings', () => {
   it('lists users and only lets you delete others', async () => {
     setupTest({ api: mockApi({ users: async () => users }) });
@@ -28,12 +31,12 @@ describe('UsersSettings', () => {
     button(el, '+ Add user').click();
     await settle(fixture);
     type(el, '#user-name', ' lee ');
-    type(el, '#user-password', 'password1');
+    type(el, '#user-password', newPassword);
     el.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click(); // User, Manager, Admin
     await settle(fixture);
     button(el, 'Save').click();
     await settle(fixture);
-    expect(api.createUser).toHaveBeenCalledWith({ username: 'lee', password: 'password1', role: 'Manager', jellyfinUserId: null, embyUserId: null });
+    expect(api.createUser).toHaveBeenCalledWith({ username: 'lee', password: newPassword, role: 'Manager', jellyfinUserId: null, embyUserId: null });
     expect(el.querySelector('#user-name')).toBeNull();
   });
 

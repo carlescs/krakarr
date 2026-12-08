@@ -14,14 +14,16 @@ public abstract class WatchedMovieTests(KrakarrFactory factory)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private static int _nextTmdb = 70_000;
+    /// <summary>Password of the users these tests create; generated so no credential is written in the source.</summary>
+    private static readonly string UserPassword = Guid.NewGuid().ToString("N");
 
     private async Task<HttpClient> UserAsync(string username, string role = "User")
     {
         var admin = await factory.AdminClientAsync(Ct);
-        var res = await admin.PostAsJsonAsync("/api/v1/users", new { username, password = "password-123", role }, Ct);
+        var res = await admin.PostAsJsonAsync("/api/v1/users", new { username, password = UserPassword, role }, Ct);
         Assert.Equal(HttpStatusCode.Created, res.StatusCode);
         var client = factory.CreateClient(new() { HandleCookies = true });
-        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/v1/auth/login", new { username, password = "password-123" }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/v1/auth/login", new { username, password = UserPassword }, Ct)).StatusCode);
         return client;
     }
 
