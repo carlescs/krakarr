@@ -31,7 +31,8 @@ public static class AuthEndpoints
         group.MapGet("/status", GetStatusAsync);
         group.MapPost("/setup", SetupAsync).RequireRateLimiting(RateLimitPolicy);
         group.MapPost("/login", LoginAsync).RequireRateLimiting(RateLimitPolicy);
-        group.MapPost("/logout", LogoutAsync);
+        // Cast: a method taking only HttpContext would otherwise bind as a RequestDelegate and drop its result.
+        group.MapPost("/logout", (Delegate)LogoutAsync);
         app.MapPost("/api/v1/auth/password", ChangePasswordAsync).WithTags("Auth").RequireRateLimiting(RateLimitPolicy);
 
         // "Sign out everywhere else": rotating the stamp invalidates every cookie of this user; this one is re-issued.

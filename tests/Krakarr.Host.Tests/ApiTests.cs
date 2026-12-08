@@ -55,6 +55,18 @@ public abstract class ApiTests
     }
 
     [Fact]
+    public async Task Logout_ends_the_session_with_no_content()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = await LoggedInClientAsync();
+
+        var res = await client.PostAsync("/api/v1/auth/logout", null, ct);
+
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/movies", ct)).StatusCode);
+    }
+
+    [Fact]
     public async Task Api_key_authenticates()
     {
         var ct = TestContext.Current.CancellationToken;
