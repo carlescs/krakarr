@@ -772,12 +772,15 @@ public static class MovieEndpoints
                 + (m.MovieFileId == null && m.Monitored && !available ? 1 : 0));
         }
 
-        return MovieReleases.WithAvailability(MovieService.Today, (m, available) =>
+        return StatusRankWithDownloads(downloadingIds);
+    }
+
+    private static Expression<Func<Movie, int>> StatusRankWithDownloads(IReadOnlyCollection<int> downloadingIds) =>
+        MovieReleases.WithAvailability(MovieService.Today, (m, available) =>
             (m.MovieFileId != null ? 4 : 0)
             + (m.MovieFileId == null && downloadingIds.Contains(m.Id) ? 3 : 0)
             + (m.MovieFileId == null && !downloadingIds.Contains(m.Id) && !m.Monitored ? 2 : 0)
             + (m.MovieFileId == null && !downloadingIds.Contains(m.Id) && m.Monitored && !available ? 1 : 0));
-    }
 
     private static async Task<List<MovieCollectionGroupDto>> LoadGroupsAsync(KrakarrDbContext db, IQueryable<Movie> filtered, CancellationToken ct)
     {

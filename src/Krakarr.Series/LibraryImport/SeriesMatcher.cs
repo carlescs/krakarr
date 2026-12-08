@@ -8,6 +8,19 @@ public sealed record SeriesMatch(SeriesLookup? Series, MatchConfidence Confidenc
 /// <summary>Picks the metadata search result that best fits a library folder.</summary>
 public static class SeriesMatcher
 {
+    /// <summary>How well a candidate matches the folder's title and year; a title alone is High only when no other candidate shares it.</summary>
+    private static MatchConfidence Confidence(ParsedFolder folder, SeriesLookup c, string wanted, IReadOnlyList<SeriesLookup> candidates)
+    {
+        var titleMatch = wanted.Length > 0 && SeriesNaming.NormalizedTitle(c.Title) == wanted;
+        return (titleMatch, folder.Year) switch
+        {
+            (true, { } y) when c.Year == y => MatchConfidence.High,
+            (true, { } y) when c.Year > 0 && Math.Abs(c.Year - y) <= 1 => MatchConfidence.Medium,
+            (true, null) => candidates.Count(x => SeriesNaming.NormalizedTitle(x.Title) == wanted) == 1 ? MatchConfidence.High : MatchConfidence.Medium,
+            _ => MatchConfidence.None,
+        };
+    }
+
     public static SeriesMatch Pick(ParsedFolder folder, IReadOnlyList<SeriesLookup> candidates)
     {
         // Id tags win: {tmdb-…} and {tvdb-…} both work whatever the metadata source, the other id is resolved on add.
@@ -26,14 +39,7 @@ public static class SeriesMatcher
         var bestConfidence = MatchConfidence.None;
         foreach (var c in candidates)
         {
-            var titleMatch = wanted.Length > 0 && SeriesNaming.NormalizedTitle(c.Title) == wanted;
-            var confidence = (titleMatch, folder.Year) switch
-            {
-                (true, { } y) when c.Year == y => MatchConfidence.High,
-                (true, { } y) when c.Year > 0 && Math.Abs(c.Year - y) <= 1 => MatchConfidence.Medium,
-                (true, null) => candidates.Count(x => SeriesNaming.NormalizedTitle(x.Title) == wanted) == 1 ? MatchConfidence.High : MatchConfidence.Medium,
-                _ => MatchConfidence.None,
-            };
+            var confidence = Confidence(folder, c, wanted, candidates);
 
             if (confidence > bestConfidence)
             {

@@ -62,6 +62,46 @@ public sealed class SeriesImportService(
         }
     }
 
+    /// <summary>Drops extras and featurettes (below the minimum size) when real episodes exist.</summary>
+    private static IReadOnlyList<(string Path, long Length)> EpisodeVideoFiles(IReadOnlyList<(string Path, long Length)> files, MediaManagementSettings media)
+    {
+        var minBytes = (long)media.MinimumVideoFileSizeMb * 1024 * 1024;
+        return files.Any(f => f.Length >= minBytes) ? files.Where(f => f.Length >= minBytes).ToList() : files;
+    }
+
+    /// <summary>The library episodes a file covers, or why it covers none.</summary>
+    private static (List<Episode>? Episodes, string? Problem) FileEpisodes(Core.Domain.Series series, ParsedRelease parsed, bool absoluteNumbering)
+    {
+        if (absoluteNumbering && parsed.IsAbsolute)
+        {
+            // Anime files numbered absolutely ("Show - 1071.mkv").
+            var absolute = parsed.AbsoluteEpisodeNumbers.Select(n => EpisodeDecisionEngine.FindAbsolute(series.Episodes, n)).Distinct().ToList();
+            return AllKnown(absolute)
+                ? (absolute.Cast<Episode>().ToList(), null)
+                : (null, $"absolute episode {string.Join(", ", parsed.AbsoluteEpisodeNumbers)} is not a known episode");
+        }
+
+        if (!parsed.IsEpisode || parsed.SeasonNumber is not { } season)
+        {
+            return (null, "could not determine the episode");
+        }
+
+        // Scene numbering first: the file is named like the release (see SceneNumbering).
+        var episodes = parsed.EpisodeNumbers.Select(n => SceneNumbering.Find(series.Episodes, season, n)).Distinct().ToList();
+        return AllKnown(episodes)
+            ? (episodes.Cast<Episode>().ToList(), null)
+            : (null, $"{SeriesNaming.EpisodeCode(season, parsed.EpisodeNumbers)} is not a known episode");
+    }
+
+    private static bool AllKnown(List<Episode?> episodes) => episodes.Count > 0 && episodes.All(e => e is not null);
+
+    /// <summary>The file name's quality, else the grabbed one, else the release name's.</summary>
+    private static Quality FileQuality(ParsedRelease parsed, Download download, ParsedRelease downloadParsed)
+    {
+        if (parsed.Quality != Qualities.Unknown) return parsed.Quality;
+        return download.QualityId is > 0 and var qid ? Qualities.FindById(qid) : downloadParsed.Quality;
+    }
+
     public async Task ImportAsync(Download download, CancellationToken ct)
     {
         var series = await seriesService.LoadAsync(download.SeriesId!.Value, ct);
@@ -73,12 +113,7 @@ public sealed class SeriesImportService(
 
         var media = await settings.GetAsync<MediaManagementSettings>(ct);
         var clientFiles = await engine.GetFilesAsync(download.InfoHash, ct);
-        var files = DownloadContents.VideoFiles(clientFiles, download.SavePath, download.Name);
-        var minBytes = (long)media.MinimumVideoFileSizeMb * 1024 * 1024;
-        if (files.Any(f => f.Length >= minBytes))
-        {
-            files = files.Where(f => f.Length >= minBytes).ToList(); // drop extras/featurettes when real episodes exist
-        }
+        var files = EpisodeVideoFiles(DownloadContents.VideoFiles(clientFiles, download.SavePath, download.Name), media);
 
         if (files.Count == 0)
         {
@@ -105,41 +140,14 @@ public sealed class SeriesImportService(
                 parsed = downloadParsed; // single file with an uninformative name: trust the release name
             }
 
-            List<Episode?> episodes;
-            if (absoluteNumbering && parsed.IsAbsolute)
+            var (targets, problem) = FileEpisodes(series, parsed, absoluteNumbering);
+            if (targets is null)
             {
-                // Anime files numbered absolutely ("Show - 1071.mkv").
-                episodes = parsed.AbsoluteEpisodeNumbers.Select(n => EpisodeDecisionEngine.FindAbsolute(series.Episodes, n)).Distinct().ToList();
-                if (episodes.Count == 0 || episodes.Any(e => e is null))
-                {
-                    problems.Add($"{fileName}: absolute episode {string.Join(", ", parsed.AbsoluteEpisodeNumbers)} is not a known episode");
-                    continue;
-                }
-            }
-            else if (!parsed.IsEpisode || parsed.SeasonNumber is not { } season)
-            {
-                problems.Add($"{fileName}: could not determine the episode");
+                problems.Add($"{fileName}: {problem}");
                 continue;
             }
-            else
-            {
-                // Scene numbering first: the file is named like the release (see SceneNumbering).
-                episodes = parsed.EpisodeNumbers
-                    .Select(n => SceneNumbering.Find(series.Episodes, season, n))
-                    .Distinct()
-                    .ToList();
-                if (episodes.Count == 0 || episodes.Any(e => e is null))
-                {
-                    problems.Add($"{fileName}: {SeriesNaming.EpisodeCode(season, parsed.EpisodeNumbers)} is not a known episode");
-                    continue;
-                }
-            }
 
-            var quality = parsed.Quality;
-            if (quality == Qualities.Unknown)
-                quality = download.QualityId is > 0 and var qid ? Qualities.FindById(qid) : downloadParsed.Quality;
-
-            var targets = episodes.Cast<Episode>().ToList();
+            var quality = FileQuality(parsed, download, downloadParsed);
 
             // The headers tell the real resolution and length: a fake "2160p" is judged as what it is, and samples are refused.
             var mediaInfo = await MediaInfoReader.ReadAsync(path, ct);
