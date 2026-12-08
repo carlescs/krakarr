@@ -65,41 +65,16 @@ public static class Qualities
             return Unknown;
         }
 
-        // Resolution-less sources.
-        switch (source)
-        {
-            case QualitySource.Cam: return Cam;
-            case QualitySource.Telesync: return Telesync;
-            case QualitySource.Telecine: return Telecine;
-            case QualitySource.Workprint: return Workprint;
-            case QualitySource.Dvd when resolution is 0 or <= 576: return Dvd;
-        }
+        if (ResolutionlessQuality(source, resolution) is { } fixedQuality) return fixedQuality;
 
-        var res = resolution switch
-        {
-            >= 2160 => 2160,
-            >= 1080 => 1080,
-            >= 720 => 720,
-            > 0 => 480,
-            _ => 0,
-        };
-
+        var res = ResolutionBucket(resolution);
         if (source == QualitySource.Unknown)
         {
             // Resolution known but source unknown: assume a web release, the most common case today.
             source = res == 480 ? QualitySource.Tv : QualitySource.WebDl;
         }
 
-        if (res == 0)
-        {
-            res = source switch
-            {
-                QualitySource.Tv => 480,
-                QualitySource.Remux => 1080,
-                QualitySource.Bluray => 720,
-                _ => 480,
-            };
-        }
+        if (res == 0) res = DefaultResolution(source);
 
         if (source == QualitySource.Tv && res == 480) return Sdtv;
         if (source == QualitySource.Remux && res < 1080) res = 1080;
@@ -107,4 +82,33 @@ public static class Qualities
 
         return All.FirstOrDefault(q => q.Source == source && q.Resolution == res) ?? Unknown;
     }
+
+    /// <summary>Sources whose quality does not depend on the resolution.</summary>
+    private static Quality? ResolutionlessQuality(QualitySource source, int resolution) => source switch
+    {
+        QualitySource.Cam => Cam,
+        QualitySource.Telesync => Telesync,
+        QualitySource.Telecine => Telecine,
+        QualitySource.Workprint => Workprint,
+        QualitySource.Dvd when resolution is 0 or <= 576 => Dvd,
+        _ => null,
+    };
+
+    private static int ResolutionBucket(int resolution) => resolution switch
+    {
+        >= 2160 => 2160,
+        >= 1080 => 1080,
+        >= 720 => 720,
+        > 0 => 480,
+        _ => 0,
+    };
+
+    /// <summary>Resolution assumed for a source when the release names none.</summary>
+    private static int DefaultResolution(QualitySource source) => source switch
+    {
+        QualitySource.Tv => 480,
+        QualitySource.Remux => 1080,
+        QualitySource.Bluray => 720,
+        _ => 480,
+    };
 }

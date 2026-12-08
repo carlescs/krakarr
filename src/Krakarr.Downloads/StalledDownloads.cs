@@ -26,6 +26,36 @@ public sealed class StallTracker
     /// Paused, queued, finished, imported and failed downloads are left alone (and their clock restarts), as are manual
     /// downloads, which are not linked to the library.
     /// </summary>
+    /// <summary>Why <paramref name="s"/> counts as stalled, or null. Tracks its progress; call under the lock.</summary>
+    private string? CheckOne(TorrentStatus s, DateTimeOffset now, TimeSpan? metadataTimeout, TimeSpan? progressTimeout)
+    {
+        if (!IsWatched(s))
+        {
+            _progress.Remove(s.InfoHash);
+            return null;
+        }
+
+        if (s.State == DownloadState.FetchingMetadata)
+        {
+            return metadataTimeout is { } meta && now - s.Added >= meta ? $"Download failed: no metadata after {Describe(meta)}" : null;
+        }
+
+        if (!_progress.TryGetValue(s.InfoHash, out var last) || s.Downloaded != last.Downloaded)
+        {
+            _progress[s.InfoHash] = (s.Downloaded, now);
+            return null;
+        }
+
+        if (progressTimeout is not { } timeout || now - last.Since < timeout) return null;
+        var why = s.Seeds == 0 ? "no seeds and no progress" : "no progress";
+        return $"Download failed: stalled ({why} for {Describe(timeout)})";
+    }
+
+    /// <summary>Library downloads still fetching metadata or downloading, not yet imported or failed.</summary>
+    private static bool IsWatched(TorrentStatus s) =>
+        (s.MovieId is not null || s.SeriesId is not null) && !s.Imported && s.ImportMessage is null
+        && s.CompletedAt is null && s.State is DownloadState.FetchingMetadata or DownloadState.Downloading;
+
     public IReadOnlyList<Stalled> Check(IReadOnlyList<TorrentStatus> statuses, DateTimeOffset now, TimeSpan? metadataTimeout, TimeSpan? progressTimeout)
     {
         var stalled = new List<Stalled>();
@@ -34,35 +64,9 @@ public sealed class StallTracker
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var s in statuses)
             {
-                if (!seen.Add(s.InfoHash)) continue;
-                var watched = (s.MovieId is not null || s.SeriesId is not null) && !s.Imported && s.ImportMessage is null
-                    && s.CompletedAt is null && s.State is DownloadState.FetchingMetadata or DownloadState.Downloading;
-                if (!watched)
+                if (seen.Add(s.InfoHash) && CheckOne(s, now, metadataTimeout, progressTimeout) is { } reason)
                 {
-                    _progress.Remove(s.InfoHash);
-                    continue;
-                }
-
-                if (s.State == DownloadState.FetchingMetadata)
-                {
-                    if (metadataTimeout is { } meta && now - s.Added >= meta)
-                    {
-                        stalled.Add(new Stalled(s, $"Download failed: no metadata after {Describe(meta)}"));
-                    }
-
-                    continue;
-                }
-
-                if (!_progress.TryGetValue(s.InfoHash, out var last) || s.Downloaded != last.Downloaded)
-                {
-                    _progress[s.InfoHash] = (s.Downloaded, now);
-                    continue;
-                }
-
-                if (progressTimeout is { } timeout && now - last.Since >= timeout)
-                {
-                    var why = s.Seeds == 0 ? "no seeds and no progress" : "no progress";
-                    stalled.Add(new Stalled(s, $"Download failed: stalled ({why} for {Describe(timeout)})"));
+                    stalled.Add(new Stalled(s, reason));
                 }
             }
 

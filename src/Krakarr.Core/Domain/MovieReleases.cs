@@ -110,16 +110,30 @@ public static class MovieReleases
     /// </summary>
     public static Expression<Func<Movie, bool>> IsAvailableExpression(DateOnly today)
     {
+        Expression<Func<Movie, bool>> announced = m => m.MinimumAvailability == MinimumAvailability.Announced;
+        return Or(Or(announced, IsReleasedExpression(today)), IsInCinemasExpression(today));
+    }
+
+    /// <summary>Released: out on digital or physical media, long enough after the cinema date, or (no dates) per the metadata.</summary>
+    private static Expression<Func<Movie, bool>> IsReleasedExpression(DateOnly today)
+    {
         var assumedReleased = today.AddDays(-AssumedReleaseAfterCinemaDays);
-        return m =>
-            m.MinimumAvailability == MinimumAvailability.Announced
-            // Released: out on digital or physical media, long enough after the cinema date, or (no dates) per the metadata.
-            || m.DigitalRelease <= today || m.PhysicalRelease <= today
+        return m => m.DigitalRelease <= today || m.PhysicalRelease <= today
             || (m.DigitalRelease == null && m.PhysicalRelease == null && m.InCinemas <= assumedReleased)
-            || (m.DigitalRelease == null && m.PhysicalRelease == null && m.InCinemas == null && m.Status == MovieStatus.Released)
-            // In cinemas is enough for movies that only wait for that.
-            || (m.MinimumAvailability == MinimumAvailability.InCinemas
-                && (m.InCinemas <= today || (m.DigitalRelease == null && m.PhysicalRelease == null && m.InCinemas == null && m.Status == MovieStatus.InCinemas)));
+            || (m.DigitalRelease == null && m.PhysicalRelease == null && m.InCinemas == null && m.Status == MovieStatus.Released);
+    }
+
+    /// <summary>In cinemas is enough for movies that only wait for that.</summary>
+    private static Expression<Func<Movie, bool>> IsInCinemasExpression(DateOnly today) => m =>
+        m.MinimumAvailability == MinimumAvailability.InCinemas
+        && (m.InCinemas <= today || (m.DigitalRelease == null && m.PhysicalRelease == null && m.InCinemas == null && m.Status == MovieStatus.InCinemas));
+
+    /// <summary>Combines two predicates over the same movie with OR, as one expression EF can translate.</summary>
+    private static Expression<Func<Movie, bool>> Or(Expression<Func<Movie, bool>> left, Expression<Func<Movie, bool>> right)
+    {
+        var movie = left.Parameters[0];
+        var rightBody = new ParameterReplacer(right.Parameters[0], movie).Visit(right.Body);
+        return Expression.Lambda<Func<Movie, bool>>(Expression.OrElse(left.Body, rightBody), movie);
     }
 
     /// <summary>

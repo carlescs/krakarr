@@ -39,7 +39,12 @@ public static class TmdbCredits
             .Select(c => new CastMember(c.Id, c.Name!, Character(c), TmdbApi.Image(c.ProfilePath, "w185"), c.TotalEpisodeCount))
             .ToList();
 
-        // One entry per person, with their key jobs joined in a stable order (creators first for shows).
+        return new Credits(cast, MapCrew(credits, creators));
+    }
+
+    /// <summary>One entry per person, with their key jobs joined in a stable order (creators first for shows).</summary>
+    private static List<CrewMember> MapCrew(TmdbCreditList? credits, IEnumerable<CrewMember>? creators)
+    {
         var jobs = new List<(int Id, string Name, string Job, string? Profile)>();
         foreach (var c in creators ?? [])
         {
@@ -56,7 +61,7 @@ public static class TmdbCredits
             }
         }
 
-        var crew = jobs
+        return jobs
             .GroupBy(j => j.Id)
             .Select(g => (
                 Rank: g.Min(j => Array.IndexOf(KeyJobs, j.Job)),
@@ -67,8 +72,6 @@ public static class TmdbCredits
             .Take(MaxCast)
             .Select(x => x.Member)
             .ToList();
-
-        return new Credits(cast, crew);
     }
 
     private static string? Character(TmdbCastCredit c)
