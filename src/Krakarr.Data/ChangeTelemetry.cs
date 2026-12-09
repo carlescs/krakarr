@@ -27,7 +27,7 @@ internal static class ChangeTelemetry
                 (EntityState.Added, HistoryEntry h) => (KrakarrTelemetry.HistoryEvents, (KeyValuePair<string, object?>[])
                 [
                     new(KrakarrTelemetry.EventTag, h.EventType.ToString().ToLowerInvariant()),
-                    new(KrakarrTelemetry.MediaTypeTag, h.MovieId is not null ? "movie" : h.SeriesId is not null ? "series" : "other"),
+                    new(KrakarrTelemetry.MediaTypeTag, MediaTypeOf(h)),
                 ]),
                 (EntityState.Added, Movie) => (KrakarrTelemetry.LibraryItemsAdded, [new(KrakarrTelemetry.MediaTypeTag, "movie")]),
                 (EntityState.Added, Series) => (KrakarrTelemetry.LibraryItemsAdded, [new(KrakarrTelemetry.MediaTypeTag, "series")]),
@@ -40,6 +40,12 @@ internal static class ChangeTelemetry
         }
 
         return pending;
+    }
+
+    private static string MediaTypeOf(HistoryEntry h)
+    {
+        if (h.MovieId is not null) return "movie";
+        return h.SeriesId is not null ? "series" : "other";
     }
 
     public static void Record(List<(Counter<long> Counter, KeyValuePair<string, object?>[] Tags)>? pending)

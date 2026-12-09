@@ -335,19 +335,9 @@ public sealed class SubtitleService(
         {
             var toBeat = current.TryGetValue(language, out var score) ? score : -1;
             var ranked = SubtitleScorer.Rank(target.Video, candidates.Where(c => c.Language == language), s);
-            foreach (var choice in ranked.Where(r => r.Acceptable && r.Score > toBeat).Take(3))
+            if (await DownloadBestAsync(target, ranked.Where(r => r.Acceptable && r.Score > toBeat).Take(3), s, errors, ct))
             {
-                try
-                {
-                    await DownloadAsync(target, choice.Candidate, choice.Score, s, ct);
-                    (toBeat >= 0 ? upgraded : downloaded).Add(language);
-                    break;
-                }
-                catch (SubtitleProviderException ex)
-                {
-                    errors.Add($"{choice.Candidate.Provider}: {ex.Message}");
-                    if (ex is SubtitleRateLimitException || ex.Message.Contains("quota", StringComparison.OrdinalIgnoreCase)) break;
-                }
+                (toBeat >= 0 ? upgraded : downloaded).Add(language);
             }
         }
 
@@ -358,13 +348,40 @@ public sealed class SubtitleService(
             await MarkNotFoundAsync(target, false, ct);
         else if (errors.Count == 0 && providers is not { Count: > 0 } && ConfiguredProviders(s, null).Any())
             await MarkNotFoundAsync(target, true, ct);
+        return $"{target.Label}: {SearchSummary(downloaded, upgraded, stillMissing, errors, nothingWasMissing: current.Count > 0 && missing.Count == 0)}";
+    }
+
+    /// <summary>Downloads the first of the choices that works; stops early when a provider is out of quota.</summary>
+    private async Task<bool> DownloadBestAsync(SubtitleTarget target, IEnumerable<ScoredSubtitle> choices, SubtitleSettings s, List<string> errors,
+        CancellationToken ct)
+    {
+        foreach (var choice in choices)
+        {
+            try
+            {
+                await DownloadAsync(target, choice.Candidate, choice.Score, s, ct);
+                return true;
+            }
+            catch (SubtitleProviderException ex)
+            {
+                errors.Add($"{choice.Candidate.Provider}: {ex.Message}");
+                if (ex is SubtitleRateLimitException || ex.Message.Contains("quota", StringComparison.OrdinalIgnoreCase)) return false;
+            }
+        }
+
+        return false;
+    }
+
+    private static string SearchSummary(List<string> downloaded, List<string> upgraded, List<string> stillMissing, List<string> errors, bool nothingWasMissing)
+    {
         var parts = new List<string>();
         if (downloaded.Count > 0) parts.Add($"downloaded {string.Join(", ", downloaded)}");
         if (upgraded.Count > 0) parts.Add($"upgraded {string.Join(", ", upgraded)}");
-        var summary = parts.Count > 0 ? string.Join("; ", parts) : current.Count > 0 && missing.Count == 0 ? "no better subtitles found" : "nothing suitable found";
+        var nothingNew = nothingWasMissing ? "no better subtitles found" : "nothing suitable found";
+        var summary = parts.Count > 0 ? string.Join("; ", parts) : nothingNew;
         if (stillMissing.Count > 0 && parts.Count > 0) summary += $"; still missing {string.Join(", ", stillMissing)}";
         if (errors.Count > 0) summary += $" ({string.Join("; ", errors.Distinct())})";
-        return $"{target.Label}: {summary}";
+        return summary;
     }
 
     /// <summary>
@@ -420,6 +437,22 @@ public sealed class SubtitleService(
 
     /// <summary>Downloads a subtitle and stores it next to the video as "{video}.{lang}[.hi][.forced].{ext}".</summary>
     /// <param name="manual">Picked by hand in the interactive search: automatic upgrades leave it alone.</param>
+    /// <summary>
+    /// The candidate comes from the client in a manual download, and the extension from the provider's file name:
+    /// keep both to a plain language code and a subtitle extension so the file can't land outside the video's folder.
+    /// </summary>
+    private static string SafeSubtitlePath(SubtitleTarget target, SubtitleCandidate candidate, string extension)
+    {
+        if (!IsSafeLanguageCode(candidate.Language))
+            throw new SubtitleProviderException($"Invalid subtitle language '{candidate.Language}'");
+        if (!SidecarFiles.IsSubtitle("x" + extension))
+            throw new SubtitleProviderException($"Unsupported subtitle format '{extension}'");
+        var path = SubtitlePath(target.VideoPath, candidate.Language, candidate.HearingImpaired, candidate.Forced, extension);
+        if (!string.Equals(Path.GetDirectoryName(path), Path.GetDirectoryName(target.VideoPath) ?? ".", StringComparison.Ordinal))
+            throw new SubtitleProviderException("Invalid subtitle path");
+        return path;
+    }
+
     public async Task<SubtitleFile> DownloadAsync(SubtitleTarget target, SubtitleCandidate candidate, int? score, SubtitleSettings? s = null, CancellationToken ct = default,
         bool manual = false)
     {
@@ -436,15 +469,7 @@ public sealed class SubtitleService(
         var content = await provider.DownloadAsync(candidate, s, ct);
         if (content.Data.Length == 0) throw new SubtitleProviderException("Downloaded subtitle is empty");
 
-        // The candidate comes from the client in a manual download, and the extension from the provider's file name:
-        // keep both to a plain language code and a subtitle extension so the file can't land outside the video's folder.
-        if (!IsSafeLanguageCode(candidate.Language))
-            throw new SubtitleProviderException($"Invalid subtitle language '{candidate.Language}'");
-        if (!SidecarFiles.IsSubtitle("x" + content.Extension))
-            throw new SubtitleProviderException($"Unsupported subtitle format '{content.Extension}'");
-        var path = SubtitlePath(target.VideoPath, candidate.Language, candidate.HearingImpaired, candidate.Forced, content.Extension);
-        if (!string.Equals(Path.GetDirectoryName(path), Path.GetDirectoryName(target.VideoPath) ?? ".", StringComparison.Ordinal))
-            throw new SubtitleProviderException("Invalid subtitle path");
+        var path = SafeSubtitlePath(target, candidate, content.Extension);
         await File.WriteAllBytesAsync(path, content.Data, ct);
 
         // One subtitle per language/flags: replace a previous one.
@@ -580,11 +605,11 @@ public sealed class SubtitleService(
     public async Task<int> MarkFileNotFoundAsync(int? movieFileId, int? episodeFileId, CancellationToken ct = default)
     {
         var now = time.GetUtcNow();
-        var count = movieFileId is { } mf
-            ? await db.MovieFiles.Where(f => f.Id == mf && f.SubtitlesNotFound == null).ExecuteUpdateAsync(x => x.SetProperty(f => f.SubtitlesNotFound, now), ct)
-            : episodeFileId is { } ef
-                ? await db.EpisodeFiles.Where(f => f.Id == ef && f.SubtitlesNotFound == null).ExecuteUpdateAsync(x => x.SetProperty(f => f.SubtitlesNotFound, now), ct)
-                : 0;
+        var count = 0;
+        if (movieFileId is { } mf)
+            count = await db.MovieFiles.Where(f => f.Id == mf && f.SubtitlesNotFound == null).ExecuteUpdateAsync(x => x.SetProperty(f => f.SubtitlesNotFound, now), ct);
+        else if (episodeFileId is { } ef)
+            count = await db.EpisodeFiles.Where(f => f.Id == ef && f.SubtitlesNotFound == null).ExecuteUpdateAsync(x => x.SetProperty(f => f.SubtitlesNotFound, now), ct);
         if (count > 0) await eventHub.PublishAsync(EventNames.SubtitlesUpdated, new { MovieId = (int?)null, SeriesId = (int?)null }, ct);
         return count;
     }
@@ -706,7 +731,8 @@ public sealed class SubtitleService(
                 WantedSort.Title => CompareTitles(a.File, b.File),
                 _ => a.Index.CompareTo(b.Index),
             };
-            return (desc ? -c : c) is var d && d != 0 ? d : a.Index.CompareTo(b.Index);
+            if (c == 0) return a.Index.CompareTo(b.Index);
+            return desc ? -c : c;
         }
         keyed.Sort(Compare);
 
@@ -819,12 +845,12 @@ public sealed class SubtitleService(
     /// title then language. The whole list is built from slim rows; only the requested rows are loaded in full. An offset
     /// (rather than a page) lets the UI append exactly what follows the rows it shows after deleting some of them.
     /// </summary>
-    public async Task<RedundantPage> RedundantPageAsync(int offset, int limit, CancellationToken ct = default)
+    /// <remarks>
+    /// The SQL filter (the language code appears in the embedded list) drops most rows before they are loaded;
+    /// Covers then checks the exact token and forced flag. Codes are canonical on both sides, so case matches.
+    /// </remarks>
+    private async Task AddRedundantMovieKeysAsync(List<RedundantKey> matches, CancellationToken ct)
     {
-        var matches = new List<RedundantKey>();
-
-        // The SQL filter (the language code appears in the embedded list) drops most rows before they are loaded;
-        // Covers then checks the exact token and forced flag. Codes are canonical on both sides, so case matches.
         var movieRows = await db.SubtitleFiles.AsNoTracking()
             .Join(db.MovieFiles.AsNoTracking().Where(f => f.EmbeddedSubtitles != null && f.EmbeddedSubtitles != ""),
                 s => s.MovieFileId, f => (int?)f.Id, (s, f) => new { s.Id, s.Language, s.Forced, f.EmbeddedSubtitles, f.MovieId })
@@ -834,8 +860,10 @@ public sealed class SubtitleService(
         foreach (var row in movieRows)
             if (EmbeddedSubtitleList.Covers(row.EmbeddedSubtitles, row.Language, row.Forced))
                 matches.Add(new RedundantKey(row.Id, row.SortTitle, row.Year, 0, row.Language));
-        movieRows = null;
+    }
 
+    private async Task AddRedundantEpisodeKeysAsync(List<RedundantKey> matches, CancellationToken ct)
+    {
         var episodeRows = await db.SubtitleFiles.AsNoTracking()
             .Join(db.EpisodeFiles.AsNoTracking().Where(f => f.EmbeddedSubtitles != null && f.EmbeddedSubtitles != ""),
                 s => s.EpisodeFileId, f => (int?)f.Id,
@@ -845,27 +873,34 @@ public sealed class SubtitleService(
         var episodeMatches = episodeRows.Where(r => EmbeddedSubtitleList.Covers(r.EmbeddedSubtitles, r.Language, r.Forced))
             .Select(r => (r.Id, r.Language, r.FileId, r.SeriesId, r.SeasonNumber)).ToList();
         episodeRows = null;
-        if (episodeMatches.Count > 0)
-        {
-            // Episode numbers (for sorting) only for the matching files, a chunk at a time.
-            var episodeNumbers = new Dictionary<int, int>();
-            foreach (var chunk in episodeMatches.Select(m => m.FileId).Distinct().Chunk(500))
-                foreach (var n in await db.Episodes.AsNoTracking().Where(e => e.EpisodeFileId != null && chunk.Contains(e.EpisodeFileId.Value))
-                             .GroupBy(e => e.EpisodeFileId!.Value).Select(g => new { g.Key, Episode = g.Min(e => e.EpisodeNumber) }).ToListAsync(ct))
-                    episodeNumbers[n.Key] = n.Episode;
-            var seriesTitles = await db.Series.AsNoTracking().Select(x => new { x.Id, x.SortTitle }).ToDictionaryAsync(x => x.Id, x => x.SortTitle, ct);
-            foreach (var m in episodeMatches)
-                matches.Add(new RedundantKey(m.Id, seriesTitles.GetValueOrDefault(m.SeriesId, ""), m.SeasonNumber, episodeNumbers.GetValueOrDefault(m.FileId), m.Language));
-        }
+        if (episodeMatches.Count == 0) return;
 
-        matches.Sort((a, b) =>
-        {
-            var c = string.CompareOrdinal(a.SortTitle, b.SortTitle);
-            if (c == 0) c = a.Number1.CompareTo(b.Number1);
-            if (c == 0) c = a.Number2.CompareTo(b.Number2);
-            if (c == 0) c = string.CompareOrdinal(a.Language, b.Language);
-            return c != 0 ? c : a.Id.CompareTo(b.Id);
-        });
+        // Episode numbers (for sorting) only for the matching files, a chunk at a time.
+        var episodeNumbers = new Dictionary<int, int>();
+        foreach (var chunk in episodeMatches.Select(m => m.FileId).Distinct().Chunk(500))
+            foreach (var n in await db.Episodes.AsNoTracking().Where(e => e.EpisodeFileId != null && chunk.Contains(e.EpisodeFileId.Value))
+                         .GroupBy(e => e.EpisodeFileId!.Value).Select(g => new { g.Key, Episode = g.Min(e => e.EpisodeNumber) }).ToListAsync(ct))
+                episodeNumbers[n.Key] = n.Episode;
+        var seriesTitles = await db.Series.AsNoTracking().Select(x => new { x.Id, x.SortTitle }).ToDictionaryAsync(x => x.Id, x => x.SortTitle, ct);
+        foreach (var m in episodeMatches)
+            matches.Add(new RedundantKey(m.Id, seriesTitles.GetValueOrDefault(m.SeriesId, ""), m.SeasonNumber, episodeNumbers.GetValueOrDefault(m.FileId), m.Language));
+    }
+
+    private static int CompareRedundant(RedundantKey a, RedundantKey b)
+    {
+        var c = string.CompareOrdinal(a.SortTitle, b.SortTitle);
+        if (c == 0) c = a.Number1.CompareTo(b.Number1);
+        if (c == 0) c = a.Number2.CompareTo(b.Number2);
+        if (c == 0) c = string.CompareOrdinal(a.Language, b.Language);
+        return c != 0 ? c : a.Id.CompareTo(b.Id);
+    }
+
+    public async Task<RedundantPage> RedundantPageAsync(int offset, int limit, CancellationToken ct = default)
+    {
+        var matches = new List<RedundantKey>();
+        await AddRedundantMovieKeysAsync(matches, ct);
+        await AddRedundantEpisodeKeysAsync(matches, ct);
+        matches.Sort(CompareRedundant);
 
         var ids = matches.Skip(offset).Take(limit).Select(m => m.Id).ToList();
         var rows = await db.SubtitleFiles.AsNoTracking().Where(s => ids.Contains(s.Id)).ToListAsync(ct);

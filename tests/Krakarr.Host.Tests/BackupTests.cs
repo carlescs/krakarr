@@ -6,7 +6,10 @@ using System.Text;
 using System.Text.Json;
 using Krakarr.Core.Configuration;
 using Krakarr.Host.Backups;
+using Microsoft.AspNetCore.Http.Metadata;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Krakarr.Host.Tests;
 
@@ -80,6 +83,17 @@ public sealed class BackupEndpointTests(KrakarrFactory factory) : IClassFixture<
         var list = await client.GetFromJsonAsync<JsonElement>("/api/v1/system/backups", ct);
         var kept = list.GetProperty("backups").EnumerateArray().Select(b => b.GetProperty("name").GetString()).ToList();
         Assert.Equal([names[2], names[1]], kept);
+    }
+
+    [Fact]
+    public void Restore_upload_has_an_explicit_body_size_limit()
+    {
+        _ = factory.Server; // builds the app and its endpoints
+        var endpoint = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Single(e => e.RoutePattern.RawText == "/api/v1/system/backups/restore"
+                && e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Contains("POST") == true);
+        Assert.Equal(BackupService.MaxUploadBytes, endpoint.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize);
     }
 
     [Fact]

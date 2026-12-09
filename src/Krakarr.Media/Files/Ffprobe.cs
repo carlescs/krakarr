@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
@@ -80,17 +81,33 @@ internal static class Ffprobe
         try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
     }
 
+    private static TimeSpan? Duration(JsonElement root) =>
+        root.TryGetProperty("format", out var format) && Str(format, "duration") is { } d
+        && double.TryParse(d, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) && seconds is > 0 and < 1e7
+            ? TimeSpan.FromSeconds(seconds)
+            : null;
+
+    private static string? Tag(JsonElement stream, string name) =>
+        stream.TryGetProperty("tags", out var tags) && tags.ValueKind == JsonValueKind.Object ? Str(tags, name) : null;
+
+    private static bool Disposition(JsonElement stream, string name) =>
+        stream.TryGetProperty("disposition", out var disposition) && disposition.ValueKind == JsonValueKind.Object && Int(disposition, name) == 1;
+
+    /// <summary>HDR10 or HLG from the transfer characteristics; Dolby Vision from the side data.</summary>
+    private static string? Range(JsonElement stream)
+    {
+        var dv = stream.TryGetProperty("side_data_list", out var side) && side.ValueKind == JsonValueKind.Array
+            && side.EnumerateArray().Any(x => Str(x, "side_data_type")?.Contains("DOVI", StringComparison.OrdinalIgnoreCase) == true);
+        var range = Str(stream, "color_transfer") switch { "smpte2084" => DynamicRange.Hdr10, "arib-std-b67" => DynamicRange.Hlg, _ => null };
+        if (!dv) return range;
+        return range == DynamicRange.Hdr10 ? DynamicRange.DolbyVisionHdr10 : DynamicRange.DolbyVision;
+    }
+
     internal static MediaInfo? Parse(ReadOnlySpan<byte> json)
     {
         using var doc = JsonDocument.Parse(json.ToArray());
         var root = doc.RootElement;
-        TimeSpan? duration = null;
-        if (root.TryGetProperty("format", out var format) && Str(format, "duration") is { } d
-            && double.TryParse(d, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) && seconds is > 0 and < 1e7)
-        {
-            duration = TimeSpan.FromSeconds(seconds);
-        }
-
+        var duration = Duration(root);
         var video = new List<VideoTrackInfo>();
         var audio = new List<AudioTrackInfo>();
         var subtitles = new List<EmbeddedSubtitleTrack>();
@@ -99,27 +116,19 @@ internal static class Ffprobe
             foreach (var st in streams.EnumerateArray())
             {
                 var codec = Str(st, "codec_name");
-                var tags = st.TryGetProperty("tags", out var t) ? t : default;
-                var language = tags.ValueKind == JsonValueKind.Object ? Str(tags, "language") : null;
+                var language = Tag(st, "language");
                 if (language is "und") language = null;
-                var title = tags.ValueKind == JsonValueKind.Object ? Str(tags, "title") : null;
+                var title = Tag(st, "title");
                 switch (Str(st, "codec_type"))
                 {
                     case "video" when codec is not ("mjpeg" or "png" or "bmp"): // cover art
-                        var dv = st.TryGetProperty("side_data_list", out var side) && side.ValueKind == JsonValueKind.Array
-                            && side.EnumerateArray().Any(x => Str(x, "side_data_type")?.Contains("DOVI", StringComparison.OrdinalIgnoreCase) == true);
-                        var range = Str(st, "color_transfer") switch { "smpte2084" => DynamicRange.Hdr10, "arib-std-b67" => DynamicRange.Hlg, _ => null };
-                        if (dv) range = range == DynamicRange.Hdr10 ? DynamicRange.DolbyVisionHdr10 : DynamicRange.DolbyVision;
-                        video.Add(new VideoTrackInfo(VideoCodec(codec), Int(st, "width"), Int(st, "height"), BitDepth(st), range));
+                        video.Add(new VideoTrackInfo(VideoCodec(codec), Int(st, "width"), Int(st, "height"), BitDepth(st), Range(st)));
                         break;
                     case "audio":
                         audio.Add(new AudioTrackInfo(AudioCodec(codec, Str(st, "profile")), Int(st, "channels"), language, title));
                         break;
                     case "subtitle":
-                        var disposition = st.TryGetProperty("disposition", out var disp) ? disp : default;
-                        subtitles.Add(new EmbeddedSubtitleTrack(language, title, codec,
-                            disposition.ValueKind == JsonValueKind.Object && Int(disposition, "forced") == 1,
-                            disposition.ValueKind == JsonValueKind.Object && Int(disposition, "hearing_impaired") == 1));
+                        subtitles.Add(new EmbeddedSubtitleTrack(language, title, codec, Disposition(st, "forced"), Disposition(st, "hearing_impaired")));
                         break;
                 }
             }
@@ -155,28 +164,31 @@ internal static class Ffprobe
         _ => codec.ToUpperInvariant(),
     };
 
-    private static string? AudioCodec(string? codec, string? profile) => codec switch
+    /// <summary>ffprobe's audio codec names and Krakarr's (dts depends on the profile, see <see cref="AudioCodec"/>).</summary>
+    private static readonly FrozenDictionary<string, string> AudioCodecs = new Dictionary<string, string>
     {
-        null => null,
-        "eac3" => "EAC3",
-        "ac3" => "AC3",
-        "truehd" => "TrueHD",
-        "dts" => profile is not null && profile.Contains("MA", StringComparison.Ordinal) ? "DTS-HD MA" : "DTS",
-        "aac" => "AAC",
-        "flac" => "FLAC",
-        "opus" => "Opus",
-        "vorbis" => "Vorbis",
-        "mp3" => "MP3",
-        "mp2" => "MP2",
-        "alac" => "ALAC",
-        _ when codec.StartsWith("pcm_", StringComparison.Ordinal) => "PCM",
-        _ => codec.ToUpperInvariant(),
-    };
+        ["eac3"] = "EAC3", ["ac3"] = "AC3", ["truehd"] = "TrueHD", ["aac"] = "AAC", ["flac"] = "FLAC", ["opus"] = "Opus",
+        ["vorbis"] = "Vorbis", ["mp3"] = "MP3", ["mp2"] = "MP2", ["alac"] = "ALAC",
+    }.ToFrozenDictionary(StringComparer.Ordinal);
 
-    private static string? Str(JsonElement e, string name) =>
-        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v)
-            ? v.ValueKind == JsonValueKind.String ? v.GetString() : v.ValueKind == JsonValueKind.Number ? v.GetRawText() : null
-            : null;
+    private static string? AudioCodec(string? codec, string? profile)
+    {
+        if (codec is null) return null;
+        if (codec == "dts") return profile is not null && profile.Contains("MA", StringComparison.Ordinal) ? "DTS-HD MA" : "DTS";
+        if (AudioCodecs.TryGetValue(codec, out var name)) return name;
+        return codec.StartsWith("pcm_", StringComparison.Ordinal) ? "PCM" : codec.ToUpperInvariant();
+    }
+
+    private static string? Str(JsonElement e, string name)
+    {
+        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(name, out var v)) return null;
+        return v.ValueKind switch
+        {
+            JsonValueKind.String => v.GetString(),
+            JsonValueKind.Number => v.GetRawText(),
+            _ => null,
+        };
+    }
 
     private static int Int(JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : 0;

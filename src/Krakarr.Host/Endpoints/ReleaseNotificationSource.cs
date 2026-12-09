@@ -41,6 +41,18 @@ public sealed class ReleaseNotificationSource(KrakarrDbContext db, ISettingsServ
         return result;
     }
 
+    /// <summary>Released on the first of its digital and physical dates, as the calendar shows them.</summary>
+    private static DateOnly? ReleaseDay(List<MovieReleaseDate> dates, string? region)
+    {
+        DateOnly? date = null;
+        foreach (var type in AvailableTypes)
+        {
+            if (MovieReleases.Resolve(dates, type, region) is { } d && (date is null || d.Date < date)) date = d.Date;
+        }
+
+        return date;
+    }
+
     private async Task<Notification?> MoviesAsync(int userId, DateOnly start, DateOnly today, TimeSpan offset, CancellationToken ct)
     {
         var region = MovieReleases.NormalizeRegion((await settings.GetAsync<MetadataSettings>(ct)).ReleaseRegion);
@@ -56,14 +68,7 @@ public sealed class ReleaseNotificationSource(KrakarrDbContext db, ISettingsServ
         var released = new List<(string Title, DateOnly Date)>();
         foreach (var m in rows)
         {
-            // Released on the first of its digital and physical dates, as the calendar shows them.
-            DateOnly? date = null;
-            foreach (var type in AvailableTypes)
-            {
-                if (MovieReleases.Resolve(m.ReleaseDates, type, region) is { } d && (date is null || d.Date < date)) date = d.Date;
-            }
-
-            if (date is { } day && day >= start && day <= today) released.Add((m.Title, day));
+            if (ReleaseDay(m.ReleaseDates, region) is { } day && day >= start && day <= today) released.Add((m.Title, day));
         }
 
         if (released.Count == 0) return null;

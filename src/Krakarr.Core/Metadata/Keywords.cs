@@ -29,8 +29,7 @@ public sealed class TmdbKeywords(TmdbApi api) : IKeywordMetadata
             .Select(k => new KeywordLookup(k.Id, k.Name!.Trim()))
             .DistinctBy(k => k.Id)
             // Exact matches first, then names starting with the term, then the rest in TMDB's order.
-            .OrderBy(k => string.Equals(k.Name, term, StringComparison.OrdinalIgnoreCase) ? 0
-                : k.Name.StartsWith(term, StringComparison.OrdinalIgnoreCase) ? 1 : 2)
+            .OrderBy(k => MatchRank(k.Name, term))
             .Take(MaxResults)
             .ToList();
     }
@@ -39,6 +38,13 @@ public sealed class TmdbKeywords(TmdbApi api) : IKeywordMetadata
     {
         var k = await api.GetAsync<TmdbKeyword>(meta, $"3/keyword/{id.ToString(CultureInfo.InvariantCulture)}", ct);
         return new KeywordLookup(k.Id > 0 ? k.Id : id, string.IsNullOrWhiteSpace(k.Name) ? $"Keyword {id}" : k.Name.Trim());
+    }
+
+    /// <summary>0 for an exact match, 1 for a name starting with the term, 2 for the rest.</summary>
+    private static int MatchRank(string name, string term)
+    {
+        if (string.Equals(name, term, StringComparison.OrdinalIgnoreCase)) return 0;
+        return name.StartsWith(term, StringComparison.OrdinalIgnoreCase) ? 1 : 2;
     }
 
     private sealed record TmdbKeyword

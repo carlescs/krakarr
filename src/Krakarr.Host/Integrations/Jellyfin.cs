@@ -213,24 +213,29 @@ public sealed class JellyfinClient(IHttpClientFactory httpClientFactory, ILogger
         {
             if (ProviderId(item, "Tvdb") is { } tvdb) byTvdb.TryAdd(tvdb, item);
             if (ProviderId(item, "Tmdb") is { } tmdb) byTmdb.TryAdd(tmdb, item);
-            if (item is { ParentIndexNumber: { } season, IndexNumber: { } first })
-            {
-                // A multi-episode file covers its whole range (capped, in case the server reports nonsense).
-                var last = item.IndexNumberEnd is { } end && end >= first ? Math.Min(end, first + 50) : first;
-                for (var n = first; n <= last; n++) byNumber.TryAdd((season, n), item);
-            }
+            AddByNumber(byNumber, item);
         }
 
         var result = new JellyfinItem?[episodes.Count];
         for (var i = 0; i < episodes.Count; i++)
         {
             var e = episodes[i];
-            result[i] = (e.TvdbId is { } tvdb && byTvdb.TryGetValue(tvdb.ToString(System.Globalization.CultureInfo.InvariantCulture), out var a) ? a : null)
-                ?? (e.TmdbId is { } tmdb && byTmdb.TryGetValue(tmdb.ToString(System.Globalization.CultureInfo.InvariantCulture), out var b) ? b : null)
-                ?? (byNumber.TryGetValue((e.SeasonNumber, e.EpisodeNumber), out var c) ? c : null);
+            result[i] = ByProviderId(byTvdb, e.TvdbId) ?? ByProviderId(byTmdb, e.TmdbId)
+                ?? byNumber.GetValueOrDefault((e.SeasonNumber, e.EpisodeNumber));
         }
         return result;
     }
+
+    /// <summary>A multi-episode file covers its whole range (capped, in case the server reports nonsense).</summary>
+    private static void AddByNumber(Dictionary<(int Season, int Episode), JellyfinItem> byNumber, JellyfinItem item)
+    {
+        if (item is not { ParentIndexNumber: { } season, IndexNumber: { } first }) return;
+        var last = item.IndexNumberEnd is { } end && end >= first ? Math.Min(end, first + 50) : first;
+        for (var n = first; n <= last; n++) byNumber.TryAdd((season, n), item);
+    }
+
+    private static JellyfinItem? ByProviderId(Dictionary<string, JellyfinItem> items, int? id) =>
+        id is { } value ? items.GetValueOrDefault(value.ToString(System.Globalization.CultureInfo.InvariantCulture)) : null;
 
     /// <summary>The item's details page in the Jellyfin web client.</summary>
     public static string ItemUrl(JellyfinSettings settings, JellyfinItem item)

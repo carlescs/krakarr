@@ -28,13 +28,10 @@ public sealed class SeriesDownloadLinker(KrakarrDbContext db, IEventHub eventHub
         return options with { MediaType = MediaType.Series, SeriesId = id, MovieId = null };
     }
 
-    public async Task OnAddedAsync(Download download, CancellationToken ct = default)
+    /// <summary>The series' episodes the release name covers (none when it names neither a season nor absolute numbers).</summary>
+    private async Task<IReadOnlyList<Episode>> EpisodesOfAsync(int seriesId, ParsedRelease parsed, CancellationToken ct)
     {
-        var seriesId = download.SeriesId ?? throw new InvalidOperationException("Download is not linked to a series");
-        var parsed = ReleaseParser.Parse(download.Name);
-        int? qualityId = parsed.Quality != Qualities.Unknown ? parsed.Quality.Id : null;
-
-        IReadOnlyList<Episode> episodes = [];
+        var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
         if (parsed.IsAbsolute && await db.Series.AnyAsync(s => s.Id == seriesId
                 && (s.Numbering == EpisodeNumbering.Absolute || (s.Numbering == EpisodeNumbering.Library && s.Library!.DefaultNumbering == EpisodeNumbering.Absolute)), ct))
         {
@@ -43,16 +40,28 @@ public sealed class SeriesDownloadLinker(KrakarrDbContext db, IEventHub eventHub
             var candidates = await db.Episodes.AsNoTracking()
                 .Where(e => e.SeriesId == seriesId && e.AbsoluteNumber != null && numbers.Contains(e.AbsoluteNumber.Value))
                 .ToListAsync(ct);
-            episodes = EpisodeDecisionEngine.MapEpisodes(candidates, parsed, DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime), absoluteNumbering: true);
+            return EpisodeDecisionEngine.MapEpisodes(candidates, parsed, today, absoluteNumbering: true);
         }
-        else if (parsed.SeasonNumber is { } season)
+
+        if (parsed.SeasonNumber is { } season)
         {
             // Only the parsed season's episodes (in library or scene numbering), without their files.
             var candidates = await db.Episodes.AsNoTracking()
                 .Where(e => e.SeriesId == seriesId && (e.SeasonNumber == season || e.SceneSeasonNumber == season))
                 .ToListAsync(ct);
-            episodes = EpisodeDecisionEngine.MapEpisodes(candidates, parsed, DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime));
+            return EpisodeDecisionEngine.MapEpisodes(candidates, parsed, today);
         }
+
+        return [];
+    }
+
+    public async Task OnAddedAsync(Download download, CancellationToken ct = default)
+    {
+        var seriesId = download.SeriesId ?? throw new InvalidOperationException("Download is not linked to a series");
+        var parsed = ReleaseParser.Parse(download.Name);
+        int? qualityId = parsed.Quality != Qualities.Unknown ? parsed.Quality.Id : null;
+
+        var episodes = await EpisodesOfAsync(seriesId, parsed, ct);
 
         var episodeIds = episodes.Select(e => e.Id).ToList();
         if (qualityId is not null || episodeIds.Count > 0)

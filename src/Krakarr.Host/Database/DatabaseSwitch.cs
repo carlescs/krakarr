@@ -80,6 +80,36 @@ public static class DatabaseSwitch
     /// </summary>
     /// <param name="configured">The database the configuration points at right now.</param>
     /// <param name="pinned">Database settings that environment variables (or another source after config.json) fix.</param>
+    private static bool IsCopyFailure(Exception ex) => ex is DbException or DbUpdateException or InvalidOperationException or ArgumentException
+        or IOException or TimeoutException or JsonException;
+
+    private static Result CopyFailed(KrakarrPaths paths, DatabaseTarget configured, DatabaseSwitchPlan plan, bool onTarget, string error)
+    {
+        if (!onTarget) return Fail(paths, configured, $"the data could not be copied to {plan.Target.Describe()}: {error}");
+
+        // The environment already points at the new database, which is empty again: run on the old one, and
+        // keep the plan so the next start tries again rather than starting from an empty database.
+        return new Result(new DatabaseSwitchOutcome(false,
+            $"The data could not be copied to {plan.Target.Describe()}: {error}. Krakarr is still running on "
+            + $"{plan.Source.Describe()} and tries again on the next start; cancel the switch to stop.", DateTimeOffset.UtcNow, []),
+            plan.Source);
+    }
+
+    /// <summary>Deletes the old SQLite file when the plan asks for it, or remembers it; returns what happened, for the outcome message.</summary>
+    private static string HandleOldDatabase(KrakarrPaths paths, DatabaseSwitchPlan plan, ILogger logger)
+    {
+        if (plan.Source.SqliteFile() is not { } oldFile) return $"The old database ({plan.Source.Describe()}) was left as it was.";
+
+        var error = plan.DeleteSource ? TryDeleteSqliteFile(oldFile) : null;
+        if (plan.DeleteSource && error is null) return $"The old database ({oldFile}) was deleted.";
+
+        // Remember it, so the Database page can offer to delete it once the new database has proven itself.
+        WriteOldDatabase(paths, new OldDatabase(oldFile, DateTimeOffset.UtcNow));
+        if (error is null) return $"The old database ({oldFile}) was left as it was; delete it from this page once you're happy with the switch.";
+        logger.LogWarning("Could not delete the old database {File}: {Error}", oldFile, error);
+        return $"The old database ({oldFile}) could not be deleted ({error}); try again from this page.";
+    }
+
     public static async Task<Result?> ApplyPendingAsync(
         KrakarrPaths paths, DatabaseTarget configured, IReadOnlyList<string> pinned, ILogger logger, CancellationToken ct = default)
     {
@@ -112,22 +142,10 @@ public static class DatabaseSwitch
             if (!onTarget) config = ReadConfig(paths.ConfigFile);
             tables = await CopyAsync(plan.Source, plan.Target, logger, ct);
         }
-        catch (Exception ex) when (ex is DbException or DbUpdateException or InvalidOperationException or ArgumentException
-            or IOException or TimeoutException or JsonException)
+        catch (Exception ex) when (IsCopyFailure(ex))
         {
             logger.LogError(ex, "Switching the database to {Target} failed", plan.Target);
-            var error = ex is DbUpdateException { InnerException: { } inner } ? inner.Message : ex.Message;
-            if (onTarget)
-            {
-                // The environment already points at the new database, which is empty again: run on the old one, and
-                // keep the plan so the next start tries again rather than starting from an empty database.
-                return new Result(new DatabaseSwitchOutcome(false,
-                    $"The data could not be copied to {plan.Target.Describe()}: {error}. Krakarr is still running on "
-                    + $"{plan.Source.Describe()} and tries again on the next start; cancel the switch to stop.", DateTimeOffset.UtcNow, []),
-                    plan.Source);
-            }
-
-            return Fail(paths, configured, $"the data could not be copied to {plan.Target.Describe()}: {error}");
+            return CopyFailed(paths, configured, plan, onTarget, ex is DbUpdateException { InnerException: { } inner } ? inner.Message : ex.Message);
         }
 
         if (config is not null) WriteConfig(paths.ConfigFile, config, plan.Target);
@@ -135,28 +153,7 @@ public static class DatabaseSwitch
 
         var rows = tables.Sum(t => t.Rows);
         var truncated = tables.Sum(t => t.Truncated);
-        var message = $"Switched to {plan.Target.Describe()}: copied {rows:N0} rows in {tables.Count} tables. ";
-        if (plan.Source.SqliteFile() is { } oldFile)
-        {
-            var error = plan.DeleteSource ? TryDeleteSqliteFile(oldFile) : null;
-            if (plan.DeleteSource && error is null)
-            {
-                message += $"The old database ({oldFile}) was deleted.";
-            }
-            else
-            {
-                // Remember it, so the Database page can offer to delete it once the new database has proven itself.
-                WriteOldDatabase(paths, new OldDatabase(oldFile, DateTimeOffset.UtcNow));
-                message += error is null
-                    ? $"The old database ({oldFile}) was left as it was; delete it from this page once you're happy with the switch."
-                    : $"The old database ({oldFile}) could not be deleted ({error}); try again from this page.";
-                if (error is not null) logger.LogWarning("Could not delete the old database {File}: {Error}", oldFile, error);
-            }
-        }
-        else
-        {
-            message += $"The old database ({plan.Source.Describe()}) was left as it was.";
-        }
+        var message = $"Switched to {plan.Target.Describe()}: copied {rows:N0} rows in {tables.Count} tables. " + HandleOldDatabase(paths, plan, logger);
 
         if (truncated > 0) message += $" {truncated:N0} values longer than their column allows were shortened.";
         logger.LogWarning("{Message}", message);

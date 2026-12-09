@@ -94,40 +94,45 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
         if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) return results;
         var byId = ImdbNumber(query.ImdbId) is not null || (query.MediaType == MediaType.Movie && query.TmdbId is not null);
 
-        foreach (var item in data.EnumerateArray())
-        {
-            if (!item.TryGetProperty("attributes", out var a)) continue;
-            if (!a.TryGetProperty("files", out var files) || files.ValueKind != JsonValueKind.Array || files.GetArrayLength() == 0) continue;
-            var file = files[0];
-            var fileId = Raw(file, "file_id");
-            var language = Languages.Normalize(Str(a, "language"));
-            if (fileId is null || language is null) continue;
-
-            var feature = a.TryGetProperty("feature_details", out var fd) ? fd : default;
-            var release = Str(a, "release");
-            var fileName = Str(file, "file_name");
-            results.Add(new SubtitleCandidate
-            {
-                Provider = ProviderName,
-                Payload = fileId,
-                Language = language,
-                ReleaseNames = new[] { release, fileName }.Where(n => !string.IsNullOrWhiteSpace(n)).Cast<string>().Distinct().ToList(),
-                FileName = fileName,
-                HearingImpaired = Bool(a, "hearing_impaired"),
-                Forced = Bool(a, "foreign_parts_only"),
-                HashMatch = Bool(a, "moviehash_match"),
-                AiTranslated = Bool(a, "ai_translated") || Bool(a, "machine_translated"),
-                TrustedUploader = Bool(a, "from_trusted"),
-                Downloads = Int(Raw(a, "download_count")) ?? 0,
-                SeasonNumber = feature.ValueKind == JsonValueKind.Object ? Int(Raw(feature, "season_number")) : null,
-                EpisodeNumber = feature.ValueKind == JsonValueKind.Object ? Int(Raw(feature, "episode_number")) : null,
-                FeatureTitle = feature.ValueKind == JsonValueKind.Object ? Str(feature, "parent_title") ?? Str(feature, "movie_name") ?? Str(feature, "title") : null,
-                FeatureYear = feature.ValueKind == JsonValueKind.Object ? Int(Raw(feature, "year")) : null,
-                MatchedById = byId,
-            });
-        }
-
+        results.AddRange(data.EnumerateArray().Select(item => MapResult(item, byId)).OfType<SubtitleCandidate>());
         return results;
+    }
+
+    private static SubtitleCandidate? MapResult(JsonElement item, bool byId)
+    {
+        if (!item.TryGetProperty("attributes", out var a)) return null;
+        if (!a.TryGetProperty("files", out var files) || files.ValueKind != JsonValueKind.Array || files.GetArrayLength() == 0) return null;
+        var file = files[0];
+        var fileId = Raw(file, "file_id");
+        var language = Languages.Normalize(Str(a, "language"));
+        if (fileId is null || language is null) return null;
+
+        var release = Str(a, "release");
+        var fileName = Str(file, "file_name");
+        var candidate = new SubtitleCandidate
+        {
+            Provider = ProviderName,
+            Payload = fileId,
+            Language = language,
+            ReleaseNames = new[] { release, fileName }.Where(n => !string.IsNullOrWhiteSpace(n)).Cast<string>().Distinct().ToList(),
+            FileName = fileName,
+            HearingImpaired = Bool(a, "hearing_impaired"),
+            Forced = Bool(a, "foreign_parts_only"),
+            HashMatch = Bool(a, "moviehash_match"),
+            AiTranslated = Bool(a, "ai_translated") || Bool(a, "machine_translated"),
+            TrustedUploader = Bool(a, "from_trusted"),
+            Downloads = Int(Raw(a, "download_count")) ?? 0,
+            MatchedById = byId,
+        };
+        return a.TryGetProperty("feature_details", out var feature) && feature.ValueKind == JsonValueKind.Object
+            ? candidate with
+            {
+                SeasonNumber = Int(Raw(feature, "season_number")),
+                EpisodeNumber = Int(Raw(feature, "episode_number")),
+                FeatureTitle = Str(feature, "parent_title") ?? Str(feature, "movie_name") ?? Str(feature, "title"),
+                FeatureYear = Int(Raw(feature, "year")),
+            }
+            : candidate;
     }
 
     public async Task<SubtitleContent> DownloadAsync(SubtitleCandidate candidate, SubtitleSettings settings, CancellationToken ct = default)
@@ -266,10 +271,16 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
             ? v.GetString()
             : null;
 
-    private static string? Raw(JsonElement e, string name) =>
-        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind is JsonValueKind.Number or JsonValueKind.String
-            ? (v.ValueKind == JsonValueKind.String ? v.GetString() : v.GetRawText())
-            : null;
+    private static string? Raw(JsonElement e, string name)
+    {
+        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(name, out var v)) return null;
+        return v.ValueKind switch
+        {
+            JsonValueKind.String => v.GetString(),
+            JsonValueKind.Number => v.GetRawText(),
+            _ => null,
+        };
+    }
 
     private static bool Bool(JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;

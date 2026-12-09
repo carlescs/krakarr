@@ -44,9 +44,12 @@ public sealed class ManualDownloadLinks(IEnumerable<IManualDownloadLinker> linke
             throw new ArgumentException("Link a download to a movie or to a series, not both");
         }
 
-        var (type, id) = link.MovieId is { } movieId ? (MediaType.Movie, movieId)
-            : link.SeriesId is { } seriesId ? (MediaType.Series, seriesId)
-            : (default(MediaType?), 0);
+        var (type, id) = link switch
+        {
+            { MovieId: { } movieId } => (MediaType.Movie, movieId),
+            { SeriesId: { } seriesId } => (MediaType.Series, seriesId),
+            _ => (default(MediaType?), 0),
+        };
         var linker = type is null ? null
             : linkers.FirstOrDefault(l => l.MediaType == type) ?? throw new ArgumentException($"Cannot link downloads to {type}");
 

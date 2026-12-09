@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -58,6 +59,39 @@ public sealed class TvdbClient(IHttpClientFactory httpClientFactory, ISettingsSe
         return results;
     }
 
+    /// <summary>The series' name and overview in <paramref name="lang"/>; nulls when it has no such translation.</summary>
+    private async Task<(string? Title, string? Overview)> TranslationAsync(string id, string lang, CancellationToken ct)
+    {
+        try
+        {
+            using var tr = await GetJsonAsync($"series/{id}/translations/{lang}", ct);
+            return tr.RootElement.TryGetProperty("data", out var t) ? (Str(t, "name"), Str(t, "overview")) : (null, null);
+        }
+        catch (MetadataException)
+        {
+            // No translation in the preferred language; fall back to the original.
+            return (null, null);
+        }
+    }
+
+    /// <summary>The <c>name</c> of an object property such as <c>status</c> or <c>originalNetwork</c>.</summary>
+    private static string? ObjectName(JsonElement e, string property) =>
+        e.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Object ? Str(value, "name") : null;
+
+    private static (string? Imdb, int? Tmdb) RemoteIds(JsonElement s)
+    {
+        if (!s.TryGetProperty("remoteIds", out var remotes) || remotes.ValueKind != JsonValueKind.Array) return (null, null);
+        var imdb = remotes.EnumerateArray()
+            .Where(r => (Str(r, "sourceName") ?? string.Empty).Contains("IMDB", StringComparison.OrdinalIgnoreCase))
+            .Select(r => Str(r, "id"))
+            .FirstOrDefault(v => v?.StartsWith("tt", StringComparison.Ordinal) == true);
+        var tmdb = remotes.EnumerateArray()
+            .Where(r => (Str(r, "sourceName") ?? string.Empty).Contains("TheMovieDB", StringComparison.OrdinalIgnoreCase))
+            .Select(r => Int(Str(r, "id")))
+            .FirstOrDefault(v => v > 0);
+        return (imdb, tmdb);
+    }
+
     public async Task<SeriesInfo> GetSeriesAsync(int tvdbId, CancellationToken ct = default)
     {
         var lang = await LanguageAsync(ct);
@@ -66,39 +100,11 @@ public sealed class TvdbClient(IHttpClientFactory httpClientFactory, ISettingsSe
         using var doc = await GetJsonAsync($"series/{id}/extended", ct);
         var s = doc.RootElement.GetProperty("data");
 
-        string? title = null, overview = null;
-        try
-        {
-            using var tr = await GetJsonAsync($"series/{id}/translations/{lang}", ct);
-            if (tr.RootElement.TryGetProperty("data", out var t))
-            {
-                title = Str(t, "name");
-                overview = Str(t, "overview");
-            }
-        }
-        catch (MetadataException)
-        {
-            // No translation in the preferred language; fall back to the original.
-        }
-
+        var (title, overview) = await TranslationAsync(id, lang, ct);
         var firstAired = Date(Str(s, "firstAired"));
-        var status = s.TryGetProperty("status", out var st) && st.ValueKind == JsonValueKind.Object ? Str(st, "name") : null;
-        var network = (s.TryGetProperty("originalNetwork", out var nw) && nw.ValueKind == JsonValueKind.Object ? Str(nw, "name") : null)
-            ?? (s.TryGetProperty("latestNetwork", out var ln) && ln.ValueKind == JsonValueKind.Object ? Str(ln, "name") : null);
-
-        string? imdb = null;
-        int? tmdb = null;
-        if (s.TryGetProperty("remoteIds", out var remotes) && remotes.ValueKind == JsonValueKind.Array)
-        {
-            imdb = remotes.EnumerateArray()
-                .Where(r => (Str(r, "sourceName") ?? string.Empty).Contains("IMDB", StringComparison.OrdinalIgnoreCase))
-                .Select(r => Str(r, "id"))
-                .FirstOrDefault(v => v?.StartsWith("tt", StringComparison.Ordinal) == true);
-            tmdb = remotes.EnumerateArray()
-                .Where(r => (Str(r, "sourceName") ?? string.Empty).Contains("TheMovieDB", StringComparison.OrdinalIgnoreCase))
-                .Select(r => Int(Str(r, "id")))
-                .FirstOrDefault(v => v > 0);
-        }
+        var status = ObjectName(s, "status");
+        var network = ObjectName(s, "originalNetwork") ?? ObjectName(s, "latestNetwork");
+        var (imdb, tmdb) = RemoteIds(s);
 
         return new SeriesInfo
         {
@@ -139,17 +145,24 @@ public sealed class TvdbClient(IHttpClientFactory httpClientFactory, ISettingsSe
     }
 
     /// <summary>Krakarr language code for a TheTVDB language ("spa", ISO 639-2); null when unknown.</summary>
-    public static string? FromTvdbLanguage(string? code) => code?.Trim().ToLowerInvariant() switch
+    /// <summary>TheTVDB's three-letter codes and their ISO 639-1 (or region) language codes.</summary>
+    private static readonly FrozenDictionary<string, string> FromTvdbCodes = new Dictionary<string, string>
     {
-        null or "" => null,
-        "eng" => "en", "spa" => "es", "fra" => "fr", "deu" => "de", "ita" => "it", "por" => "pt", "pt" => "pt-br", "nld" => "nl",
-        "cat" => "ca", "swe" => "sv", "dan" => "da", "nor" => "no", "fin" => "fi", "pol" => "pl", "rus" => "ru", "jpn" => "ja",
-        "kor" => "ko", "zho" => "zh", "ces" => "cs", "hun" => "hu", "tur" => "tr", "ell" => "el", "heb" => "he", "ukr" => "uk",
-        "ron" => "ro", "bul" => "bg", "hrv" => "hr", "srp" => "sr", "slv" => "sl", "slk" => "sk", "est" => "et", "lav" => "lv",
-        "lit" => "lt", "ara" => "ar", "fas" => "fa", "hin" => "hi", "tam" => "ta", "tel" => "te", "vie" => "vi", "tha" => "th",
-        "ind" => "id", "isl" => "is", "eus" => "eu", "glg" => "gl",
-        var other => MediaLanguages.Normalize(other),
-    };
+        ["eng"] = "en", ["spa"] = "es", ["fra"] = "fr", ["deu"] = "de", ["ita"] = "it", ["por"] = "pt", ["pt"] = "pt-br",
+        ["nld"] = "nl", ["cat"] = "ca", ["swe"] = "sv", ["dan"] = "da", ["nor"] = "no", ["fin"] = "fi", ["pol"] = "pl",
+        ["rus"] = "ru", ["jpn"] = "ja", ["kor"] = "ko", ["zho"] = "zh", ["ces"] = "cs", ["hun"] = "hu", ["tur"] = "tr",
+        ["ell"] = "el", ["heb"] = "he", ["ukr"] = "uk", ["ron"] = "ro", ["bul"] = "bg", ["hrv"] = "hr", ["srp"] = "sr",
+        ["slv"] = "sl", ["slk"] = "sk", ["est"] = "et", ["lav"] = "lv", ["lit"] = "lt", ["ara"] = "ar", ["fas"] = "fa",
+        ["hin"] = "hi", ["tam"] = "ta", ["tel"] = "te", ["vie"] = "vi", ["tha"] = "th", ["ind"] = "id", ["isl"] = "is",
+        ["eus"] = "eu", ["glg"] = "gl",
+    }.ToFrozenDictionary();
+
+    public static string? FromTvdbLanguage(string? code)
+    {
+        var key = code?.Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(key)) return null;
+        return FromTvdbCodes.TryGetValue(key, out var language) ? language : MediaLanguages.Normalize(key);
+    }
 
     private async Task<List<EpisodeInfo>> GetEpisodesAsync(string seriesId, string lang, CancellationToken ct)
     {
@@ -160,33 +173,37 @@ public sealed class TvdbClient(IHttpClientFactory httpClientFactory, ISettingsSe
             var root = doc.RootElement;
             if (root.TryGetProperty("data", out var data) && data.TryGetProperty("episodes", out var eps) && eps.ValueKind == JsonValueKind.Array)
             {
-                foreach (var e in eps.EnumerateArray())
-                {
-                    var season = Int(Str(e, "seasonNumber"));
-                    var number = Int(Str(e, "number"));
-                    if (season is null || number is null) continue;
-                    episodes.Add(new EpisodeInfo
-                    {
-                        TvdbId = Int(Str(e, "id")) is > 0 and var episodeId ? episodeId : null,
-                        SeasonNumber = season.Value,
-                        EpisodeNumber = number.Value,
-                        AbsoluteNumber = Int(Str(e, "absoluteNumber")) is > 0 and var abs ? abs : null,
-                        Title = Str(e, "name"),
-                        Overview = Str(e, "overview"),
-                        AirDate = Date(Str(e, "aired")),
-                        Runtime = Int(Str(e, "runtime")) ?? 0,
-                    });
-                }
+                episodes.AddRange(eps.EnumerateArray().Select(MapEpisode).OfType<EpisodeInfo>());
             }
 
-            var hasNext = root.TryGetProperty("links", out var links)
-                && links.TryGetProperty("next", out var next)
-                && next.ValueKind is JsonValueKind.String or JsonValueKind.Number;
-            if (!hasNext) break;
+            if (!HasNextPage(root)) break;
         }
 
         return episodes;
     }
+
+    private static EpisodeInfo? MapEpisode(JsonElement e)
+    {
+        var season = Int(Str(e, "seasonNumber"));
+        var number = Int(Str(e, "number"));
+        if (season is null || number is null) return null;
+        return new EpisodeInfo
+        {
+            TvdbId = Int(Str(e, "id")) is > 0 and var episodeId ? episodeId : null,
+            SeasonNumber = season.Value,
+            EpisodeNumber = number.Value,
+            AbsoluteNumber = Int(Str(e, "absoluteNumber")) is > 0 and var abs ? abs : null,
+            Title = Str(e, "name"),
+            Overview = Str(e, "overview"),
+            AirDate = Date(Str(e, "aired")),
+            Runtime = Int(Str(e, "runtime")) ?? 0,
+        };
+    }
+
+    private static bool HasNextPage(JsonElement root) =>
+        root.TryGetProperty("links", out var links)
+        && links.TryGetProperty("next", out var next)
+        && next.ValueKind is JsonValueKind.String or JsonValueKind.Number;
 
     private async Task<JsonDocument> GetJsonAsync(string relative, CancellationToken ct)
     {
@@ -257,16 +274,20 @@ public sealed class TvdbClient(IHttpClientFactory httpClientFactory, ISettingsSe
     private async Task<string> LanguageAsync(CancellationToken ct) => ToTvdbLanguage((await settings.GetAsync<MetadataSettings>(ct)).Language);
 
     /// <summary>TheTVDB uses ISO 639-2 codes ("eng"); settings use culture names ("en-US").</summary>
+    /// <summary>ISO 639-1 language codes and TheTVDB's three-letter codes.</summary>
+    private static readonly FrozenDictionary<string, string> ToTvdbCodes = new Dictionary<string, string>
+    {
+        ["en"] = "eng", ["es"] = "spa", ["fr"] = "fra", ["de"] = "deu", ["it"] = "ita", ["pt"] = "por", ["nl"] = "nld",
+        ["ca"] = "cat", ["sv"] = "swe", ["da"] = "dan", ["nb"] = "nor", ["no"] = "nor", ["nb"] = "nor", ["fi"] = "fin",
+        ["pl"] = "pol", ["ru"] = "rus", ["ja"] = "jpn", ["ko"] = "kor", ["zh"] = "zho", ["cs"] = "ces", ["hu"] = "hun",
+        ["tr"] = "tur", ["el"] = "ell", ["he"] = "heb",
+    }.ToFrozenDictionary();
+
     public static string ToTvdbLanguage(string? culture)
     {
         var two = (culture ?? "en").Split('-', '_')[0].ToLowerInvariant();
-        return two switch
-        {
-            "en" => "eng", "es" => "spa", "fr" => "fra", "de" => "deu", "it" => "ita", "pt" => "por", "nl" => "nld",
-            "ca" => "cat", "sv" => "swe", "da" => "dan", "no" or "nb" => "nor", "fi" => "fin", "pl" => "pol", "ru" => "rus",
-            "ja" => "jpn", "ko" => "kor", "zh" => "zho", "cs" => "ces", "hu" => "hun", "tr" => "tur", "el" => "ell", "he" => "heb",
-            _ => two.Length == 3 ? two : "eng",
-        };
+        if (ToTvdbCodes.TryGetValue(two, out var code)) return code;
+        return two.Length == 3 ? two : "eng";
     }
 
     private static string? Artwork(JsonElement series, int type, string lang)
@@ -274,7 +295,7 @@ public sealed class TvdbClient(IHttpClientFactory httpClientFactory, ISettingsSe
         if (!series.TryGetProperty("artworks", out var arts) || arts.ValueKind != JsonValueKind.Array) return null;
         return arts.EnumerateArray()
             .Where(a => Int(Str(a, "type")) == type && !string.IsNullOrEmpty(Str(a, "image")))
-            .OrderByDescending(a => Str(a, "language") == lang ? 2 : Str(a, "language") is null ? 1 : 0)
+            .OrderByDescending(a => LanguageRank(Str(a, "language"), lang))
             .ThenByDescending(a => Int(Str(a, "score")) ?? 0)
             .Select(a => Str(a, "image"))
             .FirstOrDefault();
@@ -282,6 +303,13 @@ public sealed class TvdbClient(IHttpClientFactory httpClientFactory, ISettingsSe
 
     private static string? Translation(JsonElement item, string property, string lang) =>
         item.TryGetProperty(property, out var tr) && tr.ValueKind == JsonValueKind.Object ? Str(tr, lang) : null;
+
+    /// <summary>2 for artwork in the wanted language, 1 for language-neutral artwork, 0 for any other.</summary>
+    private static int LanguageRank(string? language, string? wanted)
+    {
+        if (language == wanted) return 2;
+        return language is null ? 1 : 0;
+    }
 
     private static string? Str(JsonElement e, string name)
     {

@@ -67,34 +67,15 @@ public sealed class SeriesOrganizer(KrakarrDbContext db, ISettingsService settin
             var blocked = new List<OrganizeItem>();
             foreach (var item in pending)
             {
-                var source = Path.Combine(series.Path, item.Existing);
-                var destination = Path.Combine(series.Path, item.New);
-                if (!File.Exists(source))
+                switch (Rename(series, item, files, subtitles, problems, touchedDirs))
                 {
-                    problems.Add($"{item.Existing}: file not found");
-                    continue;
+                    case RenameOutcome.Renamed:
+                        renamed++;
+                        break;
+                    case RenameOutcome.Blocked:
+                        blocked.Add(item);
+                        break;
                 }
-
-                if (File.Exists(destination) && !string.Equals(source, destination, StringComparison.OrdinalIgnoreCase))
-                {
-                    blocked.Add(item);
-                    continue;
-                }
-
-                try
-                {
-                    MoveWithSubtitles(source, destination, subtitles);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    problems.Add($"{item.Existing}: {ex.Message}");
-                    continue;
-                }
-
-                files.First(f => f.Id == item.EpisodeFileId).RelativePath = item.New;
-                touchedDirs.Add(Path.GetDirectoryName(source)!);
-                renamed++;
-                logger.LogInformation("Organized {Source} to {Destination}", source, destination);
             }
 
             if (blocked.Count == pending.Count)
@@ -111,8 +92,50 @@ public sealed class SeriesOrganizer(KrakarrDbContext db, ISettingsService settin
         if (renamed > 0) mediaServers.PathChanged(series.Path);
         await eventHub.PublishAsync(EventNames.SeriesUpdated, new { series.Id }, ct);
 
-        summary.Insert(0, renamed == 0 && summary.Count == 0 && problems.Count == 0 ? "already organized" : $"renamed {renamed} file{(renamed == 1 ? "" : "s")}");
-        return $"{series.Title}: {string.Join(", ", summary)}" + (problems.Count > 0 ? $" · skipped: {string.Join("; ", problems)}" : string.Empty);
+        return Summary(series, renamed, summary, problems);
+    }
+
+    private enum RenameOutcome { Renamed, Blocked, Failed }
+
+    /// <summary>Moves one file (and its subtitles) to its planned name; Blocked while another file still has that name.</summary>
+    private RenameOutcome Rename(Core.Domain.Series series, OrganizeItem item, List<EpisodeFile> files, List<SubtitleFile> subtitles,
+        List<string> problems, HashSet<string> touchedDirs)
+    {
+        var source = Path.Combine(series.Path, item.Existing);
+        var destination = Path.Combine(series.Path, item.New);
+        if (!File.Exists(source))
+        {
+            problems.Add($"{item.Existing}: file not found");
+            return RenameOutcome.Failed;
+        }
+
+        if (File.Exists(destination) && !string.Equals(source, destination, StringComparison.OrdinalIgnoreCase))
+        {
+            return RenameOutcome.Blocked;
+        }
+
+        try
+        {
+            MoveWithSubtitles(source, destination, subtitles);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            problems.Add($"{item.Existing}: {ex.Message}");
+            return RenameOutcome.Failed;
+        }
+
+        files.First(f => f.Id == item.EpisodeFileId).RelativePath = item.New;
+        touchedDirs.Add(Path.GetDirectoryName(source)!);
+        logger.LogInformation("Organized {Source} to {Destination}", source, destination);
+        return RenameOutcome.Renamed;
+    }
+
+    private static string Summary(Core.Domain.Series series, int renamed, List<string> summary, List<string> problems)
+    {
+        var plural = renamed == 1 ? "" : "s";
+        summary.Insert(0, renamed == 0 && summary.Count == 0 && problems.Count == 0 ? "already organized" : $"renamed {renamed} file{plural}");
+        var skipped = problems.Count > 0 ? $" · skipped: {string.Join("; ", problems)}" : string.Empty;
+        return $"{series.Title}: {string.Join(", ", summary)}{skipped}";
     }
 
     /// <summary>Episode files whose relative path differs from the configured naming. Pure; unit tested.</summary>

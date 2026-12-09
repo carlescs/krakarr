@@ -265,8 +265,35 @@ public static class WebAuthn
     /// <summary>Builds a verifier from a COSE_Key: EC2 P-256 with ES256, or RSA with RS256.</summary>
     private static Verifier CreateVerifier(byte[] coseKey)
     {
-        long? kty = null, alg = null, crv = null;
-        byte[]? x = null, y = null, n = null, e = null;
+        var key = ReadCoseKey(coseKey);
+        try
+        {
+            if (key is { Kty: 2, Alg: Es256, Crv: 1, X.Length: 32, Y.Length: 32 })
+            {
+                return new EcVerifier(ECDsa.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, Q = new ECPoint { X = key.X, Y = key.Y } }));
+            }
+
+            if (key is { Kty: 3, Alg: Rs256, N.Length: >= 256, E.Length: > 0 })
+            {
+                var rsa = RSA.Create();
+                rsa.ImportParameters(new RSAParameters { Modulus = key.N, Exponent = key.E });
+                return new RsaVerifier(rsa);
+            }
+        }
+        catch (CryptographicException)
+        {
+            throw new WebAuthnException("The passkey public key is invalid.");
+        }
+
+        throw new WebAuthnException("This passkey uses an algorithm Krakarr doesn't support.");
+    }
+
+    /// <summary>The parameters of a COSE public key that Krakarr reads (RFC 9052 §7).</summary>
+    private sealed record CoseKey(long? Kty, long? Alg, long? Crv, byte[]? X, byte[]? Y, byte[]? N, byte[]? E);
+
+    private static CoseKey ReadCoseKey(byte[] coseKey)
+    {
+        var key = new CoseKey(null, null, null, null, null, null, null);
         try
         {
             var reader = new CborReader(coseKey, CborConformanceMode.Lax);
@@ -280,18 +307,7 @@ public static class WebAuthn
                     continue;
                 }
 
-                var label = reader.ReadInt64();
-                switch (label)
-                {
-                    case 1: kty = reader.ReadInt64(); break;
-                    case 3: alg = reader.ReadInt64(); break;
-                    // -1 is "crv" for EC2 keys and "n" for RSA keys; -2 is "x" or "e".
-                    case -1 when reader.PeekState() == CborReaderState.ByteString: n = reader.ReadByteString(); break;
-                    case -1: crv = reader.ReadInt64(); break;
-                    case -2: x = e = reader.ReadByteString(); break;
-                    case -3: y = reader.ReadByteString(); break;
-                    default: reader.SkipValue(); break;
-                }
+                key = ReadCoseParameter(reader, reader.ReadInt64(), key);
             }
         }
         catch (Exception ex) when (ex is CborContentException or InvalidOperationException or OverflowException)
@@ -299,25 +315,25 @@ public static class WebAuthn
             throw new WebAuthnException("The passkey public key is malformed.");
         }
 
-        try
-        {
-            if (kty == 2 && alg == Es256 && crv == 1 && x is { Length: 32 } && y is { Length: 32 })
-            {
-                return new EcVerifier(ECDsa.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, Q = new ECPoint { X = x, Y = y } }));
-            }
+        return key;
+    }
 
-            if (kty == 3 && alg == Rs256 && n is { Length: >= 256 } && e is { Length: > 0 })
-            {
-                var rsa = RSA.Create();
-                rsa.ImportParameters(new RSAParameters { Modulus = n, Exponent = e });
-                return new RsaVerifier(rsa);
-            }
-        }
-        catch (CryptographicException)
+    private static CoseKey ReadCoseParameter(CborReader reader, long label, CoseKey key)
+    {
+        switch (label)
         {
-            throw new WebAuthnException("The passkey public key is invalid.");
+            case 1: return key with { Kty = reader.ReadInt64() };
+            case 3: return key with { Alg = reader.ReadInt64() };
+            // -1 is "crv" for EC2 keys and "n" for RSA keys; -2 is "x" or "e".
+            case -1 when reader.PeekState() == CborReaderState.ByteString: return key with { N = reader.ReadByteString() };
+            case -1: return key with { Crv = reader.ReadInt64() };
+            case -2:
+                var xe = reader.ReadByteString();
+                return key with { X = xe, E = xe };
+            case -3: return key with { Y = reader.ReadByteString() };
+            default:
+                reader.SkipValue();
+                return key;
         }
-
-        throw new WebAuthnException("This passkey uses an algorithm Krakarr doesn't support.");
     }
 }

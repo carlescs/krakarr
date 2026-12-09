@@ -26,6 +26,12 @@ public sealed class DatabaseSwitchService(KrakarrPaths paths, DatabaseSwitchStat
 
     public IReadOnlyList<string> Pinned => DatabaseSwitch.PinnedSettings((IConfigurationRoot)configuration, paths.ConfigFile);
 
+    private static object PendingInfo(DatabaseSwitchPlan plan) => new
+    {
+        plan.Target.Provider, Location = plan.Target.Describe(), plan.Created,
+        DeleteSource = plan.DeleteSource ? plan.Source.SqliteFile() : null,
+    };
+
     public object Info()
     {
         var plan = DatabaseSwitch.ReadPlan(paths);
@@ -34,11 +40,7 @@ public sealed class DatabaseSwitchService(KrakarrPaths paths, DatabaseSwitchStat
             status.Current.Provider,
             Location = status.Current.Describe(),
             Pinned,
-            Pending = plan is null ? null : new
-            {
-                plan.Target.Provider, Location = plan.Target.Describe(), plan.Created,
-                DeleteSource = plan.DeleteSource ? plan.Source.SqliteFile() : null,
-            },
+            Pending = plan is null ? null : PendingInfo(plan),
             PendingEnvironment = plan is null ? null : EnvironmentFor(plan.Target),
             LastSwitch = status.Last,
             OldDatabase = OldDatabaseInfo(),
@@ -81,38 +83,43 @@ public sealed class DatabaseSwitchService(KrakarrPaths paths, DatabaseSwitchStat
     /// <summary>The database a request describes, or why it can't be used.</summary>
     public (DatabaseTarget? Target, string? Error) Resolve(DatabaseTargetRequest request)
     {
-        switch (new DatabaseOptions { Provider = request.Provider ?? string.Empty }.ProviderKind)
+        return new DatabaseOptions { Provider = request.Provider ?? string.Empty }.ProviderKind switch
         {
-            case DatabaseTarget.Postgres:
-                if (string.IsNullOrWhiteSpace(request.Host)) return (null, "Enter the PostgreSQL server");
-                if (string.IsNullOrWhiteSpace(request.Database)) return (null, "Enter the database name");
-                if (string.IsNullOrWhiteSpace(request.Username)) return (null, "Enter the user name");
-                if (request.Port is < 1 or > 65535) return (null, "The port must be between 1 and 65535");
-                var builder = new NpgsqlConnectionStringBuilder
-                {
-                    Host = request.Host.Trim(),
-                    Port = request.Port ?? 5432,
-                    Database = request.Database.Trim(),
-                    Username = request.Username.Trim(),
-                };
-                if (!string.IsNullOrEmpty(request.Password)) builder.Password = request.Password;
-                return (new DatabaseTarget(DatabaseTarget.Postgres, builder.ConnectionString), null);
+            DatabaseTarget.Postgres => ResolvePostgres(request),
+            DatabaseTarget.Sqlite => ResolveSqlite(request),
+            _ => (null, "The provider must be sqlite or postgres"),
+        };
+    }
 
-            case DatabaseTarget.Sqlite:
-                // A file name in the config folder, which is the volume Krakarr keeps its data in.
-                var name = request.File?.Trim();
-                if (string.IsNullOrEmpty(name)) return (null, "Enter the database file name");
-                if (name is "." or ".." || Path.GetFileName(name) != name || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-                {
-                    return (null, "Enter a file name without folders; the file goes in the config folder");
-                }
+    private static (DatabaseTarget? Target, string? Error) ResolvePostgres(DatabaseTargetRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Host)) return (null, "Enter the PostgreSQL server");
+        if (string.IsNullOrWhiteSpace(request.Database)) return (null, "Enter the database name");
+        if (string.IsNullOrWhiteSpace(request.Username)) return (null, "Enter the user name");
+        if (request.Port is < 1 or > 65535) return (null, "The port must be between 1 and 65535");
+        var builder = new NpgsqlConnectionStringBuilder
+        {
+            Host = request.Host.Trim(),
+            Port = request.Port ?? 5432,
+            Database = request.Database.Trim(),
+            Username = request.Username.Trim(),
+        };
+        if (!string.IsNullOrEmpty(request.Password)) builder.Password = request.Password;
+        return (new DatabaseTarget(DatabaseTarget.Postgres, builder.ConnectionString), null);
+    }
 
-                var file = Path.Combine(paths.ConfigDirectory, name);
-                return (new DatabaseTarget(DatabaseTarget.Sqlite, new SqliteConnectionStringBuilder { DataSource = file }.ToString()), null);
-
-            default:
-                return (null, "The provider must be sqlite or postgres");
+    /// <summary>A file name in the config folder, which is the volume Krakarr keeps its data in.</summary>
+    private (DatabaseTarget? Target, string? Error) ResolveSqlite(DatabaseTargetRequest request)
+    {
+        var name = request.File?.Trim();
+        if (string.IsNullOrEmpty(name)) return (null, "Enter the database file name");
+        if (name is "." or ".." || Path.GetFileName(name) != name || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            return (null, "Enter a file name without folders; the file goes in the config folder");
         }
+
+        var file = Path.Combine(paths.ConfigDirectory, name);
+        return (new DatabaseTarget(DatabaseTarget.Sqlite, new SqliteConnectionStringBuilder { DataSource = file }.ToString()), null);
     }
 
     /// <summary>Connects to the database and checks that it holds no Krakarr data. Changes nothing.</summary>

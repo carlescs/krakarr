@@ -171,7 +171,12 @@ public static class PieceMap
                 if (states[i] > 0) any++;
             }
 
-            chars[b] = complete == end - start ? '2' : any > 0 ? '1' : '0';
+            chars[b] = (complete == end - start, any > 0) switch
+            {
+                (true, _) => '2',
+                (_, true) => '1',
+                _ => '0',
+            };
         }
 
         return new string(chars);

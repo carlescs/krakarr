@@ -26,7 +26,12 @@ public sealed class FakeQBittorrent : HttpMessageHandler
         var body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
         var cookie = request.Headers.TryGetValues("Cookie", out var c) ? string.Join(";", c) : null;
         Requests.Add((request.Method.Method, path, query, body, cookie));
+        return Authenticate(request, path, body, cookie) ?? Respond(path, query, body);
+    }
 
+    /// <summary>Handles the login, and refuses requests without a valid session or API key; null lets the request through.</summary>
+    private HttpResponseMessage? Authenticate(HttpRequestMessage request, string path, string body, string? cookie)
+    {
         if (path == "/api/v2/auth/login")
         {
             if (!body.Contains($"password={Password}"))
@@ -57,6 +62,11 @@ public sealed class FakeQBittorrent : HttpMessageHandler
             return new HttpResponseMessage(HttpStatusCode.Forbidden);
         }
 
+        return null;
+    }
+
+    private HttpResponseMessage Respond(string path, string query, string body)
+    {
         switch (path)
         {
             case "/api/v2/app/version": return Text("v4.6.3");
@@ -74,17 +84,32 @@ public sealed class FakeQBittorrent : HttpMessageHandler
             case "/api/v2/torrents/add":
                 return Text("Ok.");
             case "/api/v2/torrents/info":
-                var qs = System.Web.HttpUtility.ParseQueryString(query);
-                var list = Torrents.Where(t => qs["hashes"] is null || t.Hash == qs["hashes"])
-                    // Real qBittorrent filters by tag, but return everything here to prove the client re-checks.
-                    .Select(t => new
-                    {
-                        hash = t.Hash, infohash_v1 = t.V1 ?? t.Hash, infohash_v2 = t.V2 ?? "", name = t.Name, state = t.State, progress = t.Progress, size = 1000L, total_size = 1000L,
-                        downloaded = (long)(t.Progress * 1000), uploaded = 0L, dlspeed = 10L, upspeed = 0L, num_seeds = 1, num_leechs = 0,
-                        ratio = t.Ratio, eta = 8640000L, category = "movies", tags = t.Tags, save_path = t.SavePath,
-                        added_on = 1_700_000_000L, completion_on = t.Progress >= 1 ? 1_700_000_100L : -1L,
-                    });
-                return Json(list);
+                return TorrentInfo(query);
+            default:
+                return Details(path);
+        }
+    }
+
+    private HttpResponseMessage TorrentInfo(string query)
+    {
+        var qs = System.Web.HttpUtility.ParseQueryString(query);
+            var list = Torrents.Where(t => qs["hashes"] is null || t.Hash == qs["hashes"])
+                // Real qBittorrent filters by tag, but return everything here to prove the client re-checks.
+                .Select(t => new
+                {
+                    hash = t.Hash, infohash_v1 = t.V1 ?? t.Hash, infohash_v2 = t.V2 ?? "", name = t.Name, state = t.State, progress = t.Progress, size = 1000L, total_size = 1000L,
+                    downloaded = (long)(t.Progress * 1000), uploaded = 0L, dlspeed = 10L, upspeed = 0L, num_seeds = 1, num_leechs = 0,
+                    ratio = t.Ratio, eta = 8640000L, category = "movies", tags = t.Tags, save_path = t.SavePath,
+                    added_on = 1_700_000_000L, completion_on = t.Progress >= 1 ? 1_700_000_100L : -1L,
+                });
+        return Json(list);
+    }
+
+    /// <summary>The detail endpoints of one torrent (canned answers).</summary>
+    private static HttpResponseMessage Details(string path)
+    {
+        switch (path)
+        {
             case "/api/v2/torrents/properties":
                 return Raw("""
                     {"save_path":"/downloads/","creation_date":1700000000,"piece_size":4194304,"comment":"Krakarr test","created_by":"mktorrent 1.1",

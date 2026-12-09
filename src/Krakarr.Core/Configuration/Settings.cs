@@ -436,31 +436,29 @@ public sealed record TelemetrySettings : ISettingsSection
     /// <summary>A problem with the settings, or null when they are usable.</summary>
     public string? Validate()
     {
-        if (!string.IsNullOrWhiteSpace(Endpoint)
-            && (!Uri.TryCreate(Endpoint.Trim(), UriKind.Absolute, out var u) || (u.Scheme != Uri.UriSchemeHttp && u.Scheme != Uri.UriSchemeHttps)))
-            return "Endpoint must be an absolute http(s) URL, e.g. http://otel-collector:4317";
+        if (!IsEmptyOrHttpUrl(Endpoint)) return "Endpoint must be an absolute http(s) URL, e.g. http://otel-collector:4317";
         if (string.IsNullOrWhiteSpace(ServiceName)) return "Service name is required";
         if (TraceSampleRatio is < 0 or > 1 || double.IsNaN(TraceSampleRatio)) return "Trace sample ratio must be between 0 and 1";
         if (MetricExportIntervalSeconds is < 5 or > 3600) return "Metric export interval must be between 5 and 3600 seconds";
         if (LibraryStatsIntervalMinutes is < 1 or > 1440) return "Library stats interval must be between 1 and 1440 minutes";
+        return (Headers == HeadersMask ? null : PairsError(Headers, "Headers")) ?? PairsError(ResourceAttributes, "Resource attributes");
+    }
+
+    private static bool IsEmptyOrHttpUrl(string? value) =>
+        string.IsNullOrWhiteSpace(value)
+        || (Uri.TryCreate(value.Trim(), UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps));
+
+    /// <summary>Null when <paramref name="value"/> parses as key=value pairs, else the parse error prefixed with <paramref name="label"/>.</summary>
+    private static string? PairsError(string? value, string label)
+    {
         try
         {
-            if (Headers != HeadersMask) ParsePairs(Headers);
+            ParsePairs(value);
+            return null;
         }
         catch (FormatException ex)
         {
-            return $"Headers: {ex.Message}";
+            return $"{label}: {ex.Message}";
         }
-
-        try
-        {
-            ParsePairs(ResourceAttributes);
-        }
-        catch (FormatException ex)
-        {
-            return $"Resource attributes: {ex.Message}";
-        }
-
-        return null;
     }
 }

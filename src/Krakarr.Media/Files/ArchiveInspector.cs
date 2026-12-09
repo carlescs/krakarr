@@ -75,6 +75,22 @@ public static class ArchiveInspector
     }
 
     // RAR 5: blocks of CRC32(4) HeaderSize(vint) then HeaderSize bytes: Type, Flags, [ExtraSize], [DataSize], fields, extra area.
+    private static bool HasFileEncryptionRecord(ReadOnlySpan<byte> data, long headerEnd, ulong extraSize)
+    {
+        if (extraSize == 0 || headerEnd > data.Length) return false;
+        var extra = (int)(headerEnd - (long)extraSize);
+        while (extra < headerEnd)
+        {
+            if (!ReadVint(data, ref extra, out var recordSize) || recordSize == 0) return false;
+            var recordEnd = extra + (long)recordSize;
+            if (!ReadVint(data, ref extra, out var recordType)) return false;
+            if (recordType == 1) return true;
+            extra = (int)recordEnd;
+        }
+
+        return false;
+    }
+
     private static bool Rar5Encrypted(ReadOnlySpan<byte> data)
     {
         var offset = 0;
@@ -94,18 +110,7 @@ public static class ArchiveInspector
                 case 4: // archive encryption header: everything after it is encrypted
                     return true;
                 case 2: // first file header: look for a file encryption record (type 1) in its extra area
-                    if (extraSize == 0 || headerEnd > data.Length) return false;
-                    var extra = (int)(headerEnd - (long)extraSize);
-                    while (extra < headerEnd)
-                    {
-                        if (!ReadVint(data, ref extra, out var recordSize) || recordSize == 0) return false;
-                        var recordEnd = extra + (long)recordSize;
-                        if (!ReadVint(data, ref extra, out var recordType)) return false;
-                        if (recordType == 1) return true;
-                        extra = (int)recordEnd;
-                    }
-
-                    return false;
+                    return HasFileEncryptionRecord(data, headerEnd, extraSize);
             }
 
             var next = headerEnd + (long)dataSize;

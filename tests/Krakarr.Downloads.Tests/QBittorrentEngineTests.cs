@@ -355,7 +355,9 @@ public sealed class QBittorrentEngineTests : IAsyncLifetime
     [Fact]
     public void Piece_map_downsamples_large_torrents()
     {
-        var states = Enumerable.Range(0, 3000).Select(i => i < 1500 ? 2 : i == 1600 ? 1 : 0).ToArray();
+        var states = new int[3000];
+        Array.Fill(states, 2, 0, 1500);
+        states[1600] = 1;
         var map = PieceMap.Build(states);
         Assert.Equal(PieceMap.MaxBuckets, map.Length);
         Assert.Equal(new string('2', 150), map[..150]);

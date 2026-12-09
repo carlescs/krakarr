@@ -24,7 +24,8 @@ public sealed class BackupTask(BackupService backups, ISettingsService settings,
         var interval = (await settings.GetAsync<BackupSettings>(cancellationToken)).Interval ?? Interval;
         if (backups.LastScheduled() is not { } last) return MinimumDelay;
         var due = last + interval - time.GetUtcNow();
-        return due < MinimumDelay ? MinimumDelay : due > interval ? interval : due;
+        if (due < MinimumDelay) return MinimumDelay;
+        return due > interval ? interval : due;
     }
 
     public async ValueTask<TimeSpan?> GetIntervalAsync(CancellationToken cancellationToken) =>

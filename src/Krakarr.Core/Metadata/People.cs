@@ -105,6 +105,27 @@ public sealed class TmdbPeople(TmdbApi api) : IPersonMetadata
     }
 
     /// <summary>One entry per title and department, newest first (announced titles without a date on top).</summary>
+    /// <summary>One title of a person's credits, with every role they had in <paramref name="department"/> joined.</summary>
+    private static PersonCredit ToPersonCredit(TmdbPersonCredit c, string department, IEnumerable<string?> roleNames)
+    {
+        var date = Date(c.MediaType == "movie" ? c.ReleaseDate : c.FirstAirDate);
+        var roles = string.Join(", ", roleNames.Where(r => r is not null).Distinct());
+        return new PersonCredit
+        {
+            Kind = c.MediaType == "movie" ? "movie" : "series",
+            TmdbId = c.Id,
+            Title = Blank(c.Title) ?? Blank(c.Name) ?? Blank(c.OriginalTitle) ?? Blank(c.OriginalName) ?? $"TMDB {c.Id}",
+            Year = date?.Year ?? 0,
+            Date = date,
+            Overview = Blank(c.Overview),
+            PosterUrl = TmdbApi.Image(c.PosterPath, "w500"),
+            Rating = c.VoteAverage is > 0 ? Math.Round(c.VoteAverage.Value, 1) : null,
+            Department = department,
+            Role = roles.Length == 0 ? null : roles,
+            Popularity = c.Popularity ?? 0,
+        };
+    }
+
     internal static IReadOnlyList<PersonCredit> MapCredits(TmdbCombinedCredits? credits)
     {
         if (credits is null) return [];
@@ -115,26 +136,7 @@ public sealed class TmdbPeople(TmdbApi api) : IPersonMetadata
 
         return entries
             .GroupBy(e => (e.Credit.MediaType, e.Credit.Id, e.Department))
-            .Select(g =>
-            {
-                var c = g.First().Credit;
-                var date = Date(c.MediaType == "movie" ? c.ReleaseDate : c.FirstAirDate);
-                var roles = string.Join(", ", g.Select(e => e.Role).Where(r => r is not null).Distinct());
-                return new PersonCredit
-                {
-                    Kind = c.MediaType == "movie" ? "movie" : "series",
-                    TmdbId = c.Id,
-                    Title = Blank(c.Title) ?? Blank(c.Name) ?? Blank(c.OriginalTitle) ?? Blank(c.OriginalName) ?? $"TMDB {c.Id}",
-                    Year = date?.Year ?? 0,
-                    Date = date,
-                    Overview = Blank(c.Overview),
-                    PosterUrl = TmdbApi.Image(c.PosterPath, "w500"),
-                    Rating = c.VoteAverage is > 0 ? Math.Round(c.VoteAverage.Value, 1) : null,
-                    Department = g.Key.Department,
-                    Role = roles.Length == 0 ? null : roles,
-                    Popularity = c.Popularity ?? 0,
-                };
-            })
+            .Select(g => ToPersonCredit(g.First().Credit, g.Key.Department, g.Select(e => e.Role)))
             // Keep the best known titles when capping, then order the survivors by date.
             .OrderByDescending(c => c.Popularity)
             .Take(MaxCredits)

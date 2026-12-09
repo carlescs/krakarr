@@ -47,6 +47,8 @@ public static class RequestPush
         _ => null,
     };
 
+    private static string LibraryLink(MediaType type, int id) => type == MediaType.Movie ? $"/movies/{id}" : $"/series/{id}";
+
     /// <summary>Tells <paramref name="userId"/> how their request was handled; approved ones open the library title.</summary>
     public static PushMessage Result(int userId, string title, int year, bool approved, MediaType type, int? libraryId, string? reason,
         RequestKind kind = RequestKind.Add, int? seasonNumber = null, int? episodeNumber = null, string? qualityProfileName = null)
@@ -54,7 +56,7 @@ public static class RequestPush
         var name = year > 0 ? $"{title} ({year})" : title;
         var scope = ScopeLabel(kind, seasonNumber, episodeNumber, qualityProfileName);
         var target = scope is null ? name : $"{name} · {scope}";
-        var link = approved && libraryId is { } id ? (type == MediaType.Movie ? $"/movies/{id}" : $"/series/{id}") : "/requests";
+        var link = approved && libraryId is { } id ? LibraryLink(type, id) : "/requests";
         if (!approved)
             return new PushMessage(PushKind.RequestResult, "Request declined", reason is null ? target : $"{target}: {reason}", link, UserId: userId);
 

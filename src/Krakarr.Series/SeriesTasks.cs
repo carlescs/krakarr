@@ -4,6 +4,7 @@ using Krakarr.Core.Jobs;
 using Krakarr.Core.Metadata;
 using Krakarr.Data;
 using Krakarr.Indexers;
+using Krakarr.Media.CustomFormats;
 using Krakarr.Media.Parsing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -26,17 +27,17 @@ public sealed class SeriesRssSyncTask(
     public async ValueTask<TimeSpan?> GetIntervalAsync(CancellationToken cancellationToken) =>
         (await settings.GetAsync<AutomationSettings>(cancellationToken)).RssSyncInterval;
 
+    private sealed record MonitoredSeries(int Id, string Title, string MetadataTitle, int? TvdbId, int? TmdbId, int LibraryId, bool Absolute);
+
+    private sealed record SyncContext(DateOnly Today, LanguageSettings Languages, HashSet<int> Busy, CustomFormatSet Formats);
+
     public async Task ExecuteAsync(CancellationToken cancellationToken)
     {
         // Only the fields needed to match releases; a series (with the episodes of the seasons the feed names) is loaded only when it has candidates.
         var monitored = await db.Series.AsNoTracking().Where(s => s.Monitored)
-            .Select(s => new
-            {
-                s.Id, s.Title, s.MetadataTitle, s.TvdbId, s.TmdbId,
-                s.LibraryId,
-                Absolute = s.Numbering == EpisodeNumbering.Absolute
-                    || (s.Numbering == EpisodeNumbering.Library && s.Library!.DefaultNumbering == EpisodeNumbering.Absolute),
-            })
+            .Select(s => new MonitoredSeries(s.Id, s.Title, s.MetadataTitle, s.TvdbId, s.TmdbId, s.LibraryId,
+                s.Numbering == EpisodeNumbering.Absolute
+                    || (s.Numbering == EpisodeNumbering.Library && s.Library!.DefaultNumbering == EpisodeNumbering.Absolute)))
             .ToListAsync(cancellationToken);
         if (monitored.Count == 0) return;
 
@@ -56,48 +57,57 @@ public sealed class SeriesRssSyncTask(
             .ToDictionary(g => g.Key, g => g.Select(x => x.Release).ToList());
         var alternates = await AlternateTitleMatchesAsync(db, byTitle.Keys, cancellationToken);
 
-        var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
-        var languageSettings = await settings.GetAsync<LanguageSettings>(cancellationToken);
-        var busy = await seriesService.ActiveEpisodeIdsAsync(cancellationToken);
-        var formats = await seriesService.FormatsAsync(cancellationToken);
+        var context = new SyncContext(
+            DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime),
+            await settings.GetAsync<LanguageSettings>(cancellationToken),
+            await seriesService.ActiveEpisodeIdsAsync(cancellationToken),
+            await seriesService.FormatsAsync(cancellationToken));
         foreach (var info in monitored)
         {
-            var candidates = new[] { SeriesNaming.NormalizedTitle(info.Title), SeriesNaming.NormalizedTitle(info.MetadataTitle) }
-                .Concat(alternates[info.Id])
-                .Where(t => t.Length > 0)
-                .Distinct()
-                .SelectMany(t => byTitle.GetValueOrDefault(t) ?? [])
-                .Concat(feed.Releases.Where(r => (info.TvdbId is not null && r.TvdbId == info.TvdbId) || (info.TmdbId is not null && r.TmdbId == info.TmdbId)))
-                .Distinct()
-                .ToList();
-            if (candidates.Count == 0) continue;
+            var candidates = Candidates(info, byTitle, alternates, feed.Releases);
+            if (candidates.Count > 0) await SyncSeriesAsync(info, candidates, context, cancellationToken);
+        }
+    }
 
-            // Every operation below saves its own changes, so drop the previous series from the change tracker
-            // instead of accumulating the whole library in this scope's DbContext.
-            db.ChangeTracker.Clear();
-            // Only the episodes the candidates can map to: releases name one (scene) season each.
-            var parsedCandidates = candidates.Select(r => ReleaseParser.Parse(r.Title)).ToList();
-            var seasons = parsedCandidates.Select(p => p.SeasonNumber).OfType<int>().Distinct().ToList();
-            // Anime releases without a season name absolute episode numbers instead.
-            var absolute = info.Absolute ? parsedCandidates.Where(p => p.IsAbsolute).SelectMany(p => p.AbsoluteEpisodeNumbers).Distinct().ToList() : [];
-            if (seasons.Count == 0 && absolute.Count == 0) continue;
-            var series = await seriesService.LoadForSeasonsAsync(info.Id, seasons, cancellationToken, absolute);
-            if (series?.QualityProfile is null) continue;
+    /// <summary>The feed's releases that name the series (by title or alternate title) or carry its ids.</summary>
+    private static List<ReleaseInfo> Candidates(MonitoredSeries info, Dictionary<string, List<ReleaseInfo>> byTitle, ILookup<int, string> alternates,
+        IReadOnlyList<ReleaseInfo> releases) =>
+        new[] { SeriesNaming.NormalizedTitle(info.Title), SeriesNaming.NormalizedTitle(info.MetadataTitle) }
+            .Concat(alternates[info.Id])
+            .Where(t => t.Length > 0)
+            .Distinct()
+            .SelectMany(t => byTitle.GetValueOrDefault(t) ?? [])
+            .Concat(releases.Where(r => (info.TvdbId is not null && r.TvdbId == info.TvdbId) || (info.TmdbId is not null && r.TmdbId == info.TmdbId)))
+            .Distinct()
+            .ToList();
 
-            var blocklist = await Downloads.FailedDownloads.ForSeriesAsync(db, series.Id, cancellationToken);
-            var decisions = EpisodeDecisionEngine.Evaluate(series, series.QualityProfile, series.Episodes, candidates, null, requireMonitored: true, today,
-                languageSettings.For(series.Languages), formats, blocklist);
-            foreach (var decision in EpisodeDecisionEngine.SelectGrabs(decisions, busy))
+    private async Task SyncSeriesAsync(MonitoredSeries info, List<ReleaseInfo> candidates, SyncContext context, CancellationToken ct)
+    {
+        // Every operation below saves its own changes, so drop the previous series from the change tracker
+        // instead of accumulating the whole library in this scope's DbContext.
+        db.ChangeTracker.Clear();
+        // Only the episodes the candidates can map to: releases name one (scene) season each.
+        var parsedCandidates = candidates.Select(r => ReleaseParser.Parse(r.Title)).ToList();
+        var seasons = parsedCandidates.Select(p => p.SeasonNumber).OfType<int>().Distinct().ToList();
+        // Anime releases without a season name absolute episode numbers instead.
+        var absolute = info.Absolute ? parsedCandidates.Where(p => p.IsAbsolute).SelectMany(p => p.AbsoluteEpisodeNumbers).Distinct().ToList() : [];
+        if (seasons.Count == 0 && absolute.Count == 0) return;
+        var series = await seriesService.LoadForSeasonsAsync(info.Id, seasons, ct, absolute);
+        if (series?.QualityProfile is null) return;
+
+        var blocklist = await Downloads.FailedDownloads.ForSeriesAsync(db, series.Id, ct);
+        var decisions = EpisodeDecisionEngine.Evaluate(series, series.QualityProfile, series.Episodes, candidates, null, requireMonitored: true, context.Today,
+            context.Languages.For(series.Languages), context.Formats, blocklist);
+        foreach (var decision in EpisodeDecisionEngine.SelectGrabs(decisions, context.Busy))
+        {
+            try
             {
-                try
-                {
-                    await seriesService.GrabAsync(series, decision.Release, decision.Episodes, cancellationToken);
-                    foreach (var e in decision.Episodes) busy.Add(e.Id);
-                }
-                catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or HttpRequestException)
-                {
-                    logger.LogWarning("Could not grab {Release}: {Message}", decision.Release.Title, ex.Message);
-                }
+                await seriesService.GrabAsync(series, decision.Release, decision.Episodes, ct);
+                foreach (var e in decision.Episodes) context.Busy.Add(e.Id);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or HttpRequestException)
+            {
+                logger.LogWarning("Could not grab {Release}: {Message}", decision.Release.Title, ex.Message);
             }
         }
     }

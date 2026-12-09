@@ -59,38 +59,7 @@ public static partial class ReleaseTags
 
     internal static Found Detect(string tail)
     {
-        List<string>? hdr = null;
-        if (DolbyVisionRegex().IsMatch(tail)) (hdr ??= []).Add(DolbyVision);
-        if (Hdr10PlusRegex().IsMatch(tail)) (hdr ??= []).Add(Hdr10Plus);
-        // A bare "HDR" tag is HDR10, the base layer every HDR release carries.
-        if (Hdr10Regex().IsMatch(tail)) (hdr ??= []).Add(Hdr10);
-        if (HlgRegex().IsMatch(tail)) (hdr ??= []).Add(Hlg);
-
-        List<string>? audio = null;
-        void AddAudio(string a) { if (!(audio ??= []).Contains(a)) audio.Add(a); }
-        if (AtmosRegex().IsMatch(tail)) AddAudio("Atmos");
-        if (TrueHdRegex().IsMatch(tail)) AddAudio("TrueHD");
-        if (DtsXRegex().IsMatch(tail)) AddAudio("DTS:X");
-        if (DtsHdMaRegex().IsMatch(tail)) AddAudio("DTS-HD MA");
-        if (DtsHdHraRegex().IsMatch(tail)) AddAudio("DTS-HD HRA");
-        if (DtsEsRegex().IsMatch(tail)) AddAudio("DTS-ES");
-        if (DtsRegex().IsMatch(tail)) AddAudio("DTS");
-        if (DdPlusRegex().IsMatch(tail)) AddAudio("DD+");
-        if (DdRegex().IsMatch(tail)) AddAudio("DD");
-        if (FlacRegex().IsMatch(tail)) AddAudio("FLAC");
-        if (PcmRegex().IsMatch(tail)) AddAudio("PCM");
-        if (AacRegex().IsMatch(tail)) AddAudio("AAC");
-        if (OpusRegex().IsMatch(tail)) AddAudio("Opus");
-        if (Mp3Regex().IsMatch(tail)) AddAudio("MP3");
-
         var channels = ChannelsRegex().Match(tail) is { Success: true } ch ? $"{ch.Groups["main"].Value}.{ch.Groups["lfe"].Value}" : null;
-
-        List<string>? editions = null;
-        foreach (var (name, regex) in EditionRegexes)
-        {
-            if (regex.IsMatch(tail)) (editions ??= []).Add(name);
-        }
-
         string? service = null;
         if (StreamingServiceRegex().Match(tail) is { Success: true } s)
         {
@@ -98,9 +67,34 @@ public static partial class ReleaseTags
         }
 
         return new Found(
-            hdr ?? (IReadOnlyList<string>)[], audio ?? (IReadOnlyList<string>)[], channels, editions ?? (IReadOnlyList<string>)[], service,
+            Matching(HdrRegexes, tail), Matching(AudioRegexes, tail), channels, Matching(EditionRegexes, tail), service,
             ThreeDRegex().IsMatch(tail), HardcodedSubsRegex().IsMatch(tail), UpscaledRegex().IsMatch(tail));
     }
+
+    /// <summary>The names of the tags found in <paramref name="tail"/>, in table order and without repeats.</summary>
+    private static IReadOnlyList<string> Matching((string Name, Regex Regex)[] tags, string tail)
+    {
+        List<string>? found = null;
+        foreach (var (name, regex) in tags)
+        {
+            if (regex.IsMatch(tail) && !(found ??= []).Contains(name)) found.Add(name);
+        }
+
+        return found ?? (IReadOnlyList<string>)[];
+    }
+
+    // A bare "HDR" tag is HDR10, the base layer every HDR release carries.
+    private static readonly (string Name, Regex Regex)[] HdrRegexes =
+    [
+        (DolbyVision, DolbyVisionRegex()), (Hdr10Plus, Hdr10PlusRegex()), (Hdr10, Hdr10Regex()), (Hlg, HlgRegex()),
+    ];
+
+    private static readonly (string Name, Regex Regex)[] AudioRegexes =
+    [
+        ("Atmos", AtmosRegex()), ("TrueHD", TrueHdRegex()), ("DTS:X", DtsXRegex()), ("DTS-HD MA", DtsHdMaRegex()),
+        ("DTS-HD HRA", DtsHdHraRegex()), ("DTS-ES", DtsEsRegex()), ("DTS", DtsRegex()), ("DD+", DdPlusRegex()), ("DD", DdRegex()),
+        ("FLAC", FlacRegex()), ("PCM", PcmRegex()), ("AAC", AacRegex()), ("Opus", OpusRegex()), ("MP3", Mp3Regex()),
+    ];
 
     private static readonly (string Name, Regex Regex)[] EditionRegexes =
     [

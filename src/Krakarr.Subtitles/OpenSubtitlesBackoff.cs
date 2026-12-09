@@ -40,7 +40,8 @@ public sealed class OpenSubtitlesBackoff(TimeProvider time)
 
     private void Extend(ref long ticks, TimeSpan wait)
     {
-        wait = wait <= TimeSpan.Zero ? TimeSpan.FromSeconds(1) : wait > MaxWait ? MaxWait : wait;
+        if (wait <= TimeSpan.Zero) wait = TimeSpan.FromSeconds(1);
+        else if (wait > MaxWait) wait = MaxWait;
         var until = (time.GetUtcNow() + wait).UtcTicks;
         long current;
         do
@@ -50,7 +51,12 @@ public sealed class OpenSubtitlesBackoff(TimeProvider time)
         } while (Interlocked.CompareExchange(ref ticks, until, current) != current);
     }
 
-    private static DateTimeOffset? Max(DateTimeOffset? a, DateTimeOffset? b) => a is null ? b : b is null ? a : a > b ? a : b;
+    private static DateTimeOffset? Max(DateTimeOffset? a, DateTimeOffset? b) => (a, b) switch
+    {
+        (null, _) => b,
+        (_, null) => a,
+        _ => a > b ? a : b,
+    };
 
     internal static bool IsDownloadRequest(HttpRequestMessage request) =>
         request.Method == HttpMethod.Post && request.RequestUri?.AbsolutePath.EndsWith("/download", StringComparison.Ordinal) == true;

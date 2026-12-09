@@ -144,32 +144,40 @@ public sealed class FakeJellyfin : HttpMessageHandler
         var path = request.RequestUri!.PathAndQuery;
         lock (Requests) Requests.Add(path);
         if (request.Headers.Authorization?.Parameter != "Token=\"secret\"") return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
-        var body = path switch
-        {
-            var p when p.StartsWith("/jf/Shows/show-1/Episodes?Season=1&", StringComparison.Ordinal) =>
-                """{"Items":[{"Id":"ep-1","Name":"Pilot","ServerId":"srv","ParentIndexNumber":1,"IndexNumber":1},{"Id":"ep-2","Name":"Two","ServerId":"srv","ParentIndexNumber":1,"IndexNumber":2,"IndexNumberEnd":3}]}""",
-            "/jf/System/Info" => """{"ServerName":"Living room","Version":"10.10.3"}""",
-            "/jf/Users" => """[{"Name":"zoe","Id":"u2"},{"Name":"Anna","Id":"u1"}]""",
-            var p when p.StartsWith("/jf/Items?UserId=u1&Recursive=true&IncludeItemTypes=Movie,Episode&SortBy=DatePlayed", StringComparison.Ordinal) =>
-                """{"Items":[{"Id":"ep-2","Type":"Episode","SeriesId":"show-1","ParentIndexNumber":1,"IndexNumber":2,"UserData":{"Played":false,"PlaybackPositionTicks":5,"LastPlayedDate":"2026-11-03T20:00:00Z"}},{"Id":"ep-1","Type":"Episode","SeriesId":"show-1","ParentIndexNumber":1,"IndexNumber":1,"UserData":{"Played":true,"LastPlayedDate":"2026-11-02T22:00:00Z"}},{"Id":"movie-1","Type":"Movie","ProviderIds":{"Tmdb":"7001"},"UserData":{"Played":true,"LastPlayedDate":"2026-11-02T20:00:00Z"}},{"Id":"other","Type":"Movie","ProviderIds":{"Tmdb":"1"},"UserData":{"Played":true,"LastPlayedDate":"2026-11-01T20:00:00Z"}},{"Id":"never","Type":"Movie","ProviderIds":{"Tmdb":"7001"},"UserData":{"Played":false}}]}""",
-            var p when p.StartsWith("/jf/Items?Ids=show-1&", StringComparison.Ordinal) =>
-                """{"Items":[{"Id":"show-1","Type":"Series","Name":"Jelly Show","ProviderIds":{"Tvdb":"8001"}}]}""",
-            var p when p.StartsWith("/jf/Shows/show-1/Episodes?UserId=u1&", StringComparison.Ordinal) =>
-                """{"Items":[{"Id":"ep-1","ParentIndexNumber":1,"IndexNumber":1,"UserData":{"Played":true,"PlayCount":2,"PlaybackPositionTicks":0,"LastPlayedDate":"2026-11-01T20:00:00Z"}},{"Id":"ep-2","ParentIndexNumber":1,"IndexNumber":2,"IndexNumberEnd":3,"RunTimeTicks":1000,"UserData":{"Played":false,"PlayCount":0,"PlaybackPositionTicks":250}}]}""",
-            var p when p.StartsWith("/jf/Items?", StringComparison.Ordinal) && p.Contains("IncludeItemTypes=Movie", StringComparison.Ordinal) && p.Contains("UserId=u2", StringComparison.Ordinal) =>
-                """{"Items":[{"Id":"movie-1","Name":"Jelly Movie","ServerId":"srv","ProductionYear":2020,"ProviderIds":{"Tmdb":"7001"},"RunTimeTicks":7200,"UserData":{"Played":true,"PlayCount":1,"PlaybackPositionTicks":0}}]}""",
-            var p when p.StartsWith("/jf/Items?", StringComparison.Ordinal) && p.Contains("IncludeItemTypes=Movie", StringComparison.Ordinal) && p.Contains("UserId=u1", StringComparison.Ordinal) =>
-                """{"Items":[{"Id":"movie-1","Name":"Jelly Movie","ServerId":"srv","ProductionYear":2020,"ProviderIds":{"Tmdb":"7001"},"RunTimeTicks":7200,"UserData":{"Played":false,"PlayCount":0,"PlaybackPositionTicks":1800}}]}""",
-            var p when p.StartsWith("/jf/Items?", StringComparison.Ordinal) && p.Contains("IncludeItemTypes=Movie", StringComparison.Ordinal) =>
-                """{"Items":[{"Id":"movie-1","Name":"Jelly Movie","ServerId":"srv","ProductionYear":2020,"ProviderIds":{"Tmdb":"7001"}}]}""",
-            var p when p.StartsWith("/jf/Items?", StringComparison.Ordinal) && p.Contains("IncludeItemTypes=Series", StringComparison.Ordinal) =>
-                """{"Items":[{"Id":"show-1","Name":"Jelly Show","ServerId":"srv","ProductionYear":2019,"ProviderIds":{"Tvdb":"8001"}}]}""",
-            _ => null,
-        };
+        var body = Body(path);
         return Task.FromResult(body is null
             ? new HttpResponseMessage(HttpStatusCode.NotFound)
             : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
     }
+
+    private static string? Body(string path) => path switch
+    {
+        var p when p.StartsWith("/jf/Shows/show-1/Episodes?Season=1&", StringComparison.Ordinal) =>
+            """{"Items":[{"Id":"ep-1","Name":"Pilot","ServerId":"srv","ParentIndexNumber":1,"IndexNumber":1},{"Id":"ep-2","Name":"Two","ServerId":"srv","ParentIndexNumber":1,"IndexNumber":2,"IndexNumberEnd":3}]}""",
+        "/jf/System/Info" => """{"ServerName":"Living room","Version":"10.10.3"}""",
+        "/jf/Users" => """[{"Name":"zoe","Id":"u2"},{"Name":"Anna","Id":"u1"}]""",
+        var p when p.StartsWith("/jf/Items?UserId=u1&Recursive=true&IncludeItemTypes=Movie,Episode&SortBy=DatePlayed", StringComparison.Ordinal) =>
+            """{"Items":[{"Id":"ep-2","Type":"Episode","SeriesId":"show-1","ParentIndexNumber":1,"IndexNumber":2,"UserData":{"Played":false,"PlaybackPositionTicks":5,"LastPlayedDate":"2026-11-03T20:00:00Z"}},{"Id":"ep-1","Type":"Episode","SeriesId":"show-1","ParentIndexNumber":1,"IndexNumber":1,"UserData":{"Played":true,"LastPlayedDate":"2026-11-02T22:00:00Z"}},{"Id":"movie-1","Type":"Movie","ProviderIds":{"Tmdb":"7001"},"UserData":{"Played":true,"LastPlayedDate":"2026-11-02T20:00:00Z"}},{"Id":"other","Type":"Movie","ProviderIds":{"Tmdb":"1"},"UserData":{"Played":true,"LastPlayedDate":"2026-11-01T20:00:00Z"}},{"Id":"never","Type":"Movie","ProviderIds":{"Tmdb":"7001"},"UserData":{"Played":false}}]}""",
+        var p when p.StartsWith("/jf/Items?Ids=show-1&", StringComparison.Ordinal) =>
+            """{"Items":[{"Id":"show-1","Type":"Series","Name":"Jelly Show","ProviderIds":{"Tvdb":"8001"}}]}""",
+        var p when p.StartsWith("/jf/Shows/show-1/Episodes?UserId=u1&", StringComparison.Ordinal) =>
+            """{"Items":[{"Id":"ep-1","ParentIndexNumber":1,"IndexNumber":1,"UserData":{"Played":true,"PlayCount":2,"PlaybackPositionTicks":0,"LastPlayedDate":"2026-11-01T20:00:00Z"}},{"Id":"ep-2","ParentIndexNumber":1,"IndexNumber":2,"IndexNumberEnd":3,"RunTimeTicks":1000,"UserData":{"Played":false,"PlayCount":0,"PlaybackPositionTicks":250}}]}""",
+        _ => ItemsBody(path),
+    };
+
+    /// <summary>The <c>/Items?</c> library listings, by item type and user.</summary>
+    private static string? ItemsBody(string path) => path switch
+    {
+        var p when p.StartsWith("/jf/Items?", StringComparison.Ordinal) && p.Contains("IncludeItemTypes=Movie", StringComparison.Ordinal) && p.Contains("UserId=u2", StringComparison.Ordinal) =>
+            """{"Items":[{"Id":"movie-1","Name":"Jelly Movie","ServerId":"srv","ProductionYear":2020,"ProviderIds":{"Tmdb":"7001"},"RunTimeTicks":7200,"UserData":{"Played":true,"PlayCount":1,"PlaybackPositionTicks":0}}]}""",
+        var p when p.StartsWith("/jf/Items?", StringComparison.Ordinal) && p.Contains("IncludeItemTypes=Movie", StringComparison.Ordinal) && p.Contains("UserId=u1", StringComparison.Ordinal) =>
+            """{"Items":[{"Id":"movie-1","Name":"Jelly Movie","ServerId":"srv","ProductionYear":2020,"ProviderIds":{"Tmdb":"7001"},"RunTimeTicks":7200,"UserData":{"Played":false,"PlayCount":0,"PlaybackPositionTicks":1800}}]}""",
+        var p when p.StartsWith("/jf/Items?", StringComparison.Ordinal) && p.Contains("IncludeItemTypes=Movie", StringComparison.Ordinal) =>
+            """{"Items":[{"Id":"movie-1","Name":"Jelly Movie","ServerId":"srv","ProductionYear":2020,"ProviderIds":{"Tmdb":"7001"}}]}""",
+        var p when p.StartsWith("/jf/Items?", StringComparison.Ordinal) && p.Contains("IncludeItemTypes=Series", StringComparison.Ordinal) =>
+            """{"Items":[{"Id":"show-1","Name":"Jelly Show","ServerId":"srv","ProductionYear":2019,"ProviderIds":{"Tvdb":"8001"}}]}""",
+        _ => null,
+    };
 }
 
 public sealed class JellyfinFactory : KrakarrFactory

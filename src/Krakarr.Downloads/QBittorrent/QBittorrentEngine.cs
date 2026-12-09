@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Logging;
@@ -103,6 +104,61 @@ public sealed class QBittorrentEngine(
     }
 
     /// <summary>Pulls the tagged torrents from qBittorrent and reconciles them with the Download table.</summary>
+    /// <summary>Adds a row for a torrent the user tagged in qBittorrent; null when the built-in client owns it.</summary>
+    private static async Task<Download?> TrackManualAsync(KrakarrDbContext db, QbtTorrent torrent, QBittorrentSettings qbt, DateTimeOffset now, CancellationToken ct)
+    {
+        var keys = torrent.Keys.ToList();
+        if (await db.Downloads.AnyAsync(d => keys.Contains(d.InfoHash), ct)) return null;
+
+        var row = new Download
+        {
+            Client = DownloadClients.QBittorrent,
+            InfoHash = torrent.KrakarrHash,
+            Name = torrent.Name,
+            Category = string.IsNullOrEmpty(torrent.Category) ? "default" : torrent.Category,
+            SavePath = MapPath(torrent.SavePath ?? string.Empty, qbt),
+            Added = torrent.AddedOn > 0 ? DateTimeOffset.FromUnixTimeSeconds(torrent.AddedOn) : now,
+        };
+        db.Downloads.Add(row);
+        return row;
+    }
+
+    /// <summary>Copies the torrent's current state from qBittorrent onto its row.</summary>
+    private void UpdateRow(Download row, QbtTorrent torrent, QBittorrentSettings qbt, DateTimeOffset now)
+    {
+        row.Name = torrent.Name;
+        row.Size = torrent.Size > 0 ? torrent.Size : torrent.TotalSize;
+        row.UploadedBytes = torrent.Uploaded;
+        row.DownloadedBytes = torrent.Downloaded;
+        row.SavePath = MapPath(torrent.SavePath ?? row.SavePath, qbt);
+        row.State = MapState(torrent.State, torrent.Progress);
+        row.Paused = row.State == DownloadState.Paused;
+        row.ErrorMessage = row.State == DownloadState.Error ? $"qBittorrent state: {torrent.State}" : null;
+        if (torrent.Progress >= 1 && row.CompletedAt is null)
+        {
+            row.CompletedAt = torrent.CompletionOn > 0 ? DateTimeOffset.FromUnixTimeSeconds(torrent.CompletionOn) : now;
+            logger.LogInformation("qBittorrent download completed: {Name}", row.Name);
+        }
+
+        if (row.ImportMessage == RemovedMessage)
+        {
+            row.ImportMessage = null; // it came back
+        }
+    }
+
+    /// <summary>A row whose torrent left qBittorrent: dropped when nothing waits on it, else marked so its title is free for a new search.</summary>
+    private static void Forget(KrakarrDbContext db, Download row)
+    {
+        if (row.Imported || (row.MovieId is null && row.SeriesId is null))
+        {
+            db.Downloads.Remove(row);
+        }
+        else if (row.ImportMessage is null)
+        {
+            row.ImportMessage = RemovedMessage; // frees the movie for a new search
+        }
+    }
+
     public async Task SyncAsync(DownloadClientSettings settings, CancellationToken ct)
     {
         await _syncLock.WaitAsync(ct);
@@ -136,66 +192,16 @@ public sealed class QBittorrentEngine(
             // Torrents tagged by the user directly in qBittorrent: track them as manual downloads.
             foreach (var torrent in torrents.Where(t => !claimed.Contains(t.Hash)))
             {
-                var keys = torrent.Keys.ToList();
-                if (await db.Downloads.AnyAsync(d => keys.Contains(d.InfoHash), ct))
-                {
-                    continue; // owned by the built-in client
-                }
-
-                var row = new Download
-                {
-                    Client = DownloadClients.QBittorrent,
-                    InfoHash = torrent.KrakarrHash,
-                    Name = torrent.Name,
-                    Category = string.IsNullOrEmpty(torrent.Category) ? "default" : torrent.Category,
-                    SavePath = MapPath(torrent.SavePath ?? string.Empty, qbt),
-                    Added = torrent.AddedOn > 0 ? DateTimeOffset.FromUnixTimeSeconds(torrent.AddedOn) : now,
-                };
-                db.Downloads.Add(row);
+                if (await TrackManualAsync(db, torrent, qbt, now, ct) is not { } row) continue;
                 claimed.Add(torrent.Hash);
                 matched.Add((row, torrent));
             }
 
-            foreach (var (row, torrent) in matched)
-            {
-                row.Name = torrent.Name;
-                row.Size = torrent.Size > 0 ? torrent.Size : torrent.TotalSize;
-                row.UploadedBytes = torrent.Uploaded;
-                row.DownloadedBytes = torrent.Downloaded;
-                row.SavePath = MapPath(torrent.SavePath ?? row.SavePath, qbt);
-                row.State = MapState(torrent.State, torrent.Progress);
-                row.Paused = row.State == DownloadState.Paused;
-                row.ErrorMessage = row.State == DownloadState.Error ? $"qBittorrent state: {torrent.State}" : null;
-                if (torrent.Progress >= 1 && row.CompletedAt is null)
-                {
-                    row.CompletedAt = torrent.CompletionOn > 0 ? DateTimeOffset.FromUnixTimeSeconds(torrent.CompletionOn) : now;
-                    logger.LogInformation("qBittorrent download completed: {Name}", row.Name);
-                }
-
-                if (row.ImportMessage == RemovedMessage)
-                {
-                    row.ImportMessage = null; // it came back
-                }
-            }
+            foreach (var (row, torrent) in matched) UpdateRow(row, torrent, qbt, now);
 
             // Rows whose torrent disappeared from qBittorrent (or lost our tag).
             var matchedRows = matched.Select(m => m.Row).ToHashSet();
-            foreach (var row in rows.Where(r => !matchedRows.Contains(r)))
-            {
-                if (now - row.Added < AddGracePeriod)
-                {
-                    continue;
-                }
-
-                if (row.Imported || (row.MovieId is null && row.SeriesId is null))
-                {
-                    db.Downloads.Remove(row);
-                }
-                else if (row.ImportMessage is null)
-                {
-                    row.ImportMessage = RemovedMessage; // frees the movie for a new search
-                }
-            }
+            foreach (var row in rows.Where(r => !matchedRows.Contains(r) && now - r.Added >= AddGracePeriod)) Forget(db, row);
 
             await ApplySeedingPolicyAsync(api, settings, matched, db, now, ct);
             await db.SaveChangesAsync(ct);
@@ -428,111 +434,139 @@ public sealed class QBittorrentEngine(
         static long? Positive(long? v) => v is >= 0 ? v : null;
 
         var fileList = files.ValueKind == System.Text.Json.JsonValueKind.Array
-            ? files.EnumerateArray().Select((f, i) => new TorrentFileDetails(
-                (int)(J.Long(f, "index") ?? i),
-                J.Str(f, "name") ?? $"file {i}",
-                J.Long(f, "size") ?? 0,
-                Math.Round((J.Double(f, "progress") ?? 0) * 100, 2),
-                (J.Long(f, "priority") ?? 1) switch { 0 => "Skip", 6 => "High", 7 => "Maximum", _ => "Normal" },
-                J.Double(f, "availability") is >= 0 and var a ? Math.Round(a, 3) : null)).ToList()
+            ? files.EnumerateArray().Select(MapFile).ToList()
             : [];
 
         var trackerList = trackers.ValueKind == System.Text.Json.JsonValueKind.Array
-            ? trackers.EnumerateArray().Select(t => (J.Long(t, "status") ?? 1) == 0
-                ? new TorrentTrackerDetails { Url = J.Str(t, "url") ?? "?", Tier = (int)(J.Long(t, "tier") ?? -1), Status = "Disabled", Message = J.Str(t, "msg") }
-                : new TorrentTrackerDetails
-            {
-                Url = J.Str(t, "url") ?? "?",
-                Tier = (int)(J.Long(t, "tier") ?? -1),
-                Status = (J.Long(t, "status") ?? 1) switch
-                {
-                    0 => "Disabled", 1 => "Not contacted", 2 => "Working", 3 => "Updating", 4 => "Not working", _ => "Unknown",
-                },
-                Seeds = J.Long(t, "num_seeds") is >= 0 and var s ? (int)s : null,
-                Leechers = J.Long(t, "num_leeches") is >= 0 and var l ? (int)l : null,
-                Peers = J.Long(t, "num_peers") is >= 0 and var p ? (int)p : null,
-                Downloaded = J.Long(t, "num_downloaded") is >= 0 and var d ? (int)d : null,
-                Message = J.Str(t, "msg"),
-            }).ToList()
+            ? trackers.EnumerateArray().Select(MapTracker).ToList()
             : [];
 
-        var peerList = new List<TorrentPeerDetails>();
-        if (peers is { } pr && pr.TryGetProperty("peers", out var peerMap) && peerMap.ValueKind == System.Text.Json.JsonValueKind.Object)
-        {
-            foreach (var p in peerMap.EnumerateObject())
-            {
-                var v = p.Value;
-                peerList.Add(new TorrentPeerDetails
-                {
-                    Address = p.Name,
-                    Client = J.Str(v, "client"),
-                    Progress = Math.Round((J.Double(v, "progress") ?? 0) * 100, 1),
-                    DownloadRate = J.Long(v, "dl_speed") ?? 0,
-                    UploadRate = J.Long(v, "up_speed") ?? 0,
-                    Downloaded = J.Long(v, "downloaded") ?? 0,
-                    Uploaded = J.Long(v, "uploaded") ?? 0,
-                    Flags = J.Str(v, "flags"),
-                    FlagsDescription = J.Str(v, "flags_desc")?.Replace("\n", ", "),
-                    Connection = J.Str(v, "connection"),
-                    Country = J.Str(v, "country") is { } country && country != "N/A" ? country : null,
-                    IsSeeder = J.Double(v, "progress") is { } prog ? prog >= 1 : null,
-                });
-            }
-        }
-
-        string? pieceMap = null;
-        if (pieces is { ValueKind: System.Text.Json.JsonValueKind.Array } ps)
-        {
-            pieceMap = PieceMap.Build(ps.EnumerateArray().Select(x => x.TryGetInt32(out var n) ? n : 0).ToList());
-        }
-
-        var tags = (J.Str(info, "tags") ?? string.Empty).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
-        var category = J.Str(info, "category");
-        if (!string.IsNullOrEmpty(category)) tags.Insert(0, category);
+        var peerList = MapPeers(peers);
+        string? pieceMap = pieces is { ValueKind: System.Text.Json.JsonValueKind.Array } ps
+            ? PieceMap.Build(ps.EnumerateArray().Select(x => x.TryGetInt32(out var n) ? n : 0).ToList())
+            : null;
 
         return new TorrentDetails
         {
             Status = status,
             Client = version is null ? "qBittorrent" : $"qBittorrent {version}",
             ClientState = J.Str(info, "state"),
-            InfoHashV1 = J.Str(info, "infohash_v1") ?? J.Str(props, "infohash_v1") ?? (J.Str(info, "hash") is { Length: 40 } h ? h : null),
-            InfoHashV2 = J.Str(info, "infohash_v2") ?? J.Str(props, "infohash_v2"),
+            InfoHashV1 = InfoHashV1(info, props),
+            InfoHashV2 = J.Str(info, props, "infohash_v2"),
             MagnetUri = J.Str(info, "magnet_uri"),
             Comment = J.Str(props, "comment"),
             CreatedBy = J.Str(props, "created_by"),
             CreationDate = Unix(J.Long(props, "creation_date")),
-            IsPrivate = J.Bool(props, "is_private") ?? J.Bool(props, "isPrivate") ?? J.Bool(info, "private"),
+            IsPrivate = IsPrivate(info, props),
             PieceSize = Positive(J.Long(props, "piece_size")),
-            PieceCount = J.Long(props, "pieces_num") is > 0 and var pn ? (int)pn : null,
-            PiecesHave = J.Long(props, "pieces_have") is >= 0 and var ph ? (int)ph : null,
-            TotalSize = Positive(J.Long(info, "total_size") ?? J.Long(props, "total_size")),
+            PieceCount = J.Count(props, "pieces_num", min: 1),
+            PiecesHave = J.Count(props, "pieces_have"),
+            TotalSize = Positive(J.Long(info, "total_size", props)),
             SelectedSize = Positive(J.Long(info, "size")),
             SessionDownloaded = Positive(J.Long(props, "total_downloaded_session")),
             SessionUploaded = Positive(J.Long(props, "total_uploaded_session")),
             Wasted = Positive(J.Long(props, "total_wasted")),
-            Availability = J.Double(info, "availability") is >= 0 and var av ? Math.Round(av, 3) : null,
-            TimeActiveSeconds = Positive(J.Long(props, "time_elapsed") ?? J.Long(info, "time_active")),
-            SeedingTimeSeconds = Positive(J.Long(props, "seeding_time") ?? J.Long(info, "seeding_time")),
-            Connections = J.Long(props, "nb_connections") is >= 0 and var nc ? (int)nc : null,
-            ConnectionsLimit = J.Long(props, "nb_connections_limit") is > 0 and var ncl ? (int)ncl : null,
-            SeedsConnected = J.Long(props, "seeds") is >= 0 and var sc ? (int)sc : null,
-            SeedsTotal = J.Long(props, "seeds_total") is >= 0 and var st ? (int)st : null,
-            PeersConnected = J.Long(props, "peers") is >= 0 and var pc ? (int)pc : null,
-            PeersTotal = J.Long(props, "peers_total") is >= 0 and var pt ? (int)pt : null,
-            DownloadLimit = Math.Max(0, J.Long(props, "dl_limit") ?? J.Long(info, "dl_limit") ?? 0),
-            UploadLimit = Math.Max(0, J.Long(props, "up_limit") ?? J.Long(info, "up_limit") ?? 0),
+            Availability = Availability(info),
+            TimeActiveSeconds = Positive(J.Long(props, "time_elapsed", info, "time_active")),
+            SeedingTimeSeconds = Positive(J.Long(props, "seeding_time", info)),
+            Connections = J.Count(props, "nb_connections"),
+            ConnectionsLimit = J.Count(props, "nb_connections_limit", min: 1),
+            SeedsConnected = J.Count(props, "seeds"),
+            SeedsTotal = J.Count(props, "seeds_total"),
+            PeersConnected = J.Count(props, "peers"),
+            PeersTotal = J.Count(props, "peers_total"),
+            DownloadLimit = Math.Max(0, J.Long(props, "dl_limit", info).GetValueOrDefault()),
+            UploadLimit = Math.Max(0, J.Long(props, "up_limit", info).GetValueOrDefault()),
             AverageDownloadRate = Positive(J.Long(props, "dl_speed_avg")),
             AverageUploadRate = Positive(J.Long(props, "up_speed_avg")),
             LastActivity = Unix(J.Long(info, "last_activity")),
-            LastSeenComplete = Unix(J.Long(props, "last_seen") ?? J.Long(info, "seen_complete")),
+            LastSeenComplete = Unix(J.Long(props, "last_seen", info, "seen_complete")),
             NextAnnounceSeconds = Positive(J.Long(props, "reannounce")),
             ContentPath = J.Str(info, "content_path"),
-            Tags = tags,
-            WebSeeds = webSeeds is { ValueKind: System.Text.Json.JsonValueKind.Array } ws ? ws.EnumerateArray().Select(w => J.Str(w, "url")).OfType<string>().ToList() : [],
+            Tags = Tags(info),
+            WebSeeds = WebSeedUrls(webSeeds),
             Files = fileList,
             Peers = peerList.OrderByDescending(p => p.DownloadRate + p.UploadRate).ThenByDescending(p => p.Progress).ToList(),
             Trackers = trackerList,
             Pieces = pieceMap,
+        };
+    }
+
+    private static List<TorrentPeerDetails> MapPeers(System.Text.Json.JsonElement? peers)
+    {
+        if (peers is not { } pr || !pr.TryGetProperty("peers", out var peerMap) || peerMap.ValueKind != System.Text.Json.JsonValueKind.Object) return [];
+        return peerMap.EnumerateObject().Select(p => MapPeer(p.Name, p.Value)).ToList();
+    }
+
+    private static TorrentPeerDetails MapPeer(string address, System.Text.Json.JsonElement v) => new()
+    {
+        Address = address,
+        Client = J.Str(v, "client"),
+        Progress = Math.Round((J.Double(v, "progress") ?? 0) * 100, 1),
+        DownloadRate = J.Long(v, "dl_speed") ?? 0,
+        UploadRate = J.Long(v, "up_speed") ?? 0,
+        Downloaded = J.Long(v, "downloaded") ?? 0,
+        Uploaded = J.Long(v, "uploaded") ?? 0,
+        Flags = J.Str(v, "flags"),
+        FlagsDescription = J.Str(v, "flags_desc")?.Replace("\n", ", "),
+        Connection = J.Str(v, "connection"),
+        Country = J.Str(v, "country") is { } country && country != "N/A" ? country : null,
+        IsSeeder = J.Double(v, "progress") is { } prog ? prog >= 1 : null,
+    };
+
+    /// <summary>The v1 hash qBittorrent reports, or its "hash" when that is a v1 (40 hex) hash.</summary>
+    private static string? InfoHashV1(System.Text.Json.JsonElement info, System.Text.Json.JsonElement props) =>
+        J.Str(info, props, "infohash_v1") ?? (J.Str(info, "hash") is { Length: 40 } h ? h : null);
+
+    private static bool? IsPrivate(System.Text.Json.JsonElement info, System.Text.Json.JsonElement props) =>
+        J.Bool(props, "is_private") ?? J.Bool(props, "isPrivate") ?? J.Bool(info, "private");
+
+    private static double? Availability(System.Text.Json.JsonElement info) =>
+        J.Double(info, "availability") is >= 0 and var av ? Math.Round(av, 3) : null;
+
+    /// <summary>The category first, then the torrent's tags.</summary>
+    private static List<string> Tags(System.Text.Json.JsonElement info)
+    {
+        var tags = (J.Str(info, "tags") ?? string.Empty).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
+        var category = J.Str(info, "category");
+        if (!string.IsNullOrEmpty(category)) tags.Insert(0, category);
+        return tags;
+    }
+
+    private static List<string> WebSeedUrls(System.Text.Json.JsonElement? webSeeds) =>
+        webSeeds is { ValueKind: System.Text.Json.JsonValueKind.Array } ws ? ws.EnumerateArray().Select(w => J.Str(w, "url")).OfType<string>().ToList() : [];
+
+    private static TorrentFileDetails MapFile(System.Text.Json.JsonElement f, int i) => new(
+        (int)(J.Long(f, "index") ?? i),
+        J.Str(f, "name") ?? $"file {i}",
+        J.Long(f, "size") ?? 0,
+        Math.Round((J.Double(f, "progress") ?? 0) * 100, 2),
+        (J.Long(f, "priority") ?? 1) switch { 0 => "Skip", 6 => "High", 7 => "Maximum", _ => "Normal" },
+        J.Double(f, "availability") is >= 0 and var a ? Math.Round(a, 3) : null);
+
+    private static TorrentTrackerDetails MapTracker(System.Text.Json.JsonElement t)
+    {
+        var url = J.Str(t, "url") ?? "?";
+        var tier = (int)(J.Long(t, "tier") ?? -1);
+        var status = J.Long(t, "status") ?? 1;
+        if (status == 0)
+        {
+            return new TorrentTrackerDetails { Url = url, Tier = tier, Status = "Disabled", Message = J.Str(t, "msg") };
+        }
+
+        return new TorrentTrackerDetails
+        {
+            Url = url,
+            Tier = tier,
+            Status = status switch
+            {
+                1 => "Not contacted", 2 => "Working", 3 => "Updating", 4 => "Not working", _ => "Unknown",
+            },
+            Seeds = J.Count(t, "num_seeds"),
+            Leechers = J.Count(t, "num_leeches"),
+            Peers = J.Count(t, "num_peers"),
+            Downloaded = J.Count(t, "num_downloaded"),
+            Message = J.Str(t, "msg"),
         };
     }
 
@@ -554,13 +588,27 @@ public sealed class QBittorrentEngine(
         private static System.Text.Json.JsonElement? Get(System.Text.Json.JsonElement e, string name) =>
             e.ValueKind == System.Text.Json.JsonValueKind.Object && e.TryGetProperty(name, out var v) ? v : null;
 
-        public static string? Str(System.Text.Json.JsonElement e, string name) => Get(e, name) is { } v && v.ValueKind == System.Text.Json.JsonValueKind.String
-            ? (string.IsNullOrWhiteSpace(v.GetString()) ? null : v.GetString())
-            : null;
+        public static string? Str(System.Text.Json.JsonElement e, string name)
+        {
+            if (Get(e, name) is not { ValueKind: System.Text.Json.JsonValueKind.String } v) return null;
+            var value = v.GetString();
+            return string.IsNullOrWhiteSpace(value) ? null : value;
+        }
 
-        public static long? Long(System.Text.Json.JsonElement e, string name) => Get(e, name) is { } v && v.ValueKind == System.Text.Json.JsonValueKind.Number
-            ? (v.TryGetInt64(out var l) ? l : (long)v.GetDouble())
-            : null;
+        public static long? Long(System.Text.Json.JsonElement e, string name)
+        {
+            if (Get(e, name) is not { ValueKind: System.Text.Json.JsonValueKind.Number } v) return null;
+            return v.TryGetInt64(out var l) ? l : (long)v.GetDouble();
+        }
+
+        /// <summary>A count of at least <paramref name="min"/> as an int; null when missing or lower (negative is qBittorrent's "unknown").</summary>
+        public static int? Count(System.Text.Json.JsonElement e, string name, int min = 0) => Long(e, name) is { } n && n >= min ? (int)n : null;
+
+        /// <summary><paramref name="name"/> from <paramref name="first"/>, else <paramref name="fallbackName"/> (default: the same) from <paramref name="fallback"/>.</summary>
+        public static long? Long(System.Text.Json.JsonElement first, string name, System.Text.Json.JsonElement fallback, string? fallbackName = null) =>
+            Long(first, name) ?? Long(fallback, fallbackName ?? name);
+
+        public static string? Str(System.Text.Json.JsonElement first, System.Text.Json.JsonElement fallback, string name) => Str(first, name) ?? Str(fallback, name);
 
         public static double? Double(System.Text.Json.JsonElement e, string name) => Get(e, name) is { } v && v.ValueKind == System.Text.Json.JsonValueKind.Number ? v.GetDouble() : null;
 
@@ -601,17 +649,24 @@ public sealed class QBittorrentEngine(
 
     // ---- Helpers ----------------------------------------------------------------------------
 
-    public static DownloadState MapState(string state, double progress) => state switch
+    private static readonly FrozenDictionary<string, DownloadState> States = new Dictionary<string, DownloadState>
     {
-        "metaDL" or "forcedMetaDL" => DownloadState.FetchingMetadata,
-        "downloading" or "forcedDL" or "stalledDL" or "checkingDL" or "allocating" => DownloadState.Downloading,
-        "queuedDL" => DownloadState.Queued,
-        "pausedDL" or "stoppedDL" => DownloadState.Paused,
-        "uploading" or "stalledUP" or "queuedUP" or "forcedUP" or "checkingUP" => DownloadState.Seeding,
-        "pausedUP" or "stoppedUP" => DownloadState.Completed,
-        "error" or "missingFiles" => DownloadState.Error,
-        _ => progress >= 1 ? DownloadState.Seeding : DownloadState.Downloading, // moving, checkingResumeData, unknown
-    };
+        ["metaDL"] = DownloadState.FetchingMetadata, ["forcedMetaDL"] = DownloadState.FetchingMetadata,
+        ["downloading"] = DownloadState.Downloading, ["forcedDL"] = DownloadState.Downloading, ["stalledDL"] = DownloadState.Downloading,
+        ["checkingDL"] = DownloadState.Downloading, ["allocating"] = DownloadState.Downloading,
+        ["queuedDL"] = DownloadState.Queued,
+        ["pausedDL"] = DownloadState.Paused, ["stoppedDL"] = DownloadState.Paused,
+        ["uploading"] = DownloadState.Seeding, ["stalledUP"] = DownloadState.Seeding, ["queuedUP"] = DownloadState.Seeding,
+        ["forcedUP"] = DownloadState.Seeding, ["checkingUP"] = DownloadState.Seeding,
+        ["pausedUP"] = DownloadState.Completed, ["stoppedUP"] = DownloadState.Completed,
+        ["error"] = DownloadState.Error, ["missingFiles"] = DownloadState.Error,
+    }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    public static DownloadState MapState(string state, double progress)
+    {
+        if (States.TryGetValue(state, out var mapped)) return mapped;
+        return progress >= 1 ? DownloadState.Seeding : DownloadState.Downloading; // moving, checkingResumeData, unknown
+    }
 
     /// <summary>Translates a path as qBittorrent sees it into the path Krakarr sees.</summary>
     public static string MapPath(string remotePath, QBittorrentSettings settings) =>

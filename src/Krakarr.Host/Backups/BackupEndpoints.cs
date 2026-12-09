@@ -1,5 +1,5 @@
 using Krakarr.Core.Jobs;
-using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Mvc;
 
 namespace Krakarr.Host.Backups;
 
@@ -46,14 +46,12 @@ public static class BackupEndpoints
         group.MapDelete("/{name}", (string name, BackupService backups) => backups.Delete(name) ? Results.NoContent() : Results.NotFound());
 
         // Upload a backup (raw zip body) to restore on the next start. Streamed to disk, never buffered in memory.
-        group.MapPost("/restore", async (HttpContext http, BackupService backups, CancellationToken ct) =>
-        {
-            if (http.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
-                limit.MaxRequestBodySize = BackupService.MaxUploadBytes;
-            return await backups.StageRestoreAsync(http.Request.Body, ct) is { } error
+        // Routing applies the explicit body size limit from the endpoint's metadata.
+        group.MapPost("/restore", async (HttpRequest request, BackupService backups, CancellationToken ct) =>
+            await backups.StageRestoreAsync(request.Body, ct) is { } error
                 ? Results.Problem(error, statusCode: StatusCodes.Status400BadRequest)
-                : Results.Accepted();
-        });
+                : Results.Accepted())
+            .WithMetadata(new RequestSizeLimitAttribute(BackupService.MaxUploadBytes));
 
         group.MapPost("/{name}/restore", async (string name, BackupService backups, CancellationToken ct) =>
         {

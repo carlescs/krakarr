@@ -142,5 +142,5 @@ public sealed record MediaInfoSummary
         ["baq"] = "eu", ["glg"] = "gl", ["zho"] = "zh", ["fra"] = "fr", ["por"] = "pt", ["jpn"] = "ja", ["kor"] = "ko",
     };
 
-    private static string? Short(string? s) => s is null ? null : s.Length <= 24 ? s : s[..24];
+    private static string? Short(string? s) => s is { Length: > 24 } ? s[..24] : s;
 }

@@ -115,41 +115,43 @@ public sealed class CalendarService(KrakarrDbContext db, ISettingsService settin
             movies = movies.Where(m => db.MediaSubscriptions.Any(x => x.UserId == subscriber && x.MovieId == m.Id));
 
         var rows = await movies
-            .Select(m => new { m.Id, m.Title, m.Year, m.PosterUrl, m.Overview, m.Runtime, m.Monitored, m.MovieFileId, m.ReleaseDates })
+            .Select(m => new CalendarMovie(m.Id, m.Title, m.Year, m.PosterUrl, m.Overview, m.Runtime, m.Monitored, m.MovieFileId, m.ReleaseDates))
             .ToListAsync(ct);
 
-        var entries = new List<CalendarEntry>();
-        foreach (var m in rows)
-        {
-            foreach (var type in query.ReleaseTypes.Distinct())
-            {
-                var regional = MovieReleases.ForRegion(m.ReleaseDates, type, region);
-                var earliest = MovieReleases.Earliest(m.ReleaseDates, type);
-                var shown = regional ?? earliest;
-                if (shown is null || shown.Date < start || shown.Date > end) continue;
-                entries.Add(new CalendarEntry
-                {
-                    Kind = CalendarEntryKind.Movie,
-                    Date = shown.Date,
-                    ReleaseType = type,
-                    Country = shown.Country,
-                    IsRegionDate = regional is not null,
-                    EarliestDate = regional is not null && earliest is not null && earliest.Date < regional.Date ? earliest.Date : null,
-                    EarliestCountry = regional is not null && earliest is not null && earliest.Date < regional.Date ? earliest.Country : null,
-                    MovieId = m.Id,
-                    Title = m.Title,
-                    Year = m.Year,
-                    PosterUrl = m.PosterUrl,
-                    Overview = m.Overview,
-                    Runtime = m.Runtime,
-                    Monitored = m.Monitored,
-                    HasFile = m.MovieFileId is not null,
-                    Downloading = downloading.Contains(m.Id),
-                });
-            }
-        }
+        var types = query.ReleaseTypes.Distinct().ToList();
+        return rows.SelectMany(m => types.Select(type => MovieEntry(m, type, region, query, downloading)).OfType<CalendarEntry>()).ToList();
+    }
 
-        return entries;
+    private sealed record CalendarMovie(int Id, string Title, int Year, string? PosterUrl, string? Overview, int Runtime, bool Monitored,
+        int? MovieFileId, List<MovieReleaseDate> ReleaseDates);
+
+    /// <summary>The movie's <paramref name="type"/> release in the range: the region's date when known, else the earliest one.</summary>
+    private static CalendarEntry? MovieEntry(CalendarMovie m, ReleaseDateType type, string? region, CalendarQuery query, HashSet<int> downloading)
+    {
+        var regional = MovieReleases.ForRegion(m.ReleaseDates, type, region);
+        var earliest = MovieReleases.Earliest(m.ReleaseDates, type);
+        var shown = regional ?? earliest;
+        if (shown is null || shown.Date < query.Start || shown.Date > query.End) return null;
+        var earlierElsewhere = regional is not null && earliest is not null && earliest.Date < regional.Date ? earliest : null;
+        return new CalendarEntry
+        {
+            Kind = CalendarEntryKind.Movie,
+            Date = shown.Date,
+            ReleaseType = type,
+            Country = shown.Country,
+            IsRegionDate = regional is not null,
+            EarliestDate = earlierElsewhere?.Date,
+            EarliestCountry = earlierElsewhere?.Country,
+            MovieId = m.Id,
+            Title = m.Title,
+            Year = m.Year,
+            PosterUrl = m.PosterUrl,
+            Overview = m.Overview,
+            Runtime = m.Runtime,
+            Monitored = m.Monitored,
+            HasFile = m.MovieFileId is not null,
+            Downloading = downloading.Contains(m.Id),
+        };
     }
 
     private async Task<List<CalendarEntry>> EpisodesAsync(CalendarQuery query, HashSet<int> downloading, CancellationToken ct)
@@ -231,11 +233,13 @@ public static class ICalendarWriter
         _ => "Physical",
     };
 
-    public static string Summary(CalendarEntry e) => e.Kind == CalendarEntryKind.Movie
-        ? $"{e.Title} ({ReleaseLabel(e.ReleaseType ?? ReleaseDateType.Theatrical)})"
-        : string.IsNullOrWhiteSpace(e.EpisodeTitle)
+    public static string Summary(CalendarEntry e)
+    {
+        if (e.Kind == CalendarEntryKind.Movie) return $"{e.Title} ({ReleaseLabel(e.ReleaseType ?? ReleaseDateType.Theatrical)})";
+        return string.IsNullOrWhiteSpace(e.EpisodeTitle)
             ? $"{e.Title} - {EpisodeCode(e)}"
             : $"{e.Title} - {EpisodeCode(e)} - {e.EpisodeTitle}";
+    }
 
     private static string EpisodeCode(CalendarEntry e) =>
         string.Create(CultureInfo.InvariantCulture, $"S{e.SeasonNumber ?? 0:00}E{e.EpisodeNumber ?? 0:00}");
@@ -296,79 +300,83 @@ public static class CalendarEndpoints
 
         // user: "me" for the caller's subscriptions, or (staff only) another user's id; omitted = the whole library for staff,
         // and the caller's followed titles for plain users.
-        group.MapGet("/", async (DateOnly? start, DateOnly? end, bool? unmonitored, string? user, HttpContext http, CalendarService calendar, CancellationToken ct) =>
-        {
-            var isStaff = http.User.GetRole() is UserRole.Admin or UserRole.Manager;
-            int? subscriber = null;
-            if (!string.IsNullOrEmpty(user))
-            {
-                if (user.Equals("me", StringComparison.OrdinalIgnoreCase))
-                {
-                    subscriber = http.User.GetUserId();
-                    if (subscriber is null) return Results.Problem("user=me needs a user account, not the API key.", statusCode: 400);
-                }
-                else if (int.TryParse(user, NumberStyles.None, CultureInfo.InvariantCulture, out var id))
-                {
-                    if (id != http.User.GetUserId() && !isStaff)
-                        return Results.Problem("You can only see your own titles.", statusCode: StatusCodes.Status403Forbidden);
-                    subscriber = id;
-                }
-                else
-                {
-                    return Results.Problem("user must be \"me\" or a user id", statusCode: 400);
-                }
-            }
-            else if (!isStaff)
-            {
-                subscriber = http.User.GetUserId();
-                if (subscriber is null) return Results.Problem("A user account is required.", statusCode: 400);
-            }
-
-            var from = start ?? Today().AddDays(-7);
-            var to = end ?? from.AddDays(35);
-            if (to < from) return Results.Problem("end must not be before start", statusCode: 400);
-            if (to.DayNumber - from.DayNumber > CalendarService.MaxRangeDays)
-            {
-                return Results.Problem($"The range may span at most {CalendarService.MaxRangeDays} days", statusCode: 400);
-            }
-
-            return Results.Ok(await calendar.GetAsync(new CalendarQuery { Start = from, End = to, IncludeUnmonitored = unmonitored ?? true, SubscriberId = subscriber }, ct));
-        });
+        group.MapGet("/", ListAsync);
 
         // iCalendar feed for external calendar apps; authenticate with ?apikey=. userId limits it to that user's titles.
-        group.MapGet("/feed.ics", async (int? pastDays, int? futureDays, bool? movies, bool? series, string? releaseTypes, bool? unmonitored, int? userId,
-            HttpContext http, CalendarService calendar, ISettingsService settings, CancellationToken ct) =>
-        {
-            var isStaff = http.User.GetRole() is UserRole.Admin or UserRole.Manager;
-            int? subscriber = userId;
-            if (!isStaff)
-            {
-                var callerId = http.User.GetUserId();
-                if (userId is not null && userId != callerId)
-                    return Results.Problem("You can only see your own titles.", statusCode: StatusCodes.Status403Forbidden);
-                if (callerId is null) return Results.Problem("A user account is required.", statusCode: 400);
-                subscriber = callerId;
-            }
-
-            var types = ParseReleaseTypes(releaseTypes);
-            if (types is null) return Results.Problem("releaseTypes must be a comma-separated list of theatrical, digital and physical", statusCode: 400);
-            var today = Today();
-            var entries = await calendar.GetAsync(new CalendarQuery
-            {
-                Start = today.AddDays(-Math.Clamp(pastDays ?? 14, 0, 180)),
-                End = today.AddDays(Math.Clamp(futureDays ?? 90, 0, CalendarService.MaxRangeDays - 180)),
-                Movies = movies ?? true,
-                Series = series ?? true,
-                ReleaseTypes = types,
-                IncludeUnmonitored = unmonitored ?? false,
-                SubscriberId = subscriber,
-            }, ct);
-            var name = (await settings.GetAsync<GeneralSettings>(ct)).InstanceName;
-            var ics = ICalendarWriter.Write(entries, string.IsNullOrWhiteSpace(name) ? "Krakarr" : name, DateTimeOffset.UtcNow);
-            return Results.Text(ics, "text/calendar; charset=utf-8");
-        });
+        group.MapGet("/feed.ics", FeedAsync);
 
         return app;
+    }
+
+    private static async Task<IResult> ListAsync(DateOnly? start, DateOnly? end, bool? unmonitored, string? user, HttpContext http, CalendarService calendar, CancellationToken ct)
+    {
+        var isStaff = http.User.GetRole() is UserRole.Admin or UserRole.Manager;
+        int? subscriber = null;
+        if (!string.IsNullOrEmpty(user))
+        {
+            if (user.Equals("me", StringComparison.OrdinalIgnoreCase))
+            {
+                subscriber = http.User.GetUserId();
+                if (subscriber is null) return Results.Problem("user=me needs a user account, not the API key.", statusCode: 400);
+            }
+            else if (int.TryParse(user, NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+            {
+                if (id != http.User.GetUserId() && !isStaff)
+                    return Results.Problem("You can only see your own titles.", statusCode: StatusCodes.Status403Forbidden);
+                subscriber = id;
+            }
+            else
+            {
+                return Results.Problem("user must be \"me\" or a user id", statusCode: 400);
+            }
+        }
+        else if (!isStaff)
+        {
+            subscriber = http.User.GetUserId();
+            if (subscriber is null) return Results.Problem("A user account is required.", statusCode: 400);
+        }
+
+        var from = start ?? Today().AddDays(-7);
+        var to = end ?? from.AddDays(35);
+        if (to < from) return Results.Problem("end must not be before start", statusCode: 400);
+        if (to.DayNumber - from.DayNumber > CalendarService.MaxRangeDays)
+        {
+            return Results.Problem($"The range may span at most {CalendarService.MaxRangeDays} days", statusCode: 400);
+        }
+
+        return Results.Ok(await calendar.GetAsync(new CalendarQuery { Start = from, End = to, IncludeUnmonitored = unmonitored ?? true, SubscriberId = subscriber }, ct));
+    }
+
+    private static async Task<IResult> FeedAsync(int? pastDays, int? futureDays, bool? movies, bool? series, string? releaseTypes, bool? unmonitored, int? userId,
+        HttpContext http, CalendarService calendar, ISettingsService settings, CancellationToken ct)
+    {
+        var isStaff = http.User.GetRole() is UserRole.Admin or UserRole.Manager;
+        int? subscriber = userId;
+        if (!isStaff)
+        {
+            var callerId = http.User.GetUserId();
+            if (userId is not null && userId != callerId)
+                return Results.Problem("You can only see your own titles.", statusCode: StatusCodes.Status403Forbidden);
+            if (callerId is null) return Results.Problem("A user account is required.", statusCode: 400);
+            subscriber = callerId;
+        }
+
+        var types = ParseReleaseTypes(releaseTypes);
+        if (types is null) return Results.Problem("releaseTypes must be a comma-separated list of theatrical, digital and physical", statusCode: 400);
+        var today = Today();
+        var entries = await calendar.GetAsync(new CalendarQuery
+        {
+            Start = today.AddDays(-Math.Clamp(pastDays ?? 14, 0, 180)),
+            End = today.AddDays(Math.Clamp(futureDays ?? 90, 0, CalendarService.MaxRangeDays - 180)),
+            Movies = movies ?? true,
+            Series = series ?? true,
+            ReleaseTypes = types,
+            IncludeUnmonitored = unmonitored ?? false,
+            SubscriberId = subscriber,
+        }, ct);
+        var name = (await settings.GetAsync<GeneralSettings>(ct)).InstanceName;
+        var ics = ICalendarWriter.Write(entries, string.IsNullOrWhiteSpace(name) ? "Krakarr" : name, DateTimeOffset.UtcNow);
+        return Results.Text(ics, "text/calendar; charset=utf-8");
     }
 
     private static DateOnly Today() => DateOnly.FromDateTime(DateTime.Now);

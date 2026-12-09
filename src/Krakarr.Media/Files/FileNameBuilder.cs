@@ -21,7 +21,7 @@ public static partial class FileNameBuilder
     public static string SanitizeFileName(string name)
     {
         var invalid = Path.GetInvalidFileNameChars().Concat(['<', '>', ':', '"', '|', '?', '*', '\\', '/']).ToHashSet();
-        var chars = name.Select(c => c == ':' ? '-' : invalid.Contains(c) ? '\0' : c).Where(c => c != '\0').ToArray();
+        var chars = name.Where(c => c == ':' || !invalid.Contains(c)).Select(c => c == ':' ? '-' : c).ToArray();
         return new string(chars).Trim().TrimEnd('.');
     }
 

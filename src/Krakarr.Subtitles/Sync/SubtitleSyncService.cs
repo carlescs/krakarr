@@ -151,6 +151,36 @@ public sealed class SubtitleSyncService(
         return result;
     }
 
+    private static SubtitleSyncResult ShiftToReference(string path, string reference, string? referenceName)
+    {
+        if (!SubtitleTiming.IsSupported(path))
+            return new(false, $"Can't sync {Path.GetExtension(path)} subtitles without alass or ffsubsync");
+        var alignment = SubtitleAligner.Align(SubtitleTiming.ReadCues(reference), SubtitleTiming.ReadCues(path));
+        if (alignment is null) return new(false, $"Could not line it up with {referenceName}");
+        if (Math.Abs(alignment.OffsetMs) < 1 && alignment.Ratio == 1) return new(true, $"Already in sync with {referenceName}");
+        SubtitleTiming.Transform(path, alignment.OffsetMs, alignment.Ratio);
+        return new(true, $"Shifted {alignment.Describe()} to match {referenceName}");
+    }
+
+    /// <summary>Points alass at the ffmpeg (and ffprobe next to it) Krakarr found.</summary>
+    private static Dictionary<string, string>? AlassEnvironment(string? ffmpeg)
+    {
+        if (ffmpeg is null) return null;
+        var env = new Dictionary<string, string> { ["ALASS_FFMPEG_PATH"] = ffmpeg };
+        if (SubtitleSyncTools.Locate(Path.Combine(Path.GetDirectoryName(ffmpeg) ?? ".", "ffprobe")) is { } probe) env["ALASS_FFPROBE_PATH"] = probe;
+        return env;
+    }
+
+    private static List<string> FfsubsyncArguments(string against, string path, string output, string? ffmpeg)
+    {
+        List<string> args = [against, "-i", path, "-o", output];
+        if (ffmpeg is not null && Path.GetDirectoryName(ffmpeg) is { Length: > 0 } dir) args.AddRange(["--ffmpeg-path", dir]);
+        return args;
+    }
+
+    /// <summary>True when the tool succeeded and wrote a non-empty file.</summary>
+    private static bool Produced(ProcessResult run, string output) => run.Success && File.Exists(output) && new FileInfo(output).Length > 0;
+
     private async Task<SubtitleSyncResult> SyncCoreAsync(SubtitleFile row, CancellationToken ct)
     {
         if (!File.Exists(row.Path)) return new(false, $"{Path.GetFileName(row.Path)} no longer exists");
@@ -166,20 +196,12 @@ public sealed class SubtitleSyncService(
         {
             var (reference, referenceName) = await ReferenceSubtitleAsync(row, videoPath, tools, workDir, timeout, ct);
             if (reference is null && tools.Alass is null && tools.Ffsubsync is null)
-                return new(false, tools.Ffmpeg is null
-                    ? "Install alass or ffsubsync (or ffmpeg, for videos with a text subtitle track) to sync subtitles"
-                    : "No reference to sync against: the video has no text subtitle track; install alass or ffsubsync to sync against the audio");
+                return new(false, NothingToSyncWith(tools));
 
             // Synced against a reference subtitle without a tool: constant shift and framerate only.
             if (reference is not null && tools.Alass is null && tools.Ffsubsync is null)
             {
-                if (!SubtitleTiming.IsSupported(row.Path))
-                    return new(false, $"Can't sync {Path.GetExtension(row.Path)} subtitles without alass or ffsubsync");
-                var alignment = SubtitleAligner.Align(SubtitleTiming.ReadCues(reference), SubtitleTiming.ReadCues(row.Path));
-                if (alignment is null) return new(false, $"Could not line it up with {referenceName}");
-                if (Math.Abs(alignment.OffsetMs) < 1 && alignment.Ratio == 1) return new(true, $"Already in sync with {referenceName}");
-                SubtitleTiming.Transform(row.Path, alignment.OffsetMs, alignment.Ratio);
-                return new(true, $"Shifted {alignment.Describe()} to match {referenceName}");
+                return ShiftToReference(row.Path, reference, referenceName);
             }
 
             var output = Path.Combine(workDir, "synced" + Path.GetExtension(row.Path));
@@ -188,26 +210,10 @@ public sealed class SubtitleSyncService(
             var toolName = tools.Alass is not null ? "alass" : "ffsubsync";
             progress.Stage(row.Id, $"Syncing with {toolName} against {againstName}");
             void OnLine(string line) => progress.ReportLine(row.Id, line);
-            ProcessResult run;
-            if (tools.Alass is { } alass)
-            {
-                Dictionary<string, string>? env = null;
-                if (tools.Ffmpeg is { } ffmpeg)
-                {
-                    env = new() { ["ALASS_FFMPEG_PATH"] = ffmpeg };
-                    if (SubtitleSyncTools.Locate(Path.Combine(Path.GetDirectoryName(ffmpeg) ?? ".", "ffprobe")) is { } probe) env["ALASS_FFPROBE_PATH"] = probe;
-                }
-
-                run = await ExternalProcess.RunAsync(alass, [against, row.Path, output], timeout, ct, env, OnLine);
-            }
-            else
-            {
-                List<string> args = [against, "-i", row.Path, "-o", output];
-                if (tools.Ffmpeg is { } ffmpeg && Path.GetDirectoryName(ffmpeg) is { Length: > 0 } dir) args.AddRange(["--ffmpeg-path", dir]);
-                run = await ExternalProcess.RunAsync(tools.Ffsubsync!, args, timeout, ct, onLine: OnLine);
-            }
-
-            if (!run.Success || !File.Exists(output) || new FileInfo(output).Length == 0)
+            var run = tools.Alass is { } alass
+                ? await ExternalProcess.RunAsync(alass, [against, row.Path, output], timeout, ct, AlassEnvironment(tools.Ffmpeg), OnLine)
+                : await ExternalProcess.RunAsync(tools.Ffsubsync!, FfsubsyncArguments(against, row.Path, output, tools.Ffmpeg), timeout, ct, onLine: OnLine);
+            if (!Produced(run, output))
                 return new(false, $"{toolName}: {run.LastLine}");
 
             File.Copy(output, row.Path, overwrite: true);
@@ -215,8 +221,17 @@ public sealed class SubtitleSyncService(
         }
         finally
         {
-            try { Directory.Delete(workDir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            DeleteQuietly(workDir);
         }
+    }
+
+    private static string NothingToSyncWith(SubtitleSyncTools tools) => tools.Ffmpeg is null
+        ? "Install alass or ffsubsync (or ffmpeg, for videos with a text subtitle track) to sync subtitles"
+        : "No reference to sync against: the video has no text subtitle track; install alass or ffsubsync to sync against the audio";
+
+    private static void DeleteQuietly(string directory)
+    {
+        try { Directory.Delete(directory, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
     /// <summary>
@@ -226,19 +241,43 @@ public sealed class SubtitleSyncService(
     private async Task<(string? Path, string? Name)> ReferenceSubtitleAsync(
         SubtitleFile row, string videoPath, SubtitleSyncTools tools, string workDir, TimeSpan timeout, CancellationToken ct)
     {
+        if (await SiblingReferenceAsync(row, ct) is { } sibling) return sibling;
+
+        if (tools.Ffmpeg is not { } ffmpeg) return (null, null);
+        var tracks = EmbeddedSubtitles.Read(videoPath);
+        var index = TextTrackIndex(tracks);
+        if (index < 0) return (null, null);
+        progress.Stage(row.Id, "Extracting the subtitle track inside the video");
+        var output = Path.Combine(workDir, "reference.srt");
+        var run = await ExternalProcess.RunAsync(ffmpeg,
+            ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", videoPath, "-map", $"0:s:{index}", "-c:s", "srt", output], timeout, ct);
+        if (!Produced(run, output))
+        {
+            logger.LogDebug("Could not extract subtitle track {Index} of {Video}: {Error}", index, videoPath, run.LastLine);
+            return (null, null);
+        }
+
+        var language = tracks[index].Language is { } tag ? EmbeddedSubtitleList.NormalizeLanguage(tag) : null;
+        return (output, language is null ? "the subtitle track inside the video" : $"the {Languages.Name(language)} track inside the video");
+    }
+
+    /// <summary>A well-scored, non-forced subtitle of the same video in a format Krakarr can read.</summary>
+    private async Task<(string? Path, string? Name)?> SiblingReferenceAsync(SubtitleFile row, CancellationToken ct)
+    {
         var siblings = await db.SubtitleFiles.AsNoTracking()
             .Where(x => x.Id != row.Id && !x.Forced && x.Score >= ReferenceScore
                         && (row.MovieFileId != null ? x.MovieFileId == row.MovieFileId : x.EpisodeFileId == row.EpisodeFileId))
             .Select(x => new { x.Path, x.Language }).ToListAsync(ct);
-        foreach (var sibling in siblings)
-        {
-            if (File.Exists(sibling.Path) && SubtitleTiming.IsSupported(sibling.Path))
-                return (sibling.Path, $"the {Languages.Name(sibling.Language)} subtitle");
-        }
+        var sibling = siblings.FirstOrDefault(x => File.Exists(x.Path) && SubtitleTiming.IsSupported(x.Path));
+        return sibling is null ? null : (sibling.Path, $"the {Languages.Name(sibling.Language)} subtitle");
+    }
 
-        if (tools.Ffmpeg is not { } ffmpeg) return (null, null);
-        var tracks = EmbeddedSubtitles.Read(videoPath);
-        // Subtitle tracks are numbered in file order, as ffmpeg's "0:s:N" counts them. Forced tracks have too few cues.
+    /// <summary>
+    /// The first text subtitle track, preferring one that isn't forced (forced tracks have too few cues); -1 when none.
+    /// Subtitle tracks are numbered in file order, as ffmpeg's "0:s:N" counts them.
+    /// </summary>
+    private static int TextTrackIndex(IReadOnlyList<EmbeddedSubtitleTrack> tracks)
+    {
         var index = -1;
         for (var i = 0; i < tracks.Count; i++)
         {
@@ -247,19 +286,7 @@ public sealed class SubtitleSyncService(
             if (!tracks[index].Forced) break;
         }
 
-        if (index < 0) return (null, null);
-        progress.Stage(row.Id, "Extracting the subtitle track inside the video");
-        var output = Path.Combine(workDir, "reference.srt");
-        var run = await ExternalProcess.RunAsync(ffmpeg,
-            ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", videoPath, "-map", $"0:s:{index}", "-c:s", "srt", output], timeout, ct);
-        if (!run.Success || !File.Exists(output) || new FileInfo(output).Length == 0)
-        {
-            logger.LogDebug("Could not extract subtitle track {Index} of {Video}: {Error}", index, videoPath, run.LastLine);
-            return (null, null);
-        }
-
-        var language = tracks[index].Language is { } tag ? EmbeddedSubtitleList.NormalizeLanguage(tag) : null;
-        return (output, language is null ? "the subtitle track inside the video" : $"the {Languages.Name(language)} track inside the video");
+        return index;
     }
 
     /// <summary>Text subtitle codecs ffmpeg can convert to SubRip (not picture-based ones such as PGS or VobSub).</summary>
@@ -278,9 +305,9 @@ public sealed class SubtitleSyncService(
         {
             var movie = await db.MovieFiles.AsNoTracking().Where(f => f.Id == mf)
                 .Join(db.Movies.AsNoTracking(), f => f.MovieId, m => m.Id, (f, m) => new { m.Id, m.Title, m.Year }).FirstOrDefaultAsync(ct);
-            return movie is null
-                ? ($"{Path.GetFileName(row.Path)}", "/subtitles")
-                : ($"{movie.Title}{(movie.Year > 0 ? $" ({movie.Year})" : "")} · {language}", $"/movies/{movie.Id}");
+            if (movie is null) return ($"{Path.GetFileName(row.Path)}", "/subtitles");
+            var year = movie.Year > 0 ? $" ({movie.Year})" : "";
+            return ($"{movie.Title}{year} · {language}", $"/movies/{movie.Id}");
         }
 
         var file = await db.EpisodeFiles.AsNoTracking().Where(f => f.Id == row.EpisodeFileId)

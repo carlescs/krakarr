@@ -18,6 +18,8 @@ public sealed class DownloadMedia(KrakarrDbContext db, ITorrentEngine engine)
     /// <summary>Most episodes named in one code before it is shortened ("S01E01–E10 +3 more").</summary>
     private const int MaxEpisodeRuns = 6;
 
+    private static int? KnownYear(int year) => year > 0 ? year : null;
+
     public async Task<IReadOnlyList<DownloadMediaInfo>> ListAsync(CancellationToken ct = default)
     {
         var inClient = engine.GetStatuses().Where(s => s.MovieId != null || s.SeriesId != null).Select(s => s.Id).ToHashSet();
@@ -46,12 +48,12 @@ public sealed class DownloadMedia(KrakarrDbContext db, ITorrentEngine engine)
         {
             if (r.MovieId is { } movieId && movies.TryGetValue(movieId, out var m))
             {
-                result.Add(new DownloadMediaInfo(r.Id, movieId, null, m.Title, m.Year > 0 ? m.Year : null, null));
+                result.Add(new DownloadMediaInfo(r.Id, movieId, null, m.Title, KnownYear(m.Year), null));
             }
             else if (r.SeriesId is { } seriesId && series.TryGetValue(seriesId, out var s))
             {
                 var codes = EpisodeCodes(r.EpisodeIds.Where(episodes.ContainsKey).Select(id => episodes[id]));
-                result.Add(new DownloadMediaInfo(r.Id, null, seriesId, s.Title, s.Year > 0 ? s.Year : null, codes));
+                result.Add(new DownloadMediaInfo(r.Id, null, seriesId, s.Title, KnownYear(s.Year), codes));
             }
         }
 

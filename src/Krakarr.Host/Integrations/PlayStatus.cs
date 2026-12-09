@@ -73,6 +73,30 @@ public sealed class PlayStatusService(
     /// The library titles played last on any server set up to report play status, newest first and one entry per title
     /// (a series shows its latest episode). Plays of titles not in the library are left out.
     /// </summary>
+    private async Task<List<Title>> PlayedMoviesAsync(List<(string Server, RecentPlay Play)> plays, CancellationToken ct)
+    {
+        var tmdb = Ids(plays, JellyfinItemKind.Movie, "Tmdb").Select(ParseInt).OfType<int>().ToList();
+        var imdb = Ids(plays, JellyfinItemKind.Movie, "Imdb").ToList();
+        if (tmdb.Count + imdb.Count == 0) return [];
+        return await db.Movies.AsNoTracking()
+            .Where(m => tmdb.Contains(m.TmdbId) || (m.ImdbId != null && imdb.Contains(m.ImdbId)))
+            .Select(m => new Title(m.Id, m.Title, m.Year, m.PosterUrl, m.TmdbId, null, m.ImdbId))
+            .ToListAsync(ct);
+    }
+
+    private async Task<List<Title>> PlayedShowsAsync(List<(string Server, RecentPlay Play)> plays, CancellationToken ct)
+    {
+        var tvdb = Ids(plays, JellyfinItemKind.Series, "Tvdb").Select(ParseInt).OfType<int>().ToList();
+        var tmdb = Ids(plays, JellyfinItemKind.Series, "Tmdb").Select(ParseInt).OfType<int>().ToList();
+        var imdb = Ids(plays, JellyfinItemKind.Series, "Imdb").ToList();
+        if (tvdb.Count + tmdb.Count + imdb.Count == 0) return [];
+        return await db.Series.AsNoTracking()
+            .Where(s => (s.TvdbId != null && tvdb.Contains(s.TvdbId.Value)) || (s.TmdbId != null && tmdb.Contains(s.TmdbId.Value))
+                || (s.ImdbId != null && imdb.Contains(s.ImdbId)))
+            .Select(s => new Title(s.Id, s.Title, s.Year, s.PosterUrl, s.TmdbId, s.TvdbId, s.ImdbId))
+            .ToListAsync(ct);
+    }
+
     public async Task<RecentlyPlayed> RecentlyPlayedAsync(int? userId, int limit, CancellationToken ct)
     {
         var sources = await SourcesAsync(userId, ct);
@@ -84,21 +108,8 @@ public sealed class PlayStatusService(
         if (plays.Count == 0) return new(true, []);
 
         // Match by provider id: one query per kind, bounded by the plays read.
-        var movieTmdb = Ids(plays, JellyfinItemKind.Movie, "Tmdb").Select(ParseInt).OfType<int>().ToList();
-        var movieImdb = Ids(plays, JellyfinItemKind.Movie, "Imdb").ToList();
-        var seriesTvdb = Ids(plays, JellyfinItemKind.Series, "Tvdb").Select(ParseInt).OfType<int>().ToList();
-        var seriesTmdb = Ids(plays, JellyfinItemKind.Series, "Tmdb").Select(ParseInt).OfType<int>().ToList();
-        var seriesImdb = Ids(plays, JellyfinItemKind.Series, "Imdb").ToList();
-
-        var movies = movieTmdb.Count + movieImdb.Count == 0 ? [] : await db.Movies.AsNoTracking()
-            .Where(m => movieTmdb.Contains(m.TmdbId) || (m.ImdbId != null && movieImdb.Contains(m.ImdbId)))
-            .Select(m => new Title(m.Id, m.Title, m.Year, m.PosterUrl, m.TmdbId, null, m.ImdbId))
-            .ToListAsync(ct);
-        var shows = seriesTvdb.Count + seriesTmdb.Count + seriesImdb.Count == 0 ? [] : await db.Series.AsNoTracking()
-            .Where(s => (s.TvdbId != null && seriesTvdb.Contains(s.TvdbId.Value)) || (s.TmdbId != null && seriesTmdb.Contains(s.TmdbId.Value))
-                || (s.ImdbId != null && seriesImdb.Contains(s.ImdbId)))
-            .Select(s => new Title(s.Id, s.Title, s.Year, s.PosterUrl, s.TmdbId, s.TvdbId, s.ImdbId))
-            .ToListAsync(ct);
+        var movies = await PlayedMoviesAsync(plays, ct);
+        var shows = await PlayedShowsAsync(plays, ct);
 
         var result = new List<RecentlyPlayedItem>(limit);
         var seen = new HashSet<(MediaType, int)>();

@@ -170,6 +170,41 @@ public sealed class TorznabClient(IHttpClientFactory httpClientFactory, ILogger<
         return ("search", new HashSet<string> { "q" });
     }
 
+    /// <summary>The first id the indexer can search by: IMDb, then TMDB, then TheTVDB.</summary>
+    private static (string Key, string Value)? IdParameter(SearchCriteria criteria, IReadOnlyCollection<string> supported)
+    {
+        if (!string.IsNullOrEmpty(criteria.ImdbId) && supported.Contains("imdbid"))
+        {
+            return ("imdbid", criteria.ImdbId.StartsWith("tt", StringComparison.OrdinalIgnoreCase) ? criteria.ImdbId[2..] : criteria.ImdbId);
+        }
+
+        if (criteria.TmdbId is { } tmdb && supported.Contains("tmdbid"))
+        {
+            return ("tmdbid", tmdb.ToString(CultureInfo.InvariantCulture));
+        }
+
+        if (criteria.TvdbId is { } tvdb && supported.Contains("tvdbid"))
+        {
+            return ("tvdbid", tvdb.ToString(CultureInfo.InvariantCulture));
+        }
+
+        return null;
+    }
+
+    /// <summary>Without a tv-search mode the episode has to be part of the text query ("Show S01E02").</summary>
+    private static string TextQuery(SearchCriteria criteria, string mode)
+    {
+        var query = criteria.Query!;
+        if (criteria.Type == SearchType.Tv && mode != "tvsearch" && criteria.Season is { } s)
+        {
+            query += criteria.Episode is { } e
+                ? $" S{s.ToString("00", CultureInfo.InvariantCulture)}E{e.ToString("00", CultureInfo.InvariantCulture)}"
+                : $" S{s.ToString("00", CultureInfo.InvariantCulture)}";
+        }
+
+        return query;
+    }
+
     internal static List<(string Key, string Value)> BuildSearchParameters(Indexer indexer, SearchCriteria criteria, IndexerCapabilities caps)
     {
         var p = new List<(string, string)>();
@@ -199,35 +234,13 @@ public sealed class TorznabClient(IHttpClientFactory httpClientFactory, ILogger<
             return p;
         }
 
-        var usedId = false;
-        if (!string.IsNullOrEmpty(criteria.ImdbId) && supported.Contains("imdbid"))
+        if (IdParameter(criteria, supported) is { } id)
         {
-            p.Add(("imdbid", criteria.ImdbId.StartsWith("tt", StringComparison.OrdinalIgnoreCase) ? criteria.ImdbId[2..] : criteria.ImdbId));
-            usedId = true;
+            p.Add(id);
         }
-        else if (criteria.TmdbId is { } tmdb && supported.Contains("tmdbid"))
+        else if (!string.IsNullOrWhiteSpace(criteria.Query))
         {
-            p.Add(("tmdbid", tmdb.ToString(CultureInfo.InvariantCulture)));
-            usedId = true;
-        }
-        else if (criteria.TvdbId is { } tvdb && supported.Contains("tvdbid"))
-        {
-            p.Add(("tvdbid", tvdb.ToString(CultureInfo.InvariantCulture)));
-            usedId = true;
-        }
-
-        if (!usedId && !string.IsNullOrWhiteSpace(criteria.Query))
-        {
-            var query = criteria.Query;
-            // Without a tv-search mode the episode has to be part of the text query ("Show S01E02").
-            if (criteria.Type == SearchType.Tv && mode != "tvsearch" && criteria.Season is { } s)
-            {
-                query += criteria.Episode is { } e
-                    ? $" S{s.ToString("00", CultureInfo.InvariantCulture)}E{e.ToString("00", CultureInfo.InvariantCulture)}"
-                    : $" S{s.ToString("00", CultureInfo.InvariantCulture)}";
-            }
-
-            p.Add(("q", query));
+            p.Add(("q", TextQuery(criteria, mode)));
         }
 
         if (criteria.Season is { } season && mode == "tvsearch")

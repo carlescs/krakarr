@@ -18,6 +18,13 @@ public sealed record MediaInfoDto(
     IReadOnlyList<string> Warnings)
 {
     /// <summary>The DTO of a stored summary (<see cref="MediaInfoSummary"/>), or null when there is none.</summary>
+    /// <summary>The language's display name when known, else the stored code.</summary>
+    private static string? LanguageName(string? code)
+    {
+        if (code is null) return null;
+        return MediaLanguages.IsKnown(code) ? MediaLanguages.Name(code) : code;
+    }
+
     public static MediaInfoDto? From(string? stored, int runtimeMinutes, string? sceneName, IReadOnlyList<string>? wantedLanguages)
     {
         if (MediaInfoSummary.Parse(stored) is not { } info) return null;
@@ -30,7 +37,7 @@ public sealed record MediaInfoDto(
             info.BitDepth,
             info.DynamicRange,
             info.Audio.Select(a => new AudioTrackDto(a.Codec, MediaInfoSummary.FormatChannels(a.Channels), a.Language,
-                a.Language is null ? null : MediaLanguages.IsKnown(a.Language) ? MediaLanguages.Name(a.Language) : a.Language)).ToList(),
+                LanguageName(a.Language))).ToList(),
             MediaInfoChecks.Warnings(info, runtimeMinutes, sceneName, wantedLanguages));
     }
 }

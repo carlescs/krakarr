@@ -236,14 +236,20 @@ public sealed partial class SeriesLibraryImport(
 
         var parent = System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(file));
         if (parent is null || MediaFolder.SamePath(System.IO.Path.GetDirectoryName(file)!, seriesPath)) return null;
-        int? season = parent.Equals("Specials", StringComparison.OrdinalIgnoreCase) ? 0
-            : SeasonFolder().Match(parent) is { Success: true } sm ? int.Parse(sm.Groups["n"].Value, CultureInfo.InvariantCulture) : null;
+        var season = SeasonOfFolder(parent);
         if (season is null) return null;
 
         var name = System.IO.Path.GetFileNameWithoutExtension(file);
         var em = EpisodeOnly().Match(name);
         if (!em.Success) em = LeadingNumber().Match(name);
         return em.Success ? (season.Value, [int.Parse(em.Groups["n"].Value, CultureInfo.InvariantCulture)]) : null;
+    }
+
+    /// <summary>Season number of a season folder ("Specials" is 0); null when the name is not a season folder.</summary>
+    private static int? SeasonOfFolder(string folder)
+    {
+        if (folder.Equals("Specials", StringComparison.OrdinalIgnoreCase)) return 0;
+        return SeasonFolder().Match(folder) is { Success: true } sm ? int.Parse(sm.Groups["n"].Value, CultureInfo.InvariantCulture) : null;
     }
 
     [GeneratedRegex(@"^(?:season|series|staffel|temporada|saison|s)[ ._-]*(?<n>\d{1,3})$", RegexOptions.IgnoreCase)]

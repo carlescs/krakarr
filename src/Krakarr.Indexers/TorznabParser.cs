@@ -46,10 +46,7 @@ public static class TorznabParser
                 downloadUrl = null;
             }
 
-            var size = ParseLong(item.Element("size")?.Value)
-                ?? ParseLong(attrs.GetValueOrDefault("size"))
-                ?? ParseLong(enclosure?.Attribute("length")?.Value)
-                ?? 0;
+            var size = Size(item, attrs, enclosure);
 
             var seeders = ParseInt(attrs.GetValueOrDefault("seeders"));
             var peers = ParseInt(attrs.GetValueOrDefault("peers"));
@@ -66,7 +63,7 @@ public static class TorznabParser
                 Seeders = seeders,
                 Peers = peers,
                 PublishDate = ParseDate(item.Element("pubDate")?.Value),
-                ImdbId = ParseInt(attrs.GetValueOrDefault("imdb")?.TrimStart('t') ?? attrs.GetValueOrDefault("imdbid")?.TrimStart('t')),
+                ImdbId = ImdbId(attrs),
                 TmdbId = ParseInt(attrs.GetValueOrDefault("tmdbid")),
                 TvdbId = ParseInt(attrs.GetValueOrDefault("tvdbid")),
                 Categories = item.Elements(TorznabNs + "attr").Concat(item.Elements(NewznabNs + "attr"))
@@ -173,6 +170,15 @@ public static class TorznabParser
             throw new IndexerException($"Indexer error {code}: {description}");
         }
     }
+
+    private static long Size(XElement item, Dictionary<string, string> attrs, XElement? enclosure) =>
+        ParseLong(item.Element("size")?.Value)
+        ?? ParseLong(attrs.GetValueOrDefault("size"))
+        ?? ParseLong(enclosure?.Attribute("length")?.Value)
+        ?? 0;
+
+    private static int? ImdbId(Dictionary<string, string> attrs) =>
+        ParseInt(attrs.GetValueOrDefault("imdb")?.TrimStart('t') ?? attrs.GetValueOrDefault("imdbid")?.TrimStart('t'));
 
     private static Dictionary<string, string> ReadAttributes(XElement item)
     {

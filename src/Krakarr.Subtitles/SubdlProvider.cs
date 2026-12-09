@@ -96,54 +96,25 @@ public sealed class SubdlProvider(IHttpClientFactory httpClientFactory, IConfigu
         var root = doc.RootElement;
         if (root.ValueKind != JsonValueKind.Object) return results;
 
-        if (root.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.False)
-        {
-            var error = Str(root, "error") ?? Str(root, "message");
-            if (error is not null && IsNotFoundMessage(error)) return results;
-            throw new SubtitleProviderException($"SubDL request failed{(error is null ? "" : $": {error}")}");
-        }
-
+        if (IsNotFound(root)) return results;
         if (!root.TryGetProperty("subtitles", out var subs) || subs.ValueKind != JsonValueKind.Array) return results;
 
-        string? featureTitle = null;
-        int? featureYear = null;
-        if (root.TryGetProperty("results", out var media) && media.ValueKind == JsonValueKind.Array && media.GetArrayLength() > 0)
-        {
-            var first = media[0];
-            featureTitle = Str(first, "name");
-            featureYear = PositiveInt(Raw(first, "year"));
-        }
-
+        var (featureTitle, featureYear) = Feature(root);
         var byId = NormalizeImdbId(query.ImdbId) is not null || query.TmdbId is not null;
-
         foreach (var item in subs.EnumerateArray())
         {
             var url = Str(item, "url");
             var language = Languages.Normalize(Str(item, "language")) ?? Languages.Normalize(Str(item, "lang"));
             if (url is null || language is null) continue;
 
-            var releaseName = Str(item, "release_name");
             var name = Str(item, "name");
-            var releases = new List<string>();
-            if (!string.IsNullOrWhiteSpace(releaseName)) releases.Add(releaseName);
-            if (item.TryGetProperty("releases", out var relArr) && relArr.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var r in relArr.EnumerateArray())
-                {
-                    if (r.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(r.GetString()))
-                        releases.Add(r.GetString()!);
-                }
-            }
-
             var cleanedName = CleanArchiveName(name);
-            if (!string.IsNullOrWhiteSpace(cleanedName)) releases.Add(cleanedName);
-
             results.Add(new SubtitleCandidate
             {
                 Provider = ProviderName,
                 Payload = url,
                 Language = language,
-                ReleaseNames = releases.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                ReleaseNames = ReleaseNames(item, cleanedName),
                 FileName = cleanedName ?? name,
                 HearingImpaired = Bool(item, "hi"),
                 SeasonNumber = PositiveInt(Raw(item, "season")),
@@ -155,6 +126,40 @@ public sealed class SubdlProvider(IHttpClientFactory httpClientFactory, IConfigu
         }
 
         return results;
+    }
+
+    /// <summary>True when a failed response only says nothing was found; throws for any other failure.</summary>
+    private static bool IsNotFound(JsonElement root)
+    {
+        if (!root.TryGetProperty("status", out var status) || status.ValueKind != JsonValueKind.False) return false;
+        var error = Str(root, "error") ?? Str(root, "message");
+        if (error is not null && IsNotFoundMessage(error)) return true;
+        throw new SubtitleProviderException($"SubDL request failed{(error is null ? "" : $": {error}")}");
+    }
+
+    /// <summary>The title and year of the first movie or show the search found.</summary>
+    private static (string? Title, int? Year) Feature(JsonElement root)
+    {
+        if (!root.TryGetProperty("results", out var media) || media.ValueKind != JsonValueKind.Array || media.GetArrayLength() == 0) return (null, null);
+        var first = media[0];
+        return (Str(first, "name"), PositiveInt(Raw(first, "year")));
+    }
+
+    /// <summary>The release name, the listed releases and the archive's name, without repeats.</summary>
+    private static List<string> ReleaseNames(JsonElement item, string? cleanedName)
+    {
+        var releases = new List<string>();
+        var releaseName = Str(item, "release_name");
+        if (!string.IsNullOrWhiteSpace(releaseName)) releases.Add(releaseName);
+        if (item.TryGetProperty("releases", out var relArr) && relArr.ValueKind == JsonValueKind.Array)
+        {
+            releases.AddRange(relArr.EnumerateArray()
+                .Where(r => r.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(r.GetString()))
+                .Select(r => r.GetString()!));
+        }
+
+        if (!string.IsNullOrWhiteSpace(cleanedName)) releases.Add(cleanedName);
+        return releases.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     private static string? CleanArchiveName(string? name)
@@ -343,10 +348,16 @@ public sealed class SubdlProvider(IHttpClientFactory httpClientFactory, IConfigu
             ? v.GetString()
             : null;
 
-    private static string? Raw(JsonElement e, string name) =>
-        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind is JsonValueKind.Number or JsonValueKind.String
-            ? (v.ValueKind == JsonValueKind.String ? v.GetString() : v.GetRawText())
-            : null;
+    private static string? Raw(JsonElement e, string name)
+    {
+        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(name, out var v)) return null;
+        return v.ValueKind switch
+        {
+            JsonValueKind.String => v.GetString(),
+            JsonValueKind.Number => v.GetRawText(),
+            _ => null,
+        };
+    }
 
     private static bool Bool(JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;

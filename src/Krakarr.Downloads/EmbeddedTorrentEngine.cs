@@ -501,43 +501,8 @@ public sealed class EmbeddedTorrentEngine(
             }
 
             row.State = status.State;
-
-            // Seeding policy: once the ratio/time limit is reached and the media (if any) is imported,
-            // remove the torrent or stop it, depending on the settings.
-            var seedingDone = manager is not null && !row.Paused
-                && status.State is DownloadState.Seeding or DownloadState.Completed
-                && SeedingPolicy.IsDone(_settings, row, status.Ratio, DateTimeOffset.UtcNow);
-            if (seedingDone && _settings.SeedLimitAction == SeedLimitAction.Remove)
-            {
-                toRemove.Add((row.InfoHash, row.Name, SeedingPolicy.DeleteDataOnRemove(row)));
-            }
-            else if (seedingDone && status.State == DownloadState.Seeding)
-            {
-                logger.LogInformation("Seeding limit reached for {Name}, stopping", row.Name);
-                await manager!.StopAsync();
-                row.State = DownloadState.Completed;
-            }
-            else if (manager is not null && status.State == DownloadState.Seeding && SeedingPolicy.ImportFailed(row))
-            {
-                logger.LogInformation("Import of {Name} failed, stopping it instead of seeding", row.Name);
-                await manager.StopAsync();
-                row.State = DownloadState.Completed;
-            }
-
-            if (_rows.TryGetValue(row.InfoHash, out var cached))
-            {
-                cached.Name = row.Name;
-                cached.State = row.State;
-                cached.CompletedAt = row.CompletedAt;
-                cached.Size = row.Size;
-                cached.Imported = row.Imported;
-                cached.ImportedAt = row.ImportedAt;
-                cached.Paused = row.Paused;
-                cached.ImportMessage = row.ImportMessage;
-                cached.MovieId = row.MovieId; // dismissing a failed import unlinks the download
-                cached.SeriesId = row.SeriesId;
-                cached.MediaType = row.MediaType;
-            }
+            if (manager is not null && await ApplySeedingPolicyAsync(row, status, manager)) toRemove.Add((row.InfoHash, row.Name, SeedingPolicy.DeleteDataOnRemove(row)));
+            UpdateCachedRow(row);
         }
 
         await db.SaveChangesAsync(ct);
@@ -566,6 +531,54 @@ public sealed class EmbeddedTorrentEngine(
         }
     }
 
+    /// <summary>
+    /// Seeding policy: once the ratio/time limit is reached and the media (if any) is imported, the torrent is removed
+    /// (returns true, the caller removes it after saving) or stopped, depending on the settings. A seeding torrent whose
+    /// import failed is stopped too.
+    /// </summary>
+    private async Task<bool> ApplySeedingPolicyAsync(Download row, TorrentStatus status, TorrentManager manager)
+    {
+        var seedingDone = !row.Paused
+            && status.State is DownloadState.Seeding or DownloadState.Completed
+            && SeedingPolicy.IsDone(_settings, row, status.Ratio, DateTimeOffset.UtcNow);
+        if (seedingDone && _settings.SeedLimitAction == SeedLimitAction.Remove) return true;
+        if (status.State != DownloadState.Seeding) return false;
+
+        if (seedingDone)
+        {
+            logger.LogInformation("Seeding limit reached for {Name}, stopping", row.Name);
+        }
+        else if (SeedingPolicy.ImportFailed(row))
+        {
+            logger.LogInformation("Import of {Name} failed, stopping it instead of seeding", row.Name);
+        }
+        else
+        {
+            return false;
+        }
+
+        await manager.StopAsync();
+        row.State = DownloadState.Completed;
+        return false;
+    }
+
+    /// <summary>Copies the persisted state of <paramref name="row"/> to the in-memory row the status timer reads.</summary>
+    private void UpdateCachedRow(Download row)
+    {
+        if (!_rows.TryGetValue(row.InfoHash, out var cached)) return;
+        cached.Name = row.Name;
+        cached.State = row.State;
+        cached.CompletedAt = row.CompletedAt;
+        cached.Size = row.Size;
+        cached.Imported = row.Imported;
+        cached.ImportedAt = row.ImportedAt;
+        cached.Paused = row.Paused;
+        cached.ImportMessage = row.ImportMessage;
+        cached.MovieId = row.MovieId; // dismissing a failed import unlinks the download
+        cached.SeriesId = row.SeriesId;
+        cached.MediaType = row.MediaType;
+    }
+
     public async Task<TorrentDetails?> GetDetailsAsync(string infoHash, CancellationToken ct = default)
     {
         if (!_managers.TryGetValue(infoHash, out var manager) || !_rows.TryGetValue(infoHash, out var row))
@@ -576,43 +589,109 @@ public sealed class EmbeddedTorrentEngine(
         var status = BuildStatus(row, manager);
         var torrent = manager.HasMetadata ? manager.Torrent : null;
 
-        var files = manager.HasMetadata
-            ? manager.Files.Select((f, i) => new TorrentFileDetails(
-                i, f.Path, f.Length, Math.Round(f.BitField.PercentComplete, 2), PriorityName(f.Priority), null)).ToList()
-            : [];
+        var files = manager.HasMetadata ? manager.Files.Select(FileDetails).ToList() : [];
 
-        var peers = new List<TorrentPeerDetails>();
-        foreach (var peer in await manager.GetPeersAsync())
+        var peers = (await manager.GetPeersAsync()).Select(PeerDetails).ToList();
+        var trackers = TrackerDetails(manager, torrent);
+        var pieces = manager.HasMetadata ? PieceMapOf(manager.Bitfield) : null;
+
+        var v1 = manager.InfoHashes.V1?.ToHex().ToLowerInvariant();
+        var v2 = manager.InfoHashes.V2?.ToHex().ToLowerInvariant();
+        return new TorrentDetails
         {
-            var flags = new List<string>();
-            var desc = new List<string>();
-            if (peer.IsInterested && !peer.AmChoking) { flags.Add("U"); desc.Add("U = uploading to peer"); }
-            if (peer.AmInterested && !peer.IsChoking) { flags.Add("D"); desc.Add("D = downloading from peer"); }
-            if (peer.AmInterested && peer.IsChoking) { flags.Add("d"); desc.Add("d = interested, peer is choking"); }
-            if (peer.ConnectionDirection == MonoTorrent.Direction.Incoming) { flags.Add("I"); desc.Add("I = incoming connection"); }
-            if (peer.EncryptionType != MonoTorrent.Connections.EncryptionType.PlainText) { flags.Add("E"); desc.Add("E = encrypted"); }
-            peers.Add(new TorrentPeerDetails
-            {
-                Address = peer.Uri is { } uri ? $"{uri.Host}:{uri.Port}" : "unknown",
-                Client = PeerClients.Describe(peer.ClientApp.ShortId ?? peer.ClientApp.ToString()),
-                Progress = Math.Round(peer.BitField.PercentComplete, 1),
-                DownloadRate = peer.Monitor.DownloadRate,
-                UploadRate = peer.Monitor.UploadRate,
-                Downloaded = peer.Monitor.DataBytesReceived,
-                Uploaded = peer.Monitor.DataBytesSent,
-                Flags = string.Join(' ', flags),
-                FlagsDescription = string.Join(", ", desc),
-                Connection = (peer.Uri?.Scheme is "ipv4" or "ipv6" or null ? "BT" : peer.Uri.Scheme.ToUpperInvariant())
-                    + peer.EncryptionType switch
-                    {
-                        MonoTorrent.Connections.EncryptionType.RC4Full => " · Encrypted (RC4)",
-                        MonoTorrent.Connections.EncryptionType.RC4Header => " · Encrypted (RC4 header)",
-                        _ => string.Empty,
-                    },
-                IsSeeder = peer.IsSeeder,
-            });
+            Status = status,
+            Client = "Built-in (MonoTorrent)",
+            ClientState = manager.State.ToString(),
+            InfoHashV1 = v1,
+            InfoHashV2 = v2,
+            MagnetUri = row.MagnetUri ?? BuildMagnet(v1, status.Name, torrent),
+            Comment = NullIfBlank(torrent?.Comment),
+            CreatedBy = NullIfBlank(torrent?.CreatedBy),
+            CreationDate = CreationDate(torrent),
+            IsPrivate = torrent?.IsPrivate,
+            PieceSize = torrent?.PieceLength,
+            PieceCount = torrent?.PieceCount,
+            PiecesHave = manager.HasMetadata ? manager.Bitfield.TrueCount : null,
+            TotalSize = torrent?.Size,
+            SelectedSize = SelectedSize(manager),
+            SessionDownloaded = manager.Monitor.DataBytesReceived,
+            SessionUploaded = manager.Monitor.DataBytesSent,
+            Wasted = manager.HashFails * (long)(torrent?.PieceLength ?? 0),
+            TimeActiveSeconds = TimeActiveSeconds(manager),
+            SeedingTimeSeconds = SeedingTimeSeconds(row, status),
+            Connections = manager.OpenConnections,
+            ConnectionsLimit = manager.Settings.MaximumConnections,
+            SeedsConnected = manager.Peers.Seeds,
+            PeersConnected = manager.Peers.Leechs,
+            PeersTotal = manager.Peers.Available,
+            DownloadLimit = manager.Settings.MaximumDownloadRate,
+            UploadLimit = manager.Settings.MaximumUploadRate,
+            ContentPath = ContentPath(manager),
+            Tags = [row.Category],
+            WebSeeds = torrent?.HttpSeeds.Select(u => u.ToString()).ToList() ?? [],
+            Files = files,
+            Peers = peers.OrderByDescending(p => p.DownloadRate + p.UploadRate).ThenByDescending(p => p.Progress).ToList(),
+            Trackers = trackers,
+            Pieces = pieces,
+        };
+    }
+
+    private static TorrentFileDetails FileDetails(ITorrentManagerFile f, int index) =>
+        new(index, f.Path, f.Length, Math.Round(f.BitField.PercentComplete, 2), PriorityName(f.Priority), null);
+
+    private static TorrentPeerDetails PeerDetails(PeerId peer)
+    {
+        var (flags, description) = PeerFlags(peer);
+        return new TorrentPeerDetails
+        {
+            Address = peer.Uri is { } uri ? $"{uri.Host}:{uri.Port}" : "unknown",
+            Client = PeerClients.Describe(peer.ClientApp.ShortId ?? peer.ClientApp.ToString()),
+            Progress = Math.Round(peer.BitField.PercentComplete, 1),
+            DownloadRate = peer.Monitor.DownloadRate,
+            UploadRate = peer.Monitor.UploadRate,
+            Downloaded = peer.Monitor.DataBytesReceived,
+            Uploaded = peer.Monitor.DataBytesSent,
+            Flags = flags,
+            FlagsDescription = description,
+            Connection = PeerConnection(peer),
+            IsSeeder = peer.IsSeeder,
+        };
+    }
+
+    /// <summary>qBittorrent-style peer flags, with what each one means.</summary>
+    private static (string Flags, string Description) PeerFlags(PeerId peer)
+    {
+        var flags = new List<string>();
+        var desc = new List<string>();
+        void Add(bool when, string flag, string meaning)
+        {
+            if (!when) return;
+            flags.Add(flag);
+            desc.Add($"{flag} = {meaning}");
         }
 
+        Add(peer.IsInterested && !peer.AmChoking, "U", "uploading to peer");
+        Add(peer.AmInterested && !peer.IsChoking, "D", "downloading from peer");
+        Add(peer.AmInterested && peer.IsChoking, "d", "interested, peer is choking");
+        Add(peer.ConnectionDirection == MonoTorrent.Direction.Incoming, "I", "incoming connection");
+        Add(peer.EncryptionType != MonoTorrent.Connections.EncryptionType.PlainText, "E", "encrypted");
+        return (string.Join(' ', flags), string.Join(", ", desc));
+    }
+
+    private static string PeerConnection(PeerId peer)
+    {
+        var transport = peer.Uri?.Scheme is "ipv4" or "ipv6" or null ? "BT" : peer.Uri.Scheme.ToUpperInvariant();
+        return transport + peer.EncryptionType switch
+        {
+            MonoTorrent.Connections.EncryptionType.RC4Full => " · Encrypted (RC4)",
+            MonoTorrent.Connections.EncryptionType.RC4Header => " · Encrypted (RC4 header)",
+            _ => string.Empty,
+        };
+    }
+
+    /// <summary>DHT, PeX and LSD pseudo-trackers (as qBittorrent lists them), then every tracker by tier.</summary>
+    private static List<TorrentTrackerDetails> TrackerDetails(TorrentManager manager, Torrent? torrent)
+    {
         var trackers = new List<TorrentTrackerDetails>
         {
             new() { Url = "** [DHT] **", Status = manager.CanUseDht ? "Working" : "Disabled" },
@@ -626,81 +705,65 @@ public sealed class EmbeddedTorrentEngine(
             foreach (var tracker in tier.Trackers)
             {
                 var active = ReferenceEquals(tier.ActiveTracker, tracker);
-                trackers.Add(new TorrentTrackerDetails
-                {
-                    Url = tracker.Uri.ToString(),
-                    Tier = tierIndex,
-                    Status = tracker.Status switch
-                    {
-                        MonoTorrent.Trackers.TrackerState.Ok => "Working",
-                        MonoTorrent.Trackers.TrackerState.Connecting => "Updating",
-                        MonoTorrent.Trackers.TrackerState.Offline => "Not working",
-                        MonoTorrent.Trackers.TrackerState.InvalidResponse => "Not working",
-                        _ => "Not contacted",
-                    },
-                    Seeds = active ? scrape?.Complete : null,
-                    Leechers = active ? scrape?.Incomplete : null,
-                    Downloaded = active ? scrape?.Downloaded : null,
-                    Message = !string.IsNullOrEmpty(tracker.FailureMessage) ? tracker.FailureMessage : string.IsNullOrEmpty(tracker.WarningMessage) ? null : tracker.WarningMessage,
-                    NextAnnounceSeconds = active && tracker.UpdateInterval > TimeSpan.Zero
-                        ? (long)Math.Max(0, (tracker.UpdateInterval - tracker.TimeSinceLastAnnounce).TotalSeconds)
-                        : null,
-                });
+                trackers.Add(TrackerDetails(tracker, tierIndex, active ? scrape : null, active));
             }
 
             tierIndex++;
         }
 
-        string? pieces = null;
-        if (manager.HasMetadata)
-        {
-            var bitfield = manager.Bitfield;
-            var states = new int[bitfield.Length];
-            for (var i = 0; i < states.Length; i++) states[i] = bitfield[i] ? 2 : 0;
-            pieces = PieceMap.Build(states);
-        }
-
-        var running = manager.State is TorrentState.Downloading or TorrentState.Seeding or TorrentState.Metadata;
-        var v1 = manager.InfoHashes.V1?.ToHex().ToLowerInvariant();
-        var v2 = manager.InfoHashes.V2?.ToHex().ToLowerInvariant();
-        return new TorrentDetails
-        {
-            Status = status,
-            Client = "Built-in (MonoTorrent)",
-            ClientState = manager.State.ToString(),
-            InfoHashV1 = v1,
-            InfoHashV2 = v2,
-            MagnetUri = row.MagnetUri ?? BuildMagnet(v1, status.Name, torrent),
-            Comment = string.IsNullOrWhiteSpace(torrent?.Comment) ? null : torrent.Comment,
-            CreatedBy = string.IsNullOrWhiteSpace(torrent?.CreatedBy) ? null : torrent.CreatedBy,
-            CreationDate = torrent is { CreationDate.Year: > 1970 } ? new DateTimeOffset(DateTime.SpecifyKind(torrent.CreationDate, DateTimeKind.Utc)) : null,
-            IsPrivate = torrent?.IsPrivate,
-            PieceSize = torrent?.PieceLength,
-            PieceCount = torrent?.PieceCount,
-            PiecesHave = manager.HasMetadata ? manager.Bitfield.TrueCount : null,
-            TotalSize = torrent?.Size,
-            SelectedSize = manager.HasMetadata ? manager.Files.Where(f => f.Priority != MonoTorrent.Priority.DoNotDownload).Sum(f => f.Length) : null,
-            SessionDownloaded = manager.Monitor.DataBytesReceived,
-            SessionUploaded = manager.Monitor.DataBytesSent,
-            Wasted = manager.HashFails * (long)(torrent?.PieceLength ?? 0),
-            TimeActiveSeconds = running && manager.StartTime > DateTime.MinValue ? (long)(DateTime.Now - manager.StartTime).TotalSeconds : null,
-            SeedingTimeSeconds = row.CompletedAt is { } done && status.State == DownloadState.Seeding ? (long)(DateTimeOffset.UtcNow - done).TotalSeconds : null,
-            Connections = manager.OpenConnections,
-            ConnectionsLimit = manager.Settings.MaximumConnections,
-            SeedsConnected = manager.Peers.Seeds,
-            PeersConnected = manager.Peers.Leechs,
-            PeersTotal = manager.Peers.Available,
-            DownloadLimit = manager.Settings.MaximumDownloadRate,
-            UploadLimit = manager.Settings.MaximumUploadRate,
-            ContentPath = manager.HasMetadata && manager.Files.Count == 1 ? manager.Files[0].FullPath : manager.ContainingDirectory,
-            Tags = [row.Category],
-            WebSeeds = torrent?.HttpSeeds.Select(u => u.ToString()).ToList() ?? [],
-            Files = files,
-            Peers = peers.OrderByDescending(p => p.DownloadRate + p.UploadRate).ThenByDescending(p => p.Progress).ToList(),
-            Trackers = trackers,
-            Pieces = pieces,
-        };
+        return trackers;
     }
+
+    /// <param name="scrape">The tier's scrape, for the active tracker only.</param>
+    private static TorrentTrackerDetails TrackerDetails(MonoTorrent.Trackers.ITracker tracker, int tier, MonoTorrent.Trackers.ScrapeInfo? scrape, bool active) => new()
+    {
+        Url = tracker.Uri.ToString(),
+        Tier = tier,
+        Status = tracker.Status switch
+        {
+            MonoTorrent.Trackers.TrackerState.Ok => "Working",
+            MonoTorrent.Trackers.TrackerState.Connecting => "Updating",
+            MonoTorrent.Trackers.TrackerState.Offline => "Not working",
+            MonoTorrent.Trackers.TrackerState.InvalidResponse => "Not working",
+            _ => "Not contacted",
+        },
+        Seeds = scrape?.Complete,
+        Leechers = scrape?.Incomplete,
+        Downloaded = scrape?.Downloaded,
+        Message = NullIfEmpty(tracker.FailureMessage) ?? NullIfEmpty(tracker.WarningMessage),
+        NextAnnounceSeconds = active && tracker.UpdateInterval > TimeSpan.Zero
+            ? (long)Math.Max(0, (tracker.UpdateInterval - tracker.TimeSinceLastAnnounce).TotalSeconds)
+            : null,
+    };
+
+    private static string PieceMapOf(ReadOnlyBitField bitfield)
+    {
+        var states = new int[bitfield.Length];
+        for (var i = 0; i < states.Length; i++) states[i] = bitfield[i] ? 2 : 0;
+        return PieceMap.Build(states);
+    }
+
+    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+
+    private static DateTimeOffset? CreationDate(Torrent? torrent) =>
+        torrent is { CreationDate.Year: > 1970 } ? new DateTimeOffset(DateTime.SpecifyKind(torrent.CreationDate, DateTimeKind.Utc)) : null;
+
+    private static long? SelectedSize(TorrentManager manager) =>
+        manager.HasMetadata ? manager.Files.Where(f => f.Priority != MonoTorrent.Priority.DoNotDownload).Sum(f => f.Length) : null;
+
+    private static long? TimeActiveSeconds(TorrentManager manager)
+    {
+        var running = manager.State is TorrentState.Downloading or TorrentState.Seeding or TorrentState.Metadata;
+        return running && manager.StartTime > DateTime.MinValue ? (long)(DateTime.Now - manager.StartTime).TotalSeconds : null;
+    }
+
+    private static long? SeedingTimeSeconds(Download row, TorrentStatus status) =>
+        row.CompletedAt is { } done && status.State == DownloadState.Seeding ? (long)(DateTimeOffset.UtcNow - done).TotalSeconds : null;
+
+    private static string ContentPath(TorrentManager manager) =>
+        manager.HasMetadata && manager.Files.Count == 1 ? manager.Files[0].FullPath : manager.ContainingDirectory;
+
+    private static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
 
     private static string PriorityName(MonoTorrent.Priority p) => p switch
     {

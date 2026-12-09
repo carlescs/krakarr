@@ -151,34 +151,80 @@ public sealed class SeriesService(
 
         foreach (var e in series.Episodes)
         {
-            e.Monitored = e.SeasonNumber > 0 && mode switch
-            {
-                MonitorMode.All or MonitorMode.Missing => true,
-                MonitorMode.Future => e.AirDate is null || e.AirDate > today,
-                MonitorMode.FirstSeason => e.SeasonNumber == first,
-                MonitorMode.LatestSeason => e.SeasonNumber == latest,
-                _ => false,
-            };
+            e.Monitored = e.SeasonNumber > 0 && EpisodeMonitored(e, mode, today, first, latest);
         }
 
         foreach (var season in series.Seasons)
         {
-            season.Monitored = season.SeasonNumber > 0 && mode switch
-            {
-                MonitorMode.All or MonitorMode.Missing => true,
-                MonitorMode.Future => series.Episodes.Any(e => e.SeasonNumber == season.SeasonNumber && e.Monitored) || season.SeasonNumber == latest,
-                MonitorMode.FirstSeason => season.SeasonNumber == first,
-                MonitorMode.LatestSeason => season.SeasonNumber == latest,
-                _ => false,
-            };
+            season.Monitored = season.SeasonNumber > 0 && SeasonMonitored(series, season.SeasonNumber, mode, first, latest);
         }
     }
+
+    private static bool EpisodeMonitored(Episode e, MonitorMode mode, DateOnly today, int first, int latest) => mode switch
+    {
+        MonitorMode.All or MonitorMode.Missing => true,
+        MonitorMode.Future => e.AirDate is null || e.AirDate > today,
+        MonitorMode.FirstSeason => e.SeasonNumber == first,
+        MonitorMode.LatestSeason => e.SeasonNumber == latest,
+        _ => false,
+    };
+
+    /// <summary>For <see cref="MonitorMode.Future"/>, a season is monitored when one of its episodes is (or it is the latest).</summary>
+    private static bool SeasonMonitored(Core.Domain.Series series, int seasonNumber, MonitorMode mode, int first, int latest) => mode switch
+    {
+        MonitorMode.All or MonitorMode.Missing => true,
+        MonitorMode.Future => series.Episodes.Any(e => e.SeasonNumber == seasonNumber && e.Monitored) || seasonNumber == latest,
+        MonitorMode.FirstSeason => seasonNumber == first,
+        MonitorMode.LatestSeason => seasonNumber == latest,
+        _ => false,
+    };
 
     /// <summary>
     /// Re-reads metadata and episodes from the configured source and rescans the series folder on disk.
     /// New episodes inherit their season's monitoring. After switching sources, episodes are matched by
     /// the new source's id when known, else by season/episode number.
     /// </summary>
+    /// <summary>Updates the series' episodes from the metadata (matched by id, then by number), adding new ones; returns those it has.</summary>
+    private static HashSet<Episode> MergeEpisodes(Core.Domain.Series series, IEnumerable<EpisodeInfo> episodes)
+    {
+        var byTmdb = series.Episodes.Where(e => e.TmdbId is not null).GroupBy(e => e.TmdbId!.Value).ToDictionary(g => g.Key, g => g.First());
+        var byTvdb = series.Episodes.Where(e => e.TvdbId is not null).GroupBy(e => e.TvdbId!.Value).ToDictionary(g => g.Key, g => g.First());
+        var seen = new HashSet<Episode>();
+        foreach (var e in episodes)
+        {
+            var episode = ById(e.TmdbId, byTmdb) ?? ById(e.TvdbId, byTvdb);
+            if (episode is not null && seen.Contains(episode)) episode = null;
+            episode ??= series.Episodes.FirstOrDefault(x => x.SeasonNumber == e.SeasonNumber && x.EpisodeNumber == e.EpisodeNumber && !seen.Contains(x))
+                ?? AddEpisode(series, e.SeasonNumber);
+
+            episode.TmdbId = e.TmdbId ?? episode.TmdbId;
+            episode.TvdbId = e.TvdbId ?? episode.TvdbId;
+            episode.SeasonNumber = e.SeasonNumber;
+            episode.EpisodeNumber = e.EpisodeNumber;
+            Update(episode, e);
+            seen.Add(episode);
+        }
+
+        return seen;
+    }
+
+    private static Episode? ById(int? id, Dictionary<int, Episode> episodes) => id is { } value ? episodes.GetValueOrDefault(value) : null;
+
+    /// <summary>A new episode (and its season when new), monitored like the series and season.</summary>
+    private static Episode AddEpisode(Core.Domain.Series series, int seasonNumber)
+    {
+        var season = series.Seasons.FirstOrDefault(s => s.SeasonNumber == seasonNumber);
+        if (season is null)
+        {
+            season = new Season { SeasonNumber = seasonNumber, Monitored = series.Monitored && seasonNumber > 0 };
+            series.Seasons.Add(season);
+        }
+
+        var episode = new Episode { Monitored = series.Monitored && season.Monitored && seasonNumber > 0 };
+        series.Episodes.Add(episode);
+        return episode;
+    }
+
     public async Task RefreshAsync(Core.Domain.Series series, CancellationToken ct = default)
     {
         HashSet<Episode>? seen = null;
@@ -190,35 +236,7 @@ public sealed class SeriesService(
                 throw new MetadataException($"{series.Title}: another series in the library has the same TMDB/TheTVDB id");
             ApplyInfo(series, info);
 
-            var byTmdb = series.Episodes.Where(e => e.TmdbId is not null).GroupBy(e => e.TmdbId!.Value).ToDictionary(g => g.Key, g => g.First());
-            var byTvdb = series.Episodes.Where(e => e.TvdbId is not null).GroupBy(e => e.TvdbId!.Value).ToDictionary(g => g.Key, g => g.First());
-            seen = [];
-            foreach (var e in info.Episodes)
-            {
-                var episode = (e.TmdbId is { } tmdbEp ? byTmdb.GetValueOrDefault(tmdbEp) : null)
-                    ?? (e.TvdbId is { } tvdbEp ? byTvdb.GetValueOrDefault(tvdbEp) : null);
-                if (episode is not null && seen.Contains(episode)) episode = null;
-                episode ??= series.Episodes.FirstOrDefault(x => x.SeasonNumber == e.SeasonNumber && x.EpisodeNumber == e.EpisodeNumber && !seen.Contains(x));
-                if (episode is null)
-                {
-                    var season = series.Seasons.FirstOrDefault(s => s.SeasonNumber == e.SeasonNumber);
-                    if (season is null)
-                    {
-                        season = new Season { SeasonNumber = e.SeasonNumber, Monitored = series.Monitored && e.SeasonNumber > 0 };
-                        series.Seasons.Add(season);
-                    }
-
-                    episode = new Episode { Monitored = series.Monitored && season.Monitored && e.SeasonNumber > 0 };
-                    series.Episodes.Add(episode);
-                }
-
-                episode.TmdbId = e.TmdbId ?? episode.TmdbId;
-                episode.TvdbId = e.TvdbId ?? episode.TvdbId;
-                episode.SeasonNumber = e.SeasonNumber;
-                episode.EpisodeNumber = e.EpisodeNumber;
-                Update(episode, e);
-                seen.Add(episode);
-            }
+            seen = MergeEpisodes(series, info.Episodes);
 
             var titles = db.Entry(series).Collection(x => x.AlternateTitles);
             if (!titles.IsLoaded) await titles.LoadAsync(ct);
@@ -248,111 +266,21 @@ public sealed class SeriesService(
 
         foreach (var file in existingFiles)
         {
-            var fullPath = Path.Combine(series.Path, file.RelativePath);
-            if (!File.Exists(fullPath))
-            {
-                foreach (var e in series.Episodes.Where(e => e.EpisodeFileId == file.Id))
-                {
-                    e.EpisodeFileId = null;
-                    e.EpisodeFile = null;
-                }
-
-                db.EpisodeFiles.Remove(file);
-                var deleted = new HistoryEntry
-                {
-                    EventType = HistoryEventType.FileDeleted,
-                    SourceTitle = file.RelativePath,
-                    SeriesId = series.Id,
-                    QualityId = file.QualityId,
-                    Message = "File no longer on disk",
-                };
-                db.History.Add(deleted);
-                historyEntries.Add(deleted);
-                subtitlesChanged = true;
-                continue;
-            }
-
-            if (!series.Episodes.Any(e => e.EpisodeFileId == file.Id))
-            {
-                db.EpisodeFiles.Remove(file);
-                subtitlesChanged = true;
-                continue;
-            }
-
-            var length = new FileInfo(fullPath).Length;
-            if (file.Size != length)
-            {
-                file.Size = length;
-                var parsed = ReleaseParser.Parse(Path.GetFileName(fullPath));
-                if (parsed.Quality != Qualities.Unknown) file.QualityId = parsed.Quality.Id;
-                if (parsed.ReleaseGroup is not null) file.ReleaseGroup = parsed.ReleaseGroup;
-                file.EmbeddedSubtitles = null;
-                file.MediaInfo = null; // read again below, which also corrects the quality
-                file.LastSubtitleSearch = null;
-                file.SubtitlesNotFound = null;
-                subtitlesChanged = true;
-            }
-
-            survivingFiles.Add(file);
+            var (survives, changed) = CheckKnownFile(series, file, historyEntries);
+            subtitlesChanged |= changed;
+            if (survives) survivingFiles.Add(file);
         }
 
-        // A surviving multi-episode file may cover an episode that was just added from metadata.
+        LinkCoveredEpisodes(series, survivingFiles);
+        subtitlesChanged |= await ImportUntrackedAsync(series, survivingFiles, historyEntries, ct);
         foreach (var file in survivingFiles)
         {
-            var fullPath = Path.Combine(series.Path, file.RelativePath);
-            if (LibraryImport.SeriesLibraryImport.MatchEpisodes(series, fullPath).Episodes is not { } matched) continue;
-            foreach (var ep in matched)
-            {
-                if (ep.EpisodeFileId is null)
-                {
-                    ep.EpisodeFileId = file.Id;
-                    ep.EpisodeFile = file;
-                }
-            }
-        }
-
-        var comparison = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-        var knownPaths = survivingFiles
-            .Select(f => MediaFolder.Normalize(Path.Combine(series.Path, f.RelativePath)))
-            .ToHashSet(comparison);
-        var untrackedFiles = MediaFolder.VideoFiles(series.Path)
-            .Where(f => !knownPaths.Contains(MediaFolder.Normalize(f.Path)))
-            .ToList();
-
-        if (untrackedFiles.Count > 0)
-        {
-            var (linked, _) = await LibraryImport.SeriesLibraryImport.LinkFilesAsync(db, series, untrackedFiles, ct);
-            if (linked.Count > 0)
-            {
-                var imported = new HistoryEntry
-                {
-                    EventType = HistoryEventType.Imported,
-                    SourceTitle = Path.GetFileName(Path.TrimEndingDirectorySeparator(series.Path)),
-                    SeriesId = series.Id,
-                    Message = $"Imported existing files: {Codes(linked)}",
-                };
-                db.History.Add(imported);
-                historyEntries.Add(imported);
-                subtitlesChanged = true;
-            }
-        }
-
-        foreach (var file in survivingFiles)
-        {
-            if (await SubtitleService.SyncEpisodeFileAsync(db, series.Path, file, ct))
-            {
-                subtitlesChanged = true;
-            }
+            subtitlesChanged |= await SubtitleService.SyncEpisodeFileAsync(db, series.Path, file, ct);
         }
 
         if (seen is not null)
         {
-            // Episodes removed upstream are dropped unless we hold a file for them on disk.
-            foreach (var gone in series.Episodes.Where(e => !seen.Contains(e) && e.EpisodeFileId is null).ToList())
-            {
-                series.Episodes.Remove(gone);
-                db.Episodes.Remove(gone);
-            }
+            DropRemovedEpisodes(series, seen);
         }
 
         await db.SaveChangesAsync(ct);
@@ -367,6 +295,108 @@ public sealed class SeriesService(
         }
 
         await eventHub.PublishAsync(EventNames.SeriesUpdated, new { series.Id }, ct);
+    }
+
+    /// <summary>
+    /// Drops a known file that is gone from disk or covers no episode, and refreshes one whose size changed.
+    /// Survives: it is still the file of some episode; Changed: its subtitles may have changed.
+    /// </summary>
+    private (bool Survives, bool Changed) CheckKnownFile(Core.Domain.Series series, EpisodeFile file, List<HistoryEntry> historyEntries)
+    {
+        var fullPath = Path.Combine(series.Path, file.RelativePath);
+        if (!File.Exists(fullPath))
+        {
+            foreach (var e in series.Episodes.Where(e => e.EpisodeFileId == file.Id))
+            {
+                e.EpisodeFileId = null;
+                e.EpisodeFile = null;
+            }
+
+            db.EpisodeFiles.Remove(file);
+            var deleted = new HistoryEntry
+            {
+                EventType = HistoryEventType.FileDeleted,
+                SourceTitle = file.RelativePath,
+                SeriesId = series.Id,
+                QualityId = file.QualityId,
+                Message = "File no longer on disk",
+            };
+            db.History.Add(deleted);
+            historyEntries.Add(deleted);
+            return (false, true);
+        }
+
+        if (!series.Episodes.Any(e => e.EpisodeFileId == file.Id))
+        {
+            db.EpisodeFiles.Remove(file);
+            return (false, true);
+        }
+
+        var length = new FileInfo(fullPath).Length;
+        if (file.Size == length) return (true, false);
+
+        file.Size = length;
+        var parsed = ReleaseParser.Parse(Path.GetFileName(fullPath));
+        if (parsed.Quality != Qualities.Unknown) file.QualityId = parsed.Quality.Id;
+        if (parsed.ReleaseGroup is not null) file.ReleaseGroup = parsed.ReleaseGroup;
+        file.EmbeddedSubtitles = null;
+        file.MediaInfo = null; // read again later, which also corrects the quality
+        file.LastSubtitleSearch = null;
+        file.SubtitlesNotFound = null;
+        return (true, true);
+    }
+
+    /// <summary>A surviving multi-episode file may cover an episode that was just added from metadata.</summary>
+    private static void LinkCoveredEpisodes(Core.Domain.Series series, List<EpisodeFile> files)
+    {
+        foreach (var file in files)
+        {
+            var fullPath = Path.Combine(series.Path, file.RelativePath);
+            if (LibraryImport.SeriesLibraryImport.MatchEpisodes(series, fullPath).Episodes is not { } matched) continue;
+            foreach (var ep in matched.Where(e => e.EpisodeFileId is null))
+            {
+                ep.EpisodeFileId = file.Id;
+                ep.EpisodeFile = file;
+            }
+        }
+    }
+
+    /// <summary>Links the video files in the series folder that no episode has yet; true when any was imported.</summary>
+    private async Task<bool> ImportUntrackedAsync(Core.Domain.Series series, List<EpisodeFile> knownFiles, List<HistoryEntry> historyEntries,
+        CancellationToken ct)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var knownPaths = knownFiles
+            .Select(f => MediaFolder.Normalize(Path.Combine(series.Path, f.RelativePath)))
+            .ToHashSet(comparison);
+        var untrackedFiles = MediaFolder.VideoFiles(series.Path)
+            .Where(f => !knownPaths.Contains(MediaFolder.Normalize(f.Path)))
+            .ToList();
+        if (untrackedFiles.Count == 0) return false;
+
+        var (linked, _) = await LibraryImport.SeriesLibraryImport.LinkFilesAsync(db, series, untrackedFiles, ct);
+        if (linked.Count == 0) return false;
+
+        var imported = new HistoryEntry
+        {
+            EventType = HistoryEventType.Imported,
+            SourceTitle = Path.GetFileName(Path.TrimEndingDirectorySeparator(series.Path)),
+            SeriesId = series.Id,
+            Message = $"Imported existing files: {Codes(linked)}",
+        };
+        db.History.Add(imported);
+        historyEntries.Add(imported);
+        return true;
+    }
+
+    /// <summary>Episodes removed upstream are dropped unless we hold a file for them on disk.</summary>
+    private void DropRemovedEpisodes(Core.Domain.Series series, HashSet<Episode> seen)
+    {
+        foreach (var gone in series.Episodes.Where(e => !seen.Contains(e) && e.EpisodeFileId is null).ToList())
+        {
+            series.Episodes.Remove(gone);
+            db.Episodes.Remove(gone);
+        }
     }
 
     /// <summary>Normalises a series' alternate title the way the decision engine compares series titles.</summary>

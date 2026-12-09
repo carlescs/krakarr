@@ -33,6 +33,33 @@ public static class SubtitleAligner
     private const double MinMatchedFraction = 0.4;
 
     /// <summary>The best fix-up, or null when the subtitles don't line up convincingly with any of them.</summary>
+    /// <summary>Vote: every pair of starts within reach suggests an offset; the most suggested one wins.</summary>
+    private static void Vote(int[] bins, double[] refStarts, double[] starts, double ratio)
+    {
+        Array.Clear(bins);
+        foreach (var start in starts)
+        {
+            var t = start * ratio;
+            var from = LowerBound(refStarts, t - MaxOffsetMs);
+            for (var i = from; i < refStarts.Length && refStarts[i] <= t + MaxOffsetMs; i++)
+                bins[(int)((refStarts[i] - t + MaxOffsetMs) / BinMs)]++;
+        }
+    }
+
+    /// <summary>The bin with the most votes, counting its neighbours too.</summary>
+    private static int TopBin(int[] bins)
+    {
+        var top = 0;
+        var topVotes = -1;
+        for (var i = 0; i < bins.Length; i++)
+        {
+            var votes = bins[i] + (i > 0 ? bins[i - 1] : 0) + (i + 1 < bins.Length ? bins[i + 1] : 0);
+            if (votes > topVotes) { topVotes = votes; top = i; }
+        }
+
+        return top;
+    }
+
     public static Alignment? Align(IReadOnlyList<Cue> reference, IReadOnlyList<Cue> subtitle)
     {
         if (reference.Count < MinMatched || subtitle.Count < MinMatched) return null;
@@ -43,25 +70,8 @@ public static class SubtitleAligner
         var bins = new int[(int)(2 * MaxOffsetMs / BinMs) + 1];
         foreach (var ratio in Ratios)
         {
-            // Vote: every pair of starts within reach suggests an offset; the most suggested one wins.
-            Array.Clear(bins);
-            foreach (var start in starts)
-            {
-                var t = start * ratio;
-                var from = LowerBound(refStarts, t - MaxOffsetMs);
-                for (var i = from; i < refStarts.Length && refStarts[i] <= t + MaxOffsetMs; i++)
-                    bins[(int)((refStarts[i] - t + MaxOffsetMs) / BinMs)]++;
-            }
-
-            var top = 0;
-            var topVotes = -1;
-            for (var i = 0; i < bins.Length; i++)
-            {
-                var votes = bins[i] + (i > 0 ? bins[i - 1] : 0) + (i + 1 < bins.Length ? bins[i + 1] : 0);
-                if (votes > topVotes) { topVotes = votes; top = i; }
-            }
-
-            var offset = top * BinMs - MaxOffsetMs + BinMs / 2;
+            Vote(bins, refStarts, starts, ratio);
+            var offset = TopBin(bins) * BinMs - MaxOffsetMs + BinMs / 2;
             // Refine: the median gap of the cues this offset lines up.
             var gaps = MatchedGaps(refStarts, starts, ratio, offset);
             if (gaps.Count == 0) continue;

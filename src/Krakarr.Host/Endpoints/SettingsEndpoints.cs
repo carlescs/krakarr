@@ -20,178 +20,202 @@ public static class SettingsEndpoints
         MapSection<MediaManagementSettings>(settings, "media");
         MapSection<MetadataSettings>(settings, "metadata",
             merge: (_, incoming) => incoming with { ReleaseRegion = MovieReleases.NormalizeRegion(incoming.ReleaseRegion) },
-            validate: s => s.ReleaseRegion is { } r && (r.Length != 2 || !r.All(char.IsAsciiLetterUpper))
-                ? "Release region must be a two-letter country code (ISO 3166-1), e.g. US or ES"
-                : s.OmdbDailyLimit is < 0 or > 100_000 ? "OMDb daily requests must be between 0 (off) and 100,000"
-                : null);
+            validate: ValidateMetadata);
         MapSection<DownloadClientSettings>(settings, "downloads",
             merge: (current, incoming) => incoming with { QBittorrent = incoming.QBittorrent.WithSecretsFrom(current.QBittorrent) },
             present: s => s with { QBittorrent = s.QBittorrent.Masked() },
-            validate: s => s.Client != DownloadClientKind.QBittorrent ? null
-                : string.IsNullOrWhiteSpace(s.QBittorrent.Tag) ? "A qBittorrent tag is required so Krakarr only manages its own torrents"
-                : !Uri.TryCreate(s.QBittorrent.Url, UriKind.Absolute, out var u) || (u.Scheme != "http" && u.Scheme != "https") ? "qBittorrent URL must be an absolute http(s) URL"
-                : null);
+            validate: ValidateDownloadClient);
         MapSection<AutomationSettings>(settings, "automation");
         MapSection<SubtitleSettings>(settings, "subtitles",
-            merge: (current, incoming) => incoming.OpenSubtitles.Password == SubtitleSettings.PasswordMask
-                ? incoming with { OpenSubtitles = incoming.OpenSubtitles with { Password = current.OpenSubtitles.Password } }
-                : incoming,
-            present: s => string.IsNullOrEmpty(s.OpenSubtitles.Password)
-                ? s
-                : s with { OpenSubtitles = s.OpenSubtitles with { Password = SubtitleSettings.PasswordMask } },
-            validate: s => s.Languages.Any(l => string.IsNullOrWhiteSpace(l)) ? "Languages must not be empty"
-                : s.MinimumScoreMovies is < 0 or > 100 || s.MinimumScoreEpisodes is < 0 or > 100 ? "Minimum scores must be between 0 and 100"
-                : null);
+            merge: MergeSubtitles,
+            present: PresentSubtitles,
+            validate: ValidateSubtitles);
 
         MapSection<JellyfinSettings>(settings, "jellyfin",
             merge: (current, incoming) => incoming.ApiKey == JellyfinSettings.ApiKeyMask ? incoming with { ApiKey = current.ApiKey } : incoming,
             present: s => string.IsNullOrEmpty(s.ApiKey) ? s : s with { ApiKey = JellyfinSettings.ApiKeyMask },
-            validate: s => !IsHttpUrl(s.Url) ? "Jellyfin URL must be an absolute http(s) URL"
-                : !IsHttpUrl(s.PublicUrl) ? "Jellyfin public URL must be an absolute http(s) URL"
-                : ValidateMappings(s.PathMappings));
+            validate: s => ValidateMediaServer("Jellyfin", s.Url, s.PublicUrl, s.PathMappings));
 
         MapSection<EmbySettings>(settings, "emby",
             merge: (current, incoming) => incoming.ApiKey == EmbySettings.ApiKeyMask ? incoming with { ApiKey = current.ApiKey } : incoming,
             present: s => string.IsNullOrEmpty(s.ApiKey) ? s : s with { ApiKey = EmbySettings.ApiKeyMask },
-            validate: s => !IsHttpUrl(s.Url) ? "Emby URL must be an absolute http(s) URL" : ValidateMappings(s.PathMappings));
+            validate: s => ValidateUrlAndMappings("Emby", s.Url, s.PathMappings));
 
         MapSection<PlexSettings>(settings, "plex",
             merge: (current, incoming) => incoming.Token == PlexSettings.TokenMask ? incoming with { Token = current.Token } : incoming,
             present: s => string.IsNullOrEmpty(s.Token) ? s : s with { Token = PlexSettings.TokenMask },
-            validate: s => !IsHttpUrl(s.Url) ? "Plex URL must be an absolute http(s) URL" : ValidateMappings(s.PathMappings));
+            validate: s => ValidateUrlAndMappings("Plex", s.Url, s.PathMappings));
 
         MapSection<TelemetrySettings>(settings, "telemetry",
-            merge: (current, incoming) => incoming with
-            {
-                Headers = incoming.Headers == TelemetrySettings.HeadersMask ? current.Headers : incoming.Headers,
-                Endpoint = string.IsNullOrWhiteSpace(incoming.Endpoint) ? null : incoming.Endpoint.Trim(),
-                ServiceName = incoming.ServiceName?.Trim() ?? string.Empty,
-            },
+            merge: MergeTelemetry,
             present: s => string.IsNullOrEmpty(s.Headers) ? s : s with { Headers = TelemetrySettings.HeadersMask },
             validate: s => s.Validate());
 
         MapSection<BackupSettings>(settings, "backup",
-            validate: s => s.IntervalDays is < 0 or > 365 ? "Backup interval must be between 0 (off) and 365 days"
-                : s.RetentionCount is < 1 or > 100 ? "Keep between 1 and 100 backups"
-                : null);
+            validate: ValidateBackup);
 
         MapSection<WatchedMovieSettings>(settings, "watched",
-            validate: s => s.RemindAfterDays is < 1 or > WatchedMovieSettings.MaxRemindAfterDays
-                ? $"Remind after between 1 and {WatchedMovieSettings.MaxRemindAfterDays} days"
-                : null);
+            validate: ValidateWatched);
 
         MapSection<LanguageSettings>(settings, "languages",
             merge: (_, incoming) => incoming with { Preferred = MediaLanguages.Clean(incoming.Preferred) });
 
         // Language catalogue plus the global wanted languages, which movie and series pages show as their default.
-        app.MapGet("/api/v1/languages", async (ISettingsService s, CancellationToken ct) => new
+        app.MapGet("/api/v1/languages", GetLanguagesAsync).WithTags("Languages");
+        settings.MapPost("/general/regenerate-api-key", RegenerateApiKeyAsync);
+        app.MapGet("/api/v1/qualities", ListQualities).WithTags("Quality");
+
+        var profiles = app.MapGroup("/api/v1/qualityprofiles").WithTags("Quality");
+        profiles.MapGet("/", ListProfilesAsync);
+        profiles.MapPost("/", CreateProfileAsync);
+        profiles.MapPut("/{id:int}", UpdateProfileAsync);
+        profiles.MapDelete("/{id:int}", DeleteProfileAsync);
+
+        var roots = app.MapGroup("/api/v1/rootfolders").WithTags("Root folders");
+        roots.MapGet("/", ListRootFoldersAsync);
+        roots.MapPost("/", AddRootFolderAsync);
+        roots.MapDelete("/{id:int}", DeleteRootFolderAsync);
+        app.MapGet("/api/v1/filesystem", BrowseFileSystem).WithTags("Filesystem");
+
+        return app;
+    }
+
+    private static SubtitleSettings MergeSubtitles(SubtitleSettings current, SubtitleSettings incoming) =>
+        incoming.OpenSubtitles.Password == SubtitleSettings.PasswordMask
+            ? incoming with { OpenSubtitles = incoming.OpenSubtitles with { Password = current.OpenSubtitles.Password } }
+            : incoming;
+
+    private static SubtitleSettings PresentSubtitles(SubtitleSettings s) =>
+        string.IsNullOrEmpty(s.OpenSubtitles.Password)
+            ? s
+            : s with { OpenSubtitles = s.OpenSubtitles with { Password = SubtitleSettings.PasswordMask } };
+
+    private static TelemetrySettings MergeTelemetry(TelemetrySettings current, TelemetrySettings incoming) => incoming with
+    {
+        Headers = incoming.Headers == TelemetrySettings.HeadersMask ? current.Headers : incoming.Headers,
+        Endpoint = string.IsNullOrWhiteSpace(incoming.Endpoint) ? null : incoming.Endpoint.Trim(),
+        ServiceName = incoming.ServiceName?.Trim() ?? string.Empty,
+    };
+
+    private static string? ValidateWatched(WatchedMovieSettings s) =>
+        s.RemindAfterDays is < 1 or > WatchedMovieSettings.MaxRemindAfterDays
+            ? $"Remind after between 1 and {WatchedMovieSettings.MaxRemindAfterDays} days"
+            : null;
+
+    private static string? ValidateUrlAndMappings(string server, string? url, List<PathMapping>? mappings) =>
+        !IsHttpUrl(url) ? $"{server} URL must be an absolute http(s) URL" : ValidateMappings(mappings);
+
+    private static async Task<object> GetLanguagesAsync(ISettingsService s, CancellationToken ct) =>
+        new
         {
             All = MediaLanguages.All.Select(l => new { l.Code, l.Name }),
             (await s.GetAsync<LanguageSettings>(ct)).Preferred,
-        }).WithTags("Languages");
+        };
 
-        settings.MapPost("/general/regenerate-api-key", async (ISettingsService s, CancellationToken ct) =>
+    private static async Task<GeneralSettings> RegenerateApiKeyAsync(ISettingsService s, CancellationToken ct)
+    {
+        var general = await s.GetAsync<GeneralSettings>(ct);
+        var updated = general with { ApiKey = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)) };
+        await s.SaveAsync(updated, ct);
+        return updated;
+    }
+
+    private static IReadOnlyList<Quality> ListQualities() =>
+        Qualities.All;
+
+    private static async Task<List<QualityProfile>> ListProfilesAsync(KrakarrDbContext db, CancellationToken ct) =>
+        await db.QualityProfiles.AsNoTracking().OrderBy(p => p.Id).ToListAsync(ct);
+
+    private static async Task<IResult> CreateProfileAsync(QualityProfile input, KrakarrDbContext db, CancellationToken ct)
+    {
+        if (ValidateProfile(input) is { } problem) return problem;
+        if (await UnknownFormatsAsync(input, db, ct) is { } unknown) return unknown;
+        input.Id = 0;
+        db.QualityProfiles.Add(input);
+        await db.SaveChangesAsync(ct);
+        return Results.Created($"/api/v1/qualityprofiles/{input.Id}", input);
+    }
+
+    private static async Task<IResult> UpdateProfileAsync(int id, QualityProfile input, KrakarrDbContext db, CancellationToken ct)
+    {
+        if (ValidateProfile(input) is { } problem) return problem;
+        if (await UnknownFormatsAsync(input, db, ct) is { } unknown) return unknown;
+        var existing = await db.QualityProfiles.FindAsync([id], ct);
+        if (existing is null) return Results.NotFound();
+        existing.Name = input.Name;
+        existing.AllowedQualityIds = input.AllowedQualityIds;
+        existing.CutoffQualityId = input.CutoffQualityId;
+        existing.UpgradeAllowed = input.UpgradeAllowed;
+        existing.MinSizeMb = input.MinSizeMb;
+        existing.MaxSizeMb = input.MaxSizeMb;
+        existing.FormatScores = input.FormatScores;
+        existing.MinFormatScore = input.MinFormatScore;
+        existing.CutoffFormatScore = input.CutoffFormatScore;
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(existing);
+    }
+
+    private static async Task<IResult> DeleteProfileAsync(int id, KrakarrDbContext db, CancellationToken ct)
+    {
+        if (await db.Movies.AnyAsync(m => m.QualityProfileId == id, ct) || await db.Series.AnyAsync(s => s.QualityProfileId == id, ct))
+            return Results.Problem("Profile is in use", statusCode: StatusCodes.Status409Conflict);
+        return await db.QualityProfiles.Where(p => p.Id == id).ExecuteDeleteAsync(ct) > 0 ? Results.NoContent() : Results.NotFound();
+    }
+
+    private static async Task<IEnumerable<RootFolderDto>> ListRootFoldersAsync(KrakarrDbContext db, CancellationToken ct) =>
+        (await db.RootFolders.AsNoTracking().OrderBy(r => r.Path).ToListAsync(ct)).Select(ToDto);
+
+    private static async Task<IResult> AddRootFolderAsync(AddRootFolderRequest req, KrakarrDbContext db, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(req.Path) || !Path.IsPathRooted(req.Path))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["path"] = ["An absolute path is required"] });
+        var path = Path.TrimEndingDirectorySeparator(req.Path.Trim());
+        if (await db.RootFolders.AnyAsync(r => r.Path == path, ct))
+            return Results.Problem("Root folder already exists", statusCode: StatusCodes.Status409Conflict);
+        // A folder inside another root folder would make the library of its titles ambiguous.
+        var existing = await db.RootFolders.AsNoTracking().Select(r => r.Path).ToListAsync(ct);
+        if (existing.FirstOrDefault(r => Krakarr.Media.Files.MediaFolder.IsInside(r, path) || Krakarr.Media.Files.MediaFolder.IsInside(path, r)) is { } overlap)
+            return Results.Problem($"{path} overlaps the root folder {overlap}", statusCode: StatusCodes.Status409Conflict);
+        try
         {
-            var general = await s.GetAsync<GeneralSettings>(ct);
-            var updated = general with { ApiKey = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)) };
-            await s.SaveAsync(updated, ct);
-            return updated;
-        });
-
-        app.MapGet("/api/v1/qualities", () => Qualities.All).WithTags("Quality");
-
-        var profiles = app.MapGroup("/api/v1/qualityprofiles").WithTags("Quality");
-        profiles.MapGet("/", async (KrakarrDbContext db, CancellationToken ct) => await db.QualityProfiles.AsNoTracking().OrderBy(p => p.Id).ToListAsync(ct));
-        profiles.MapPost("/", async (QualityProfile input, KrakarrDbContext db, CancellationToken ct) =>
+            Directory.CreateDirectory(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            if (ValidateProfile(input) is { } problem) return problem;
-            if (await UnknownFormatsAsync(input, db, ct) is { } unknown) return unknown;
-            input.Id = 0;
-            db.QualityProfiles.Add(input);
-            await db.SaveChangesAsync(ct);
-            return Results.Created($"/api/v1/qualityprofiles/{input.Id}", input);
-        });
-        profiles.MapPut("/{id:int}", async (int id, QualityProfile input, KrakarrDbContext db, CancellationToken ct) =>
-        {
-            if (ValidateProfile(input) is { } problem) return problem;
-            if (await UnknownFormatsAsync(input, db, ct) is { } unknown) return unknown;
-            var existing = await db.QualityProfiles.FindAsync([id], ct);
-            if (existing is null) return Results.NotFound();
-            existing.Name = input.Name;
-            existing.AllowedQualityIds = input.AllowedQualityIds;
-            existing.CutoffQualityId = input.CutoffQualityId;
-            existing.UpgradeAllowed = input.UpgradeAllowed;
-            existing.MinSizeMb = input.MinSizeMb;
-            existing.MaxSizeMb = input.MaxSizeMb;
-            existing.FormatScores = input.FormatScores;
-            existing.MinFormatScore = input.MinFormatScore;
-            existing.CutoffFormatScore = input.CutoffFormatScore;
-            await db.SaveChangesAsync(ct);
-            return Results.Ok(existing);
-        });
-        profiles.MapDelete("/{id:int}", async (int id, KrakarrDbContext db, CancellationToken ct) =>
-        {
-            if (await db.Movies.AnyAsync(m => m.QualityProfileId == id, ct) || await db.Series.AnyAsync(s => s.QualityProfileId == id, ct))
-                return Results.Problem("Profile is in use", statusCode: StatusCodes.Status409Conflict);
-            return await db.QualityProfiles.Where(p => p.Id == id).ExecuteDeleteAsync(ct) > 0 ? Results.NoContent() : Results.NotFound();
-        });
+            return Results.Problem($"Cannot create folder: {ex.Message}", statusCode: StatusCodes.Status400BadRequest);
+        }
 
-        var roots = app.MapGroup("/api/v1/rootfolders").WithTags("Root folders");
-        roots.MapGet("/", async (KrakarrDbContext db, CancellationToken ct) =>
-            (await db.RootFolders.AsNoTracking().OrderBy(r => r.Path).ToListAsync(ct)).Select(ToDto));
-        roots.MapPost("/", async (AddRootFolderRequest req, KrakarrDbContext db, CancellationToken ct) =>
+        var library = req.LibraryId is { } libraryId
+            ? await db.Libraries.AsNoTracking().FirstOrDefaultAsync(l => l.Id == libraryId, ct)
+            : await db.Libraries.AsNoTracking().Where(l => l.MediaType == req.MediaType).OrderBy(l => l.SortOrder).ThenBy(l => l.Id).FirstOrDefaultAsync(ct);
+        if (library is null) return Results.Problem("Library does not exist", statusCode: StatusCodes.Status400BadRequest);
+        var folder = new RootFolder { Path = path, MediaType = library.MediaType, LibraryId = library.Id };
+        db.RootFolders.Add(folder);
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(ToDto(folder));
+    }
+
+    private static async Task<IResult> DeleteRootFolderAsync(int id, KrakarrDbContext db, CancellationToken ct) =>
+        await db.RootFolders.Where(r => r.Id == id).ExecuteDeleteAsync(ct) > 0 ? Results.NoContent() : Results.NotFound();
+
+    private static IResult BrowseFileSystem(string? path)
+    {
+        var target = string.IsNullOrWhiteSpace(path) ? "/" : path;
+        if (!Directory.Exists(target)) return Results.NotFound();
+        try
         {
-            if (string.IsNullOrWhiteSpace(req.Path) || !Path.IsPathRooted(req.Path))
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["path"] = ["An absolute path is required"] });
-            var path = Path.TrimEndingDirectorySeparator(req.Path.Trim());
-            if (await db.RootFolders.AnyAsync(r => r.Path == path, ct))
-                return Results.Problem("Root folder already exists", statusCode: StatusCodes.Status409Conflict);
-            // A folder inside another root folder would make the library of its titles ambiguous.
-            var existing = await db.RootFolders.AsNoTracking().Select(r => r.Path).ToListAsync(ct);
-            if (existing.FirstOrDefault(r => Krakarr.Media.Files.MediaFolder.IsInside(r, path) || Krakarr.Media.Files.MediaFolder.IsInside(path, r)) is { } overlap)
-                return Results.Problem($"{path} overlaps the root folder {overlap}", statusCode: StatusCodes.Status409Conflict);
-            try
-            {
-                Directory.CreateDirectory(path);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                return Results.Problem($"Cannot create folder: {ex.Message}", statusCode: StatusCodes.Status400BadRequest);
-            }
-
-            var library = req.LibraryId is { } libraryId
-                ? await db.Libraries.AsNoTracking().FirstOrDefaultAsync(l => l.Id == libraryId, ct)
-                : await db.Libraries.AsNoTracking().Where(l => l.MediaType == req.MediaType).OrderBy(l => l.SortOrder).ThenBy(l => l.Id).FirstOrDefaultAsync(ct);
-            if (library is null) return Results.Problem("Library does not exist", statusCode: StatusCodes.Status400BadRequest);
-            var folder = new RootFolder { Path = path, MediaType = library.MediaType, LibraryId = library.Id };
-            db.RootFolders.Add(folder);
-            await db.SaveChangesAsync(ct);
-            return Results.Ok(ToDto(folder));
-        });
-        roots.MapDelete("/{id:int}", async (int id, KrakarrDbContext db, CancellationToken ct) =>
-            await db.RootFolders.Where(r => r.Id == id).ExecuteDeleteAsync(ct) > 0 ? Results.NoContent() : Results.NotFound());
-
-        app.MapGet("/api/v1/filesystem", (string? path) =>
+            var dirs = new DirectoryInfo(target).EnumerateDirectories()
+                .Where(d => !d.Name.StartsWith('.'))
+                .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(d => new { d.Name, Path = d.FullName })
+                .Take(500)
+                .ToList();
+            return Results.Ok(new { Path = Path.GetFullPath(target), Parent = Directory.GetParent(target)?.FullName, Directories = dirs });
+        }
+        catch (UnauthorizedAccessException)
         {
-            var target = string.IsNullOrWhiteSpace(path) ? "/" : path;
-            if (!Directory.Exists(target)) return Results.NotFound();
-            try
-            {
-                var dirs = new DirectoryInfo(target).EnumerateDirectories()
-                    .Where(d => !d.Name.StartsWith('.'))
-                    .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
-                    .Select(d => new { d.Name, Path = d.FullName })
-                    .Take(500)
-                    .ToList();
-                return Results.Ok(new { Path = Path.GetFullPath(target), Parent = Directory.GetParent(target)?.FullName, Directories = dirs });
-            }
-            catch (UnauthorizedAccessException)
-            {
-                return Results.Problem("Access denied", statusCode: StatusCodes.Status403Forbidden);
-            }
-        }).WithTags("Filesystem");
-
-        return app;
+            return Results.Problem("Access denied", statusCode: StatusCodes.Status403Forbidden);
+        }
     }
 
     private static void MapSection<T>(
@@ -218,11 +242,48 @@ public static class SettingsEndpoints
     }
 
     /// <summary>True for an empty value or an absolute http(s) URL.</summary>
-    private static string? ValidateMappings(List<PathMapping>? mappings) =>
-        mappings is null ? "Path mappings must be a list"
-            : mappings.Count > 20 ? "Add at most 20 path mappings"
-            : mappings.Any(m => string.IsNullOrWhiteSpace(m.From) || string.IsNullOrWhiteSpace(m.To)) ? "Each path mapping needs both a Krakarr path and a server path"
+    private static string? ValidateMappings(List<PathMapping>? mappings)
+    {
+        if (mappings is null) return "Path mappings must be a list";
+        if (mappings.Count > 20) return "Add at most 20 path mappings";
+        return mappings.Any(m => string.IsNullOrWhiteSpace(m.From) || string.IsNullOrWhiteSpace(m.To))
+            ? "Each path mapping needs both a Krakarr path and a server path"
             : null;
+    }
+
+    private static string? ValidateMediaServer(string name, string? url, string? publicUrl, List<PathMapping>? mappings)
+    {
+        if (!IsHttpUrl(url)) return $"{name} URL must be an absolute http(s) URL";
+        if (!IsHttpUrl(publicUrl)) return $"{name} public URL must be an absolute http(s) URL";
+        return ValidateMappings(mappings);
+    }
+
+    private static string? ValidateMetadata(MetadataSettings s)
+    {
+        if (s.ReleaseRegion is { } r && (r.Length != 2 || !r.All(char.IsAsciiLetterUpper)))
+            return "Release region must be a two-letter country code (ISO 3166-1), e.g. US or ES";
+        return s.OmdbDailyLimit is < 0 or > 100_000 ? "OMDb daily requests must be between 0 (off) and 100,000" : null;
+    }
+
+    private static string? ValidateDownloadClient(DownloadClientSettings s)
+    {
+        if (s.Client != DownloadClientKind.QBittorrent) return null;
+        if (string.IsNullOrWhiteSpace(s.QBittorrent.Tag)) return "A qBittorrent tag is required so Krakarr only manages its own torrents";
+        var valid = Uri.TryCreate(s.QBittorrent.Url, UriKind.Absolute, out var u) && (u.Scheme == "http" || u.Scheme == "https");
+        return valid ? null : "qBittorrent URL must be an absolute http(s) URL";
+    }
+
+    private static string? ValidateSubtitles(SubtitleSettings s)
+    {
+        if (s.Languages.Any(string.IsNullOrWhiteSpace)) return "Languages must not be empty";
+        return s.MinimumScoreMovies is < 0 or > 100 || s.MinimumScoreEpisodes is < 0 or > 100 ? "Minimum scores must be between 0 and 100" : null;
+    }
+
+    private static string? ValidateBackup(BackupSettings s)
+    {
+        if (s.IntervalDays is < 0 or > 365) return "Backup interval must be between 0 (off) and 365 days";
+        return s.RetentionCount is < 1 or > 100 ? "Keep between 1 and 100 backups" : null;
+    }
 
     private static bool IsHttpUrl(string? value) =>
         string.IsNullOrWhiteSpace(value)

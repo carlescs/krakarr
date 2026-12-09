@@ -41,6 +41,121 @@ public static class EpisodeDecisionEngine
         ReleaseBlocklist? blocklist = null) =>
         Rank(releases.Select(r => Evaluate(series, profile, episodes, r, scope, requireMonitored, today, languages, formats, blocklist)));
 
+    private static EpisodeDecision Decision(ReleaseInfo release, ParsedRelease parsed, List<Episode> mapped, List<string> rejections,
+        IReadOnlyList<string> languages, int? languageRank, IReadOnlyList<MatchedFormat> matched, int score) => new()
+    {
+        Release = release, Parsed = parsed, Episodes = mapped, Rejections = rejections,
+        Languages = languages, LanguageRank = languageRank ?? int.MaxValue,
+        CustomFormats = matched, CustomFormatScore = score,
+    };
+
+    /// <summary>True when the indexer tagged the release with the series' TheTVDB or TMDB id.</summary>
+    private static bool IdMatches(Core.Domain.Series series, ReleaseInfo release) =>
+        (release.TvdbId is { } tvdb && tvdb == series.TvdbId) || (release.TmdbId is { } tmdb && tmdb == series.TmdbId);
+
+    /// <summary>Without an id match, the parsed title and year must be the series'.</summary>
+    private static void CheckIdentity(Core.Domain.Series series, ParsedRelease parsed, List<string> rejections)
+    {
+        if (!TitleMatches(series, parsed.Title))
+        {
+            rejections.Add($"Series mismatch (parsed \"{parsed.Title}\")");
+        }
+        else if (parsed.Year is { } y && series.Year > 0 && Math.Abs(y - series.Year) > 1)
+        {
+            rejections.Add($"Year mismatch ({y} vs {series.Year})");
+        }
+    }
+
+    /// <summary>The library episodes the release covers (scene numbering first, see <see cref="SceneNumbering"/>).</summary>
+    private static List<Episode> MapEpisodes(ParsedRelease parsed, IReadOnlyCollection<Episode> episodes, bool absolute, int season,
+        DateOnly today, List<string> rejections)
+    {
+        if (absolute)
+        {
+            return MapNumbers(parsed.AbsoluteEpisodeNumbers, n => FindAbsolute(episodes, n), n => $"Unknown absolute episode {n}", rejections);
+        }
+
+        if (!parsed.IsSeasonPack)
+        {
+            return MapNumbers(parsed.EpisodeNumbers, n => SceneNumbering.Find(episodes, season, n),
+                n => $"Unknown episode {SeriesNaming.EpisodeCode(season, [n])}", rejections);
+        }
+
+        var mapped = SceneNumbering.Season(episodes, season).Where(e => e.HasAired(today) || e.EpisodeFileId is not null).ToList();
+        if (mapped.Count == 0) rejections.Add($"No aired episodes in season {season}");
+        return mapped;
+    }
+
+    private static List<Episode> MapNumbers(IEnumerable<int> numbers, Func<int, Episode?> find, Func<int, string> unknown, List<string> rejections)
+    {
+        var mapped = new List<Episode>();
+        foreach (var number in numbers)
+        {
+            var ep = find(number);
+            if (ep is null) rejections.Add(unknown(number));
+            else if (!mapped.Contains(ep)) mapped.Add(ep);
+        }
+
+        return mapped;
+    }
+
+    private static string? UnairedRejection(List<Episode> mapped, DateOnly today)
+    {
+        var unaired = mapped.Where(e => !e.HasAired(today) && e.EpisodeFileId is null).ToList();
+        if (unaired.Count == 0) return null;
+        return $"Not aired yet: {string.Join(", ", unaired.Select(e => $"{SeriesNaming.EpisodeCode(e.SeasonNumber, [e.EpisodeNumber])} ({AirDateLabel(e)})"))}";
+    }
+
+    private static string AirDateLabel(Episode e) => e.AirDate is { } d ? d.ToString("yyyy-MM-dd") : "air date unknown";
+
+    /// <summary>Mapped episodes carry the library's numbering, which may differ from the release's scene numbering.</summary>
+    private static void CheckScope(SearchScope scope, List<Episode> mapped, bool absolute, int season, List<string> rejections)
+    {
+        if (scope.SeasonNumber is { } wantedSeason && IsWrongSeason(mapped, absolute, season, wantedSeason))
+        {
+            var actual = mapped.Count == 0 ? season.ToString() : string.Join("/", mapped.Select(e => e.SeasonNumber).Distinct().Order());
+            rejections.Add($"Wrong season ({actual} instead of {wantedSeason})");
+        }
+
+        if (scope.EpisodeIds is { Count: > 0 } wanted && mapped.Count > 0 && !mapped.Any(e => wanted.Contains(e.Id)))
+        {
+            rejections.Add("Does not contain the requested episode");
+        }
+    }
+
+    private static bool IsWrongSeason(List<Episode> mapped, bool absolute, int season, int wantedSeason) =>
+        mapped.Count == 0 ? !absolute && season != wantedSeason : mapped.Any(e => e.SeasonNumber != wantedSeason);
+
+    /// <summary>Upgrades: every covered episode that already has a file must benefit.</summary>
+    private static void CheckUpgrades(QualityProfile profile, CustomFormatSet formats, List<Episode> mapped, Quality quality, int score,
+        List<string> rejections)
+    {
+        foreach (var ep in mapped.Where(e => e.EpisodeFile is not null))
+        {
+            var existing = Qualities.FindById(ep.EpisodeFile!.QualityId);
+            var existingScore = formats.ScoreOf(ep.EpisodeFile, profile);
+            var code = SeriesNaming.EpisodeCode(ep.SeasonNumber, [ep.EpisodeNumber]);
+            var rejection = FormatUpgrade.Evaluate(profile, existing, existingScore, quality, score) switch
+            {
+                UpgradeVerdict.UpgradesDisabled => $"{code} already has a file and upgrades are disabled",
+                UpgradeVerdict.CutoffMet => $"{code} meets cutoff ({FormatUpgrade.Describe(existing, existingScore)})",
+                UpgradeVerdict.NotBetter => $"Not an upgrade for {code} ({FormatUpgrade.Describe(existing, existingScore)})",
+                _ => null,
+            };
+            if (rejection is not null) rejections.Add(rejection);
+        }
+    }
+
+    private static void CheckMonitored(Core.Domain.Series series, List<Episode> mapped, List<string> rejections)
+    {
+        if (!series.Monitored) rejections.Add("Series is not monitored");
+        var unmonitored = mapped.Where(e => !e.Monitored).ToList();
+        if (unmonitored.Count > 0)
+        {
+            rejections.Add($"Not monitored: {string.Join(", ", unmonitored.Select(e => SeriesNaming.EpisodeCode(e.SeasonNumber, [e.EpisodeNumber])))}");
+        }
+    }
+
     public static EpisodeDecision Evaluate(
         Core.Domain.Series series, QualityProfile profile, IReadOnlyCollection<Episode> episodes, ReleaseInfo release,
         SearchScope? scope, bool requireMonitored, DateOnly today, IReadOnlyList<string>? languages = null, CustomFormatSet? formats = null,
@@ -66,80 +181,28 @@ public static class EpisodeDecisionEngine
         if (parsed.SeasonNumber is null && !absolute)
         {
             rejections.Add("Not a TV episode or season release");
-            return new EpisodeDecision
-            {
-                Release = release, Parsed = parsed, Rejections = rejections,
-                Languages = releaseLanguages, LanguageRank = languageRank ?? int.MaxValue,
-                CustomFormats = matched, CustomFormatScore = score,
-            };
+            return Decision(release, parsed, [], rejections, releaseLanguages, languageRank, matched, score);
         }
 
         // Absolute-numbered releases name no season: their episodes' seasons are checked once mapped.
         var season = parsed.SeasonNumber ?? 0;
-
-        // Series match
-        var idMatch = (release.TvdbId is { } tvdb && tvdb == series.TvdbId) || (release.TmdbId is { } tmdb && tmdb == series.TmdbId);
-        if (!idMatch)
+        if (!IdMatches(series, release))
         {
-            if (!TitleMatches(series, parsed.Title))
-            {
-                rejections.Add($"Series mismatch (parsed \"{parsed.Title}\")");
-            }
-            else if (parsed.Year is { } y && series.Year > 0 && Math.Abs(y - series.Year) > 1)
-            {
-                rejections.Add($"Year mismatch ({y} vs {series.Year})");
-            }
+            CheckIdentity(series, parsed, rejections);
         }
 
-        // Episode mapping (scene numbering first, see SceneNumbering)
-        var mapped = new List<Episode>();
-        if (absolute)
-        {
-            foreach (var number in parsed.AbsoluteEpisodeNumbers)
-            {
-                var ep = FindAbsolute(episodes, number);
-                if (ep is null) rejections.Add($"Unknown absolute episode {number}");
-                else if (!mapped.Contains(ep)) mapped.Add(ep);
-            }
-        }
-        else if (parsed.IsSeasonPack)
-        {
-            mapped.AddRange(SceneNumbering.Season(episodes, season).Where(e => e.HasAired(today) || e.EpisodeFileId is not null));
-            if (mapped.Count == 0) rejections.Add($"No aired episodes in season {season}");
-        }
-        else
-        {
-            foreach (var number in parsed.EpisodeNumbers)
-            {
-                var ep = SceneNumbering.Find(episodes, season, number);
-                if (ep is null) rejections.Add($"Unknown episode {SeriesNaming.EpisodeCode(season, [number])}");
-                else if (!mapped.Contains(ep)) mapped.Add(ep);
-            }
-        }
+        var mapped = MapEpisodes(parsed, episodes, absolute, season, today, rejections);
 
         // Never grab episodes before their air date (an unknown date counts as not aired). Season packs already
         // leave unaired episodes out; a single-episode release for one is a fake or a leak.
-        var unaired = mapped.Where(e => !e.HasAired(today) && e.EpisodeFileId is null).ToList();
-        if (unaired.Count > 0)
+        if (UnairedRejection(mapped, today) is { } unaired)
         {
-            rejections.Add($"Not aired yet: {string.Join(", ", unaired.Select(e =>
-                $"{SeriesNaming.EpisodeCode(e.SeasonNumber, [e.EpisodeNumber])} ({(e.AirDate is { } d ? d.ToString("yyyy-MM-dd") : "air date unknown")})"))}");
+            rejections.Add(unaired);
         }
 
         if (scope is not null)
         {
-            // Mapped episodes carry the library's numbering, which may differ from the release's scene numbering.
-            if (scope.SeasonNumber is { } wantedSeason
-                && (mapped.Count == 0 ? !absolute && season != wantedSeason : mapped.Any(e => e.SeasonNumber != wantedSeason)))
-            {
-                var actual = mapped.Count == 0 ? season.ToString() : string.Join("/", mapped.Select(e => e.SeasonNumber).Distinct().Order());
-                rejections.Add($"Wrong season ({actual} instead of {wantedSeason})");
-            }
-
-            if (scope.EpisodeIds is { Count: > 0 } wanted && mapped.Count > 0 && !mapped.Any(e => wanted.Contains(e.Id)))
-            {
-                rejections.Add("Does not contain the requested episode");
-            }
+            CheckScope(scope, mapped, absolute, season, rejections);
         }
 
         if (languageRank is null)
@@ -147,72 +210,21 @@ public static class EpisodeDecisionEngine
             rejections.Add(ReleaseLanguages.Rejection(releaseLanguages, languages!));
         }
 
-        // Quality
-        if (parsed.Quality == Qualities.Unknown)
-        {
-            rejections.Add("Unknown quality");
-        }
-        else if (!profile.AllowedQualityIds.Contains(parsed.Quality.Id))
-        {
-            rejections.Add($"{parsed.Quality.Name} is not wanted in profile {profile.Name}");
-        }
-
+        ProfileChecks.CheckQuality(profile, parsed.Quality, rejections);
         // Size limits apply per episode.
         if (mapped.Count > 0 && release.Size > 0)
         {
-            var perEpisodeMb = release.Size / mapped.Count / 1024 / 1024;
-            if (profile.MinSizeMb > 0 && perEpisodeMb < profile.MinSizeMb)
-                rejections.Add($"Too small ({perEpisodeMb} MB per episode < {profile.MinSizeMb} MB)");
-            if (profile.MaxSizeMb > 0 && perEpisodeMb > profile.MaxSizeMb)
-                rejections.Add($"Too large ({perEpisodeMb} MB per episode > {profile.MaxSizeMb} MB)");
+            ProfileChecks.CheckSize(profile, release.Size / mapped.Count / 1024 / 1024, " per episode", rejections);
         }
 
-        if (release.Seeders is 0)
-        {
-            rejections.Add("No seeders");
-        }
-
-        if (score < profile.MinFormatScore)
-        {
-            rejections.Add($"Custom format score {score} is below the minimum ({profile.MinFormatScore})");
-        }
-
-        // Upgrades: every covered episode that already has a file must benefit.
-        foreach (var ep in mapped.Where(e => e.EpisodeFile is not null))
-        {
-            var existing = Qualities.FindById(ep.EpisodeFile!.QualityId);
-            var existingScore = formats.ScoreOf(ep.EpisodeFile, profile);
-            var code = SeriesNaming.EpisodeCode(ep.SeasonNumber, [ep.EpisodeNumber]);
-            switch (FormatUpgrade.Evaluate(profile, existing, existingScore, parsed.Quality, score))
-            {
-                case UpgradeVerdict.UpgradesDisabled:
-                    rejections.Add($"{code} already has a file and upgrades are disabled");
-                    break;
-                case UpgradeVerdict.CutoffMet:
-                    rejections.Add($"{code} meets cutoff ({FormatUpgrade.Describe(existing, existingScore)})");
-                    break;
-                case UpgradeVerdict.NotBetter:
-                    rejections.Add($"Not an upgrade for {code} ({FormatUpgrade.Describe(existing, existingScore)})");
-                    break;
-            }
-        }
-
+        ProfileChecks.CheckSeedersAndScore(profile, release, score, rejections);
+        CheckUpgrades(profile, formats, mapped, parsed.Quality, score, rejections);
         if (requireMonitored)
         {
-            if (!series.Monitored) rejections.Add("Series is not monitored");
-            var unmonitored = mapped.Where(e => !e.Monitored).ToList();
-            if (unmonitored.Count > 0)
-            {
-                rejections.Add($"Not monitored: {string.Join(", ", unmonitored.Select(e => SeriesNaming.EpisodeCode(e.SeasonNumber, [e.EpisodeNumber])))}");
-            }
+            CheckMonitored(series, mapped, rejections);
         }
 
-        return new EpisodeDecision
-        {
-            Release = release, Parsed = parsed, Episodes = mapped, Rejections = rejections.Distinct().ToList(),
-            Languages = releaseLanguages, LanguageRank = languageRank ?? int.MaxValue,
-            CustomFormats = matched, CustomFormatScore = score,
-        };
+        return Decision(release, parsed, mapped, rejections.Distinct().ToList(), releaseLanguages, languageRank, matched, score);
     }
 
     /// <summary>

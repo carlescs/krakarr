@@ -366,78 +366,102 @@ public static class SeriesDiscoveryEndpoints
     {
         var group = app.MapGroup("/api/v1/series").WithTags("Discover");
 
-        group.MapGet("/discover/for-you", async (ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct) =>
-        {
-            var library = await db.Series.AsNoTracking().Select(s => new { s.TmdbId, s.TvdbId, s.Added }).ToListAsync(ct);
-            if (library.Count == 0) return Results.Ok(Array.Empty<SeriesLookup>());
-            var seeds = library.OrderByDescending(s => s.Added).Take(Seeds).Select(s => new SeriesIds(s.TmdbId, s.TvdbId)).ToList();
-            return await Run(async () =>
-            {
-                var lists = await discovery.RecommendationsAsync(seeds, ct);
-                var owned = library.Where(s => s.TmdbId is not null).Select(s => s.TmdbId!.Value).ToHashSet();
-                var ranked = RecommendationRanker.Rank(lists, s => s.TmdbId ?? 0, owned, 40);
-                // Shows stored without a TMDB id slip past the exclusion above; drop them once matched.
-                return (await MarkLibraryAsync(db, ranked, ct)).Where(s => s.SeriesId is null).ToList();
-            });
-        });
+        group.MapGet("/discover/for-you", ForYouAsync);
 
         // Comma-separated TMDB keyword ids, all of which must match.
-        group.MapGet("/discover/keywords", async (string? keywords, int? page, ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct) =>
-        {
-            var ids = KeywordIds.Parse(keywords);
-            if (ids.Count == 0) return Results.Problem("Pick at least one keyword.", statusCode: StatusCodes.Status400BadRequest);
-            return await Run(async () =>
-            {
-                var result = await discovery.KeywordsAsync(ids, page ?? 1, ct);
-                return result with { Results = await MarkLibraryAsync(db, result.Results, ct) };
-            });
-        });
-
-        group.MapGet("/discover/{list}", async (string list, int? page, ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct) =>
-        {
-            if (ParseList(list) is not { } kind) return Results.NotFound();
-            return await Run(async () =>
-            {
-                var result = await discovery.ListAsync(kind, page ?? 1, ct);
-                return result with { Results = await MarkLibraryAsync(db, result.Results, ct) };
-            });
-        });
-
-        group.MapGet("/{id:int}/recommendations", (int id, ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct) =>
-            RelatedAsync(id, db, ids => discovery.RecommendationsAsync(ids, ct), ct));
-
-        group.MapGet("/{id:int}/similar", (int id, ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct) =>
-            RelatedAsync(id, db, ids => discovery.SimilarAsync(ids, ct), ct));
-
-        group.MapGet("/{id:int}/credits", async (int id, ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct) =>
-        {
-            var show = await db.Series.AsNoTracking().Where(s => s.Id == id).Select(s => new { s.TmdbId, s.TvdbId }).FirstOrDefaultAsync(ct);
-            if (show is null) return Results.NotFound();
-            return await Run(() => discovery.CreditsAsync(new SeriesIds(show.TmdbId, show.TvdbId), ct));
-        });
+        group.MapGet("/discover/keywords", SearchKeywordsAsync);
+        group.MapGet("/discover/{list}", DiscoverAsync);
+        group.MapGet("/{id:int}/recommendations", Recommendations);
+        group.MapGet("/{id:int}/similar", Similar);
+        group.MapGet("/{id:int}/credits", GetCreditsAsync);
 
         // TMDB details of one library episode; 204 when TMDB doesn't know the show or the episode.
-        group.MapGet("/{id:int}/episodes/{episodeId:int}/details", async (int id, int episodeId, ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct) =>
-        {
-            var row = await (
-                from e in db.Episodes.AsNoTracking()
-                join s in db.Series.AsNoTracking() on e.SeriesId equals s.Id
-                where e.Id == episodeId && e.SeriesId == id
-                select new { e.SeasonNumber, e.EpisodeNumber, s.TmdbId, s.TvdbId }).FirstOrDefaultAsync(ct);
-            if (row is null) return Results.NotFound();
-            try
-            {
-                var details = await discovery.EpisodeDetailsAsync(new SeriesIds(row.TmdbId, row.TvdbId), row.SeasonNumber, row.EpisodeNumber, ct);
-                return details is null ? Results.NoContent() : Results.Ok(details);
-            }
-            catch (MetadataException ex)
-            {
-                return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-            }
-        });
+        group.MapGet("/{id:int}/episodes/{episodeId:int}/details", GetEpisodeDetailsAsync);
 
         // Any TMDB show, in the library or not: the detail page for shows found through discovery or a person.
-        group.MapGet("/tmdb/{tmdbId:int}", (int tmdbId, ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct) => Run(async () =>
+        group.MapGet("/tmdb/{tmdbId:int}", TmdbSeries);
+
+        // A season of any TMDB show with its episodes; 404 when TMDB has no such season.
+        group.MapGet("/tmdb/{tmdbId:int}/season/{season:int}", TmdbSeasonAsync);
+
+        // TMDB details of one episode of any show (guest stars, crew, ids); 404 when TMDB doesn't know it.
+        group.MapGet("/tmdb/{tmdbId:int}/season/{season:int}/episode/{episode:int}", TmdbEpisodeAsync);
+        group.MapGet("/tmdb/{tmdbId:int}/recommendations", TmdbRecommendations);
+        group.MapGet("/tmdb/{tmdbId:int}/similar", TmdbSimilar);
+
+        return app;
+    }
+
+    private static async Task<IResult> ForYouAsync(ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct)
+    {
+        var library = await db.Series.AsNoTracking().Select(s => new { s.TmdbId, s.TvdbId, s.Added }).ToListAsync(ct);
+        if (library.Count == 0) return Results.Ok(Array.Empty<SeriesLookup>());
+        var seeds = library.OrderByDescending(s => s.Added).Take(Seeds).Select(s => new SeriesIds(s.TmdbId, s.TvdbId)).ToList();
+        return await Run(async () =>
+        {
+            var lists = await discovery.RecommendationsAsync(seeds, ct);
+            var owned = library.Where(s => s.TmdbId is not null).Select(s => s.TmdbId!.Value).ToHashSet();
+            var ranked = RecommendationRanker.Rank(lists, s => s.TmdbId ?? 0, owned, 40);
+            // Shows stored without a TMDB id slip past the exclusion above; drop them once matched.
+            return (await MarkLibraryAsync(db, ranked, ct)).Where(s => s.SeriesId is null).ToList();
+        });
+    }
+
+    private static async Task<IResult> SearchKeywordsAsync(string? keywords, int? page, ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct)
+    {
+        var ids = KeywordIds.Parse(keywords);
+        if (ids.Count == 0) return Results.Problem("Pick at least one keyword.", statusCode: StatusCodes.Status400BadRequest);
+        return await Run(async () =>
+        {
+            var result = await discovery.KeywordsAsync(ids, page ?? 1, ct);
+            return result with { Results = await MarkLibraryAsync(db, result.Results, ct) };
+        });
+    }
+
+    private static async Task<IResult> DiscoverAsync(string list, int? page, ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct)
+    {
+        if (ParseList(list) is not { } kind) return Results.NotFound();
+        return await Run(async () =>
+        {
+            var result = await discovery.ListAsync(kind, page ?? 1, ct);
+            return result with { Results = await MarkLibraryAsync(db, result.Results, ct) };
+        });
+    }
+
+    private static Task<IResult> Recommendations(int id, ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct) =>
+        RelatedAsync(id, db, ids => discovery.RecommendationsAsync(ids, ct), ct);
+
+    private static Task<IResult> Similar(int id, ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct) =>
+        RelatedAsync(id, db, ids => discovery.SimilarAsync(ids, ct), ct);
+
+    private static async Task<IResult> GetCreditsAsync(int id, ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct)
+    {
+        var show = await db.Series.AsNoTracking().Where(s => s.Id == id).Select(s => new { s.TmdbId, s.TvdbId }).FirstOrDefaultAsync(ct);
+        if (show is null) return Results.NotFound();
+        return await Run(() => discovery.CreditsAsync(new SeriesIds(show.TmdbId, show.TvdbId), ct));
+    }
+
+    private static async Task<IResult> GetEpisodeDetailsAsync(int id, int episodeId, ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct)
+    {
+        var row = await (
+            from e in db.Episodes.AsNoTracking()
+            join s in db.Series.AsNoTracking() on e.SeriesId equals s.Id
+            where e.Id == episodeId && e.SeriesId == id
+            select new { e.SeasonNumber, e.EpisodeNumber, s.TmdbId, s.TvdbId }).FirstOrDefaultAsync(ct);
+        if (row is null) return Results.NotFound();
+        try
+        {
+            var details = await discovery.EpisodeDetailsAsync(new SeriesIds(row.TmdbId, row.TvdbId), row.SeasonNumber, row.EpisodeNumber, ct);
+            return details is null ? Results.NoContent() : Results.Ok(details);
+        }
+        catch (MetadataException ex)
+        {
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+        }
+    }
+
+    private static Task<IResult> TmdbSeries(int tmdbId, ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct) =>
+        Run(async () =>
         {
             var details = await discovery.DetailsAsync(tmdbId, ct);
             var show = details.Show;
@@ -446,43 +470,38 @@ public static class SeriesDiscoveryEndpoints
                 .Where(s => s.TmdbId == show.TmdbId || (show.TvdbId != null && s.TvdbId == show.TvdbId))
                 .Select(s => (int?)s.Id).FirstOrDefaultAsync(ct);
             return details with { Show = show with { SeriesId = seriesId } };
-        }));
-
-        // A season of any TMDB show with its episodes; 404 when TMDB has no such season.
-        group.MapGet("/tmdb/{tmdbId:int}/season/{season:int}", async (int tmdbId, int season, ISeriesDiscovery discovery, CancellationToken ct) =>
-        {
-            try
-            {
-                return await discovery.SeasonAsync(tmdbId, season, ct) is { } details ? Results.Ok(details) : Results.NotFound();
-            }
-            catch (MetadataException ex)
-            {
-                return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-            }
         });
 
-        // TMDB details of one episode of any show (guest stars, crew, ids); 404 when TMDB doesn't know it.
-        group.MapGet("/tmdb/{tmdbId:int}/season/{season:int}/episode/{episode:int}", async (int tmdbId, int season, int episode, ISeriesDiscovery discovery, CancellationToken ct) =>
+    private static async Task<IResult> TmdbSeasonAsync(int tmdbId, int season, ISeriesDiscovery discovery, CancellationToken ct)
+    {
+        try
         {
-            try
-            {
-                var details = await discovery.EpisodeDetailsAsync(new SeriesIds(tmdbId, null), season, episode, ct);
-                return details is null ? Results.NotFound() : Results.Ok(details);
-            }
-            catch (MetadataException ex)
-            {
-                return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-            }
-        });
-
-        group.MapGet("/tmdb/{tmdbId:int}/recommendations", (int tmdbId, ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct) =>
-            Run(async () => await MarkLibraryAsync(db, await discovery.RecommendationsAsync(new SeriesIds(tmdbId, null), ct), ct)));
-
-        group.MapGet("/tmdb/{tmdbId:int}/similar", (int tmdbId, ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct) =>
-            Run(async () => await MarkLibraryAsync(db, await discovery.SimilarAsync(new SeriesIds(tmdbId, null), ct), ct)));
-
-        return app;
+            return await discovery.SeasonAsync(tmdbId, season, ct) is { } details ? Results.Ok(details) : Results.NotFound();
+        }
+        catch (MetadataException ex)
+        {
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+        }
     }
+
+    private static async Task<IResult> TmdbEpisodeAsync(int tmdbId, int season, int episode, ISeriesDiscovery discovery, CancellationToken ct)
+    {
+        try
+        {
+            var details = await discovery.EpisodeDetailsAsync(new SeriesIds(tmdbId, null), season, episode, ct);
+            return details is null ? Results.NotFound() : Results.Ok(details);
+        }
+        catch (MetadataException ex)
+        {
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+        }
+    }
+
+    private static Task<IResult> TmdbRecommendations(int tmdbId, ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct) =>
+        Run(async () => await MarkLibraryAsync(db, await discovery.RecommendationsAsync(new SeriesIds(tmdbId, null), ct), ct));
+
+    private static Task<IResult> TmdbSimilar(int tmdbId, ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct) =>
+        Run(async () => await MarkLibraryAsync(db, await discovery.SimilarAsync(new SeriesIds(tmdbId, null), ct), ct));
 
     public static SeriesList? ParseList(string list) => list.ToLowerInvariant() switch
     {

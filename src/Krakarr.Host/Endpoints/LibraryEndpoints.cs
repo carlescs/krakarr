@@ -110,9 +110,9 @@ public static partial class LibraryEndpoints
         library.DefaultMonitor = series ? req.DefaultMonitor : MonitorMode.All;
     }
 
-    private static async Task<IResult?> ValidateAsync(SaveLibraryRequest req, int? id, KrakarrDbContext db, CancellationToken ct)
+    /// <summary>Checks the request's own fields (no database lookups).</summary>
+    private static IResult? ValidateFields(SaveLibraryRequest req, string name)
     {
-        var name = req.Name?.Trim() ?? string.Empty;
         if (name.Length == 0) return Bad("A name is required");
         if (name.Length > Library.MaxNameLength) return Bad($"The name must be at most {Library.MaxNameLength} characters");
         if (!Enum.IsDefined(req.MediaType)) return Bad("Unknown media type");
@@ -120,7 +120,13 @@ public static partial class LibraryEndpoints
         if (req.DefaultNumbering is not (EpisodeNumbering.Standard or EpisodeNumbering.Absolute)) return Bad("Pick season or absolute numbering");
         if (req.SearchCategories is { } categories && (categories.Count > Library.MaxSearchCategories || categories.Any(c => c <= 0)))
             return Bad($"Categories are up to {Library.MaxSearchCategories} positive numbers, e.g. 5070");
-        if (!Enum.IsDefined(req.DefaultMonitor)) return Bad("Unknown monitor option");
+        return Enum.IsDefined(req.DefaultMonitor) ? null : Bad("Unknown monitor option");
+    }
+
+    private static async Task<IResult?> ValidateAsync(SaveLibraryRequest req, int? id, KrakarrDbContext db, CancellationToken ct)
+    {
+        var name = req.Name?.Trim() ?? string.Empty;
+        if (ValidateFields(req, name) is { } problem) return problem;
         if (req.DefaultQualityProfileId is { } profileId && !await db.QualityProfiles.AnyAsync(p => p.Id == profileId, ct))
             return Bad("Quality profile does not exist");
         // Names are compared case-insensitively in memory: there are only a handful of libraries.

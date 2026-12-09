@@ -37,8 +37,7 @@ public static class SubtitleScorer
         }
 
         // Wrong episode is never acceptable, whatever the release name says.
-        if (video.MediaType == MediaType.Series && candidate.SeasonNumber is { } cs && candidate.EpisodeNumber is { } ce
-            && (cs != video.SeasonNumber || ce != video.EpisodeNumber))
+        if (IsWrongEpisode(video, candidate))
         {
             matches.Add("wrong episode");
             return 0;
@@ -53,44 +52,7 @@ public static class SubtitleScorer
         {
             var parsed = ReleaseParser.Parse(name);
             var found = new List<string>();
-            var score = 0;
-
-            // Identity: title/series (+ year for movies, season/episode for series).
-            var titleMatches = candidate.MatchedById
-                || (parsed.Title is not null && ReleaseParser.NormalizeTitle(parsed.Title) == ReleaseParser.NormalizeTitle(video.Title))
-                || (candidate.FeatureTitle is not null && ReleaseParser.NormalizeTitle(candidate.FeatureTitle) == ReleaseParser.NormalizeTitle(video.Title));
-            if (video.MediaType == MediaType.Series)
-            {
-                if (titleMatches) { score += 20; found.Add("series"); }
-                var season = candidate.SeasonNumber ?? parsed.SeasonNumber;
-                var episode = candidate.EpisodeNumber ?? (parsed.EpisodeNumbers.Count > 0 ? parsed.EpisodeNumbers[0] : null);
-                if (season == video.SeasonNumber) { score += 15; found.Add("season"); }
-                if (episode == video.EpisodeNumber) { score += 15; found.Add("episode"); }
-            }
-            else
-            {
-                if (titleMatches) { score += 30; found.Add("title"); }
-                var year = parsed.Year ?? candidate.FeatureYear;
-                if (year is not null && video.Year > 0 && Math.Abs(year.Value - video.Year) <= 1) { score += 15; found.Add("year"); }
-            }
-
-            // Encoding details from the release name.
-            var sourceWeight = video.MediaType == MediaType.Series ? 15 : 20;
-            if (target.Quality.Source != QualitySource.Unknown)
-            {
-                if (parsed.Quality.Source == target.Quality.Source) { score += sourceWeight; found.Add("source"); }
-                else if (SameFamily(parsed.Quality.Source, target.Quality.Source)) { score += sourceWeight / 2; found.Add("similar source"); }
-            }
-
-            if (target.Quality.Resolution > 0 && parsed.Quality.Resolution == target.Quality.Resolution) { score += 10; found.Add("resolution"); }
-            if (target.ReleaseGroup is not null && string.Equals(parsed.ReleaseGroup, target.ReleaseGroup, StringComparison.OrdinalIgnoreCase))
-            {
-                score += 20;
-                found.Add("release group");
-            }
-
-            if (targetCodec is not null && ReleaseParser.ParseVideoCodec(name) == targetCodec) { score += 5; found.Add("codec"); }
-
+            var score = IdentityScore(video, candidate, parsed, found) + EncodingScore(video, target, targetCodec, name, parsed, found);
             if (score > best)
             {
                 best = score;
@@ -100,6 +62,65 @@ public static class SubtitleScorer
 
         matches = bestMatches;
         return Math.Clamp(best, 0, 100);
+    }
+
+    private static bool IsWrongEpisode(VideoInfo video, SubtitleCandidate candidate) =>
+        video.MediaType == MediaType.Series && candidate.SeasonNumber is { } cs && candidate.EpisodeNumber is { } ce
+        && (cs != video.SeasonNumber || ce != video.EpisodeNumber);
+
+    /// <summary>Identity: title/series (+ year for movies, season/episode for series).</summary>
+    private static int IdentityScore(VideoInfo video, SubtitleCandidate candidate, ParsedRelease parsed, List<string> found)
+    {
+        var titleMatches = candidate.MatchedById
+            || (parsed.Title is not null && ReleaseParser.NormalizeTitle(parsed.Title) == ReleaseParser.NormalizeTitle(video.Title))
+            || (candidate.FeatureTitle is not null && ReleaseParser.NormalizeTitle(candidate.FeatureTitle) == ReleaseParser.NormalizeTitle(video.Title));
+        return video.MediaType == MediaType.Series
+            ? EpisodeIdentityScore(video, candidate, parsed, titleMatches, found)
+            : MovieIdentityScore(video, candidate, parsed, titleMatches, found);
+    }
+
+    private static int EpisodeIdentityScore(VideoInfo video, SubtitleCandidate candidate, ParsedRelease parsed, bool titleMatches, List<string> found)
+    {
+        var score = 0;
+        if (titleMatches) { score += 20; found.Add("series"); }
+        var season = candidate.SeasonNumber ?? parsed.SeasonNumber;
+        var episode = candidate.EpisodeNumber ?? (parsed.EpisodeNumbers.Count > 0 ? parsed.EpisodeNumbers[0] : null);
+        if (season == video.SeasonNumber) { score += 15; found.Add("season"); }
+        if (episode == video.EpisodeNumber) { score += 15; found.Add("episode"); }
+        return score;
+    }
+
+    private static int MovieIdentityScore(VideoInfo video, SubtitleCandidate candidate, ParsedRelease parsed, bool titleMatches, List<string> found)
+    {
+        var score = 0;
+        if (titleMatches) { score += 30; found.Add("title"); }
+        var year = parsed.Year ?? candidate.FeatureYear;
+        if (year is not null && video.Year > 0 && Math.Abs(year.Value - video.Year) <= 1) { score += 15; found.Add("year"); }
+        return score;
+    }
+
+    /// <summary>Encoding details from the release name.</summary>
+    private static int EncodingScore(VideoInfo video, ParsedRelease target, string? targetCodec, string name, ParsedRelease parsed, List<string> found)
+    {
+        var score = SourceScore(video, target, parsed, found);
+        if (target.Quality.Resolution > 0 && parsed.Quality.Resolution == target.Quality.Resolution) { score += 10; found.Add("resolution"); }
+        if (target.ReleaseGroup is not null && string.Equals(parsed.ReleaseGroup, target.ReleaseGroup, StringComparison.OrdinalIgnoreCase))
+        {
+            score += 20;
+            found.Add("release group");
+        }
+
+        if (targetCodec is not null && ReleaseParser.ParseVideoCodec(name) == targetCodec) { score += 5; found.Add("codec"); }
+        return score;
+    }
+
+    private static int SourceScore(VideoInfo video, ParsedRelease target, ParsedRelease parsed, List<string> found)
+    {
+        if (target.Quality.Source == QualitySource.Unknown) return 0;
+        var sourceWeight = video.MediaType == MediaType.Series ? 15 : 20;
+        if (parsed.Quality.Source == target.Quality.Source) { found.Add("source"); return sourceWeight; }
+        if (SameFamily(parsed.Quality.Source, target.Quality.Source)) { found.Add("similar source"); return sourceWeight / 2; }
+        return 0;
     }
 
     private static bool SameFamily(QualitySource a, QualitySource b) =>

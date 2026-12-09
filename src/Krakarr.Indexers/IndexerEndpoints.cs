@@ -30,218 +30,239 @@ public static class IndexerEndpoints
     {
         var group = app.MapGroup("/api/v1/indexers").WithTags("Indexers");
 
-        group.MapGet("/", async (KrakarrDbContext db, CancellationToken ct) =>
-            await db.Indexers.AsNoTracking().OrderBy(i => i.Priority).ThenBy(i => i.Name).ToListAsync(ct));
+        group.MapGet("/", ListAsync);
 
         // Indexers that failed their last query and how long searches skip them.
-        group.MapGet("/status", (IndexerBackoff backoff) => backoff.All);
-
-        group.MapGet("/{id:int}", async (int id, KrakarrDbContext db, CancellationToken ct) =>
-            await db.Indexers.FindAsync([id], ct) is { } indexer ? Results.Ok(indexer) : Results.NotFound());
-
-        group.MapPost("/", async (Indexer input, KrakarrDbContext db, CancellationToken ct) =>
-        {
-            if (Validate(input) is { } problem) return problem;
-            input.DefaultLanguage = NormalizeLanguage(input.DefaultLanguage);
-            if (await db.Indexers.AnyAsync(i => i.Name == input.Name, ct))
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["name"] = ["An indexer with this name already exists"] });
-
-            input.Id = 0;
-            input.Added = DateTimeOffset.UtcNow;
-            db.Indexers.Add(input);
-            await db.SaveChangesAsync(ct);
-            return Results.Created($"/api/v1/indexers/{input.Id}", input);
-        });
-
-        group.MapPut("/{id:int}", async (int id, Indexer input, KrakarrDbContext db, IndexerBackoff backoff, CancellationToken ct) =>
-        {
-            if (Validate(input) is { } problem) return problem;
-            var existing = await db.Indexers.FindAsync([id], ct);
-            if (existing is null) return Results.NotFound();
-
-            existing.Name = input.Name;
-            existing.Protocol = input.Protocol;
-            existing.BaseUrl = input.BaseUrl;
-            existing.ApiPath = input.ApiPath;
-            existing.ApiKey = input.ApiKey;
-            existing.MovieCategories = input.MovieCategories;
-            existing.TvCategories = input.TvCategories;
-            existing.Enabled = input.Enabled;
-            existing.EnableRss = input.EnableRss;
-            existing.Priority = input.Priority;
-            existing.MinimumSeeders = input.MinimumSeeders;
-            existing.DefaultLanguage = NormalizeLanguage(input.DefaultLanguage);
-            await db.SaveChangesAsync(ct);
-            backoff.Reset(id); // the fix may be in the new settings, so give it a fresh start
-            return Results.Ok(existing);
-        });
-
-        group.MapDelete("/{id:int}", async (int id, KrakarrDbContext db, IndexerBackoff backoff, CancellationToken ct) =>
-        {
-            var deleted = await db.Indexers.Where(i => i.Id == id).ExecuteDeleteAsync(ct);
-            backoff.Reset(id);
-            return deleted > 0 ? Results.NoContent() : Results.NotFound();
-        });
+        group.MapGet("/status", ListStatus);
+        group.MapGet("/{id:int}", GetAsync);
+        group.MapPost("/", CreateAsync);
+        group.MapPut("/{id:int}", UpdateAsync);
+        group.MapDelete("/{id:int}", DeleteAsync);
 
         // Tests a (possibly unsaved) configuration. Testing a saved indexer successfully ends its failure backoff.
-        group.MapPost("/test", async (Indexer input, ITorznabClient client, IndexerBackoff backoff, CancellationToken ct) =>
-        {
-            try
-            {
-                var caps = await client.GetCapabilitiesAsync(input, forceRefresh: true, ct);
-                await client.SearchAsync(input, new SearchCriteria { Rss = true, Limit = 5 }, ct);
-                if (input.Id > 0) backoff.Reset(input.Id);
-                return Results.Ok(new IndexerTestResult(true, null, caps));
-            }
-            catch (Exception ex) when (ex is IndexerException or HttpRequestException or TaskCanceledException)
-            {
-                return Results.Ok(new IndexerTestResult(false, ex.Message, null));
-            }
-        });
+        group.MapPost("/test", TestAsync);
 
         // Capabilities (search modes + categories) of a possibly unsaved indexer configuration.
-        group.MapPost("/capabilities", async (Indexer input, ITorznabClient client, CancellationToken ct) =>
-        {
-            if (Validate(input) is { } problem) return problem;
-            try
-            {
-                return Results.Ok(new IndexerTestResult(true, null, await client.GetCapabilitiesAsync(input, forceRefresh: true, ct)));
-            }
-            catch (Exception ex) when (ex is IndexerException or HttpRequestException or TaskCanceledException)
-            {
-                return Results.Ok(new IndexerTestResult(false, ex.Message, null));
-            }
-        });
+        group.MapPost("/capabilities", GetCapabilitiesAsync);
 
         // Indexers configured in a Prowlarr instance, to import them as Torznab feeds.
-        group.MapPost("/prowlarr/list", async (ProwlarrConnection input, IProwlarrClient prowlarr, KrakarrDbContext db, CancellationToken ct) =>
-        {
-            if (ValidateProwlarr(input) is { } problem) return problem;
-            try
-            {
-                var indexers = await prowlarr.GetIndexersAsync(input, ct);
-                var existing = await ExistingFeedsAsync(db, ct);
-                return Results.Ok(new ProwlarrListResult(true, null, indexers
-                    .Select(i => new ProwlarrIndexerDto(i.Id, i.Name, i.Protocol, i.Supported, i.Enabled, i.Priority,
-                        existing.TryGetValue(ProwlarrClient.FeedUrl(input.Url, i.Id), out var id) ? id : null))
-                    .ToList()));
-            }
-            catch (Exception ex) when (ex is IndexerException or HttpRequestException or TaskCanceledException)
-            {
-                return Results.Ok(new ProwlarrListResult(false, ex.Message, []));
-            }
-        });
+        group.MapPost("/prowlarr/list", ListProwlarrIndexersAsync);
 
         // Adds the chosen Prowlarr indexers, or refreshes the API key and protocol of ones imported before.
-        group.MapPost("/prowlarr/import", async (ProwlarrImportRequest input, IProwlarrClient prowlarr, KrakarrDbContext db, CancellationToken ct) =>
-        {
-            var connection = new ProwlarrConnection(input.Url, input.ApiKey);
-            if (ValidateProwlarr(connection) is { } problem) return problem;
-
-            IReadOnlyList<ProwlarrIndexer> available;
-            try
-            {
-                available = await prowlarr.GetIndexersAsync(connection, ct);
-            }
-            catch (Exception ex) when (ex is IndexerException or HttpRequestException or TaskCanceledException)
-            {
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["url"] = [ex.Message] });
-            }
-
-            var wanted = input.IndexerIds.ToHashSet();
-            var chosen = available.Where(i => wanted.Contains(i.Id) && i.Supported).ToList();
-            var existing = await ExistingFeedsAsync(db, ct);
-            var names = (await db.Indexers.AsNoTracking().Select(i => i.Name).ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            int added = 0, updated = 0;
-            foreach (var p in chosen)
-            {
-                var feedUrl = ProwlarrClient.FeedUrl(connection.Url, p.Id);
-                if (existing.TryGetValue(feedUrl, out var existingId))
-                {
-                    var current = await db.Indexers.FindAsync([existingId], ct);
-                    if (current is null) continue;
-                    current.ApiKey = connection.ApiKey;
-                    current.ApiPath = "/api";
-                    current.Protocol = IndexerProtocol.Torznab;
-                    updated++;
-                    continue;
-                }
-
-                var name = UniqueName(p.Name, names);
-                names.Add(name);
-                db.Indexers.Add(new Indexer
-                {
-                    Name = name,
-                    Protocol = IndexerProtocol.Torznab,
-                    BaseUrl = feedUrl,
-                    ApiPath = "/api",
-                    ApiKey = connection.ApiKey,
-                    MovieCategories = ProwlarrClient.SuggestCategories(p.Categories, 2000, 2999, 2000),
-                    TvCategories = ProwlarrClient.SuggestCategories(p.Categories, 5000, 5999, 5000),
-                    Enabled = p.Enabled,
-                    EnableRss = p.Enabled && p.SupportsRss,
-                    Priority = p.Priority,
-                });
-                added++;
-            }
-
-            await db.SaveChangesAsync(ct);
-            return Results.Ok(new ProwlarrImportResult(added, updated));
-        });
+        group.MapPost("/prowlarr/import", ImportFromProwlarrAsync);
 
         // Enabled indexers that manual search can target (no URLs or API keys, so managers can list them too).
-        app.MapGet("/api/v1/search/indexers", async (KrakarrDbContext db, CancellationToken ct) =>
-            await db.Indexers.AsNoTracking()
-                .Where(i => i.Enabled)
-                .OrderBy(i => i.Priority)
-                .ThenBy(i => i.Name)
-                .Select(i => new SearchIndexerDto(i.Id, i.Name))
-                .ToListAsync(ct)).WithTags("Search");
+        app.MapGet("/api/v1/search/indexers", ListSearchIndexersAsync).WithTags("Search");
 
         // Manual search across indexers (Prowlarr-style). With "Accept: application/x-ndjson" the results stream in as each indexer answers (SearchStream).
-        app.MapGet("/api/v1/search", async (
-            string? query, SearchType? type, string? imdbId, int? tmdbId, int? tvdbId, int? season, int? episode, string? indexerIds,
-            HttpRequest request, IIndexerSearchService search, CancellationToken ct) =>
-        {
-            List<int>? ids = null;
-            if (!string.IsNullOrWhiteSpace(indexerIds))
-            {
-                ids = [];
-                foreach (var part in indexerIds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                {
-                    if (!int.TryParse(part, out var id))
-                        return Results.ValidationProblem(new Dictionary<string, string[]> { ["indexerIds"] = ["Indexer ids must be integers"] });
-                    ids.Add(id);
-                }
-            }
-
-            var criteria = new SearchCriteria
-            {
-                Type = type ?? SearchType.Generic,
-                Query = query,
-                ImdbId = imdbId,
-                TmdbId = tmdbId,
-                TvdbId = tvdbId,
-                Season = season,
-                Episode = episode,
-            };
-
-            if (SearchStream.Requested(request))
-            {
-                var run = await search.StartAsync(criteria, ids, ct);
-                return SearchStream.Result(run.EventsAsync(ToSearchResults, r => r.Release, ct));
-            }
-
-            var result = await search.SearchAsync(criteria, ids, ct);
-            return Results.Ok(new
-            {
-                Results = ToSearchResults(result.Releases),
-                result.Errors,
-                result.Indexers,
-            });
-        }).WithTags("Search");
+        app.MapGet("/api/v1/search", SearchAsync).WithTags("Search");
 
         return app;
+    }
+
+    private static async Task<List<Indexer>> ListAsync(KrakarrDbContext db, CancellationToken ct) =>
+        await db.Indexers.AsNoTracking().OrderBy(i => i.Priority).ThenBy(i => i.Name).ToListAsync(ct);
+
+    private static IReadOnlyList<IndexerStatus> ListStatus(IndexerBackoff backoff) =>
+        backoff.All;
+
+    private static async Task<IResult> GetAsync(int id, KrakarrDbContext db, CancellationToken ct) =>
+        await db.Indexers.FindAsync([id], ct) is { } indexer ? Results.Ok(indexer) : Results.NotFound();
+
+    private static async Task<IResult> CreateAsync(Indexer input, KrakarrDbContext db, CancellationToken ct)
+    {
+        if (Validate(input) is { } problem) return problem;
+        input.DefaultLanguage = NormalizeLanguage(input.DefaultLanguage);
+        if (await db.Indexers.AnyAsync(i => i.Name == input.Name, ct))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["name"] = ["An indexer with this name already exists"] });
+
+        input.Id = 0;
+        input.Added = DateTimeOffset.UtcNow;
+        db.Indexers.Add(input);
+        await db.SaveChangesAsync(ct);
+        return Results.Created($"/api/v1/indexers/{input.Id}", input);
+    }
+
+    private static async Task<IResult> UpdateAsync(int id, Indexer input, KrakarrDbContext db, IndexerBackoff backoff, CancellationToken ct)
+    {
+        if (Validate(input) is { } problem) return problem;
+        var existing = await db.Indexers.FindAsync([id], ct);
+        if (existing is null) return Results.NotFound();
+
+        existing.Name = input.Name;
+        existing.Protocol = input.Protocol;
+        existing.BaseUrl = input.BaseUrl;
+        existing.ApiPath = input.ApiPath;
+        existing.ApiKey = input.ApiKey;
+        existing.MovieCategories = input.MovieCategories;
+        existing.TvCategories = input.TvCategories;
+        existing.Enabled = input.Enabled;
+        existing.EnableRss = input.EnableRss;
+        existing.Priority = input.Priority;
+        existing.MinimumSeeders = input.MinimumSeeders;
+        existing.DefaultLanguage = NormalizeLanguage(input.DefaultLanguage);
+        await db.SaveChangesAsync(ct);
+        backoff.Reset(id); // the fix may be in the new settings, so give it a fresh start
+        return Results.Ok(existing);
+    }
+
+    private static async Task<IResult> DeleteAsync(int id, KrakarrDbContext db, IndexerBackoff backoff, CancellationToken ct)
+    {
+        var deleted = await db.Indexers.Where(i => i.Id == id).ExecuteDeleteAsync(ct);
+        backoff.Reset(id);
+        return deleted > 0 ? Results.NoContent() : Results.NotFound();
+    }
+
+    private static async Task<IResult> TestAsync(Indexer input, ITorznabClient client, IndexerBackoff backoff, CancellationToken ct)
+    {
+        try
+        {
+            var caps = await client.GetCapabilitiesAsync(input, forceRefresh: true, ct);
+            await client.SearchAsync(input, new SearchCriteria { Rss = true, Limit = 5 }, ct);
+            if (input.Id > 0) backoff.Reset(input.Id);
+            return Results.Ok(new IndexerTestResult(true, null, caps));
+        }
+        catch (Exception ex) when (ex is IndexerException or HttpRequestException or TaskCanceledException)
+        {
+            return Results.Ok(new IndexerTestResult(false, ex.Message, null));
+        }
+    }
+
+    private static async Task<IResult> GetCapabilitiesAsync(Indexer input, ITorznabClient client, CancellationToken ct)
+    {
+        if (Validate(input) is { } problem) return problem;
+        try
+        {
+            return Results.Ok(new IndexerTestResult(true, null, await client.GetCapabilitiesAsync(input, forceRefresh: true, ct)));
+        }
+        catch (Exception ex) when (ex is IndexerException or HttpRequestException or TaskCanceledException)
+        {
+            return Results.Ok(new IndexerTestResult(false, ex.Message, null));
+        }
+    }
+
+    private static async Task<IResult> ListProwlarrIndexersAsync(ProwlarrConnection input, IProwlarrClient prowlarr, KrakarrDbContext db, CancellationToken ct)
+    {
+        if (ValidateProwlarr(input) is { } problem) return problem;
+        try
+        {
+            var indexers = await prowlarr.GetIndexersAsync(input, ct);
+            var existing = await ExistingFeedsAsync(db, ct);
+            return Results.Ok(new ProwlarrListResult(true, null, indexers
+                .Select(i => new ProwlarrIndexerDto(i.Id, i.Name, i.Protocol, i.Supported, i.Enabled, i.Priority,
+                    existing.TryGetValue(ProwlarrClient.FeedUrl(input.Url, i.Id), out var id) ? id : null))
+                .ToList()));
+        }
+        catch (Exception ex) when (ex is IndexerException or HttpRequestException or TaskCanceledException)
+        {
+            return Results.Ok(new ProwlarrListResult(false, ex.Message, []));
+        }
+    }
+
+    private static async Task<IResult> ImportFromProwlarrAsync(ProwlarrImportRequest input, IProwlarrClient prowlarr, KrakarrDbContext db, CancellationToken ct)
+    {
+        var connection = new ProwlarrConnection(input.Url, input.ApiKey);
+        if (ValidateProwlarr(connection) is { } problem) return problem;
+
+        IReadOnlyList<ProwlarrIndexer> available;
+        try
+        {
+            available = await prowlarr.GetIndexersAsync(connection, ct);
+        }
+        catch (Exception ex) when (ex is IndexerException or HttpRequestException or TaskCanceledException)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["url"] = [ex.Message] });
+        }
+
+        var wanted = input.IndexerIds.ToHashSet();
+        var chosen = available.Where(i => wanted.Contains(i.Id) && i.Supported).ToList();
+        var existing = await ExistingFeedsAsync(db, ct);
+        var names = (await db.Indexers.AsNoTracking().Select(i => i.Name).ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        int added = 0, updated = 0;
+        foreach (var p in chosen)
+        {
+            var feedUrl = ProwlarrClient.FeedUrl(connection.Url, p.Id);
+            if (existing.TryGetValue(feedUrl, out var existingId))
+            {
+                var current = await db.Indexers.FindAsync([existingId], ct);
+                if (current is null) continue;
+                current.ApiKey = connection.ApiKey;
+                current.ApiPath = "/api";
+                current.Protocol = IndexerProtocol.Torznab;
+                updated++;
+                continue;
+            }
+
+            var name = UniqueName(p.Name, names);
+            names.Add(name);
+            db.Indexers.Add(new Indexer
+            {
+                Name = name,
+                Protocol = IndexerProtocol.Torznab,
+                BaseUrl = feedUrl,
+                ApiPath = "/api",
+                ApiKey = connection.ApiKey,
+                MovieCategories = ProwlarrClient.SuggestCategories(p.Categories, 2000, 2999, 2000),
+                TvCategories = ProwlarrClient.SuggestCategories(p.Categories, 5000, 5999, 5000),
+                Enabled = p.Enabled,
+                EnableRss = p.Enabled && p.SupportsRss,
+                Priority = p.Priority,
+            });
+            added++;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(new ProwlarrImportResult(added, updated));
+    }
+
+    private static async Task<List<SearchIndexerDto>> ListSearchIndexersAsync(KrakarrDbContext db, CancellationToken ct) =>
+        await db.Indexers.AsNoTracking()
+            .Where(i => i.Enabled)
+            .OrderBy(i => i.Priority)
+            .ThenBy(i => i.Name)
+            .Select(i => new SearchIndexerDto(i.Id, i.Name))
+            .ToListAsync(ct);
+
+    private static async Task<IResult> SearchAsync(
+        string? query, SearchType? type, string? imdbId, int? tmdbId, int? tvdbId, int? season, int? episode, string? indexerIds,
+        HttpRequest request, IIndexerSearchService search, CancellationToken ct)
+    {
+        List<int>? ids = null;
+        if (!string.IsNullOrWhiteSpace(indexerIds))
+        {
+            ids = [];
+            foreach (var part in indexerIds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (!int.TryParse(part, out var id))
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["indexerIds"] = ["Indexer ids must be integers"] });
+                ids.Add(id);
+            }
+        }
+
+        var criteria = new SearchCriteria
+        {
+            Type = type ?? SearchType.Generic,
+            Query = query,
+            ImdbId = imdbId,
+            TmdbId = tmdbId,
+            TvdbId = tvdbId,
+            Season = season,
+            Episode = episode,
+        };
+
+        if (SearchStream.Requested(request))
+        {
+            var run = await search.StartAsync(criteria, ids, ct);
+            return SearchStream.Result(run.EventsAsync(ToSearchResults, r => r.Release, ct));
+        }
+
+        var result = await search.SearchAsync(criteria, ids, ct);
+        return Results.Ok(new
+        {
+            Results = ToSearchResults(result.Releases),
+            result.Errors,
+            result.Indexers,
+        });
     }
 
     /// <summary>Parsed search results, most seeders first.</summary>

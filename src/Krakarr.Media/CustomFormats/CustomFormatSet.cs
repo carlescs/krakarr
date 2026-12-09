@@ -91,10 +91,7 @@ public sealed class CustomFormatSet
                     return $"invalid regular expression: {ex.Message}";
                 }
             case CustomFormatCondition.Size:
-                return spec.Min < 0 || spec.Max < 0 ? "sizes cannot be negative"
-                    : spec.Max > 0 && spec.Min > spec.Max ? "the minimum size is larger than the maximum"
-                    : spec.Min == 0 && spec.Max == 0 ? "set a minimum or a maximum size"
-                    : null;
+                return ValidateSize(spec);
             default:
                 var allowed = AllowedValues(spec.Condition);
                 return allowed.Contains(spec.Value, StringComparer.OrdinalIgnoreCase) ? null : $"\"{spec.Value}\" is not one of {string.Join(", ", allowed)}";
@@ -131,6 +128,13 @@ public sealed class CustomFormatSet
         nameof(QualitySource.Dvd), nameof(QualitySource.Tv), nameof(QualitySource.WebDl), nameof(QualitySource.WebRip), nameof(QualitySource.Bluray),
     ];
 
+    private static string? ValidateSize(CustomFormatSpecification spec)
+    {
+        if (spec.Min < 0 || spec.Max < 0) return "sizes cannot be negative";
+        if (spec.Max > 0 && spec.Min > spec.Max) return "the minimum size is larger than the maximum";
+        return spec.Min == 0 && spec.Max == 0 ? "set a minimum or a maximum size" : null;
+    }
+
     private static CompiledFormat Compile(CustomFormat format) =>
         new(format.Id, format.Name, format.Specifications
             .GroupBy(s => s.Condition)
@@ -140,60 +144,92 @@ public sealed class CustomFormatSet
     private static Func<CustomFormatInput, bool> Compile(CustomFormatSpecification spec)
     {
         var value = spec.Value.Trim();
-        switch (spec.Condition)
-        {
-            case CustomFormatCondition.ReleaseTitle:
-                return CompileRegex(value) is { } title ? i => SafeMatch(title, i.Parsed.ReleaseTitle) : Never;
-            case CustomFormatCondition.ReleaseGroup:
-                return CompileRegex(value) is { } group ? i => i.Parsed.ReleaseGroup is { } g && SafeMatch(group, g) : Never;
-            case CustomFormatCondition.Edition:
-                return CompileRegex(value) is { } edition ? i => i.Parsed.Editions.Count > 0 && SafeMatch(edition, string.Join(' ', i.Parsed.Editions)) : Never;
-            case CustomFormatCondition.Indexer:
-                return CompileRegex(value) is { } indexer ? i => i.IndexerName is { Length: > 0 } n && SafeMatch(indexer, n) : Never;
-            case CustomFormatCondition.Language:
-                var except = spec.ExceptLanguage;
-                return i => except
-                    ? i.Languages.Any(l => !l.Equals(value, StringComparison.OrdinalIgnoreCase))
-                    : i.Languages.Contains(value, StringComparer.OrdinalIgnoreCase);
-            case CustomFormatCondition.Source:
-                if (!Enum.TryParse<QualitySource>(value, ignoreCase: true, out var source) || source == QualitySource.Unknown) return Never;
-                // Like Radarr, a remux's source is Bluray (the remux part is a modifier).
-                return source == QualitySource.Bluray
-                    ? i => i.Parsed.Quality.Source is QualitySource.Bluray or QualitySource.Remux
-                    : i => i.Parsed.Quality.Source == source;
-            case CustomFormatCondition.Resolution:
-                return int.TryParse(value, out var resolution) ? i => i.Parsed.Quality.Resolution == resolution : Never;
-            case CustomFormatCondition.QualityModifier:
-                return value.Equals("Remux", StringComparison.OrdinalIgnoreCase) ? i => i.Parsed.Quality.Source == QualitySource.Remux : Never;
-            case CustomFormatCondition.Size:
-                var min = (long)(spec.Min * 1024 * 1024 * 1024);
-                var max = (long)(spec.Max * 1024 * 1024 * 1024);
-                return i => i.Size > 0 && i.Size >= min && (max <= 0 || i.Size <= max);
-            case CustomFormatCondition.Hdr:
-                if (value.Equals(HdrAny, StringComparison.OrdinalIgnoreCase)) return i => i.Parsed.Hdr.Count > 0;
-                if (value.Equals(DolbyVisionOnly, StringComparison.OrdinalIgnoreCase)) return i => i.Parsed.IsDolbyVisionOnly;
-                return i => i.Parsed.Hdr.Contains(value, StringComparer.OrdinalIgnoreCase);
-            case CustomFormatCondition.VideoCodec:
-                return i => string.Equals(i.Parsed.VideoCodec, value, StringComparison.OrdinalIgnoreCase);
-            case CustomFormatCondition.Audio:
-                return value.Length > 0 && char.IsAsciiDigit(value[0])
-                    ? i => i.Parsed.AudioChannels == value
-                    : i => i.Parsed.Audio.Contains(value, StringComparer.OrdinalIgnoreCase);
-            case CustomFormatCondition.StreamingService:
-                return i => string.Equals(i.Parsed.StreamingService, value, StringComparison.OrdinalIgnoreCase);
-            case CustomFormatCondition.ReleaseType:
-                if (value.Equals(SeasonPack, StringComparison.OrdinalIgnoreCase)) return i => i.Parsed.IsSeasonPack;
-                if (value.Equals(MultiEpisode, StringComparison.OrdinalIgnoreCase)) return i => i.Parsed.EpisodeNumbers.Count > 1;
-                if (value.Equals(SingleEpisode, StringComparison.OrdinalIgnoreCase)) return i => i.Parsed.EpisodeNumbers.Count == 1;
-                return Never;
-            case CustomFormatCondition.Flag:
-                if (value.Equals(ReleaseTags.Flag3D, StringComparison.OrdinalIgnoreCase)) return i => i.Parsed.Is3D;
-                if (value.Equals(ReleaseTags.FlagHardcodedSubs, StringComparison.OrdinalIgnoreCase)) return i => i.Parsed.HasHardcodedSubs;
-                if (value.Equals(ReleaseTags.FlagUpscaled, StringComparison.OrdinalIgnoreCase)) return i => i.Parsed.IsUpscaled;
-                return Never;
-            default:
-                return Never;
-        }
+        return CompilePattern(spec.Condition, value) ?? CompileQuality(spec, value) ?? CompileRelease(spec, value) ?? Never;
+    }
+
+    /// <summary>Regular expressions on the release title, group, editions or indexer; null for other conditions.</summary>
+    private static Func<CustomFormatInput, bool>? CompilePattern(CustomFormatCondition condition, string value) => condition switch
+    {
+        CustomFormatCondition.ReleaseTitle => CompileRegex(value) is { } title ? i => SafeMatch(title, i.Parsed.ReleaseTitle) : Never,
+        CustomFormatCondition.ReleaseGroup => CompileRegex(value) is { } group ? i => i.Parsed.ReleaseGroup is { } g && SafeMatch(group, g) : Never,
+        CustomFormatCondition.Edition => CompileRegex(value) is { } edition
+            ? i => i.Parsed.Editions.Count > 0 && SafeMatch(edition, string.Join(' ', i.Parsed.Editions))
+            : Never,
+        CustomFormatCondition.Indexer => CompileRegex(value) is { } indexer ? i => i.IndexerName is { Length: > 0 } n && SafeMatch(indexer, n) : Never,
+        _ => null,
+    };
+
+    /// <summary>Source, resolution, size and stream details; null for other conditions.</summary>
+    private static Func<CustomFormatInput, bool>? CompileQuality(CustomFormatSpecification spec, string value) => spec.Condition switch
+    {
+        CustomFormatCondition.Source => CompileSource(value),
+        CustomFormatCondition.Resolution => int.TryParse(value, out var resolution) ? i => i.Parsed.Quality.Resolution == resolution : Never,
+        CustomFormatCondition.QualityModifier => value.Equals("Remux", StringComparison.OrdinalIgnoreCase)
+            ? i => i.Parsed.Quality.Source == QualitySource.Remux
+            : Never,
+        CustomFormatCondition.Size => CompileSize(spec),
+        CustomFormatCondition.Hdr => CompileHdr(value),
+        CustomFormatCondition.VideoCodec => i => string.Equals(i.Parsed.VideoCodec, value, StringComparison.OrdinalIgnoreCase),
+        CustomFormatCondition.Audio => CompileAudio(value),
+        _ => null,
+    };
+
+    /// <summary>Language, streaming service, release type and flags; null for other conditions.</summary>
+    private static Func<CustomFormatInput, bool>? CompileRelease(CustomFormatSpecification spec, string value) => spec.Condition switch
+    {
+        CustomFormatCondition.Language => CompileLanguage(value, spec.ExceptLanguage),
+        CustomFormatCondition.StreamingService => i => string.Equals(i.Parsed.StreamingService, value, StringComparison.OrdinalIgnoreCase),
+        CustomFormatCondition.ReleaseType => CompileReleaseType(value),
+        CustomFormatCondition.Flag => CompileFlag(value),
+        _ => null,
+    };
+
+    private static Func<CustomFormatInput, bool> CompileLanguage(string value, bool except) => except
+        ? i => i.Languages.Any(l => !l.Equals(value, StringComparison.OrdinalIgnoreCase))
+        : i => i.Languages.Contains(value, StringComparer.OrdinalIgnoreCase);
+
+    private static Func<CustomFormatInput, bool> CompileSource(string value)
+    {
+        if (!Enum.TryParse<QualitySource>(value, ignoreCase: true, out var source) || source == QualitySource.Unknown) return Never;
+        // Like Radarr, a remux's source is Bluray (the remux part is a modifier).
+        return source == QualitySource.Bluray
+            ? i => i.Parsed.Quality.Source is QualitySource.Bluray or QualitySource.Remux
+            : i => i.Parsed.Quality.Source == source;
+    }
+
+    private static Func<CustomFormatInput, bool> CompileSize(CustomFormatSpecification spec)
+    {
+        var min = (long)(spec.Min * 1024 * 1024 * 1024);
+        var max = (long)(spec.Max * 1024 * 1024 * 1024);
+        return i => i.Size > 0 && i.Size >= min && (max <= 0 || i.Size <= max);
+    }
+
+    private static Func<CustomFormatInput, bool> CompileHdr(string value)
+    {
+        if (value.Equals(HdrAny, StringComparison.OrdinalIgnoreCase)) return i => i.Parsed.Hdr.Count > 0;
+        if (value.Equals(DolbyVisionOnly, StringComparison.OrdinalIgnoreCase)) return i => i.Parsed.IsDolbyVisionOnly;
+        return i => i.Parsed.Hdr.Contains(value, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>A channel layout ("5.1") or an audio format ("DTS-HD MA").</summary>
+    private static Func<CustomFormatInput, bool> CompileAudio(string value) => value.Length > 0 && char.IsAsciiDigit(value[0])
+        ? i => i.Parsed.AudioChannels == value
+        : i => i.Parsed.Audio.Contains(value, StringComparer.OrdinalIgnoreCase);
+
+    private static Func<CustomFormatInput, bool> CompileReleaseType(string value)
+    {
+        if (value.Equals(SeasonPack, StringComparison.OrdinalIgnoreCase)) return i => i.Parsed.IsSeasonPack;
+        if (value.Equals(MultiEpisode, StringComparison.OrdinalIgnoreCase)) return i => i.Parsed.EpisodeNumbers.Count > 1;
+        if (value.Equals(SingleEpisode, StringComparison.OrdinalIgnoreCase)) return i => i.Parsed.EpisodeNumbers.Count == 1;
+        return Never;
+    }
+
+    private static Func<CustomFormatInput, bool> CompileFlag(string value)
+    {
+        if (value.Equals(ReleaseTags.Flag3D, StringComparison.OrdinalIgnoreCase)) return i => i.Parsed.Is3D;
+        if (value.Equals(ReleaseTags.FlagHardcodedSubs, StringComparison.OrdinalIgnoreCase)) return i => i.Parsed.HasHardcodedSubs;
+        if (value.Equals(ReleaseTags.FlagUpscaled, StringComparison.OrdinalIgnoreCase)) return i => i.Parsed.IsUpscaled;
+        return Never;
     }
 
     private static bool Never(CustomFormatInput _) => false;
@@ -254,6 +290,13 @@ public sealed class CustomFormatSet
 /// <summary>Records on a library file which custom formats its release matched, so upgrades compare against them later.</summary>
 public static class LibraryFileFormats
 {
+    private static long SizeOf(ILibraryFile file) => file switch
+    {
+        MovieFile m => m.Size,
+        EpisodeFile e => e.Size,
+        _ => 0,
+    };
+
     public static void Apply(ILibraryFile file, CustomFormatSet formats, QualityProfile? profile, string? releaseTitle, string? indexerName)
     {
         if (string.IsNullOrWhiteSpace(releaseTitle))
@@ -264,7 +307,7 @@ public static class LibraryFileFormats
         }
 
         var parsed = ReleaseParser.Parse(releaseTitle);
-        var release = new ReleaseInfo { Title = releaseTitle, Guid = string.Empty, IndexerName = indexerName ?? string.Empty, Size = file is MovieFile m ? m.Size : file is EpisodeFile e ? e.Size : 0 };
+        var release = new ReleaseInfo { Title = releaseTitle, Guid = string.Empty, IndexerName = indexerName ?? string.Empty, Size = SizeOf(file) };
         var ids = formats.Match(CustomFormatInput.From(parsed, release)).Select(f => f.Id).ToList();
         file.CustomFormatIds = ids;
         file.CustomFormatScore = profile?.FormatScore(ids) ?? 0;
