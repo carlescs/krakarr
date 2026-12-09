@@ -16,7 +16,7 @@ async function render(api: ReturnType<typeof mockApi>, setupRequired: boolean) {
 }
 
 describe('LoginPage', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
   it('signs in with a passkey', async () => {
     const credentials = stubPasskeys({ authenticatorData: new Uint8Array([4]).buffer, signature: new Uint8Array([5]).buffer, userHandle: null });
@@ -26,14 +26,47 @@ describe('LoginPage', () => {
       authStatus: async () => ({ setupRequired: false, authenticated: true }),
     });
     const { fixture, navigate, el } = await render(api, false);
+    expect(api.passkeyLoginOptions).toHaveBeenCalledTimes(1);
     button(el, 'Sign in with a passkey').click();
-    await settle(fixture);
+    // The challenge was fetched with the page, so the browser is asked within the click, not after a round trip.
     expect(credentials.get).toHaveBeenCalled();
+    await settle(fixture);
+    expect(api.passkeyLoginOptions).toHaveBeenCalledTimes(1);
     expect(api.passkeyLogin).toHaveBeenCalledWith({
       id: 'Aw', rawId: 'Aw', type: 'public-key',
       response: { clientDataJSON: 'AQ', authenticatorData: 'BA', signature: 'BQ', userHandle: null },
     });
     expect(navigate).toHaveBeenCalledWith('/');
+  });
+
+  it('fetches a new challenge after a failed passkey sign-in', async () => {
+    const credentials = stubPasskeys();
+    credentials.get.mockRejectedValueOnce(new DOMException('cancelled', 'NotAllowedError'));
+    const api = mockApi({ passkeyLoginOptions: async () => ({ challenge: 'AQI', rpId: 'localhost', timeout: 300_000 }) });
+    const { fixture, el } = await render(api, false);
+    button(el, 'Sign in with a passkey').click();
+    await settle(fixture);
+    expect(api.passkeyLoginOptions).toHaveBeenCalledTimes(2);
+    expect(credentials.get).toHaveBeenCalledTimes(1);
+    button(el, 'Sign in with a passkey').click();
+    expect(credentials.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('replaces a challenge that is about to expire', async () => {
+    const credentials = stubPasskeys({ authenticatorData: new Uint8Array([4]).buffer, signature: new Uint8Array([5]).buffer, userHandle: null });
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    const api = mockApi({
+      passkeyLoginOptions: async () => ({ challenge: 'AQI', rpId: 'localhost', timeout: 300_000 }),
+      passkeyLogin: async () => undefined,
+      authStatus: async () => ({ setupRequired: false, authenticated: true }),
+    });
+    const { fixture, el } = await render(api, false);
+    now.mockReturnValue(1_000_000 + 280_000);
+    button(el, 'Sign in with a passkey').click();
+    await settle(fixture);
+    expect(api.passkeyLoginOptions).toHaveBeenCalledTimes(2);
+    expect(credentials.get).toHaveBeenCalledTimes(1);
+    expect(api.passkeyLogin).toHaveBeenCalled();
   });
 
   it('hides the passkey button where passkeys are unavailable', async () => {
