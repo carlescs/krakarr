@@ -4,8 +4,13 @@ import { CanActivateFn, Router } from '@angular/router';
 import { catchError, throwError } from 'rxjs';
 import { Api } from './api';
 import { AuthStatus, UserRole } from './models';
-import { credentialToJson, toRequestOptions } from './passkeys';
+import { PasskeyRequestOptionsJson, credentialToJson, toRequestOptions } from './passkeys';
 import { forgetThisDevice } from './push';
+
+/** Used when the server doesn't say how long its passkey challenges last. */
+const DEFAULT_PASSKEY_TIMEOUT_MS = 5 * 60_000;
+/** A prepared challenge is replaced this long before the server would expire it. */
+const PASSKEY_MARGIN_MS = 30_000;
 
 @Injectable({ providedIn: 'root' })
 export class Auth {
@@ -28,13 +33,43 @@ export class Auth {
     await this.refresh();
   }
 
+  /** A sign-in challenge fetched ahead of the click (see `preparePasskeyLogin`), with when it stops being usable. */
+  private preparedPasskey: { options: PasskeyRequestOptionsJson; usableUntil: number } | null = null;
+  private preparingPasskey: Promise<void> | null = null;
+
+  /**
+   * Fetches a passkey sign-in challenge ahead of time, so that `loginWithPasskey` can ask the browser for a passkey
+   * straight from the click. Browsers only let a page use WebAuthn shortly after a user gesture (Safari about a
+   * second), so waiting for the server first made sign-ins fail with "timed out or not allowed" when it was slow to
+   * answer. Failures are ignored: `loginWithPasskey` then fetches a challenge itself and reports the error.
+   */
+  preparePasskeyLogin(): Promise<void> {
+    if (this.preparedPasskey && this.preparedPasskey.usableUntil > Date.now()) return Promise.resolve();
+    return this.preparingPasskey ??= this.api.passkeyLoginOptions()
+      .then(options => {
+        const fetched = Date.now();
+        this.preparedPasskey = { options, usableUntil: fetched + (options.timeout ?? DEFAULT_PASSKEY_TIMEOUT_MS) - PASSKEY_MARGIN_MS };
+      })
+      .catch(() => undefined)
+      .finally(() => (this.preparingPasskey = null));
+  }
+
   /** Asks the browser for one of the user's passkeys and signs in with it. Throws when cancelled or rejected. */
   async loginWithPasskey() {
-    const options = await this.api.passkeyLoginOptions();
+    // No await before `credentials.get` when a challenge is ready: it must run while the click still counts.
+    const options = this.takePreparedPasskey() ?? (await this.api.passkeyLoginOptions());
     const credential = await navigator.credentials.get({ publicKey: toRequestOptions(options) });
     if (!(credential instanceof PublicKeyCredential)) throw new DOMException('No passkey was selected', 'NotAllowedError');
     await this.api.passkeyLogin(credentialToJson(credential));
     await this.refresh();
+  }
+
+  /** The prepared challenge, if still usable, with the browser's timeout cut to what's left of it. Challenges are single-use. */
+  private takePreparedPasskey(): PasskeyRequestOptionsJson | null {
+    const prepared = this.preparedPasskey;
+    this.preparedPasskey = null;
+    const left = prepared ? prepared.usableUntil - Date.now() : 0;
+    return prepared && left > 0 ? { ...prepared.options, timeout: left } : null;
   }
 
   async setup(username: string, password: string, setupToken: string) {
