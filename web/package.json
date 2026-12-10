@@ -28,6 +28,7 @@
     "@angular/cli": "^22.3.0",
     "@angular/compiler-cli": "^22.3.0",
     "@tailwindcss/postcss": "^4.3.5",
+    "@vitest/coverage-v8": "^5.1.2",
     "jsdom": "^31.0.0",
     "postcss": "^8.5.34",
     "prettier": "^3.8.1",
