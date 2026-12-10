@@ -97,7 +97,8 @@ jobs:
       - name: Test
         run: |
           dotnet test --solution Krakarr.slnx -c Release --no-build -p:SkipWebBuild=true \
-            --results-directory "$RUNNER_TEMP/test-results" --results-directory-layout per-module --report-xunit-junit
+            --results-directory "$RUNNER_TEMP/test-results" --results-directory-layout per-module --report-xunit-junit \
+            --coverage --coverage-output-format cobertura
       # Totals in the job summary, and each failed test annotated on its source line.
       - name: Test report
         if: ${{ !cancelled() }}
@@ -108,6 +109,13 @@ jobs:
           name: backend-test-results
           path: ${{ runner.temp }}/test-results
           retention-days: 7
+      # Cobertura reports (absolute paths, the same on every runner) for the Lydius scan.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-coverage
+          path: ${{ runner.temp }}/test-results/**/*.cobertura.xml
+          if-no-files-found: error
+          retention-days: 1
 
   # Scans the repository with the latest released Lydius CLI. Needs the LYDIUS_TOKEN secret (the project's CI token);
   # without it (fork and Dependabot PRs get no secrets) the job does nothing. On pull requests the quality gate is
@@ -160,13 +168,21 @@ jobs:
         run: |
           gh release download --repo carlescs/lydius --pattern 'Lydius.Cli.*.nupkg' --dir "$RUNNER_TEMP/lydius-cli"
           dotnet tool install --global Lydius.Cli --add-source "$RUNNER_TEMP/lydius-cli"
+      # Coverage from the test jobs, which run on other machines.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.token.outputs.present == 'true'
+        with:
+          pattern: '*-coverage'
+          path: coverage-reports
       - name: Scan
         if: steps.token.outputs.present == 'true'
         continue-on-error: ${{ github.event_name != 'pull_request' }}
         env:
           LYDIUS_TOKEN: ${{ secrets.LYDIUS_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: lydius scan --path . --solution Krakarr.slnx
+        run: |
+          lydius scan --path . --solution Krakarr.slnx \
+            --coverage "coverage-reports/**/*.cobertura.xml" --coverage "coverage-reports/**/lcov.info"
 
   frontend:
     name: Frontend (Angular)
@@ -185,10 +201,21 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npx ng build
       - name: Test
-        run: npx ng test --watch=false --reporters default --reporters junit --output-file "$RUNNER_TEMP/test-results/junit.xml"
+        run: |
+          npx ng test --watch=false --reporters default --reporters junit --output-file "$RUNNER_TEMP/test-results/junit.xml" \
+            --coverage --coverage-reporters lcov
+      # LCOV paths are relative to web/; make them relative to the repository root for the Lydius scan.
+      - name: Coverage paths
+        run: sed -i 's|^SF:|SF:web/|' coverage/web/lcov.info
       - name: Test report
         if: ${{ !cancelled() }}
         run: node ../scripts/ci/junit-summary.mjs --title "Frontend tests" --base . "$RUNNER_TEMP/test-results"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-coverage
+          path: web/coverage/web/lcov.info
+          if-no-files-found: error
+          retention-days: 1
 
   # Builds and smoke-tests the image for both published architectures, each on a native runner (no emulation), so
   # arm64 problems show up before main. Builds from source, so it doesn't wait for the backend/frontend jobs.
