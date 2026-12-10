@@ -112,8 +112,10 @@ jobs:
   # Scans the repository with the latest released Lydius CLI. Needs the LYDIUS_TOKEN secret (the project's CI token);
   # without it (fork and Dependabot PRs get no secrets) the job does nothing. On pull requests the quality gate is
   # blocking; on main (the Release workflow) a failed gate is reported but does not stop the release.
+  # Runs only once the backend and frontend tests have passed, so a broken build isn't scanned.
   lydius:
     name: Lydius scan
+    needs: [backend, frontend]
     if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
