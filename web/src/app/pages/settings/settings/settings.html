@@ -16,23 +16,23 @@
         <h2 class="font-semibold text-white">File management</h2>
         <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="m.renameFiles" /> Rename movie and episode files (off keeps the original file names)</label>
         <div>
-          <label class="label">Movie folder format</label><input class="input font-mono" [(ngModel)]="m.movieFolderFormat" />
+          <label class="label" for="settings-movie-folder-format">Movie folder format</label><input id="settings-movie-folder-format" class="input font-mono" [(ngModel)]="m.movieFolderFormat" />
           <p class="hint break-all">Example: <span class="font-mono text-slate-400">{{ example(m.movieFolderFormat, sampleMovie) }}</span></p>
         </div>
         <div>
-          <label class="label">Movie file format</label><input class="input font-mono" [(ngModel)]="m.movieFileFormat" />
+          <label class="label" for="settings-movie-file-format">Movie file format</label><input id="settings-movie-file-format" class="input font-mono" [(ngModel)]="m.movieFileFormat" />
           <p class="hint break-all">Example: <span class="font-mono text-slate-400">{{ example(m.movieFileFormat, sampleMovie) }}.mkv</span></p>
         </div>
         <div>
-          <label class="label">Series folder format</label><input class="input font-mono" [(ngModel)]="m.seriesFolderFormat" />
+          <label class="label" for="settings-series-folder-format">Series folder format</label><input id="settings-series-folder-format" class="input font-mono" [(ngModel)]="m.seriesFolderFormat" />
           <p class="hint break-all">Example: <span class="font-mono text-slate-400">{{ example(m.seriesFolderFormat, sampleEpisode) }}</span></p>
         </div>
         <div>
-          <label class="label">Season folder format</label><input class="input font-mono" [(ngModel)]="m.seasonFolderFormat" />
+          <label class="label" for="settings-season-folder-format">Season folder format</label><input id="settings-season-folder-format" class="input font-mono" [(ngModel)]="m.seasonFolderFormat" />
           <p class="hint break-all">Example: <span class="font-mono text-slate-400">{{ example(m.seasonFolderFormat, sampleEpisode) }}</span> · season 0 always goes to <span class="font-mono">Specials</span></p>
         </div>
         <div>
-          <label class="label">Episode file format</label><input class="input font-mono" [(ngModel)]="m.episodeFileFormat" />
+          <label class="label" for="settings-episode-file-format">Episode file format</label><input id="settings-episode-file-format" class="input font-mono" [(ngModel)]="m.episodeFileFormat" />
           <p class="hint break-all">Example: <span class="font-mono text-slate-400">{{ example(m.episodeFileFormat, sampleEpisode) }}.mkv</span></p>
           <p class="hint break-all">Two-episode file: <span class="font-mono text-slate-400">{{ example(m.episodeFileFormat, sampleMultiEpisode) }}.mkv</span></p>
         </div>
@@ -79,7 +79,7 @@
           </div>
         </details>
         <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="m.useHardlinks" /> Use hardlinks instead of copies (keeps seeding without doubling disk usage)</label>
-        <div class="max-w-xs"><label class="label">Minimum video size (MB)</label><input class="input" type="number" min="0" [(ngModel)]="m.minimumVideoFileSizeMb" /></div>
+        <div class="max-w-xs"><label class="label" for="settings-minimum-video-file-size-mb">Minimum video size (MB)</label><input id="settings-minimum-video-file-size-mb" class="input" type="number" min="0" [(ngModel)]="m.minimumVideoFileSizeMb" /></div>
       </section>
     }
   </div>
@@ -142,16 +142,16 @@
           <label class="label">WebUI URL</label>
           <input class="input font-mono" [(ngModel)]="d.qBittorrent.url" placeholder="http://qbittorrent:8080" />
         </div>
-        <div><label class="label">Username</label><input class="input" [(ngModel)]="d.qBittorrent.username" autocomplete="off" /></div>
-        <div><label class="label">Password</label><input class="input" type="password" [(ngModel)]="d.qBittorrent.password" autocomplete="new-password" /></div>
+        <div><label class="label" for="settings-qbittorrent-username">Username</label><input id="settings-qbittorrent-username" class="input" [(ngModel)]="d.qBittorrent.username" autocomplete="off" /></div>
+        <div><label class="label" for="settings-qbittorrent-password">Password</label><input id="settings-qbittorrent-password" class="input" type="password" [(ngModel)]="d.qBittorrent.password" autocomplete="new-password" /></div>
         <div class="sm:col-span-2">
           <label class="label">API key (optional)</label>
           <input class="input font-mono" type="password" [(ngModel)]="d.qBittorrent.apiKey" autocomplete="new-password" placeholder="qbt_…" />
           <p class="hint">qBittorrent 5.2+ (Options → WebUI → API key). When set, it is used instead of the username and password.</p>
         </div>
         <div>
-          <label class="label">Tag</label>
-          <input class="input" [(ngModel)]="d.qBittorrent.tag" />
+          <label class="label" for="settings-qbittorrent-tag">Tag</label>
+          <input id="settings-qbittorrent-tag" class="input" [(ngModel)]="d.qBittorrent.tag" />
           <p class="hint">Krakarr tags every torrent it adds and only shows and manages torrents with this tag.</p>
         </div>
         <div>
@@ -187,21 +187,21 @@
       <h2 class="font-semibold text-white sm:col-span-2">Built-in torrent client</h2>
       <div class="sm:col-span-2"><label class="label">Download directory</label><input class="input font-mono" [(ngModel)]="d.downloadDirectory" [placeholder]="status()?.downloadDirectory ?? ''" />
         <p class="hint">For hardlinks to work, downloads and your library must be on the same filesystem.</p></div>
-      <div><label class="label">Listening port</label><input class="input" type="number" [(ngModel)]="d.listenPort" /></div>
-      <div><label class="label">Max connections</label><input class="input" type="number" [(ngModel)]="d.maxConnections" /></div>
-      <div><label class="label">Download limit (KiB/s, 0 = ∞)</label><input class="input" type="number" min="0" [(ngModel)]="d.maxDownloadRateKiB" /></div>
-      <div><label class="label">Upload limit (KiB/s, 0 = ∞)</label><input class="input" type="number" min="0" [(ngModel)]="d.maxUploadRateKiB" /></div>
+      <div><label class="label" for="settings-listen-port">Listening port</label><input id="settings-listen-port" class="input" type="number" [(ngModel)]="d.listenPort" /></div>
+      <div><label class="label" for="settings-max-connections">Max connections</label><input id="settings-max-connections" class="input" type="number" [(ngModel)]="d.maxConnections" /></div>
+      <div><label class="label" for="settings-max-download-rate">Download limit (KiB/s, 0 = ∞)</label><input id="settings-max-download-rate" class="input" type="number" min="0" [(ngModel)]="d.maxDownloadRateKiB" /></div>
+      <div><label class="label" for="settings-max-upload-rate">Upload limit (KiB/s, 0 = ∞)</label><input id="settings-max-upload-rate" class="input" type="number" min="0" [(ngModel)]="d.maxUploadRateKiB" /></div>
       <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="d.enableDht" /> Enable DHT</label>
       <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="d.enablePortForwarding" /> UPnP / NAT-PMP port forwarding</label>
     </section>
     }
     <section class="card mt-6 grid grid-cols-1 gap-4 p-4 sm:p-5 sm:grid-cols-2">
       <h2 class="font-semibold text-white sm:col-span-2">Seeding</h2>
-      <div><label class="label">Seed ratio limit (0 = none)</label><input class="input" type="number" step="0.1" min="0" [(ngModel)]="d.seedRatioLimit" /></div>
-      <div><label class="label">Seed time limit (minutes, 0 = none)</label><input class="input" type="number" min="0" [(ngModel)]="d.seedTimeLimitMinutes" /></div>
+      <div><label class="label" for="settings-seed-ratio-limit">Seed ratio limit (0 = none)</label><input id="settings-seed-ratio-limit" class="input" type="number" step="0.1" min="0" [(ngModel)]="d.seedRatioLimit" /></div>
+      <div><label class="label" for="settings-seed-time-limit-minutes">Seed time limit (minutes, 0 = none)</label><input id="settings-seed-time-limit-minutes" class="input" type="number" min="0" [(ngModel)]="d.seedTimeLimitMinutes" /></div>
       <div class="sm:col-span-2">
-        <label class="label">When the limit is reached</label>
-        <select class="input" [(ngModel)]="d.seedLimitAction">
+        <label class="label" for="settings-seed-limit-action">When the limit is reached</label>
+        <select id="settings-seed-limit-action" class="input" [(ngModel)]="d.seedLimitAction">
           <option value="Remove">Remove from the download client</option>
           <option value="Stop">Stop seeding and keep it in the download client</option>
         </select>
@@ -216,7 +216,7 @@
   @if (automation(); as a) {
     <section class="card mt-6 grid grid-cols-1 gap-4 p-4 sm:p-5 sm:grid-cols-2">
       <h2 class="font-semibold text-white sm:col-span-2">Automation</h2>
-      <div><label class="label">RSS sync interval (minutes, 0 = off)</label><input class="input" type="number" min="0" [(ngModel)]="a.rssSyncIntervalMinutes" /></div>
+      <div><label class="label" for="settings-rss-sync-interval-minutes">RSS sync interval (minutes, 0 = off)</label><input id="settings-rss-sync-interval-minutes" class="input" type="number" min="0" [(ngModel)]="a.rssSyncIntervalMinutes" /></div>
     </section>
     <section class="card mt-6 grid grid-cols-1 gap-4 p-4 sm:p-5 sm:grid-cols-2">
       <div class="sm:col-span-2">
@@ -253,7 +253,7 @@
                 <button class="ml-1 hover:text-white" (click)="st.languages = removeLanguage(st.languages, code)" aria-label="Remove">✕</button>
               </span>
             }
-            <select class="input w-full sm:w-56" (change)="st.languages = addLanguage(st.languages, $any($event.target).value); $any($event.target).value = ''">
+            <select aria-label="Add a subtitle language" class="input w-full sm:w-56" (change)="st.languages = addLanguage(st.languages, $any($event.target).value); $any($event.target).value = ''">
               <option value="">Add language…</option>
               @for (l of languages(); track l.code) {
                 @if (!st.languages.includes(l.code)) { <option [value]="l.code">{{ l.name }}</option> }
@@ -264,16 +264,16 @@
         </div>
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label class="label">Hearing impaired</label>
-            <select class="input" [(ngModel)]="st.hearingImpaired">
+            <label class="label" for="settings-hearing-impaired">Hearing impaired</label>
+            <select id="settings-hearing-impaired" class="input" [(ngModel)]="st.hearingImpaired">
               <option value="PreferNormal">Prefer normal subtitles</option>
               <option value="PreferHearingImpaired">Prefer hearing impaired (SDH)</option>
               <option value="ExcludeHearingImpaired">Never hearing impaired</option>
             </select>
           </div>
-          <div><label class="label">Retry missing every (hours)</label><input class="input" type="number" min="1" [(ngModel)]="st.searchIntervalHours" /></div>
-          <div><label class="label">Minimum score · movies</label><input class="input" type="number" min="0" max="100" [(ngModel)]="st.minimumScoreMovies" /></div>
-          <div><label class="label">Minimum score · episodes</label><input class="input" type="number" min="0" max="100" [(ngModel)]="st.minimumScoreEpisodes" /></div>
+          <div><label class="label" for="settings-search-interval-hours">Retry missing every (hours)</label><input id="settings-search-interval-hours" class="input" type="number" min="1" [(ngModel)]="st.searchIntervalHours" /></div>
+          <div><label class="label" for="settings-minimum-score-movies">Minimum score · movies</label><input id="settings-minimum-score-movies" class="input" type="number" min="0" max="100" [(ngModel)]="st.minimumScoreMovies" /></div>
+          <div><label class="label" for="settings-minimum-score-episodes">Minimum score · episodes</label><input id="settings-minimum-score-episodes" class="input" type="number" min="0" max="100" [(ngModel)]="st.minimumScoreEpisodes" /></div>
         </div>
         <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="st.includeAiTranslated" /> Allow AI / machine translated subtitles</label>
         <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="st.useEmbeddedSubtitles" /> Count subtitles inside the video file (MKV, MP4) as present</label>
@@ -282,8 +282,8 @@
       <section class="card space-y-4 p-4 sm:p-5">
         <h2 class="font-semibold text-white">Upgrades</h2>
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div><label class="label">Look for better subtitles for (days)</label><input class="input" type="number" min="0" [(ngModel)]="st.upgradeDays" /></div>
-          <div><label class="label">While the score is below</label><input class="input" type="number" min="0" max="100" [(ngModel)]="st.upgradeBelowScore" /></div>
+          <div><label class="label" for="settings-upgrade-days">Look for better subtitles for (days)</label><input id="settings-upgrade-days" class="input" type="number" min="0" [(ngModel)]="st.upgradeDays" /></div>
+          <div><label class="label" for="settings-upgrade-below-score">While the score is below</label><input id="settings-upgrade-below-score" class="input" type="number" min="0" max="100" [(ngModel)]="st.upgradeBelowScore" /></div>
         </div>
         <p class="hint">After a download, the subtitle is searched again every “retry” interval and replaced when a higher-scoring one turns up. 0 days = never. Subtitles picked by hand or found next to the video are kept.</p>
       </section>
@@ -305,7 +305,7 @@
           <summary class="cursor-pointer select-none px-4 py-2.5 font-medium text-slate-200">Advanced</summary>
           <div class="space-y-4 border-t border-surface-700 px-4 py-4">
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div><label class="label">Stop a sync after (seconds)</label><input class="input" type="number" min="30" max="3600" [(ngModel)]="st.sync.timeoutSeconds" /></div>
+              <div><label class="label" for="settings-sync-timeout-seconds">Stop a sync after (seconds)</label><input id="settings-sync-timeout-seconds" class="input" type="number" min="30" max="3600" [(ngModel)]="st.sync.timeoutSeconds" /></div>
               <div><label class="label">alass</label><input class="input font-mono" placeholder="alass-cli on PATH" [(ngModel)]="st.sync.alassPath" /></div>
               <div><label class="label">ffsubsync</label><input class="input font-mono" placeholder="ffsubsync on PATH" [(ngModel)]="st.sync.ffsubsyncPath" /></div>
               <div><label class="label">ffmpeg</label><input class="input font-mono" placeholder="ffmpeg on PATH" [(ngModel)]="st.sync.ffmpegPath" /></div>
@@ -320,12 +320,12 @@
           <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="st.openSubtitles.enabled" /> Enabled</label>
         </div>
         <div class="sm:col-span-2">
-          <label class="label">API key</label>
-          <input class="input font-mono" type="password" autocomplete="off" [(ngModel)]="st.openSubtitles.apiKey" />
+          <label class="label" for="settings-opensubtitles-api-key">API key</label>
+          <input id="settings-opensubtitles-api-key" class="input font-mono" type="password" autocomplete="off" [(ngModel)]="st.openSubtitles.apiKey" />
           <p class="hint">Create a consumer at opensubtitles.com → API consumers.</p>
         </div>
-        <div><label class="label">Username (optional)</label><input class="input" autocomplete="off" [(ngModel)]="st.openSubtitles.username" /></div>
-        <div><label class="label">Password</label><input class="input" type="password" autocomplete="new-password" [(ngModel)]="st.openSubtitles.password" /></div>
+        <div><label class="label" for="settings-opensubtitles-username">Username (optional)</label><input id="settings-opensubtitles-username" class="input" autocomplete="off" [(ngModel)]="st.openSubtitles.username" /></div>
+        <div><label class="label" for="settings-opensubtitles-password">Password</label><input id="settings-opensubtitles-password" class="input" type="password" autocomplete="new-password" [(ngModel)]="st.openSubtitles.password" /></div>
         <p class="hint sm:col-span-2">Without an account, downloads are limited to a few per day; a free account raises the quota.</p>
         @if (subtitleTest(); as t) {
           <div class="rounded-lg px-3 py-2 text-sm wrap-anywhere sm:col-span-2" [class]="t.success ? 'bg-emerald-500/10 text-emerald-300' : 'bg-rose-500/10 text-rose-300'">{{ t.message }}</div>
@@ -340,8 +340,8 @@
           <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="st.subdl.enabled" /> Enabled</label>
         </div>
         <div class="sm:col-span-2">
-          <label class="label">API key</label>
-          <input class="input font-mono" type="password" autocomplete="off" [(ngModel)]="st.subdl.apiKey" />
+          <label class="label" for="settings-subdl-api-key">API key</label>
+          <input id="settings-subdl-api-key" class="input font-mono" type="password" autocomplete="off" [(ngModel)]="st.subdl.apiKey" />
           <p class="hint">Create an API key at subdl.com → Panel → API.</p>
         </div>
         @if (subdlTest(); as t) {
@@ -360,13 +360,13 @@
   @if (metadata(); as m) {
     <section class="card space-y-4 p-4 sm:p-5">
       <div>
-        <label class="label">TMDB API key or read access token</label>
-        <input class="input font-mono" type="password" autocomplete="off" [(ngModel)]="m.tmdbApiKey" />
+        <label class="label" for="settings-tmdb-api-key">TMDB API key or read access token</label>
+        <input id="settings-tmdb-api-key" class="input font-mono" type="password" autocomplete="off" [(ngModel)]="m.tmdbApiKey" />
         <p class="hint">Free at themoviedb.org → Settings → API. Always used for movies.</p>
       </div>
       <div class="max-w-xs">
-        <label class="label">Series metadata source</label>
-        <select class="input" [(ngModel)]="m.seriesSource">
+        <label class="label" for="settings-series-source">Series metadata source</label>
+        <select id="settings-series-source" class="input" [(ngModel)]="m.seriesSource">
           <option value="Tmdb">TMDB</option>
           <option value="Tvdb">TheTVDB</option>
         </select>
@@ -374,11 +374,11 @@
       </div>
       @if (m.seriesSource === 'Tvdb') {
         <div>
-          <label class="label">TheTVDB API key</label>
-          <input class="input font-mono" type="password" autocomplete="off" [(ngModel)]="m.tvdbApiKey" />
+          <label class="label" for="settings-tvdb-api-key">TheTVDB API key</label>
+          <input id="settings-tvdb-api-key" class="input font-mono" type="password" autocomplete="off" [(ngModel)]="m.tvdbApiKey" />
           <p class="hint">From thetvdb.com → Dashboard → API keys.</p>
         </div>
-        <div class="max-w-xs"><label class="label">TheTVDB subscriber PIN (optional)</label><input class="input" [(ngModel)]="m.tvdbPin" /></div>
+        <div class="max-w-xs"><label class="label" for="settings-tvdb-pin">TheTVDB subscriber PIN (optional)</label><input id="settings-tvdb-pin" class="input" [(ngModel)]="m.tvdbPin" /></div>
       }
       <div>
         <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="m.sceneMapping" /> Use TheXEM scene mapping for series</label>
@@ -389,8 +389,8 @@
       </div>
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
         <div>
-          <label class="label">OMDb API key (optional)</label>
-          <input class="input font-mono" type="password" autocomplete="off" [(ngModel)]="m.omdbApiKey" />
+          <label class="label" for="settings-omdb-api-key">OMDb API key (optional)</label>
+          <input id="settings-omdb-api-key" class="input font-mono" type="password" autocomplete="off" [(ngModel)]="m.omdbApiKey" />
           <p class="hint">
             Free at omdbapi.com. Adds IMDb, Rotten Tomatoes and Metacritic scores, content ratings, credits, awards and box office to movies
             and series, and lets you sort and filter the library by score. TMDB/TheTVDB stay the metadata sources; OMDb only adds to them.
@@ -440,8 +440,8 @@
         <p class="hint">For HTTP, <code>/v1/traces</code>, <code>/v1/metrics</code> and <code>/v1/logs</code> are added. Empty uses <code>OTEL_EXPORTER_OTLP_ENDPOINT</code>.</p>
       </div>
       <div>
-        <label class="label">Protocol</label>
-        <select class="input" [ngModel]="t.protocol" (ngModelChange)="setProtocol(t, $event)">
+        <label class="label" for="settings-telemetry-protocol">Protocol</label>
+        <select id="settings-telemetry-protocol" class="input" [ngModel]="t.protocol" (ngModelChange)="setProtocol(t, $event)">
           <option value="Grpc">gRPC (port 4317)</option>
           <option value="HttpProtobuf">HTTP/protobuf (port 4318)</option>
         </select>
@@ -467,17 +467,17 @@
         <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="t.exportLogs" /> Logs: the application log, linked to traces</label>
       </fieldset>
       <div>
-        <label class="label">Trace sampling</label>
-        <input class="input" type="number" min="0" max="1" step="0.05" [(ngModel)]="t.traceSampleRatio" />
+        <label class="label" for="settings-trace-sample-ratio">Trace sampling</label>
+        <input id="settings-trace-sample-ratio" class="input" type="number" min="0" max="1" step="0.05" [(ngModel)]="t.traceSampleRatio" />
         <p class="hint">Share of traces kept, from 0 to 1 (1 = all).</p>
       </div>
       <div>
-        <label class="label">Metric export interval (seconds)</label>
-        <input class="input" type="number" min="5" max="3600" [(ngModel)]="t.metricExportIntervalSeconds" />
+        <label class="label" for="settings-metric-export-interval-seconds">Metric export interval (seconds)</label>
+        <input id="settings-metric-export-interval-seconds" class="input" type="number" min="5" max="3600" [(ngModel)]="t.metricExportIntervalSeconds" />
       </div>
       <div>
-        <label class="label">Library recount interval (minutes)</label>
-        <input class="input" type="number" min="1" max="1440" [(ngModel)]="t.libraryStatsIntervalMinutes" />
+        <label class="label" for="settings-library-stats-interval-minutes">Library recount interval (minutes)</label>
+        <input id="settings-library-stats-interval-minutes" class="input" type="number" min="1" max="1440" [(ngModel)]="t.libraryStatsIntervalMinutes" />
         <p class="hint">How often movie, series, episode and size totals are recounted for the library gauges.</p>
       </div>
     </section>
@@ -555,9 +555,9 @@
       <section class="card space-y-4 p-4 sm:p-5">
         <h2 class="font-semibold text-white">Security</h2>
         <div>
-          <label class="label">API key</label>
+          <label class="label" for="settings-own-api-key">API key</label>
           <div class="flex gap-2">
-            <input class="input font-mono" readonly [value]="g.apiKey" />
+            <input id="settings-own-api-key" class="input font-mono" readonly [value]="g.apiKey" />
             <button class="btn-secondary" (click)="copy(g.apiKey)">Copy</button>
             <button class="btn-secondary" (click)="regenerate()">Regenerate</button>
           </div>

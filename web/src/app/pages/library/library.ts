@@ -21,7 +21,7 @@ export class LibraryPage {
   protected readonly library = computed(() => this.libraries.byId(this.libraryId()) ?? null);
 
   constructor() {
-    this.libraries.load().catch(() => {});
+    this.libraries.load().catch(() => { /* Retried by the next load: a failed fetch is not cached. */ });
     const title = inject(Title);
     effect(() => {
       const library = this.library();

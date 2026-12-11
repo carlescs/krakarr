@@ -112,36 +112,10 @@ public sealed class HealthMonitor(
         {
             foreach (var check in scope.ServiceProvider.GetServices<IHealthCheck>())
             {
-                IReadOnlyList<HealthProblem> problems;
-                try
-                {
-                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    timeout.CancelAfter(CheckTimeout);
-                    problems = await check.CheckAsync(timeout.Token);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-                {
-                    logger.LogWarning(ex, "Health check {Check} failed", check.Id);
-                    var message = ex is OperationCanceledException ? $"Timed out after {CheckTimeout.TotalSeconds:0} seconds" : ex.Message;
-                    problems = [new HealthProblem("failed", HealthSeverity.Warning, $"The check could not run: {message}")];
-                }
-
+                var problems = await CheckAsync(check, ct);
                 foreach (var p in problems.DistinctBy(p => p.Key))
                 {
-                    var id = $"{check.Id}.{p.Key}";
-                    // A problem that gets worse (more severe, or standing for more things, such as another failing
-                    // indexer) is new again and shows up again in the bell even if dismissed; one that only eases, such
-                    // as an indexer recovering, is not.
-                    var count = Math.Max(1, p.Count);
-                    var since = before.TryGetValue(id, out var old) && old.Severity >= p.Severity && old.Count >= count ? old.Since : now;
-                    if (p.NotifyEvery is { } every && every > TimeSpan.Zero)
-                    {
-                        // Throttled: reappearing or getting worse within the interval keeps the last notified time.
-                        if (since == now && _notified.TryGetValue(id, out var last) && now - last.At < every) since = last.At;
-                        if (since == now) _notified[id] = (now, every);
-                    }
-
-                    issues.Add(new HealthIssue(id, check.Id, check.Name, p.Severity, p.Message, p.Link, since, count, p.NotifyEvery));
+                    issues.Add(ToIssue(check, p, before, now));
                 }
             }
         }
@@ -157,6 +131,41 @@ public sealed class HealthMonitor(
         _current = report;
         await AnnounceAsync(previous, report, ct);
         return report;
+    }
+
+    /// <summary>Runs one check with a timeout; a check that throws or times out reports that it could not run.</summary>
+    private async Task<IReadOnlyList<HealthProblem>> CheckAsync(IHealthCheck check, CancellationToken ct)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(CheckTimeout);
+            return await check.CheckAsync(timeout.Token);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Health check {Check} failed", check.Id);
+            var message = ex is OperationCanceledException ? $"Timed out after {CheckTimeout.TotalSeconds:0} seconds" : ex.Message;
+            return [new HealthProblem("failed", HealthSeverity.Warning, $"The check could not run: {message}")];
+        }
+    }
+
+    private HealthIssue ToIssue(IHealthCheck check, HealthProblem p, Dictionary<string, HealthIssue> before, DateTimeOffset now)
+    {
+        var id = $"{check.Id}.{p.Key}";
+        // A problem that gets worse (more severe, or standing for more things, such as another failing
+        // indexer) is new again and shows up again in the bell even if dismissed; one that only eases, such
+        // as an indexer recovering, is not.
+        var count = Math.Max(1, p.Count);
+        var since = before.TryGetValue(id, out var old) && old.Severity >= p.Severity && old.Count >= count ? old.Since : now;
+        if (p.NotifyEvery is { } every && every > TimeSpan.Zero)
+        {
+            // Throttled: reappearing or getting worse within the interval keeps the last notified time.
+            if (since == now && _notified.TryGetValue(id, out var last) && now - last.At < every) since = last.At;
+            if (since == now) _notified[id] = (now, every);
+        }
+
+        return new HealthIssue(id, check.Id, check.Name, p.Severity, p.Message, p.Link, since, count, p.NotifyEvery);
     }
 
     private async Task AnnounceAsync(HealthReport previous, HealthReport current, CancellationToken ct)

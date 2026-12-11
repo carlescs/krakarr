@@ -98,7 +98,7 @@ export class LibraryImportPage implements OnInit {
   async ngOnInit() {
     const [folders, profiles] = await Promise.all([this.api.rootFolders(), this.api.qualityProfiles()]);
     this.rootFolders.set(folders.filter(f => f.mediaType === (this.isMovies() ? 'Movie' : 'Series')));
-    this.libraries.load().catch(() => {});
+    this.libraries.load().catch(() => { /* Retried by the next load: a failed fetch is not cached. */ });
     this.profiles.set(profiles);
     this.rootFolderId = this.rootFolders()[0]?.id ?? 0;
     this.profileId = profiles[0]?.id ?? 0;

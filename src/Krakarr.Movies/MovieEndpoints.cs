@@ -463,38 +463,40 @@ public static class MovieEndpoints
         if (BulkLimits.Clean(req.Ids) is not { } requested) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
         var ids = await db.Movies.AsNoTracking().Where(m => requested.Contains(m.Id)).OrderBy(m => m.SortTitle).Select(m => m.Id).ToListAsync(ct);
         if (ids.Count == 0) return Results.NotFound();
-        var command = commands.Enqueue($"Refresh: {ids.Count} movie(s)", async (sp, token) =>
-        {
-            var scopedDb = sp.GetRequiredService<KrakarrDbContext>();
-            var service = sp.GetRequiredService<MovieService>();
-            var (refreshed, failures, skipMetadata) = (0, new List<string>(), false);
-            foreach (var id in ids)
-            {
-                scopedDb.ChangeTracker.Clear(); // RefreshAsync saves; keep only the current movie tracked
-                var movie = await scopedDb.Movies.Include(m => m.MovieFile).FirstOrDefaultAsync(m => m.Id == id, token);
-                if (movie is null) continue;
-                if (skipMetadata)
-                {
-                    await service.RescanDiskAsync(movie, token);
-                    continue;
-                }
+        var command = commands.Enqueue($"Refresh: {ids.Count} movie(s)", (sp, token) => RefreshManyAsync(sp, ids, token));
+        return Results.Accepted(value: command);
+    }
 
-                try
-                {
-                    await service.RefreshAsync(movie, token);
-                    refreshed++;
-                }
-                catch (MetadataException ex)
-                {
-                    failures.Add($"{movie.Title}: {ex.Message}");
-                    if (failures.Count >= 3 && refreshed == 0) skipMetadata = true; // likely a missing API key: don't hammer TMDB, still rescan disk
-                }
+    private static async Task<string?> RefreshManyAsync(IServiceProvider sp, List<int> ids, CancellationToken token)
+    {
+        var scopedDb = sp.GetRequiredService<KrakarrDbContext>();
+        var service = sp.GetRequiredService<MovieService>();
+        var (refreshed, failures, skipMetadata) = (0, new List<string>(), false);
+        foreach (var id in ids)
+        {
+            scopedDb.ChangeTracker.Clear(); // RefreshAsync saves; keep only the current movie tracked
+            var movie = await scopedDb.Movies.Include(m => m.MovieFile).FirstOrDefaultAsync(m => m.Id == id, token);
+            if (movie is null) continue;
+            if (skipMetadata)
+            {
+                await service.RescanDiskAsync(movie, token);
+                continue;
             }
 
-            await MovieService.PruneCollectionsAsync(scopedDb, token);
-            return BulkLimits.Summary($"Refreshed {refreshed} movie(s)", failures);
-        });
-        return Results.Accepted(value: command);
+            try
+            {
+                await service.RefreshAsync(movie, token);
+                refreshed++;
+            }
+            catch (MetadataException ex)
+            {
+                failures.Add($"{movie.Title}: {ex.Message}");
+                if (failures.Count >= 3 && refreshed == 0) skipMetadata = true; // likely a missing API key: don't hammer TMDB, still rescan disk
+            }
+        }
+
+        await MovieService.PruneCollectionsAsync(scopedDb, token);
+        return BulkLimits.Summary($"Refreshed {refreshed} movie(s)", failures);
     }
 
     private static async Task<IResult> BulkDeleteAsync(BulkDeleteRequest req, KrakarrDbContext db, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)

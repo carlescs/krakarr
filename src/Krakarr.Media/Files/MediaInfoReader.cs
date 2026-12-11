@@ -269,6 +269,7 @@ public static class MediaInfoReader
             }
             catch (Exception ex) when (ex is IOException or EndOfStreamException or InvalidDataException or ArgumentOutOfRangeException or ArgumentException)
             {
+                // Truncated or malformed file: keep what was read so far.
             }
         }
 
@@ -285,25 +286,33 @@ public static class MediaInfoReader
                     blocks++;
                     if (ScanBlock(s, size, track)) return;
                 }
-                else if (id == BlockGroup)
+                else if (id == BlockGroup && ScanBlockGroup(s, bodyEnd, track, ref blocks))
                 {
-                    while (s.Position < bodyEnd)
-                    {
-                        var (cid, csize) = ReadHeader(s);
-                        if (csize == UnknownSize || csize > (ulong)(bodyEnd - s.Position)) return;
-                        var childEnd = s.Position + (long)csize;
-                        if (cid == Block)
-                        {
-                            blocks++;
-                            if (ScanBlock(s, csize, track)) return;
-                        }
-
-                        s.Position = childEnd;
-                    }
+                    return;
                 }
 
                 s.Position = bodyEnd;
             }
+        }
+
+        /// <summary>Scans the Block of a BlockGroup; true when the cluster scan should stop (scanned, or malformed).</summary>
+        private static bool ScanBlockGroup(Stream s, long end, PendingVideo track, ref int blocks)
+        {
+            while (s.Position < end)
+            {
+                var (id, size) = ReadHeader(s);
+                if (size == UnknownSize || size > (ulong)(end - s.Position)) return true;
+                var childEnd = s.Position + (long)size;
+                if (id == Block)
+                {
+                    blocks++;
+                    if (ScanBlock(s, size, track)) return true;
+                }
+
+                s.Position = childEnd;
+            }
+
+            return false;
         }
 
         /// <summary>Scans a (Simple)Block if it belongs to the track; true when it did.</summary>
@@ -695,6 +704,7 @@ public static class MediaInfoReader
             }
             catch (Exception ex) when (ex is IOException or EndOfStreamException)
             {
+                // Truncated or unreadable frame: the details stay as the container reported them.
             }
         }
 

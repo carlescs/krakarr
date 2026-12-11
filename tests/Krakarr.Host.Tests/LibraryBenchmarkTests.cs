@@ -102,44 +102,55 @@ public sealed class LibraryBenchmarkTests
 
         for (var s = 0; s < SeriesCount; s++)
         {
-            var series = new Krakarr.Core.Domain.Series
-            {
-                TmdbId = 100_000 + s, Title = $"Benchmark Show {s:000}", SortTitle = $"benchmark show {s:000}", Year = 2000 + s % 25,
-                Path = $"/tv/show-{s:000}", QualityProfileId = profile, Monitored = s % 4 != 0,
-            };
-            for (var season = 1; season <= SeasonsPerSeries; season++)
-            {
-                series.Seasons.Add(new Season { SeasonNumber = season, Monitored = true });
-                for (var e = 1; e <= EpisodesPerSeason; e++)
-                {
-                    var airDate = today.AddDays(-((SeasonsPerSeries - season) * 365) - (EpisodesPerSeason - e) * 7 + random.Next(-3, 60));
-                    var episode = new Episode { SeasonNumber = season, EpisodeNumber = e, AirDate = airDate, Title = $"Episode {e}", Monitored = true };
-                    series.Episodes.Add(episode);
-                }
-            }
-
-            db.Series.Add(series);
-            await db.SaveChangesAsync(ct);
-            foreach (var episode in series.Episodes.Where(e => e.AirDate < today && random.NextDouble() < 0.8))
-            {
-                episode.EpisodeFile = new EpisodeFile
-                {
-                    SeriesId = series.Id, SeasonNumber = episode.SeasonNumber, Size = 1_500_000_000,
-                    RelativePath = $"Season {episode.SeasonNumber}/S{episode.SeasonNumber:00}E{episode.EpisodeNumber:00}.mkv",
-                    QualityId = Qualities.WebDl1080.Id, EmbeddedSubtitles = random.NextDouble() < 0.3 ? "en" : null,
-                };
-            }
-
-            await db.SaveChangesAsync(ct);
-            foreach (var file in series.Episodes.Where(e => e.EpisodeFile is not null && random.NextDouble() < 0.4).Select(e => e.EpisodeFile!))
-            {
-                db.SubtitleFiles.Add(new SubtitleFile { EpisodeFileId = file.Id, Language = "en", Path = $"{series.Path}/{file.RelativePath}.en.srt", Provider = "disk" });
-            }
-
-            await db.SaveChangesAsync(ct);
-            db.ChangeTracker.Clear();
+            await SeedSeriesAsync(db, s, profile, today, random, ct);
         }
 
+        await SeedMoviesAsync(db, profile, ct);
+    }
+
+    /// <summary>One series with its episodes, most aired ones downloaded and some of those with a subtitle on disk.</summary>
+    private static async Task SeedSeriesAsync(KrakarrDbContext db, int s, int profile, DateOnly today, Random random, CancellationToken ct)
+    {
+        var series = new Krakarr.Core.Domain.Series
+        {
+            TmdbId = 100_000 + s, Title = $"Benchmark Show {s:000}", SortTitle = $"benchmark show {s:000}", Year = 2000 + s % 25,
+            Path = $"/tv/show-{s:000}", QualityProfileId = profile, Monitored = s % 4 != 0,
+        };
+        for (var season = 1; season <= SeasonsPerSeries; season++)
+        {
+            series.Seasons.Add(new Season { SeasonNumber = season, Monitored = true });
+            for (var e = 1; e <= EpisodesPerSeason; e++)
+            {
+                var airDate = today.AddDays(-((SeasonsPerSeries - season) * 365) - (EpisodesPerSeason - e) * 7 + random.Next(-3, 60));
+                var episode = new Episode { SeasonNumber = season, EpisodeNumber = e, AirDate = airDate, Title = $"Episode {e}", Monitored = true };
+                series.Episodes.Add(episode);
+            }
+        }
+
+        db.Series.Add(series);
+        await db.SaveChangesAsync(ct);
+        foreach (var episode in series.Episodes.Where(e => e.AirDate < today && random.NextDouble() < 0.8))
+        {
+            episode.EpisodeFile = new EpisodeFile
+            {
+                SeriesId = series.Id, SeasonNumber = episode.SeasonNumber, Size = 1_500_000_000,
+                RelativePath = $"Season {episode.SeasonNumber}/S{episode.SeasonNumber:00}E{episode.EpisodeNumber:00}.mkv",
+                QualityId = Qualities.WebDl1080.Id, EmbeddedSubtitles = random.NextDouble() < 0.3 ? "en" : null,
+            };
+        }
+
+        await db.SaveChangesAsync(ct);
+        foreach (var file in series.Episodes.Where(e => e.EpisodeFile is not null && random.NextDouble() < 0.4).Select(e => e.EpisodeFile!))
+        {
+            db.SubtitleFiles.Add(new SubtitleFile { EpisodeFileId = file.Id, Language = "en", Path = $"{series.Path}/{file.RelativePath}.en.srt", Provider = "disk" });
+        }
+
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+    }
+
+    private static async Task SeedMoviesAsync(KrakarrDbContext db, int profile, CancellationToken ct)
+    {
         var batch = new List<Movie>(200);
         for (var m = 0; m < MovieCount; m++)
         {

@@ -96,14 +96,7 @@ public static class ArchiveInspector
         var offset = 0;
         while (offset + 4 < data.Length)
         {
-            var pos = offset + 4;
-            if (!ReadVint(data, ref pos, out var headerSize) || headerSize == 0) return false;
-            var headerStart = pos;
-            var headerEnd = headerStart + (long)headerSize;
-            if (!ReadVint(data, ref pos, out var type) || !ReadVint(data, ref pos, out var flags)) return false;
-            ulong extraSize = 0, dataSize = 0;
-            if ((flags & 0x01) != 0 && !ReadVint(data, ref pos, out extraSize)) return false;
-            if ((flags & 0x02) != 0 && !ReadVint(data, ref pos, out dataSize)) return false;
+            if (!ReadRar5Header(data, offset, out var type, out var headerEnd, out var extraSize, out var dataSize)) return false;
 
             switch (type)
             {
@@ -119,6 +112,19 @@ public static class ArchiveInspector
         }
 
         return false;
+    }
+
+    /// <summary>Reads the RAR5 block header at <paramref name="offset"/> (after its CRC32). False when it is cut short or malformed.</summary>
+    private static bool ReadRar5Header(ReadOnlySpan<byte> data, int offset, out ulong type, out long headerEnd, out ulong extraSize, out ulong dataSize)
+    {
+        type = extraSize = dataSize = 0;
+        headerEnd = 0;
+        var pos = offset + 4;
+        if (!ReadVint(data, ref pos, out var headerSize) || headerSize == 0) return false;
+        headerEnd = pos + (long)headerSize;
+        if (!ReadVint(data, ref pos, out type) || !ReadVint(data, ref pos, out var flags)) return false;
+        if ((flags & 0x01) != 0 && !ReadVint(data, ref pos, out extraSize)) return false;
+        return (flags & 0x02) == 0 || ReadVint(data, ref pos, out dataSize);
     }
 
     private static bool ReadVint(ReadOnlySpan<byte> data, ref int pos, out ulong value)

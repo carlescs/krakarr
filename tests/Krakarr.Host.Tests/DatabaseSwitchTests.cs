@@ -27,6 +27,7 @@ public sealed class DatabaseCopyTests(Postgres.PostgresServer postgres) : IDispo
         }
         catch (IOException)
         {
+            // Cleanup is best effort; a file still in use shouldn't fail the test.
         }
     }
 
@@ -225,6 +226,7 @@ public sealed class DatabaseSwitchStartupTests : IDisposable
         }
         catch (IOException)
         {
+            // Cleanup is best effort; a file still in use shouldn't fail the test.
         }
     }
 
