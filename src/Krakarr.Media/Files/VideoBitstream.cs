@@ -144,6 +144,7 @@ internal static class VideoBitstream
         }
         catch (EndOfStreamException)
         {
+            // Truncated SPS: keep the fields read before the end.
         }
     }
 
@@ -234,36 +235,43 @@ internal static class VideoBitstream
         Span<int> deltaPocs = stackalloc int[65];
         for (var i = 0; i < (int)count; i++)
         {
-            if (i != 0 && r.Flag())
-            {
-                // inter_ref_pic_set_prediction_flag: predicted from the previous set.
-                r.Skip(1);
-                r.Ue();
-                var n = 0;
-                for (var j = 0; j <= deltaPocs[i - 1]; j++)
-                {
-                    var used = r.Flag();
-                    if (used || r.Flag()) n++;
-                }
-
-                deltaPocs[i] = n;
-            }
-            else
-            {
-                var negative = r.Ue();
-                var positive = r.Ue();
-                if (negative > 16 || positive > 16) return false;
-                for (var j = 0u; j < negative + positive; j++)
-                {
-                    r.Ue();
-                    r.Skip(1);
-                }
-
-                deltaPocs[i] = (int)(negative + positive);
-            }
+            // inter_ref_pic_set_prediction_flag: predicted from the previous set.
+            int? pocs = i != 0 && r.Flag() ? SkipPredictedRefPicSet(ref r, deltaPocs[i - 1]) : SkipExplicitRefPicSet(ref r);
+            if (pocs is null) return false;
+            deltaPocs[i] = pocs.Value;
         }
 
         return true;
+    }
+
+    /// <summary>Skips a st_ref_pic_set() predicted from the previous one; returns its number of delta POCs.</summary>
+    private static int SkipPredictedRefPicSet(ref BitReader r, int previousDeltaPocs)
+    {
+        r.Skip(1); // delta_rps_sign
+        r.Ue(); // abs_delta_rps_minus1
+        var n = 0;
+        for (var j = 0; j <= previousDeltaPocs; j++)
+        {
+            var used = r.Flag();
+            if (used || r.Flag()) n++;
+        }
+
+        return n;
+    }
+
+    /// <summary>Skips an explicit st_ref_pic_set(); returns its number of delta POCs, or null when out of range.</summary>
+    private static int? SkipExplicitRefPicSet(ref BitReader r)
+    {
+        var negative = r.Ue();
+        var positive = r.Ue();
+        if (negative > 16 || positive > 16) return null;
+        for (var j = 0u; j < negative + positive; j++)
+        {
+            r.Ue();
+            r.Skip(1);
+        }
+
+        return (int)(negative + positive);
     }
 
     /// <summary>
@@ -376,6 +384,7 @@ internal static class VideoBitstream
         }
         catch (EndOfStreamException)
         {
+            // Truncated SPS: keep the fields read before the end.
         }
     }
 

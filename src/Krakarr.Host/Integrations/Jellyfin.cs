@@ -296,46 +296,11 @@ public static class JellyfinEndpoints
     /// </summary>
     public static IEndpointRouteBuilder MapJellyfinEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/v1/movies/{id:int}/jellyfin", async (int id, KrakarrDbContext db, ISettingsService settings, JellyfinClient jellyfin, ILogger<JellyfinClient> logger, CancellationToken ct) =>
-        {
-            var config = await settings.GetAsync<JellyfinSettings>(ct);
-            if (!config.IsConfigured) return Results.NoContent();
-            var movie = await db.Movies.AsNoTracking().Where(m => m.Id == id)
-                .Select(m => new { m.Title, m.OriginalTitle, m.Year, m.TmdbId, m.ImdbId, HasFile = m.MovieFileId != null })
-                .FirstOrDefaultAsync(ct);
-            if (movie is null) return Results.NotFound();
-            if (!movie.HasFile) return Results.NoContent();
-            return await Resolve(jellyfin, logger, config, new(JellyfinItemKind.Movie, movie.Title, movie.OriginalTitle, movie.Year, movie.TmdbId, null, movie.ImdbId), ct);
-        }).WithTags("Jellyfin");
+        app.MapGet("/api/v1/movies/{id:int}/jellyfin", MovieLinkAsync).WithTags("Jellyfin");
 
-        app.MapGet("/api/v1/series/{id:int}/jellyfin", async (int id, KrakarrDbContext db, ISettingsService settings, JellyfinClient jellyfin, ILogger<JellyfinClient> logger, CancellationToken ct) =>
-        {
-            var config = await settings.GetAsync<JellyfinSettings>(ct);
-            if (!config.IsConfigured) return Results.NoContent();
-            var series = await db.Series.AsNoTracking().Where(s => s.Id == id)
-                .Select(s => new { Title = s.MetadataTitle != "" ? s.MetadataTitle : s.Title, s.Year, s.TmdbId, s.TvdbId, s.ImdbId, HasFile = db.EpisodeFiles.Any(f => f.SeriesId == s.Id) })
-                .FirstOrDefaultAsync(ct);
-            if (series is null) return Results.NotFound();
-            if (!series.HasFile) return Results.NoContent();
-            return await Resolve(jellyfin, logger, config, new(JellyfinItemKind.Series, series.Title, null, series.Year, series.TmdbId, series.TvdbId, series.ImdbId), ct);
-        }).WithTags("Jellyfin");
+        app.MapGet("/api/v1/series/{id:int}/jellyfin", SeriesLinkAsync).WithTags("Jellyfin");
 
-        app.MapGet("/api/v1/series/{id:int}/episodes/{episodeId:int}/jellyfin", async (int id, int episodeId, KrakarrDbContext db, ISettingsService settings, JellyfinClient jellyfin, ILogger<JellyfinClient> logger, CancellationToken ct) =>
-        {
-            var config = await settings.GetAsync<JellyfinSettings>(ct);
-            if (!config.IsConfigured) return Results.NoContent();
-            var episode = await db.Episodes.AsNoTracking().Where(e => e.Id == episodeId && e.SeriesId == id)
-                .Select(e => new { e.SeasonNumber, e.EpisodeNumber, e.TmdbId, e.TvdbId, HasFile = e.EpisodeFileId != null })
-                .FirstOrDefaultAsync(ct);
-            if (episode is null) return Results.NotFound();
-            if (!episode.HasFile) return Results.NoContent();
-            var series = await db.Series.AsNoTracking().Where(s => s.Id == id)
-                .Select(s => new { Title = s.MetadataTitle != "" ? s.MetadataTitle : s.Title, s.Year, s.TmdbId, s.TvdbId, s.ImdbId })
-                .FirstAsync(ct);
-            var lookup = new JellyfinLookup(JellyfinItemKind.Series, series.Title, null, series.Year, series.TmdbId, series.TvdbId, series.ImdbId);
-            return await Resolve(lookup.Title, logger, () => jellyfin.FindEpisodeUrlAsync(config, lookup,
-                new(episode.SeasonNumber, episode.EpisodeNumber, episode.TmdbId, episode.TvdbId), ct), ct);
-        }).WithTags("Jellyfin");
+        app.MapGet("/api/v1/series/{id:int}/episodes/{episodeId:int}/jellyfin", EpisodeLinkAsync).WithTags("Jellyfin");
 
         // Under /api/v1/settings, so admins only (RoleAccess).
         app.MapPost("/api/v1/settings/jellyfin/test", async (JellyfinSettings input, ISettingsService settings, JellyfinClient jellyfin, CancellationToken ct) =>
@@ -345,6 +310,50 @@ public static class JellyfinEndpoints
         }).WithTags("Settings");
 
         return app;
+    }
+
+    private static async Task<IResult> MovieLinkAsync(int id, KrakarrDbContext db, ISettingsService settings, JellyfinClient jellyfin,
+        ILogger<JellyfinClient> logger, CancellationToken ct)
+    {
+        var config = await settings.GetAsync<JellyfinSettings>(ct);
+        if (!config.IsConfigured) return Results.NoContent();
+        var movie = await db.Movies.AsNoTracking().Where(m => m.Id == id)
+            .Select(m => new { m.Title, m.OriginalTitle, m.Year, m.TmdbId, m.ImdbId, HasFile = m.MovieFileId != null })
+            .FirstOrDefaultAsync(ct);
+        if (movie is null) return Results.NotFound();
+        if (!movie.HasFile) return Results.NoContent();
+        return await Resolve(jellyfin, logger, config, new(JellyfinItemKind.Movie, movie.Title, movie.OriginalTitle, movie.Year, movie.TmdbId, null, movie.ImdbId), ct);
+    }
+
+    private static async Task<IResult> SeriesLinkAsync(int id, KrakarrDbContext db, ISettingsService settings, JellyfinClient jellyfin,
+        ILogger<JellyfinClient> logger, CancellationToken ct)
+    {
+        var config = await settings.GetAsync<JellyfinSettings>(ct);
+        if (!config.IsConfigured) return Results.NoContent();
+        var series = await db.Series.AsNoTracking().Where(s => s.Id == id)
+            .Select(s => new { Title = s.MetadataTitle != "" ? s.MetadataTitle : s.Title, s.Year, s.TmdbId, s.TvdbId, s.ImdbId, HasFile = db.EpisodeFiles.Any(f => f.SeriesId == s.Id) })
+            .FirstOrDefaultAsync(ct);
+        if (series is null) return Results.NotFound();
+        if (!series.HasFile) return Results.NoContent();
+        return await Resolve(jellyfin, logger, config, new(JellyfinItemKind.Series, series.Title, null, series.Year, series.TmdbId, series.TvdbId, series.ImdbId), ct);
+    }
+
+    private static async Task<IResult> EpisodeLinkAsync(int id, int episodeId, KrakarrDbContext db, ISettingsService settings,
+        JellyfinClient jellyfin, ILogger<JellyfinClient> logger, CancellationToken ct)
+    {
+        var config = await settings.GetAsync<JellyfinSettings>(ct);
+        if (!config.IsConfigured) return Results.NoContent();
+        var episode = await db.Episodes.AsNoTracking().Where(e => e.Id == episodeId && e.SeriesId == id)
+            .Select(e => new { e.SeasonNumber, e.EpisodeNumber, e.TmdbId, e.TvdbId, HasFile = e.EpisodeFileId != null })
+            .FirstOrDefaultAsync(ct);
+        if (episode is null) return Results.NotFound();
+        if (!episode.HasFile) return Results.NoContent();
+        var series = await db.Series.AsNoTracking().Where(s => s.Id == id)
+            .Select(s => new { Title = s.MetadataTitle != "" ? s.MetadataTitle : s.Title, s.Year, s.TmdbId, s.TvdbId, s.ImdbId })
+            .FirstAsync(ct);
+        var lookup = new JellyfinLookup(JellyfinItemKind.Series, series.Title, null, series.Year, series.TmdbId, series.TvdbId, series.ImdbId);
+        return await Resolve(lookup.Title, logger, () => jellyfin.FindEpisodeUrlAsync(config, lookup,
+            new(episode.SeasonNumber, episode.EpisodeNumber, episode.TmdbId, episode.TvdbId), ct), ct);
     }
 
     private static Task<IResult> Resolve(JellyfinClient jellyfin, ILogger logger, JellyfinSettings config, JellyfinLookup lookup, CancellationToken ct) =>

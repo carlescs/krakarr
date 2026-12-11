@@ -231,7 +231,14 @@ public sealed class SubtitleSyncService(
 
     private static void DeleteQuietly(string directory)
     {
-        try { Directory.Delete(directory, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        try
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A scratch folder in the temp directory: a leftover does no harm and shouldn't fail the sync.
+        }
     }
 
     /// <summary>

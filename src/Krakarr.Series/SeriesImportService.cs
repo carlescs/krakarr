@@ -123,60 +123,73 @@ public sealed class SeriesImportService(
             return;
         }
 
-        var downloadParsed = ReleaseParser.Parse(download.Name);
-        var imported = new List<Episode>();
-        var problems = new List<string>();
-        var notes = new List<string>();
-        var wanted = (await settings.GetAsync<LanguageSettings>(ct)).For(series.Languages);
+        var run = new FileImportRun(series, download, ReleaseParser.Parse(download.Name), files.Count == 1,
+            EpisodeDecisionEngine.UsesAbsoluteNumbering(series), media, (await settings.GetAsync<LanguageSettings>(ct)).For(series.Languages));
         var samples = 0;
-        var absoluteNumbering = EpisodeDecisionEngine.UsesAbsoluteNumbering(series);
-
         foreach (var (path, _) in files)
         {
-            var fileName = Path.GetFileName(path);
-            var parsed = ReleaseParser.Parse(fileName);
-            if (!IsEpisode(parsed, absoluteNumbering) && files.Count == 1)
-            {
-                parsed = downloadParsed; // single file with an uninformative name: trust the release name
-            }
-
-            var (targets, problem) = FileEpisodes(series, parsed, absoluteNumbering);
-            if (targets is null)
-            {
-                problems.Add($"{fileName}: {problem}");
-                continue;
-            }
-
-            var quality = FileQuality(parsed, download, downloadParsed);
-
-            // The headers tell the real resolution and length: a fake "2160p" is judged as what it is, and samples are refused.
-            var mediaInfo = await MediaInfoReader.ReadAsync(path, ct);
-            var summary = MediaInfoSummary.From(mediaInfo);
-            quality = MediaInfoChecks.Correct(quality, summary);
-            if (MediaInfoChecks.TooShort(summary, Runtime(series, targets)) is { } tooShort)
-            {
-                problems.Add($"{fileName}: {tooShort}");
-                samples++;
-                continue;
-            }
-
-            var better = targets.Where(e => e.EpisodeFile is { } f && Qualities.FindById(f.QualityId).Weight > quality.Weight).ToList();
-            if (better.Count > 0)
-            {
-                problems.Add($"{fileName}: existing file is better for {SeriesService.Codes(better)}");
-                continue;
-            }
-
-            // Keep the file's own release name when it is informative (season packs), for subtitle matching later.
-            var sceneName = ReleaseParser.Parse(fileName).IsEpisode ? Path.GetFileNameWithoutExtension(fileName) : download.Name;
-            await ImportFileAsync(series, targets, path, quality, parsed.ReleaseGroup ?? downloadParsed.ReleaseGroup, sceneName, mediaInfo, summary, media, download, ct);
-            if (MediaInfoChecks.Mislabelled(summary, sceneName) is { } mislabelled) notes.Add($"{fileName}: {mislabelled}");
-            if (MediaInfoChecks.UnwantedAudio(summary, wanted) is { } audio) notes.Add($"{fileName}: {audio}");
-            imported.AddRange(targets);
+            if (await ImportVideoAsync(run, path, ct) == FileOutcome.Sample) samples++;
         }
 
         // Only samples (too short to be the episodes): the release is bad.
-        await FinishAsync(download, series, imported, problems, notes, ct, blocklist: imported.Count == 0 && samples == files.Count);
+        await FinishAsync(download, series, run.Imported, run.Problems, run.Notes, ct, blocklist: run.Imported.Count == 0 && samples == files.Count);
+    }
+
+    /// <summary>What one import is working with, and what it found so far.</summary>
+    private sealed record FileImportRun(Core.Domain.Series Series, Download Download, ParsedRelease DownloadParsed, bool SingleFile,
+        bool AbsoluteNumbering, MediaManagementSettings Media, IReadOnlyList<string> WantedLanguages)
+    {
+        public List<Episode> Imported { get; } = [];
+        public List<string> Problems { get; } = [];
+        public List<string> Notes { get; } = [];
+    }
+
+    private enum FileOutcome { Imported, Skipped, Sample }
+
+    /// <summary>Imports one video file of the download, noting why it was skipped if it was.</summary>
+    private async Task<FileOutcome> ImportVideoAsync(FileImportRun run, string path, CancellationToken ct)
+    {
+        var (series, download, downloadParsed) = (run.Series, run.Download, run.DownloadParsed);
+        var fileName = Path.GetFileName(path);
+        var parsed = ReleaseParser.Parse(fileName);
+        if (!IsEpisode(parsed, run.AbsoluteNumbering) && run.SingleFile)
+        {
+            parsed = downloadParsed; // single file with an uninformative name: trust the release name
+        }
+
+        var (targets, problem) = FileEpisodes(series, parsed, run.AbsoluteNumbering);
+        if (targets is null)
+        {
+            run.Problems.Add($"{fileName}: {problem}");
+            return FileOutcome.Skipped;
+        }
+
+        var quality = FileQuality(parsed, download, downloadParsed);
+
+        // The headers tell the real resolution and length: a fake "2160p" is judged as what it is, and samples are refused.
+        var mediaInfo = await MediaInfoReader.ReadAsync(path, ct);
+        var summary = MediaInfoSummary.From(mediaInfo);
+        quality = MediaInfoChecks.Correct(quality, summary);
+        if (MediaInfoChecks.TooShort(summary, Runtime(series, targets)) is { } tooShort)
+        {
+            run.Problems.Add($"{fileName}: {tooShort}");
+            return FileOutcome.Sample;
+        }
+
+        var better = targets.Where(e => e.EpisodeFile is { } f && Qualities.FindById(f.QualityId).Weight > quality.Weight).ToList();
+        if (better.Count > 0)
+        {
+            run.Problems.Add($"{fileName}: existing file is better for {SeriesService.Codes(better)}");
+            return FileOutcome.Skipped;
+        }
+
+        // Keep the file's own release name when it is informative (season packs), for subtitle matching later.
+        var sceneName = ReleaseParser.Parse(fileName).IsEpisode ? Path.GetFileNameWithoutExtension(fileName) : download.Name;
+        await ImportFileAsync(series, targets, path, quality, parsed.ReleaseGroup ?? downloadParsed.ReleaseGroup, sceneName, mediaInfo, summary, run.Media, download, ct);
+        if (MediaInfoChecks.Mislabelled(summary, sceneName) is { } mislabelled) run.Notes.Add($"{fileName}: {mislabelled}");
+        if (MediaInfoChecks.UnwantedAudio(summary, run.WantedLanguages) is { } audio) run.Notes.Add($"{fileName}: {audio}");
+        run.Imported.AddRange(targets);
+        return FileOutcome.Imported;
     }
 
     /// <summary>Runtime the file should roughly have: its episodes' runtimes, or the series runtime where an episode has none.</summary>

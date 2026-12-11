@@ -176,26 +176,34 @@ public sealed class PlayStatusService(
             .ToListAsync(ct);
         if (episodes.Count == 0) return [];
         var lookups = episodes.Select(e => new JellyfinEpisodeLookup(e.SeasonNumber, e.EpisodeNumber, e.TmdbId, e.TvdbId)).ToList();
+        var episodeIds = episodes.Select(e => e.Id).ToList();
 
         var lookup = new JellyfinLookup(JellyfinItemKind.Series, series.Title, null, series.Year, series.TmdbId, series.TvdbId, series.ImdbId);
         var results = await Task.WhenAll(sources.Select(source => TryAsync(source.Name, lookup.Title, async () =>
         {
             if (await source.Find(lookup, ct) is not { } show) return null;
             var matches = JellyfinClient.MatchEpisodes(await source.Episodes(show, ct), lookups);
-            var states = new List<EpisodePlayState>();
-            int total = 0, watched = 0;
-            for (var i = 0; i < matches.Length; i++)
-            {
-                if (matches[i] is not { } item) continue;
-                total++;
-                var state = PlayState.From(source.Name, item);
-                if (state.Played) watched++;
-                if (state.Played || state.Progress is not null)
-                    states.Add(new(episodes[i].Id, state.Played, state.Progress, state.LastPlayed));
-            }
-            return new SeriesPlayStatus(source.Name, watched, total, states);
+            return Summarize(source.Name, matches, episodeIds);
         }, ct)));
         return results.OfType<SeriesPlayStatus>().ToList();
+    }
+
+    /// <summary>One server's play state of a series, from its items matched to the downloaded episodes (same order).</summary>
+    private static SeriesPlayStatus Summarize(string server, JellyfinItem?[] matches, List<int> episodeIds)
+    {
+        var states = new List<EpisodePlayState>();
+        int total = 0, watched = 0;
+        for (var i = 0; i < matches.Length; i++)
+        {
+            if (matches[i] is not { } item) continue;
+            total++;
+            var state = PlayState.From(server, item);
+            if (state.Played) watched++;
+            if (state.Played || state.Progress is not null)
+                states.Add(new(episodeIds[i], state.Played, state.Progress, state.LastPlayed));
+        }
+
+        return new SeriesPlayStatus(server, watched, total, states);
     }
 
     /// <param name="userId">The Krakarr user asking; null (the API key) reads the default users.</param>

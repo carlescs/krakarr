@@ -97,6 +97,7 @@ public sealed class OpenSubtitlesBackoff(TimeProvider time)
         }
         catch (Exception ex) when (ex is JsonException or HttpRequestException)
         {
+            // No readable reset time in the body: fall back to the default wait below.
         }
 
         return DefaultQuotaWait;

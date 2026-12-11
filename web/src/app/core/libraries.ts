@@ -57,8 +57,8 @@ export class Libraries {
 
   /** Loads the libraries and keeps them current while signed in (called by the shell). */
   start() {
-    this.subscription ??= this.events.librariesUpdated.subscribe(() => void this.refresh().catch(() => {}));
-    void this.load().catch(() => {});
+    this.subscription ??= this.events.librariesUpdated.subscribe(() => void this.refresh().catch(() => { /* The list stays as it was until the next change notice. */ }));
+    void this.load().catch(() => { /* Retried by the next load: a failed fetch is not cached. */ });
   }
 
   /** Stops the updates and forgets the libraries (signing out: the next user may see others). */

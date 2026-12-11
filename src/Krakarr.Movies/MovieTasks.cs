@@ -4,6 +4,7 @@ using Krakarr.Core.Domain;
 using Krakarr.Core.Jobs;
 using Krakarr.Data;
 using Krakarr.Indexers;
+using Krakarr.Media.CustomFormats;
 using Krakarr.Media.Parsing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -64,24 +65,30 @@ public sealed class MovieRssSyncTask(
 
             // GrabAsync saves its own changes; keep only the current movie tracked.
             db.ChangeTracker.Clear();
-            var movie = await db.Movies.Include(m => m.QualityProfile).Include(m => m.MovieFile).Include(m => m.AlternateTitles)
-                .AsSplitQuery()
-                .FirstOrDefaultAsync(m => m.Id == info.Id, cancellationToken);
-            if (movie?.QualityProfile is null || !MovieReleases.IsAvailable(movie, MovieService.Today)
-                || await movies.HasActiveDownloadAsync(movie.Id, cancellationToken))
-            {
-                continue;
-            }
+            await GrabBestAsync(info.Id, candidates, languageSettings, formats, cancellationToken);
+        }
+    }
 
-            var existing = movie.MovieFile is null ? null : Qualities.FindById(movie.MovieFile.QualityId);
-            var existingScore = movie.MovieFile is null ? 0 : formats.ScoreOf(movie.MovieFile, movie.QualityProfile);
-            var blocklist = await Downloads.FailedDownloads.ForMovieAsync(db, movie.Id, cancellationToken);
-            var best = MovieDecisionEngine.Evaluate(movie, movie.QualityProfile, existing, candidates, languageSettings.For(movie.Languages), formats, existingScore, blocklist)
-                .FirstOrDefault(d => d.Approved);
-            if (best is not null)
-            {
-                await movies.GrabAsync(movie, best.Release, cancellationToken);
-            }
+    /// <summary>Grabs the best approved candidate for the movie, if it is available and not already downloading.</summary>
+    private async Task GrabBestAsync(int id, List<ReleaseInfo> candidates, LanguageSettings languageSettings, CustomFormatSet formats, CancellationToken ct)
+    {
+        var movie = await db.Movies.Include(m => m.QualityProfile).Include(m => m.MovieFile).Include(m => m.AlternateTitles)
+            .AsSplitQuery()
+            .FirstOrDefaultAsync(m => m.Id == id, ct);
+        if (movie?.QualityProfile is null || !MovieReleases.IsAvailable(movie, MovieService.Today)
+            || await movies.HasActiveDownloadAsync(movie.Id, ct))
+        {
+            return;
+        }
+
+        var existing = movie.MovieFile is null ? null : Qualities.FindById(movie.MovieFile.QualityId);
+        var existingScore = movie.MovieFile is null ? 0 : formats.ScoreOf(movie.MovieFile, movie.QualityProfile);
+        var blocklist = await Downloads.FailedDownloads.ForMovieAsync(db, movie.Id, ct);
+        var best = MovieDecisionEngine.Evaluate(movie, movie.QualityProfile, existing, candidates, languageSettings.For(movie.Languages), formats, existingScore, blocklist)
+            .FirstOrDefault(d => d.Approved);
+        if (best is not null)
+        {
+            await movies.GrabAsync(movie, best.Release, ct);
         }
     }
 

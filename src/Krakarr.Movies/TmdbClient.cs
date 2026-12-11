@@ -135,23 +135,29 @@ public sealed class TmdbClient(TmdbApi api, ISettingsService settings) : ITmdbCl
             if (string.IsNullOrWhiteSpace(country.Country)) continue;
             foreach (var r in country.ReleaseDates ?? [])
             {
-                ReleaseDateType? type = r.Type switch
+                if (ReleaseType(r.Type) is { } type && ParseDate(r.ReleaseDate) is { } date)
                 {
-                    2 or 3 => ReleaseDateType.Theatrical,
-                    4 => ReleaseDateType.Digital,
-                    5 => ReleaseDateType.Physical,
-                    _ => null,
-                };
-                if (type is null || r.ReleaseDate is not { Length: >= 10 } raw) continue;
-                if (DateOnly.TryParseExact(raw[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
-                {
-                    list.Add(new MovieReleaseDate(country.Country, type.Value, date));
+                    list.Add(new MovieReleaseDate(country.Country, type, date));
                 }
             }
         }
 
         return MovieReleases.Normalize(list);
     }
+
+    private static ReleaseDateType? ReleaseType(int type) => type switch
+    {
+        2 or 3 => ReleaseDateType.Theatrical,
+        4 => ReleaseDateType.Digital,
+        5 => ReleaseDateType.Physical,
+        _ => null,
+    };
+
+    /// <summary>The date part of a TMDB timestamp ("2024-05-01T00:00:00.000Z").</summary>
+    private static DateOnly? ParseDate(string? raw) =>
+        raw is { Length: >= 10 } && DateOnly.TryParseExact(raw[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? date
+            : null;
 
     private sealed record TmdbSearchResponse([property: JsonPropertyName("results")] List<TmdbMovie> Results);
 

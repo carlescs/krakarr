@@ -13,7 +13,7 @@ export class LanguageOverride {
   protected readonly catalog = inject(Languages);
   readonly value = model<string[] | null>(null);
 
-  constructor() { this.catalog.load().catch(() => {}); }
+  constructor() { this.catalog.load().catch(() => { /* Optional catalogue: until it loads, codes show instead of names; the next load retries. */ }); }
 
   protected toggleDefault(useDefault: boolean) {
     this.value.set(useDefault ? null : [...this.catalog.preferred()]);

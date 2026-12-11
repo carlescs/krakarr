@@ -65,6 +65,7 @@ public static class BackupRestore
         }
         catch (IOException)
         {
+            // Best effort: if the archive can't be renamed, the restore is attempted (and fails) again on the next start.
         }
 
         return new RestoreOutcome(false, $"The backup could not be restored: {error}", DateTimeOffset.UtcNow);
@@ -101,29 +102,8 @@ public static class BackupRestore
             }
         }
 
-        var keys = zip.Entries.Where(e => BackupArchive.IsKeyEntry(e.FullName)).ToList();
-        if (keys.Count > 0)
-        {
-            var aside = paths.KeysDirectory + PreRestoreSuffix;
-            if (Directory.Exists(aside)) Directory.Delete(aside, recursive: true);
-            if (Directory.Exists(paths.KeysDirectory)) Directory.Move(paths.KeysDirectory, aside);
-            Directory.CreateDirectory(paths.KeysDirectory);
-            foreach (var key in keys)
-            {
-                key.ExtractToFile(Path.Combine(paths.KeysDirectory, Path.GetFileName(key.FullName)), overwrite: true);
-            }
-        }
-
-        if (stagedDb is not null && dbPath is not null)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
-            // "<db>.pre-restore" with its "-wal" next to it is still a complete SQLite database (same naming rule).
-            KeepAside(dbPath);
-            KeepAside(dbPath + "-wal", dbPath + PreRestoreSuffix + "-wal");
-            File.Delete(dbPath + "-shm");
-            File.Delete(dbPath + PreRestoreSuffix + "-shm");
-            File.Move(stagedDb, dbPath);
-        }
+        RestoreKeys(zip, paths);
+        if (stagedDb is not null && dbPath is not null) SwapInDatabase(stagedDb, dbPath);
 
         if (provider != "sqlite")
         {
@@ -132,6 +112,34 @@ public static class BackupRestore
         }
 
         return null;
+    }
+
+    /// <summary>Replaces the data protection keys with the backup's, keeping the current ones aside.</summary>
+    private static void RestoreKeys(ZipArchive zip, KrakarrPaths paths)
+    {
+        var keys = zip.Entries.Where(e => BackupArchive.IsKeyEntry(e.FullName)).ToList();
+        if (keys.Count == 0) return;
+
+        var aside = paths.KeysDirectory + PreRestoreSuffix;
+        if (Directory.Exists(aside)) Directory.Delete(aside, recursive: true);
+        if (Directory.Exists(paths.KeysDirectory)) Directory.Move(paths.KeysDirectory, aside);
+        Directory.CreateDirectory(paths.KeysDirectory);
+        foreach (var key in keys)
+        {
+            key.ExtractToFile(Path.Combine(paths.KeysDirectory, Path.GetFileName(key.FullName)), overwrite: true);
+        }
+    }
+
+    /// <summary>Moves the checked database from the backup into place, keeping the current one aside.</summary>
+    private static void SwapInDatabase(string stagedDb, string dbPath)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
+        // "<db>.pre-restore" with its "-wal" next to it is still a complete SQLite database (same naming rule).
+        KeepAside(dbPath);
+        KeepAside(dbPath + "-wal", dbPath + PreRestoreSuffix + "-wal");
+        File.Delete(dbPath + "-shm");
+        File.Delete(dbPath + PreRestoreSuffix + "-shm");
+        File.Move(stagedDb, dbPath);
     }
 
     /// <summary>Writes settings restored from a PostgreSQL backup into the database. Run after migrations.</summary>

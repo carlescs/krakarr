@@ -97,38 +97,42 @@ public sealed class DownloadService(ITorrentEngine engine, IHttpClientFactory ht
         for (var hop = 0; hop < 6; hop++)
         {
             using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
-            if (response.StatusCode is HttpStatusCode.Moved or HttpStatusCode.Found or HttpStatusCode.SeeOther
-                or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect)
-            {
-                var location = response.Headers.Location;
-                if (location is null) break;
-                var target = location.IsAbsoluteUri ? location : new Uri(url, location);
-                if (target.Scheme.Equals("magnet", StringComparison.OrdinalIgnoreCase))
-                {
-                    return (null, target.OriginalString);
-                }
+            if (!IsRedirect(response.StatusCode)) return await ReadTorrentAsync(response, url, ct);
 
-                url = target;
-                continue;
+            var location = response.Headers.Location;
+            if (location is null) break;
+            var target = location.IsAbsoluteUri ? location : new Uri(url, location);
+            if (target.Scheme.Equals("magnet", StringComparison.OrdinalIgnoreCase))
+            {
+                return (null, target.OriginalString);
             }
 
-            response.EnsureSuccessStatusCode();
-            var bytes = await response.Content.ReadAsByteArrayAsync(BoundedContent.MaxTorrentBytes, ct);
-            if (bytes.Length > 0 && bytes[0] == (byte)'d')
-            {
-                return (bytes, null);
-            }
-
-            var text = System.Text.Encoding.UTF8.GetString(bytes).Trim();
-            if (text.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase))
-            {
-                return (null, text);
-            }
-
-            logger.LogWarning("Download URL {Url} did not return a torrent file", LogValue.Clean(url.GetLeftPart(UriPartial.Path)));
-            throw new InvalidOperationException("Indexer did not return a valid torrent file");
+            url = target;
         }
 
         throw new InvalidOperationException("Too many redirects while fetching torrent");
+    }
+
+    private static bool IsRedirect(HttpStatusCode status) => status is HttpStatusCode.Moved or HttpStatusCode.Found
+        or HttpStatusCode.SeeOther or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect;
+
+    /// <summary>The .torrent in a successful response, or the magnet link some indexers answer with instead.</summary>
+    private async Task<(byte[]? Data, string? Magnet)> ReadTorrentAsync(HttpResponseMessage response, Uri url, CancellationToken ct)
+    {
+        response.EnsureSuccessStatusCode();
+        var bytes = await response.Content.ReadAsByteArrayAsync(BoundedContent.MaxTorrentBytes, ct);
+        if (bytes.Length > 0 && bytes[0] == (byte)'d')
+        {
+            return (bytes, null);
+        }
+
+        var text = System.Text.Encoding.UTF8.GetString(bytes).Trim();
+        if (text.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase))
+        {
+            return (null, text);
+        }
+
+        logger.LogWarning("Download URL {Url} did not return a torrent file", LogValue.Clean(url.GetLeftPart(UriPartial.Path)));
+        throw new InvalidOperationException("Indexer did not return a valid torrent file");
     }
 }
