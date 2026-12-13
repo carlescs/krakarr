@@ -69,44 +69,41 @@ public sealed class DownloadMedia(KrakarrDbContext db, ITorrentEngine engine)
         var bySeason = episodes.Distinct().GroupBy(e => e.Season).OrderBy(g => g.Key).ToList();
         if (bySeason.Count == 0) return null;
 
+        var runs = bySeason.SelectMany(season => Runs(season.Key, season.Select(e => e.Episode).Order().ToList())).ToList();
+        var skipped = runs.Skip(MaxEpisodeRuns).Sum(r => r.To - r.From + 1);
+
         var sb = new StringBuilder();
-        var runs = 0;
-        var skipped = 0;
-        foreach (var season in bySeason)
+        int? current = null;
+        foreach (var (season, from, to) in runs.Take(MaxEpisodeRuns))
         {
-            var numbers = season.Select(e => e.Episode).Order().ToList();
-            var first = true;
-            for (var i = 0; i < numbers.Count;)
+            if (season == current)
             {
-                var j = i;
-                while (j + 1 < numbers.Count && numbers[j + 1] == numbers[j] + 1) j++;
-                if (runs >= MaxEpisodeRuns)
-                {
-                    skipped += j - i + 1;
-                }
-                else
-                {
-                    if (first)
-                    {
-                        if (sb.Length > 0) sb.Append(", ");
-                        sb.Append(CultureInfo.InvariantCulture, $"S{season.Key:00}");
-                        first = false;
-                    }
-                    else
-                    {
-                        sb.Append(' ');
-                    }
-
-                    sb.Append(CultureInfo.InvariantCulture, $"E{numbers[i]:00}");
-                    if (j > i) sb.Append(CultureInfo.InvariantCulture, $"–E{numbers[j]:00}");
-                    runs++;
-                }
-
-                i = j + 1;
+                sb.Append(' ');
             }
+            else
+            {
+                if (sb.Length > 0) sb.Append(", ");
+                sb.Append(CultureInfo.InvariantCulture, $"S{season:00}");
+                current = season;
+            }
+
+            sb.Append(CultureInfo.InvariantCulture, $"E{from:00}");
+            if (to > from) sb.Append(CultureInfo.InvariantCulture, $"–E{to:00}");
         }
 
         if (skipped > 0) sb.Append(CultureInfo.InvariantCulture, $" +{skipped} more");
         return sb.ToString();
+    }
+
+    /// <summary>Runs of consecutive episode numbers in one season; <paramref name="numbers"/> is sorted and distinct.</summary>
+    private static IEnumerable<(int Season, int From, int To)> Runs(int season, List<int> numbers)
+    {
+        for (var i = 0; i < numbers.Count;)
+        {
+            var j = i;
+            while (j + 1 < numbers.Count && numbers[j + 1] == numbers[j] + 1) j++;
+            yield return (season, numbers[i], numbers[j]);
+            i = j + 1;
+        }
     }
 }

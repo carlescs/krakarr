@@ -463,37 +463,39 @@ public static class SeriesEndpoints
         if (BulkLimits.Clean(req.Ids) is not { } requested) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
         var ids = await db.Series.AsNoTracking().Where(x => requested.Contains(x.Id)).OrderBy(x => x.SortTitle).Select(x => x.Id).ToListAsync(ct);
         if (ids.Count == 0) return Results.NotFound();
-        var command = commands.Enqueue($"Refresh: {ids.Count} series", async (sp, token) =>
-        {
-            var scopedDb = sp.GetRequiredService<KrakarrDbContext>();
-            var service = sp.GetRequiredService<SeriesService>();
-            var (refreshed, failures, skipMetadata) = (0, new List<string>(), false);
-            foreach (var id in ids)
-            {
-                scopedDb.ChangeTracker.Clear(); // RefreshAsync saves; don't keep every refreshed series (and its episodes) tracked
-                var series = await service.LoadAsync(id, token);
-                if (series is null) continue;
-                if (skipMetadata)
-                {
-                    await service.RescanDiskAsync(series, token);
-                    continue;
-                }
+        var command = commands.Enqueue($"Refresh: {ids.Count} series", (sp, token) => RefreshManyAsync(sp, ids, token));
+        return Results.Accepted(value: command);
+    }
 
-                try
-                {
-                    await service.RefreshAsync(series, token);
-                    refreshed++;
-                }
-                catch (MetadataException ex)
-                {
-                    failures.Add($"{series.Title}: {ex.Message}");
-                    if (failures.Count >= 3 && refreshed == 0) skipMetadata = true; // likely a missing key or the source is down; still rescan disk
-                }
+    private static async Task<string?> RefreshManyAsync(IServiceProvider sp, List<int> ids, CancellationToken token)
+    {
+        var scopedDb = sp.GetRequiredService<KrakarrDbContext>();
+        var service = sp.GetRequiredService<SeriesService>();
+        var (refreshed, failures, skipMetadata) = (0, new List<string>(), false);
+        foreach (var id in ids)
+        {
+            scopedDb.ChangeTracker.Clear(); // RefreshAsync saves; don't keep every refreshed series (and its episodes) tracked
+            var series = await service.LoadAsync(id, token);
+            if (series is null) continue;
+            if (skipMetadata)
+            {
+                await service.RescanDiskAsync(series, token);
+                continue;
             }
 
-            return BulkLimits.Summary($"Refreshed {refreshed} series", failures);
-        });
-        return Results.Accepted(value: command);
+            try
+            {
+                await service.RefreshAsync(series, token);
+                refreshed++;
+            }
+            catch (MetadataException ex)
+            {
+                failures.Add($"{series.Title}: {ex.Message}");
+                if (failures.Count >= 3 && refreshed == 0) skipMetadata = true; // likely a missing key or the source is down; still rescan disk
+            }
+        }
+
+        return BulkLimits.Summary($"Refreshed {refreshed} series", failures);
     }
 
     private static async Task<IResult> BulkDeleteAsync(BulkDeleteRequest req, KrakarrDbContext db, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
@@ -788,24 +790,25 @@ public static class SeriesEndpoints
             _ => null,
         };
 
+    // Ordering by a bool puts false first: "unknown last" is ordering by "is unknown".
     private static IOrderedQueryable<Core.Domain.Series> SortSeries(IQueryable<Core.Domain.Series> query, string? sort, bool desc) =>
         sort switch
         {
             // Scores from OMDb; shows without one always go last.
-            "imdb" => query.OrderBy(s => s.ImdbRating == null ? 1 : 0)
+            "imdb" => query.OrderBy(s => s.ImdbRating == null)
                 .ThenByDirection(s => s.ImdbRating, desc).ThenByDirection(s => s.ImdbVotes, desc)
                 .ThenBy(s => s.SortTitle).ThenBy(s => s.Id),
-            "tomatoes" => query.OrderBy(s => s.RottenTomatoes == null ? 1 : 0)
+            "tomatoes" => query.OrderBy(s => s.RottenTomatoes == null)
                 .ThenByDirection(s => s.RottenTomatoes, desc)
                 .ThenBy(s => s.SortTitle).ThenBy(s => s.Id),
-            "year" => query.OrderBy(s => s.Year == 0 ? 1 : 0)
+            "year" => query.OrderBy(s => s.Year == 0)
                 .ThenByDirection(s => s.Year, desc)
                 .ThenBy(s => s.SortTitle).ThenBy(s => s.Id),
             // Shows without a network always go last.
-            "network" => query.OrderBy(s => s.Network == null ? 1 : 0)
+            "network" => query.OrderBy(s => s.Network == null)
                 .ThenByDirection(s => s.Network, desc)
                 .ThenBy(s => s.SortTitle).ThenBy(s => s.Id),
-            "status" => query.OrderByDirection(s => s.Status == SeriesStatus.Ended ? 1 : 0, desc)
+            "status" => query.OrderByDirection(s => s.Status == SeriesStatus.Ended, desc)
                 .ThenBy(s => s.SortTitle).ThenBy(s => s.Id),
             _ => query.OrderByDirection(s => s.SortTitle, desc).ThenByDirection(s => s.Id, desc),
         };
@@ -813,7 +816,16 @@ public static class SeriesEndpoints
     private static IOrderedQueryable<SeriesWithEpisodeStats> SortSeriesByEpisodeStats(
         IQueryable<Core.Domain.Series> query, string sort, bool desc, DateOnly today)
     {
-        var projected = query.Select(s => new SeriesWithEpisodeStats
+        var projected = WithEpisodeStats(query, today);
+        var ordered = sort == "episodes"
+            ? projected.OrderByDirection(x => x.EpisodeCount == 0 ? 0.0 : (double)x.EpisodeFileCount / x.EpisodeCount, desc)
+            // nextAiring: shows with no upcoming episode always go last.
+            : projected.OrderBy(x => x.NextAiring == null).ThenByDirection(x => x.NextAiring, desc);
+        return ordered.ThenBy(x => x.SortTitle).ThenBy(x => x.Id);
+    }
+
+    private static IQueryable<SeriesWithEpisodeStats> WithEpisodeStats(IQueryable<Core.Domain.Series> query, DateOnly today) =>
+        query.Select(s => new SeriesWithEpisodeStats
         {
             Id = s.Id,
             Title = s.Title,
@@ -829,21 +841,6 @@ public static class SeriesEndpoints
             EpisodeFileCount = s.Episodes.Count(e => e.SeasonNumber > 0 && e.EpisodeFileId != null),
             NextAiring = s.Episodes.Where(e => e.SeasonNumber > 0 && e.AirDate > today).Min(e => e.AirDate),
         });
-
-        if (sort == "episodes")
-        {
-            var byCompletion = desc
-                ? projected.OrderByDescending(x => x.EpisodeCount == 0 ? 0.0 : (double)x.EpisodeFileCount / x.EpisodeCount)
-                : projected.OrderBy(x => x.EpisodeCount == 0 ? 0.0 : (double)x.EpisodeFileCount / x.EpisodeCount);
-            return byCompletion.ThenBy(x => x.SortTitle).ThenBy(x => x.Id);
-        }
-
-        // nextAiring: shows with no upcoming episode always go last.
-        var byKnown = projected.OrderBy(x => x.NextAiring == null ? 1 : 0);
-        return (desc ? byKnown.ThenByDescending(x => x.NextAiring) : byKnown.ThenBy(x => x.NextAiring))
-            .ThenBy(x => x.SortTitle)
-            .ThenBy(x => x.Id);
-    }
 
     /// <summary>Per episode being downloaded: the progress of its furthest torrent and that torrent's hash (links to the downloads page).</summary>
     private static async Task<Dictionary<int, (double Progress, string Hash)>> EpisodeProgressAsync(KrakarrDbContext db, ITorrentEngine engine, int seriesId, CancellationToken ct)

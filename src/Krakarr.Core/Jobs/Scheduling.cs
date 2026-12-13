@@ -141,30 +141,40 @@ public sealed class ScheduledTaskRunner : BackgroundService, IScheduledTaskManag
             state.Interval = interval;
             state.NextRun = due;
 
-            var now = DateTimeOffset.UtcNow;
-            if (due is null || due > now)
-            {
-                var wait = due is null ? RecheckInterval : Min(due.Value - now, RecheckInterval);
-                try
-                {
-                    await state.Signal.WaitAsync(wait, ct);
-                }
-                catch (OperationCanceledException)
-                {
-                    return;
-                }
-
-                bool manual;
-                lock (state)
-                {
-                    manual = state.TriggerPending;
-                }
-
-                if (!manual && (due is null || DateTimeOffset.UtcNow < due)) continue;
-            }
+            var ready = await WaitUntilDueAsync(state, due, ct);
+            if (ready is null) return;
+            if (ready == false) continue;
 
             if (!await RunAsync(state, ct)) return;
         }
+    }
+
+    /// <summary>
+    /// Waits for the task to be due, or to be triggered by hand. True when it should run now; false when it should look
+    /// again (the wait was cut short to re-read the interval); null when the host is stopping.
+    /// </summary>
+    private static async Task<bool?> WaitUntilDueAsync(TaskState state, DateTimeOffset? due, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (due is not null && due <= now) return true;
+
+        var wait = due is null ? RecheckInterval : Min(due.Value - now, RecheckInterval);
+        try
+        {
+            await state.Signal.WaitAsync(wait, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+
+        bool manual;
+        lock (state)
+        {
+            manual = state.TriggerPending;
+        }
+
+        return manual || (due is not null && DateTimeOffset.UtcNow >= due);
     }
 
     private async Task<TimeSpan> GetInitialDelayAsync(TaskState state, CancellationToken ct)

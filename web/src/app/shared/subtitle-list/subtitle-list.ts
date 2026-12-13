@@ -55,7 +55,7 @@ export class SubtitleList implements OnInit {
   protected readonly source = subtitleSource;
   protected readonly embedded = isEmbedded;
 
-  ngOnInit() { this.languages.load().catch(() => {}); }
+  ngOnInit() { this.languages.load().catch(() => { /* Optional catalogue: until it loads, codes show instead of names; the next load retries. */ }); }
 
   protected scoreClass(score: number) {
     return score >= 80 ? 'bg-emerald-500/15 text-emerald-300' : score >= 60 ? 'bg-amber-500/15 text-amber-300' : 'bg-rose-500/15 text-rose-300';

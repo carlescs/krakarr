@@ -11,29 +11,29 @@
   <section class="card mb-6 grid grid-cols-1 gap-4 p-4 sm:p-5 md:grid-cols-[minmax(0,1fr)_auto]">
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <div>
-        <label class="label">Root folder</label>
-        <select class="input" [(ngModel)]="rootFolderId">
+        <label class="label" for="library-import-root-folder-id">Root folder</label>
+        <select id="library-import-root-folder-id" class="input" [(ngModel)]="rootFolderId">
           @for (f of rootFolders(); track f.id) { <option [ngValue]="f.id">{{ folderLabel(f) }}</option> }
         </select>
       </div>
       <div>
-        <label class="label">Quality profile</label>
-        <select class="input" [(ngModel)]="profileId">
+        <label class="label" for="library-import-profile-id">Quality profile</label>
+        <select id="library-import-profile-id" class="input" [(ngModel)]="profileId">
           @for (p of profiles(); track p.id) { <option [ngValue]="p.id">{{ p.name }}</option> }
         </select>
       </div>
       @if (isMovies()) {
         <div>
-          <label class="label">Minimum availability</label>
-          <select class="input" [(ngModel)]="minimumAvailability">
+          <label class="label" for="library-import-minimum-availability">Minimum availability</label>
+          <select id="library-import-minimum-availability" class="input" [(ngModel)]="minimumAvailability">
             @for (o of availabilityOptions; track o.value) { <option [value]="o.value">{{ o.label }}</option> }
           </select>
         </div>
         <label class="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="monitored" /> Monitored</label>
       } @else {
         <div>
-          <label class="label">Monitor</label>
-          <select class="input" [(ngModel)]="monitor">
+          <label class="label" for="library-import-monitor">Monitor</label>
+          <select id="library-import-monitor" class="input" [(ngModel)]="monitor">
             <option value="All">All episodes</option><option value="Future">Future episodes</option><option value="Missing">Missing episodes</option>
             <option value="FirstSeason">First season</option><option value="LatestSeason">Latest season</option><option value="None">None</option>
           </select>

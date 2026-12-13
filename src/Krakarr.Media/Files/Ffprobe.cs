@@ -78,7 +78,7 @@ internal static class Ffprobe
 
     private static void Kill(Process process)
     {
-        try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+        try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { /* The process has already exited. */ }
     }
 
     private static TimeSpan? Duration(JsonElement root) =>
@@ -205,6 +205,7 @@ internal static class Ffprobe
             }
             catch (ArgumentException)
             {
+                // Not a valid path on this system: try the next directory.
             }
         }
 

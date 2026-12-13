@@ -444,58 +444,72 @@ public static class SubtitleEndpoints
     /// <summary>Deletes external subtitle files and their rows, a chunk at a time; a file that can't be removed keeps its row.</summary>
     private static async Task<BulkResult> DeleteManyAsync(KrakarrDbContext db, IEventHub events, IReadOnlyList<int> ids, CancellationToken ct)
     {
-        var (deleted, errors) = (0, new List<string>());
-        var movieFileIds = new HashSet<int>();
-        var episodeFileIds = new HashSet<int>();
-        var folders = new Dictionary<(int?, int?), string?>(); // subtitles of one video share its title folder
+        var deletion = new SubtitleDeletion();
+        var deleted = 0;
         foreach (var chunk in ids.Chunk(DeleteChunk))
         {
-            var rows = await db.SubtitleFiles.AsNoTracking().Where(s => chunk.Contains(s.Id))
-                .Select(s => new { s.Id, s.Path, s.MovieFileId, s.EpisodeFileId }).ToListAsync(ct);
-            var removed = new List<int>(rows.Count);
-            foreach (var row in rows)
-            {
-                var key = (row.MovieFileId, row.EpisodeFileId);
-                if (!folders.TryGetValue(key, out var folder))
-                    folders[key] = folder = await TitleFolderAsync(db, row.MovieFileId, row.EpisodeFileId, ct);
-                if (!TryDeleteSubtitleFile(folder, row.Path, out var error))
-                {
-                    errors.Add(error);
-                    continue;
-                }
-
-                removed.Add(row.Id);
-                if (row.MovieFileId is { } mf) movieFileIds.Add(mf);
-                if (row.EpisodeFileId is { } ef) episodeFileIds.Add(ef);
-            }
-
-            if (removed.Count > 0) deleted += await db.SubtitleFiles.Where(s => removed.Contains(s.Id)).ExecuteDeleteAsync(ct);
+            deleted += await DeleteChunkAsync(db, chunk, deletion, ct);
         }
 
-        if (deleted > 0)
+        if (deleted > 0) await AnnounceDeletedAsync(db, events, deletion, ct);
+        return new BulkResult(deleted, deletion.Errors);
+    }
+
+    /// <summary>What a bulk delete has touched so far.</summary>
+    private sealed class SubtitleDeletion
+    {
+        public List<string> Errors { get; } = [];
+        public HashSet<int> MovieFileIds { get; } = [];
+        public HashSet<int> EpisodeFileIds { get; } = [];
+
+        /// <summary>Title folder per video: subtitles of one video share it.</summary>
+        public Dictionary<(int?, int?), string?> Folders { get; } = [];
+    }
+
+    private static async Task<int> DeleteChunkAsync(KrakarrDbContext db, int[] chunk, SubtitleDeletion deletion, CancellationToken ct)
+    {
+        var rows = await db.SubtitleFiles.AsNoTracking().Where(s => chunk.Contains(s.Id))
+            .Select(s => new { s.Id, s.Path, s.MovieFileId, s.EpisodeFileId }).ToListAsync(ct);
+        var removed = new List<int>(rows.Count);
+        foreach (var row in rows)
         {
-            // Detail pages match on the movie or series id; open lists reload on any update.
-            var movieIds = new HashSet<int>();
-            foreach (var chunk in movieFileIds.Chunk(DeleteChunk))
-                movieIds.UnionWith(await db.MovieFiles.Where(f => chunk.Contains(f.Id)).Select(f => f.MovieId).Distinct().ToListAsync(ct));
-            var seriesIds = new HashSet<int>();
-            foreach (var chunk in episodeFileIds.Chunk(DeleteChunk))
-                seriesIds.UnionWith(await db.EpisodeFiles.Where(f => chunk.Contains(f.Id)).Select(f => f.SeriesId).Distinct().ToListAsync(ct));
+            var key = (row.MovieFileId, row.EpisodeFileId);
+            if (!deletion.Folders.TryGetValue(key, out var folder))
+                deletion.Folders[key] = folder = await TitleFolderAsync(db, row.MovieFileId, row.EpisodeFileId, ct);
+            if (!TryDeleteSubtitleFile(folder, row.Path, out var error))
+            {
+                deletion.Errors.Add(error);
+                continue;
+            }
 
-            if (movieIds.Count + seriesIds.Count > MaxTargetedEvents)
-            {
-                await events.PublishAsync(EventNames.SubtitlesUpdated, new { MovieId = (int?)null, SeriesId = (int?)null }, ct);
-            }
-            else
-            {
-                foreach (var movieId in movieIds)
-                    await events.PublishAsync(EventNames.SubtitlesUpdated, new { MovieId = (int?)movieId, SeriesId = (int?)null }, ct);
-                foreach (var seriesId in seriesIds)
-                    await events.PublishAsync(EventNames.SubtitlesUpdated, new { MovieId = (int?)null, SeriesId = (int?)seriesId }, ct);
-            }
+            removed.Add(row.Id);
+            if (row.MovieFileId is { } mf) deletion.MovieFileIds.Add(mf);
+            if (row.EpisodeFileId is { } ef) deletion.EpisodeFileIds.Add(ef);
         }
 
-        return new BulkResult(deleted, errors);
+        return removed.Count > 0 ? await db.SubtitleFiles.Where(s => removed.Contains(s.Id)).ExecuteDeleteAsync(ct) : 0;
+    }
+
+    /// <summary>Tells detail pages (they match on the movie or series id) and open lists (they reload on any update).</summary>
+    private static async Task AnnounceDeletedAsync(KrakarrDbContext db, IEventHub events, SubtitleDeletion deletion, CancellationToken ct)
+    {
+        var movieIds = new HashSet<int>();
+        foreach (var chunk in deletion.MovieFileIds.Chunk(DeleteChunk))
+            movieIds.UnionWith(await db.MovieFiles.Where(f => chunk.Contains(f.Id)).Select(f => f.MovieId).Distinct().ToListAsync(ct));
+        var seriesIds = new HashSet<int>();
+        foreach (var chunk in deletion.EpisodeFileIds.Chunk(DeleteChunk))
+            seriesIds.UnionWith(await db.EpisodeFiles.Where(f => chunk.Contains(f.Id)).Select(f => f.SeriesId).Distinct().ToListAsync(ct));
+
+        if (movieIds.Count + seriesIds.Count > MaxTargetedEvents)
+        {
+            await events.PublishAsync(EventNames.SubtitlesUpdated, new { MovieId = (int?)null, SeriesId = (int?)null }, ct);
+            return;
+        }
+
+        foreach (var movieId in movieIds)
+            await events.PublishAsync(EventNames.SubtitlesUpdated, new { MovieId = (int?)movieId, SeriesId = (int?)null }, ct);
+        foreach (var seriesId in seriesIds)
+            await events.PublishAsync(EventNames.SubtitlesUpdated, new { MovieId = (int?)null, SeriesId = (int?)seriesId }, ct);
     }
 
     /// <summary>Folder of the movie or series the subtitle's video belongs to, or null when it has none.</summary>

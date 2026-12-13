@@ -40,7 +40,7 @@ public sealed class DatabaseDetailsService(DatabaseSwitchStatus status, KrakarrD
         if (postgres)
         {
             try { builder = new NpgsqlConnectionStringBuilder(current.ConnectionString); }
-            catch (ArgumentException) { }
+            catch (ArgumentException) { /* A malformed connection string just leaves the server details blank. */ }
         }
 
         var file = current.SqliteFile();

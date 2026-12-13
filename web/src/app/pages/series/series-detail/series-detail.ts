@@ -251,10 +251,10 @@ export class SeriesDetailPage implements OnInit {
   }
 
   ngOnInit() {
-    this.libraryList.load().catch(() => {});
+    this.libraryList.load().catch(() => { /* Retried by the next load: a failed fetch is not cached. */ });
     this.api.qualityProfiles().then(p => this.profiles.set(p));
-    this.languages.load().catch(() => {});
-    this.subtitleLanguages.load().catch(() => {});
+    this.languages.load().catch(() => { /* Optional catalogue: until it loads, codes show instead of names; the next load retries. */ });
+    this.subtitleLanguages.load().catch(() => { /* Optional catalogue: until it loads, codes show instead of names; the next load retries. */ });
     this.events.seriesUpdated.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(e => { if (e.id === this.id()) this.load(); });
     this.events.historyAdded.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(h => { if (h.seriesId === this.id()) this.loadHistory(); });
     this.events.subtitlesUpdated.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(e => { if (e.seriesId === this.id()) this.loadSubtitles(); });

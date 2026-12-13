@@ -1,6 +1,15 @@
 import { Component, computed, input } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import { TableSort } from '../../core/table-sort';
+
+/**
+ * What the header needs of a `TableSort`, whatever its row and column key types. The template passes `krSort` as the
+ * key, so it must name one of the table's columns.
+ */
+export interface SortControl {
+  state(): { key: string | null; desc: boolean };
+  toggle(key: string): void;
+  ariaSort(key: string): 'ascending' | 'descending' | 'none';
+}
 
 /**
  * A sortable table header: `<th krSort="size" [krSortBy]="sort">Size</th>`. The label becomes a button that sorts
@@ -16,7 +25,7 @@ import { TableSort } from '../../core/table-sort';
 })
 export class SortHeader {
   readonly key = input.required<string>({ alias: 'krSort' });
-  readonly sort = input.required<TableSort<any, any>>({ alias: 'krSortBy' });
+  readonly sort = input.required<SortControl>({ alias: 'krSortBy' });
   readonly disabled = input(false, { alias: 'krSortDisabled' });
 
   protected readonly direction = computed(() => {

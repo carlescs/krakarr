@@ -68,32 +68,7 @@ public static class WebAuthn
     {
         VerifyClientData(clientDataJson, "webauthn.create", rpId, isExpectedChallenge);
 
-        byte[] authData;
-        try
-        {
-            // attestationObject = { fmt, attStmt, authData }. The attestation statement isn't verified: we ask for
-            // "none" and don't restrict which authenticators users may pick.
-            var reader = new CborReader(attestationObject, CborConformanceMode.Lax);
-            authData = null!;
-            var count = reader.ReadStartMap();
-            for (var i = 0; count is null || i < count; i++)
-            {
-                if (count is null && reader.PeekState() == CborReaderState.EndMap) break;
-                var key = reader.ReadTextString();
-                if (key == "authData") authData = reader.ReadByteString();
-                else reader.SkipValue();
-            }
-
-            if (authData is null) throw new WebAuthnException("The passkey response has no authenticator data.");
-        }
-        catch (CborContentException)
-        {
-            throw new WebAuthnException("The passkey response is malformed.");
-        }
-        catch (InvalidOperationException)
-        {
-            throw new WebAuthnException("The passkey response is malformed.");
-        }
+        var authData = ReadAuthenticatorData(attestationObject);
 
         var flags = VerifyAuthenticatorData(authData, rpId, out var signCount);
         if ((flags & FlagAttestedCredentialData) == 0 || authData.Length < 37 + 16 + 2)
@@ -110,18 +85,7 @@ public static class WebAuthn
 
         var credentialId = authData.AsSpan(idStart, idLength).ToArray();
         var keyBytes = authData.AsMemory(idStart + idLength);
-        byte[] publicKey;
-        try
-        {
-            // The COSE key is followed by optional extensions; read exactly one CBOR item.
-            var reader = new CborReader(keyBytes, CborConformanceMode.Lax, allowMultipleRootLevelValues: true);
-            reader.SkipValue();
-            publicKey = keyBytes[..(keyBytes.Length - reader.BytesRemaining)].ToArray();
-        }
-        catch (CborContentException)
-        {
-            throw new WebAuthnException("The passkey public key is malformed.");
-        }
+        var publicKey = ReadPublicKey(keyBytes);
 
         // Fails for unsupported algorithms or malformed keys.
         using (CreateVerifier(publicKey))
@@ -129,6 +93,49 @@ public static class WebAuthn
         }
 
         return new AttestedCredential(credentialId, publicKey, signCount);
+    }
+
+    /// <summary>The authenticator data of an attestation object: <c>{ fmt, attStmt, authData }</c>.</summary>
+    /// <remarks>
+    /// The attestation statement isn't verified: we ask for "none" and don't restrict which authenticators users may pick.
+    /// </remarks>
+    private static byte[] ReadAuthenticatorData(byte[] attestationObject)
+    {
+        try
+        {
+            var reader = new CborReader(attestationObject, CborConformanceMode.Lax);
+            byte[]? authData = null;
+            var count = reader.ReadStartMap();
+            for (var i = 0; count is null || i < count; i++)
+            {
+                if (count is null && reader.PeekState() == CborReaderState.EndMap) break;
+                var key = reader.ReadTextString();
+                if (key == "authData") authData = reader.ReadByteString();
+                else reader.SkipValue();
+            }
+
+            return authData ?? throw new WebAuthnException("The passkey response has no authenticator data.");
+        }
+        catch (Exception ex) when (ex is CborContentException or InvalidOperationException)
+        {
+            throw new WebAuthnException("The passkey response is malformed.");
+        }
+    }
+
+    /// <summary>The COSE public key at the start of <paramref name="keyBytes"/>, without the extensions that may follow it.</summary>
+    private static byte[] ReadPublicKey(ReadOnlyMemory<byte> keyBytes)
+    {
+        try
+        {
+            // Read exactly one CBOR item.
+            var reader = new CborReader(keyBytes, CborConformanceMode.Lax, allowMultipleRootLevelValues: true);
+            reader.SkipValue();
+            return keyBytes[..(keyBytes.Length - reader.BytesRemaining)].ToArray();
+        }
+        catch (CborContentException)
+        {
+            throw new WebAuthnException("The passkey public key is malformed.");
+        }
     }
 
     /// <summary>

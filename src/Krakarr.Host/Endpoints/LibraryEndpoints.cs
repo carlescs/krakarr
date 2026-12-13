@@ -34,67 +34,75 @@ public static partial class LibraryEndpoints
 
         group.MapGet("/", async (KrakarrDbContext db, CancellationToken ct) => await ListAsync(db, ct));
 
-        group.MapPost("/", async (SaveLibraryRequest req, KrakarrDbContext db, IEventHub events, CancellationToken ct) =>
-        {
-            if (await ValidateAsync(req, null, db, ct) is { } problem) return problem;
-            var library = new Library { Name = req.Name.Trim(), MediaType = req.MediaType };
-            Apply(library, req);
-            library.SortOrder = (await db.Libraries.MaxAsync(l => (int?)l.SortOrder, ct) ?? -1) + 1;
-            db.Libraries.Add(library);
-            await db.SaveChangesAsync(ct);
-            await events.PublishAsync(EventNames.LibrariesUpdated, null, ct);
-            return Results.Created($"/api/v1/libraries/{library.Id}", (await ListAsync(db, ct)).First(l => l.Id == library.Id));
-        });
+        group.MapPost("/", CreateAsync);
 
-        group.MapPut("/{id:int}", async (int id, SaveLibraryRequest req, KrakarrDbContext db, IEventHub events, CancellationToken ct) =>
-        {
-            var library = await db.Libraries.FindAsync([id], ct);
-            if (library is null) return Results.NotFound();
-            if (await ValidateAsync(req, id, db, ct) is { } problem) return problem;
-            if (req.MediaType != library.MediaType)
-            {
-                if (await HasTitlesAsync(db, id, ct))
-                    return Results.Problem("Only an empty library can hold another type: move or delete its titles first", statusCode: StatusCodes.Status409Conflict);
-                library.MediaType = req.MediaType;
-                await db.RootFolders.Where(r => r.LibraryId == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.MediaType, req.MediaType), ct);
-            }
-
-            library.Name = req.Name.Trim();
-            Apply(library, req);
-            await db.SaveChangesAsync(ct);
-            await events.PublishAsync(EventNames.LibrariesUpdated, null, ct);
-            return Results.Ok((await ListAsync(db, ct)).First(l => l.Id == id));
-        });
+        group.MapPut("/{id:int}", UpdateAsync);
 
         // Navigation order: the ids in the order to show them (libraries left out keep their place after them).
-        group.MapPut("/order", async (ReorderLibrariesRequest req, KrakarrDbContext db, IEventHub events, CancellationToken ct) =>
-        {
-            var libraries = await db.Libraries.ToListAsync(ct);
-            var order = req.Ids.Distinct().ToList();
-            foreach (var library in libraries)
-            {
-                var index = order.IndexOf(library.Id);
-                library.SortOrder = index >= 0 ? index : order.Count + library.SortOrder;
-            }
-
-            await db.SaveChangesAsync(ct);
-            await events.PublishAsync(EventNames.LibrariesUpdated, null, ct);
-            return Results.Ok(await ListAsync(db, ct));
-        });
+        group.MapPut("/order", ReorderAsync);
 
         // Deletes an empty library and its root folders (the folders on disk are left alone).
-        group.MapDelete("/{id:int}", async (int id, KrakarrDbContext db, IEventHub events, CancellationToken ct) =>
-        {
-            if (!await db.Libraries.AnyAsync(l => l.Id == id, ct)) return Results.NotFound();
-            if (await HasTitlesAsync(db, id, ct))
-                return Results.Problem("The library is not empty: move or delete its titles first", statusCode: StatusCodes.Status409Conflict);
-            await db.RootFolders.Where(r => r.LibraryId == id).ExecuteDeleteAsync(ct);
-            await db.Libraries.Where(l => l.Id == id).ExecuteDeleteAsync(ct);
-            await events.PublishAsync(EventNames.LibrariesUpdated, null, ct);
-            return Results.NoContent();
-        });
+        group.MapDelete("/{id:int}", DeleteAsync);
 
         return app;
+    }
+
+    private static async Task<IResult> CreateAsync(SaveLibraryRequest req, KrakarrDbContext db, IEventHub events, CancellationToken ct)
+    {
+        if (await ValidateAsync(req, null, db, ct) is { } problem) return problem;
+        var library = new Library { Name = req.Name.Trim(), MediaType = req.MediaType };
+        Apply(library, req);
+        library.SortOrder = (await db.Libraries.MaxAsync(l => (int?)l.SortOrder, ct) ?? -1) + 1;
+        db.Libraries.Add(library);
+        await db.SaveChangesAsync(ct);
+        await events.PublishAsync(EventNames.LibrariesUpdated, null, ct);
+        return Results.Created($"/api/v1/libraries/{library.Id}", (await ListAsync(db, ct)).First(l => l.Id == library.Id));
+    }
+
+    private static async Task<IResult> UpdateAsync(int id, SaveLibraryRequest req, KrakarrDbContext db, IEventHub events, CancellationToken ct)
+    {
+        var library = await db.Libraries.FindAsync([id], ct);
+        if (library is null) return Results.NotFound();
+        if (await ValidateAsync(req, id, db, ct) is { } problem) return problem;
+        if (req.MediaType != library.MediaType)
+        {
+            if (await HasTitlesAsync(db, id, ct))
+                return Results.Problem("Only an empty library can hold another type: move or delete its titles first", statusCode: StatusCodes.Status409Conflict);
+            library.MediaType = req.MediaType;
+            await db.RootFolders.Where(r => r.LibraryId == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.MediaType, req.MediaType), ct);
+        }
+
+        library.Name = req.Name.Trim();
+        Apply(library, req);
+        await db.SaveChangesAsync(ct);
+        await events.PublishAsync(EventNames.LibrariesUpdated, null, ct);
+        return Results.Ok((await ListAsync(db, ct)).First(l => l.Id == id));
+    }
+
+    private static async Task<IResult> ReorderAsync(ReorderLibrariesRequest req, KrakarrDbContext db, IEventHub events, CancellationToken ct)
+    {
+        var libraries = await db.Libraries.ToListAsync(ct);
+        var order = req.Ids.Distinct().ToList();
+        foreach (var library in libraries)
+        {
+            var index = order.IndexOf(library.Id);
+            library.SortOrder = index >= 0 ? index : order.Count + library.SortOrder;
+        }
+
+        await db.SaveChangesAsync(ct);
+        await events.PublishAsync(EventNames.LibrariesUpdated, null, ct);
+        return Results.Ok(await ListAsync(db, ct));
+    }
+
+    private static async Task<IResult> DeleteAsync(int id, KrakarrDbContext db, IEventHub events, CancellationToken ct)
+    {
+        if (!await db.Libraries.AnyAsync(l => l.Id == id, ct)) return Results.NotFound();
+        if (await HasTitlesAsync(db, id, ct))
+            return Results.Problem("The library is not empty: move or delete its titles first", statusCode: StatusCodes.Status409Conflict);
+        await db.RootFolders.Where(r => r.LibraryId == id).ExecuteDeleteAsync(ct);
+        await db.Libraries.Where(l => l.Id == id).ExecuteDeleteAsync(ct);
+        await events.PublishAsync(EventNames.LibrariesUpdated, null, ct);
+        return Results.NoContent();
     }
 
     private static async Task<bool> HasTitlesAsync(KrakarrDbContext db, int id, CancellationToken ct) =>

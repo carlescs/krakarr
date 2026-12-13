@@ -69,7 +69,7 @@ export class IndexersPage implements OnInit {
     this.events.indexerStatusUpdated.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.loadStatus());
     const tick = setInterval(() => this.now.set(Date.now()), 30_000);
     this.destroyRef.onDestroy(() => clearInterval(tick));
-    this.languages.load().catch(() => {});
+    this.languages.load().catch(() => { /* Optional catalogue: until it loads, codes show instead of names; the next load retries. */ });
   }
 
   private async load() { this.indexers.set(await this.api.indexers()); }
