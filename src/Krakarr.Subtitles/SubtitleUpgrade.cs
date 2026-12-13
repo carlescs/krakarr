@@ -28,16 +28,13 @@ public static class SubtitleUpgrade
         {
             if (group.Any(r => r.Provider == DiskProvider)) continue;
             var score = group.Max(r => r.Score ?? 0);
-            if (!all)
-            {
-                if (group.Any(r => r.Manual || r.Score is null)) continue;
-                if (score >= settings.UpgradeBelowScore) continue;
-                if (group.Max(r => r.DateAdded) < since) continue;
-            }
-
-            result[group.Key] = score;
+            if (all || IsRecentAutomaticBelow(group, score, settings.UpgradeBelowScore, since)) result[group.Key] = score;
         }
 
         return result;
     }
+
+    /// <summary>Downloaded automatically (scored, not picked by hand), recently enough, and scoring below the bar.</summary>
+    private static bool IsRecentAutomaticBelow(IEnumerable<SubtitleFile> group, int score, int belowScore, DateTimeOffset since) =>
+        !group.Any(r => r.Manual || r.Score is null) && score < belowScore && group.Max(r => r.DateAdded) >= since;
 }

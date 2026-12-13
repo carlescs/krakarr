@@ -302,20 +302,7 @@ public sealed class QBittorrentApi : IDisposable
                 request.Headers.Add("Cookie", $"SID={_sid}");
             }
 
-            HttpResponseMessage response;
-            try
-            {
-                response = await _http.SendAsync(request, ct);
-            }
-            catch (HttpRequestException ex)
-            {
-                throw new QBittorrentException($"Cannot reach qBittorrent at {_http.BaseAddress}: {ex.Message}", ex);
-            }
-            catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
-            {
-                throw new QBittorrentException($"qBittorrent at {_http.BaseAddress} timed out", ex);
-            }
-
+            var response = await SendOnceAsync(request, ct);
             if (_settings.UsesApiKey && response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
                 response.Dispose();
@@ -339,6 +326,23 @@ public sealed class QBittorrentApi : IDisposable
             }
 
             return response;
+        }
+    }
+
+    /// <summary>Sends one request, turning network failures and timeouts into <see cref="QBittorrentException"/>.</summary>
+    private async Task<HttpResponseMessage> SendOnceAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        try
+        {
+            return await _http.SendAsync(request, ct);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new QBittorrentException($"Cannot reach qBittorrent at {_http.BaseAddress}: {ex.Message}", ex);
+        }
+        catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            throw new QBittorrentException($"qBittorrent at {_http.BaseAddress} timed out", ex);
         }
     }
 

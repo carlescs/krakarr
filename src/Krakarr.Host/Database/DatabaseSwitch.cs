@@ -214,6 +214,7 @@ public static class DatabaseSwitch
         }
         catch (IOException)
         {
+            // Best effort: if the plan can't be renamed, the switch is attempted (and fails) again on the next start.
         }
 
         return new Result(new DatabaseSwitchOutcome(false,

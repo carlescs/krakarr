@@ -31,7 +31,7 @@ export class AlternateTitles implements OnInit {
   private initial = '[]';
 
   async ngOnInit() {
-    this.languages.load().catch(() => {});
+    this.languages.load().catch(() => { /* Optional catalogue: until it loads, codes show instead of names; the next load retries. */ });
     try {
       const titles = await this.api.alternateTitles(this.kind(), this.itemId());
       this.apply(titles);

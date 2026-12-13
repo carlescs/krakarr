@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Claims;
 using System.Text;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
@@ -310,31 +311,8 @@ public static class CalendarEndpoints
 
     private static async Task<IResult> ListAsync(DateOnly? start, DateOnly? end, bool? unmonitored, string? user, HttpContext http, CalendarService calendar, CancellationToken ct)
     {
-        var isStaff = http.User.GetRole() is UserRole.Admin or UserRole.Manager;
-        int? subscriber = null;
-        if (!string.IsNullOrEmpty(user))
-        {
-            if (user.Equals("me", StringComparison.OrdinalIgnoreCase))
-            {
-                subscriber = http.User.GetUserId();
-                if (subscriber is null) return Results.Problem("user=me needs a user account, not the API key.", statusCode: 400);
-            }
-            else if (int.TryParse(user, NumberStyles.None, CultureInfo.InvariantCulture, out var id))
-            {
-                if (id != http.User.GetUserId() && !isStaff)
-                    return Results.Problem("You can only see your own titles.", statusCode: StatusCodes.Status403Forbidden);
-                subscriber = id;
-            }
-            else
-            {
-                return Results.Problem("user must be \"me\" or a user id", statusCode: 400);
-            }
-        }
-        else if (!isStaff)
-        {
-            subscriber = http.User.GetUserId();
-            if (subscriber is null) return Results.Problem("A user account is required.", statusCode: 400);
-        }
+        var (subscriber, error) = Subscriber(user, http.User);
+        if (error is not null) return error;
 
         var from = start ?? Today().AddDays(-7);
         var to = end ?? from.AddDays(35);
@@ -345,6 +323,36 @@ public static class CalendarEndpoints
         }
 
         return Results.Ok(await calendar.GetAsync(new CalendarQuery { Start = from, End = to, IncludeUnmonitored = unmonitored ?? true, SubscriberId = subscriber }, ct));
+    }
+
+    /// <summary>Whose titles <c>user</c> asks for: null for the whole library (staff only), or a problem result.</summary>
+    private static (int? Subscriber, IResult? Error) Subscriber(string? user, ClaimsPrincipal caller)
+    {
+        var isStaff = caller.GetRole() is UserRole.Admin or UserRole.Manager;
+        if (string.IsNullOrEmpty(user))
+        {
+            if (isStaff) return (null, null);
+            var self = caller.GetUserId();
+            return self is null ? (null, Results.Problem("A user account is required.", statusCode: 400)) : (self, null);
+        }
+
+        if (user.Equals("me", StringComparison.OrdinalIgnoreCase))
+        {
+            var me = caller.GetUserId();
+            return me is null ? (null, Results.Problem("user=me needs a user account, not the API key.", statusCode: 400)) : (me, null);
+        }
+
+        if (!int.TryParse(user, NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+        {
+            return (null, Results.Problem("user must be \"me\" or a user id", statusCode: 400));
+        }
+
+        if (id != caller.GetUserId() && !isStaff)
+        {
+            return (null, Results.Problem("You can only see your own titles.", statusCode: StatusCodes.Status403Forbidden));
+        }
+
+        return (id, null);
     }
 
     private static async Task<IResult> FeedAsync(int? pastDays, int? futureDays, bool? movies, bool? series, string? releaseTypes, bool? unmonitored, int? userId,

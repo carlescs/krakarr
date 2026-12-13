@@ -4,7 +4,7 @@
   @if (availableIndexers().length > 0) {
     <kr-multi-picker class="min-w-0 flex-1 sm:w-48 sm:flex-none" [options]="availableIndexers()" [(selected)]="selectedIndexerIds" [disabled]="busy()" plural="indexers" />
   }
-  <select class="input flex-1 sm:w-36 sm:flex-none" name="type" [(ngModel)]="type">
+  <select aria-label="Search type" class="input flex-1 sm:w-36 sm:flex-none" name="type" [(ngModel)]="type">
     <option value="Generic">All</option><option value="Movie">Movies</option><option value="Tv">TV</option>
   </select>
   <button class="btn-primary" [disabled]="busy()">{{ busy() ? 'Searching…' : 'Search' }}</button>
