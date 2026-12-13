@@ -37,7 +37,7 @@ public static class BoundedContent
             while ((read = await stream.ReadAsync(chunk, ct)) > 0)
             {
                 if (buffer.Length + read > maxBytes) throw new ResponseTooLargeException(maxBytes);
-                buffer.Write(chunk, 0, read);
+                await buffer.WriteAsync(chunk, 0, read, ct);
             }
         }
         finally
@@ -58,6 +58,7 @@ public static class BoundedContent
     private sealed class LimitedReadStream(Stream inner, long maxBytes) : Stream
     {
         private long _read;
+        private bool _disposed;
 
         public override bool CanRead => true;
         public override bool CanSeek => false;
@@ -89,10 +90,28 @@ public static class BoundedContent
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) inner.Dispose();
+            if (disposing && !_disposed)
+            {
+                _disposed = true;
+                inner.Dispose();
+            }
             base.Dispose(disposing);
         }
 
-        public override ValueTask DisposeAsync() => inner.DisposeAsync();
+        public override async ValueTask DisposeAsync()
+        {
+            try
+            {
+                if (!_disposed)
+                {
+                    _disposed = true;
+                    await inner.DisposeAsync().ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                await base.DisposeAsync().ConfigureAwait(false);
+            }
+        }
     }
 }
