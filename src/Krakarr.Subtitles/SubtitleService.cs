@@ -311,12 +311,9 @@ public sealed class SubtitleService(
         // Score to beat per language already present; disk subtitles are left alone.
         var current = SubtitleUpgrade.Select(await RowsAsync(target, ct), s, time.GetUtcNow(), upgrade)
             .Where(kv => !missing.Contains(kv.Key)).ToDictionary();
-        if (missing.Count > 0 || current.Count > 0)
-        {
-            // Don't query providers that asked us to back off, and leave the file due so it is searched once they allow it.
-            if (BackoffUntil(s, providers) is { } until)
-                return $"{target.Label}: skipped, subtitle providers paused until {until.ToLocalTime():g}";
-        }
+        // Don't query providers that asked us to back off, and leave the file due so it is searched once they allow it.
+        if ((missing.Count > 0 || current.Count > 0) && BackoffUntil(s, providers) is { } until)
+            return $"{target.Label}: skipped, subtitle providers paused until {until.ToLocalTime():g}";
 
         await MarkSearchedAsync(target, ct);
 
@@ -342,13 +339,19 @@ public sealed class SubtitleService(
         }
 
         var stillMissing = missing.Except(downloaded).ToList();
-        // Mark the file when every configured provider answered and none had a missing language, so the scheduled
-        // search stops retrying it. Errors may be transient, and a search limited to some providers proves nothing.
-        if (stillMissing.Count == 0)
-            await MarkNotFoundAsync(target, false, ct);
-        else if (errors.Count == 0 && providers is not { Count: > 0 } && ConfiguredProviders(s, null).Any())
-            await MarkNotFoundAsync(target, true, ct);
+        await MarkResultAsync(target, stillMissing.Count == 0, errors.Count == 0 && providers is not { Count: > 0 } && ConfiguredProviders(s, null).Any(), ct);
         return $"{target.Label}: {SearchSummary(downloaded, upgraded, stillMissing, errors, nothingWasMissing: current.Count > 0 && missing.Count == 0)}";
+    }
+
+    /// <summary>
+    /// Marks the file when nothing is missing, or when every configured provider answered and none had a missing language
+    /// (<paramref name="conclusive"/>), so the scheduled search stops retrying it. Errors may be transient, and a search
+    /// limited to some providers proves nothing.
+    /// </summary>
+    private async Task MarkResultAsync(SubtitleTarget target, bool complete, bool conclusive, CancellationToken ct)
+    {
+        if (complete) await MarkNotFoundAsync(target, false, ct);
+        else if (conclusive) await MarkNotFoundAsync(target, true, ct);
     }
 
     /// <summary>Downloads the first of the choices that works; stops early when a provider is out of quota.</summary>
@@ -669,16 +672,34 @@ public sealed class SubtitleService(
     /// </summary>
     private async Task<List<WantedSubtitle>> WantedTargetsAsync(IReadOnlyList<WantedFile> files, CancellationToken ct)
     {
+        var movies = await MovieTargetsAsync(files.Where(f => f.MediaType == MediaType.Movie).Select(f => f.Id), ct);
+        var episodes = await EpisodeTargetsAsync(files.Where(f => f.MediaType == MediaType.Series).Select(f => f.Id), ct);
+
+        var result = new List<WantedSubtitle>(files.Count);
+        foreach (var file in files)
+            if ((file.MediaType == MediaType.Movie ? movies : episodes).TryGetValue(file.Id, out var target))
+                result.Add(new WantedSubtitle(target, file.Missing, file.NotFound));
+        return result;
+    }
+
+    /// <summary>Targets of movie files by file id, a chunk of files per query.</summary>
+    private async Task<Dictionary<int, SubtitleTarget>> MovieTargetsAsync(IEnumerable<int> fileIds, CancellationToken ct)
+    {
         var movies = new Dictionary<int, SubtitleTarget>();
-        foreach (var chunk in files.Where(f => f.MediaType == MediaType.Movie).Select(f => f.Id).Chunk(500))
+        foreach (var chunk in fileIds.Chunk(500))
             foreach (var row in await db.MovieFiles.AsNoTracking().Where(f => chunk.Contains(f.Id))
                          .Join(db.Movies.AsNoTracking(), f => f.MovieId, m => m.Id, (f, m) => new { File = f, Movie = m })
                          .ToListAsync(ct))
                 movies[row.File.Id] = MovieTarget(row.File, row.Movie);
+        return movies;
+    }
 
+    /// <summary>Targets of episode files by file id, a chunk of files per query; each series is loaded once.</summary>
+    private async Task<Dictionary<int, SubtitleTarget>> EpisodeTargetsAsync(IEnumerable<int> fileIds, CancellationToken ct)
+    {
         var episodes = new Dictionary<int, SubtitleTarget>();
         var seriesById = new Dictionary<int, Core.Domain.Series>();
-        foreach (var chunk in files.Where(f => f.MediaType == MediaType.Series).Select(f => f.Id).Chunk(500))
+        foreach (var chunk in fileIds.Chunk(500))
         {
             var rows = await db.EpisodeFiles.AsNoTracking().Where(f => chunk.Contains(f.Id)).ToListAsync(ct);
             // The first episode each file holds (multi-episode files name the lowest), from the (EpisodeFileId, EpisodeNumber) index.
@@ -697,11 +718,7 @@ public sealed class SubtitleService(
                     episodes[file.Id] = EpisodeTarget(file, series, episode.SeasonNumber, episode.EpisodeNumber);
         }
 
-        var result = new List<WantedSubtitle>(files.Count);
-        foreach (var file in files)
-            if ((file.MediaType == MediaType.Movie ? movies : episodes).TryGetValue(file.Id, out var target))
-                result.Add(new WantedSubtitle(target, file.Missing, file.NotFound));
-        return result;
+        return episodes;
     }
 
     /// <summary>
@@ -782,9 +799,7 @@ public sealed class SubtitleService(
         var wanted = s.Languages.Distinct().ToList();
         var useEmbedded = s.UseEmbeddedSubtitles;
 
-        var movieFiles = db.MovieFiles.AsNoTracking();
-        if (notFound is { } nf) movieFiles = nf ? movieFiles.Where(f => f.SubtitlesNotFound != null) : movieFiles.Where(f => f.SubtitlesNotFound == null);
-        var movieRows = await movieFiles
+        var movieRows = await WithNotFound(db.MovieFiles.AsNoTracking(), notFound)
             .Join(db.Movies.AsNoTracking(), f => f.MovieId, m => m.Id, (f, m) => new { f.Id, f.EmbeddedSubtitles, f.SubtitlesNotFound, m.SortTitle, m.Year })
             .OrderBy(f => f.Id).ToListAsync(ct);
         foreach (var file in movieRows)
@@ -797,14 +812,12 @@ public sealed class SubtitleService(
         // A few hundred series at most: one shared title per series instead of one string per episode row.
         var seriesTitles = await db.Series.AsNoTracking().Select(x => new { x.Id, x.SortTitle }).ToDictionaryAsync(x => x.Id, x => x.SortTitle, ct);
 
-        var episodeFiles = db.EpisodeFiles.AsNoTracking();
-        if (notFound is { } enf) episodeFiles = enf ? episodeFiles.Where(f => f.SubtitlesNotFound != null) : episodeFiles.Where(f => f.SubtitlesNotFound == null);
         // One grouped scan of the (EpisodeFileId, EpisodeNumber) index instead of a lookup per file; the inner join also
         // leaves out files no episode points at.
         var firstEpisodes = db.Episodes.Where(e => e.EpisodeFileId != null)
             .GroupBy(e => e.EpisodeFileId!.Value)
             .Select(g => new { FileId = g.Key, Episode = g.Min(e => e.EpisodeNumber) });
-        foreach (var file in await episodeFiles
+        foreach (var file in await WithNotFound(db.EpisodeFiles.AsNoTracking(), notFound)
                      .Join(firstEpisodes, f => f.Id, e => e.FileId,
                          (f, e) => new { f.Id, f.SeriesId, f.SeasonNumber, f.EmbeddedSubtitles, f.SubtitlesNotFound, e.Episode })
                      .OrderBy(f => f.SeriesId).ThenBy(f => f.SeasonNumber).ThenBy(f => f.Id)
@@ -814,6 +827,22 @@ public sealed class SubtitleService(
                 yield return new WantedFile(MediaType.Series, file.Id, missing, file.SubtitlesNotFound, seriesTitles.GetValueOrDefault(file.SeriesId, ""), file.SeasonNumber, file.Episode);
         }
     }
+
+    /// <summary>true = only files marked "not found", false = only unmarked files, null = all.</summary>
+    private static IQueryable<MovieFile> WithNotFound(IQueryable<MovieFile> files, bool? notFound) => notFound switch
+    {
+        true => files.Where(f => f.SubtitlesNotFound != null),
+        false => files.Where(f => f.SubtitlesNotFound == null),
+        null => files,
+    };
+
+    /// <inheritdoc cref="WithNotFound(IQueryable{MovieFile}, bool?)"/>
+    private static IQueryable<EpisodeFile> WithNotFound(IQueryable<EpisodeFile> files, bool? notFound) => notFound switch
+    {
+        true => files.Where(f => f.SubtitlesNotFound != null),
+        false => files.Where(f => f.SubtitlesNotFound == null),
+        null => files,
+    };
 
     /// <summary>
     /// Wanted languages neither an external subtitle nor (when given) a non-forced embedded track covers; null when none

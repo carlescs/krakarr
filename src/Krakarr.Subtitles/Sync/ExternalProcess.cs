@@ -73,7 +73,7 @@ public static class ExternalProcess
         }
         catch (OperationCanceledException)
         {
-            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { /* The process has already exited. */ }
             ct.ThrowIfCancellationRequested();
             throw new TimeoutException($"{Path.GetFileName(fileName)} took longer than {timeout.TotalSeconds:0} s and was stopped");
         }

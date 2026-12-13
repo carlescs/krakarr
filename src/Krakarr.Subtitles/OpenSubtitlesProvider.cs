@@ -55,29 +55,33 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
         };
 
         var imdb = ImdbNumber(q.ImdbId);
-        if (q.MediaType == MediaType.Series)
-        {
-            p["type"] = "episode";
-            if (imdb is not null) p["parent_imdb_id"] = imdb;
-            else p["query"] = q.Title.ToLowerInvariant();
-            if (q.SeasonNumber is { } s) p["season_number"] = s.ToString(CultureInfo.InvariantCulture);
-            if (q.EpisodeNumber is { } e) p["episode_number"] = e.ToString(CultureInfo.InvariantCulture);
-        }
-        else
-        {
-            p["type"] = "movie";
-            if (imdb is not null) p["imdb_id"] = imdb;
-            else if (q.TmdbId is { } tmdb) p["tmdb_id"] = tmdb.ToString(CultureInfo.InvariantCulture);
-            else
-            {
-                p["query"] = q.Title.ToLowerInvariant();
-                if (q.Year > 0) p["year"] = q.Year.ToString(CultureInfo.InvariantCulture);
-            }
-        }
+        if (q.MediaType == MediaType.Series) AddEpisodeParameters(p, q, imdb);
+        else AddMovieParameters(p, q, imdb);
 
         if (!string.IsNullOrEmpty(q.FileHash)) p["moviehash"] = q.FileHash.ToLowerInvariant();
 
         return string.Join('&', p.Select(kv => $"{kv.Key}={Uri.EscapeDataString(kv.Value)}"));
+    }
+
+    private static void AddEpisodeParameters(SortedDictionary<string, string> p, SubtitleQuery q, string? imdb)
+    {
+        p["type"] = "episode";
+        if (imdb is not null) p["parent_imdb_id"] = imdb;
+        else p["query"] = q.Title.ToLowerInvariant();
+        if (q.SeasonNumber is { } s) p["season_number"] = s.ToString(CultureInfo.InvariantCulture);
+        if (q.EpisodeNumber is { } e) p["episode_number"] = e.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static void AddMovieParameters(SortedDictionary<string, string> p, SubtitleQuery q, string? imdb)
+    {
+        p["type"] = "movie";
+        if (imdb is not null) p["imdb_id"] = imdb;
+        else if (q.TmdbId is { } tmdb) p["tmdb_id"] = tmdb.ToString(CultureInfo.InvariantCulture);
+        else
+        {
+            p["query"] = q.Title.ToLowerInvariant();
+            if (q.Year > 0) p["year"] = q.Year.ToString(CultureInfo.InvariantCulture);
+        }
     }
 
     /// <summary>IMDb numeric id without "tt" and leading zeros ("tt0133093" → "133093").</summary>
@@ -256,6 +260,7 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
         }
         catch (Exception ex) when (ex is JsonException or HttpRequestException)
         {
+            // No readable error body: the status code alone describes the failure.
         }
 
         throw (int)response.StatusCode switch

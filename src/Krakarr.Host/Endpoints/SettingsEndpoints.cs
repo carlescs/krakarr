@@ -324,6 +324,7 @@ public static class SettingsEndpoints
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
             {
+                // Free space is informational; it stays unknown when the drive can't be queried.
             }
         }
 

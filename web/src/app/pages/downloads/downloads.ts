@@ -195,7 +195,7 @@ export class DownloadsPage implements OnInit, OnDestroy {
       if (!ids) return;
       const known = untracked(this.media);
       if (ids.split(',').every(id => known.has(+id))) return;
-      this.api.downloadMedia().then(list => this.media.set(new Map(list.map(i => [i.id, i])))).catch(() => {});
+      this.api.downloadMedia().then(list => this.media.set(new Map(list.map(i => [i.id, i])))).catch(() => { /* Titles for the new downloads: they show without one until the next change. */ });
     });
 
     // Open the tab holding the requested torrent and scroll to it, once it is in the list.
@@ -213,7 +213,7 @@ export class DownloadsPage implements OnInit, OnDestroy {
 
   async ngOnInit() {
     const refresh = () => {
-      this.api.downloadClientStatus().then(c => this.client.set(c)).catch(() => {});
+      this.api.downloadClientStatus().then(c => this.client.set(c)).catch(() => { /* Polled: the next refresh tries again. */ });
       this.refreshIssues();
     };
     refresh();
@@ -308,7 +308,7 @@ export class DownloadsPage implements OnInit, OnDestroy {
   }
 
   private refreshIssues() {
-    return this.api.importIssues().then(i => this.importIssues.set(i)).catch(() => {});
+    return this.api.importIssues().then(i => this.importIssues.set(i)).catch(() => { /* Polled: the next refresh tries again. */ });
   }
 
   /** Retry clears the failure so the import task tries again; dismiss stops tracking it. */

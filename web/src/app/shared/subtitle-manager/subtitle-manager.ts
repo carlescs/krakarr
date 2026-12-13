@@ -90,7 +90,7 @@ export class SubtitleManager implements OnInit {
 
   async ngOnInit() {
     this.events.subtitlesUpdated.pipe(auditTime(RELOAD_DELAY_MS), takeUntilDestroyed(this.destroyRef)).subscribe(() => void this.loadFiles());
-    await Promise.all([this.languages.load().catch(() => {}), this.loadFiles()]);
+    await Promise.all([this.languages.load().catch(() => { /* Optional catalogue: until it loads, codes show instead of names; the next load retries. */ }), this.loadFiles()]);
     const initial = this.language() ?? (this.missing().length > 0 ? SEARCH_MISSING : this.wanted().length > 0 ? SEARCH_WANTED : '');
     if (initial) await this.searchIn(initial);
   }

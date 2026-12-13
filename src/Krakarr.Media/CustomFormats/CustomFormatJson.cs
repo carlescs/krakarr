@@ -117,44 +117,31 @@ public static class CustomFormatJson
         var warnings = new List<string>();
         foreach (var item in items)
         {
-            var name = Str(item["name"])?.Trim();
-            if (string.IsNullOrEmpty(name))
-            {
-                warnings.Add("Skipped a custom format without a name");
-                continue;
-            }
-
-            var specs = new List<CustomFormatSpecification>();
-            string? problem = null;
-            foreach (var specNode in (item["specifications"] as JsonArray ?? []).OfType<JsonObject>())
-            {
-                var (spec, error) = ReadSpecification(specNode, app);
-                if (spec is null)
-                {
-                    problem = error;
-                    break;
-                }
-
-                specs.Add(spec);
-            }
-
-            if (problem is not null)
-            {
-                // Dropping only the condition would make the format match releases it was meant to exclude.
-                warnings.Add($"Skipped \"{name}\": {problem}");
-                continue;
-            }
-
-            if (specs.Count == 0)
-            {
-                warnings.Add($"Skipped \"{name}\": it has no conditions");
-                continue;
-            }
-
-            formats.Add(new CustomFormat { Name = name.Length > 100 ? name[..100] : name, Specifications = specs });
+            var (format, warning) = ReadFormat(item, app);
+            if (format is not null) formats.Add(format);
+            else warnings.Add(warning!);
         }
 
         return new CustomFormatImportResult(formats, warnings);
+    }
+
+    /// <summary>One custom format, or why it was skipped.</summary>
+    private static (CustomFormat? Format, string? Warning) ReadFormat(JsonObject item, CustomFormatApp app)
+    {
+        var name = Str(item["name"])?.Trim();
+        if (string.IsNullOrEmpty(name)) return (null, "Skipped a custom format without a name");
+
+        var specs = new List<CustomFormatSpecification>();
+        foreach (var specNode in (item["specifications"] as JsonArray ?? []).OfType<JsonObject>())
+        {
+            var (spec, error) = ReadSpecification(specNode, app);
+            // Dropping only the condition would make the format match releases it was meant to exclude.
+            if (spec is null) return (null, $"Skipped \"{name}\": {error}");
+            specs.Add(spec);
+        }
+
+        if (specs.Count == 0) return (null, $"Skipped \"{name}\": it has no conditions");
+        return (new CustomFormat { Name = name.Length > 100 ? name[..100] : name, Specifications = specs }, null);
     }
 
     public static JsonArray Export(IEnumerable<CustomFormat> formats, CustomFormatApp app) =>

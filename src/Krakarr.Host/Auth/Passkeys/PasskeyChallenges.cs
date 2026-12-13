@@ -63,23 +63,7 @@ public sealed class PasskeyChallenges(TimeProvider time)
         var now = time.GetUtcNow();
         lock (_lock)
         {
-            // The pool holds at most Capacity entries, so these scans stay small.
-            var owned = 0;
-            KeyValuePair<string, Pending>? oldestOwned = null, oldest = null;
-            foreach (var entry in pool)
-            {
-                if (entry.Value.Expires <= now)
-                {
-                    pool.Remove(entry.Key); // removing the current entry while enumerating is allowed
-                    continue;
-                }
-
-                if (oldest is null || entry.Value.Sequence < oldest.Value.Value.Sequence) oldest = entry;
-                if (entry.Value.Owner != owner) continue;
-                owned++;
-                if (oldestOwned is null || entry.Value.Sequence < oldestOwned.Value.Value.Sequence) oldestOwned = entry;
-            }
-
+            var (owned, oldestOwned, oldest) = Prune(pool, owner, now);
             if (owned >= perOwnerLimit && oldestOwned is { } mine)
             {
                 pool.Remove(mine.Key);
@@ -91,6 +75,33 @@ public sealed class PasskeyChallenges(TimeProvider time)
         }
 
         return challenge;
+    }
+
+    /// <summary>
+    /// Drops the expired entries of <paramref name="pool"/> and finds, among the rest, the oldest one, the oldest one of
+    /// <paramref name="owner"/>, and how many <paramref name="owner"/> holds. Called under the lock.
+    /// </summary>
+    private static (int Owned, KeyValuePair<string, Pending>? OldestOwned, KeyValuePair<string, Pending>? Oldest) Prune(
+        Dictionary<string, Pending> pool, string owner, DateTimeOffset now)
+    {
+        // The pool holds at most Capacity entries, so this scan stays small.
+        var owned = 0;
+        KeyValuePair<string, Pending>? oldestOwned = null, oldest = null;
+        foreach (var entry in pool)
+        {
+            if (entry.Value.Expires <= now)
+            {
+                pool.Remove(entry.Key); // removing the current entry while enumerating is allowed
+                continue;
+            }
+
+            if (oldest is null || entry.Value.Sequence < oldest.Value.Value.Sequence) oldest = entry;
+            if (entry.Value.Owner != owner) continue;
+            owned++;
+            if (oldestOwned is null || entry.Value.Sequence < oldestOwned.Value.Value.Sequence) oldestOwned = entry;
+        }
+
+        return (owned, oldestOwned, oldest);
     }
 
     /// <summary>IPv4 addresses as they are; IPv6 by /64, since one host can usually pick any address in its /64.</summary>

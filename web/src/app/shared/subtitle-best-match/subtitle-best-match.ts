@@ -54,7 +54,7 @@ export class SubtitleBestMatch implements OnInit {
   });
 
   ngOnInit() {
-    this.subtitleLanguages.load().catch(() => {});
+    this.subtitleLanguages.load().catch(() => { /* Optional catalogue: until it loads, codes show instead of names; the next load retries. */ });
     void this.load();
   }
 

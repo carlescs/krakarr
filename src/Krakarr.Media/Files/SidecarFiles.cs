@@ -29,6 +29,7 @@ public static class SidecarFiles
             }
             catch (IOException)
             {
+                // Best effort: a sidecar in use or already gone shouldn't stop the others from being deleted.
             }
         }
     }

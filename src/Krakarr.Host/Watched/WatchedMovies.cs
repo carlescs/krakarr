@@ -211,78 +211,87 @@ public static class WatchedMovieEndpoints
     {
         var group = app.MapGroup("/api/v1/watched").WithTags("Watched movies");
 
-        group.MapGet("/", async (HttpContext http, KrakarrDbContext db, ISettingsService settings, TimeProvider time, CancellationToken ct) =>
-        {
-            var options = await settings.GetAsync<WatchedMovieSettings>(ct);
-            var query = Visible(Live(db), http);
-            var total = await query.CountAsync(ct);
-            var now = time.GetUtcNow();
-            var rows = await query
-                .OrderBy(w => w.Status == WatchedMovieStatus.AwaitingApproval ? 0 : 1).ThenByDescending(w => w.WatchedAt).ThenByDescending(w => w.Id)
-                .Take(MaxListed)
-                .Select(w => new WatchedMovieDto(w.Id, w.MovieId, w.Movie!.Title, w.Movie.Year, w.Movie.PosterUrl, w.Status,
-                    w.RequestedById, w.RequestedBy != null ? w.RequestedBy.Username : null, w.WatchedAt, w.RemindAt, w.RemindAt != null && w.RemindAt > now,
-                    w.DeletionRequestedBy != null ? w.DeletionRequestedBy.Username : null, w.DeletionRequestedAt))
-                .ToListAsync(ct);
-            return Results.Ok(new WatchedMoviePage(options.Enabled, options.RequireApproval, options.RemindAfterDays, rows, total));
-        });
+        group.MapGet("/", ListAsync);
 
         // Delete: staff (and every requester when approval isn't required) delete the movie and its files; otherwise the
         // requester's answer waits for staff.
-        group.MapPost("/{id:int}/delete", async (int id, HttpContext http, KrakarrDbContext db, ISettingsService settings, ITorrentEngine engine,
-            Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, IEventHub events, TimeProvider time, ILogger<WatchedMovie> logger, CancellationToken ct) =>
-        {
-            if (await FindAsync(db, id, http, ct) is not { } watched) return Results.NotFound();
-            var userId = http.User.GetUserId();
-            var staff = http.User.GetRole() is UserRole.Admin or UserRole.Manager;
-            if (!staff && (await settings.GetAsync<WatchedMovieSettings>(ct)).RequireApproval)
-            {
-                if (watched.Status == WatchedMovieStatus.AwaitingApproval) return Results.Ok(new WatchedMovieResult("AwaitingApproval"));
-                watched.Status = WatchedMovieStatus.AwaitingApproval;
-                watched.DeletionRequestedById = userId;
-                watched.DeletionRequestedAt = time.GetUtcNow();
-                watched.RemindAt = null;
-                await db.SaveChangesAsync(ct);
-                await events.PublishAsync(EventNames.NotificationsUpdated, null, ct);
-                return Results.Ok(new WatchedMovieResult("AwaitingApproval"));
-            }
-
-            var movie = await db.Movies.Include(m => m.MovieFile).FirstOrDefaultAsync(m => m.Id == watched.MovieId, ct);
-            if (movie is null) return Results.NotFound();
-            if (await MovieEndpoints.DeleteAsync(db, engine, mediaServers, movie, deleteFiles: true, ct) is { } error)
-                return Results.Problem(error, statusCode: StatusCodes.Status400BadRequest);
-            await MovieService.PruneCollectionsAsync(db, ct);
-            logger.LogInformation("Deleted watched movie {Title} ({Year}) for user {UserId}", movie.Title, movie.Year, userId);
-            await events.PublishAsync(EventNames.MovieUpdated, new { movie.Id }, ct);
-            await events.PublishAsync(EventNames.NotificationsUpdated, null, ct);
-            return Results.Ok(new WatchedMovieResult("Deleted"));
-        });
+        group.MapPost("/{id:int}/delete", DeleteAsync);
 
         // Keep: never ask again. Staff use it to turn down a deletion; requesters to withdraw theirs.
-        group.MapPost("/{id:int}/keep", async (int id, HttpContext http, KrakarrDbContext db, IEventHub events, CancellationToken ct) =>
+        group.MapPost("/{id:int}/keep", KeepAsync);
+
+        // Remind me later: ask again after the configured number of days. A deletion waiting for staff stays as it is.
+        group.MapPost("/{id:int}/remind", RemindAsync);
+
+        return app;
+    }
+
+    private static async Task<IResult> ListAsync(HttpContext http, KrakarrDbContext db, ISettingsService settings, TimeProvider time, CancellationToken ct)
+    {
+        var options = await settings.GetAsync<WatchedMovieSettings>(ct);
+        var query = Visible(Live(db), http);
+        var total = await query.CountAsync(ct);
+        var now = time.GetUtcNow();
+        var rows = await query
+            .OrderBy(w => w.Status == WatchedMovieStatus.AwaitingApproval ? 0 : 1).ThenByDescending(w => w.WatchedAt).ThenByDescending(w => w.Id)
+            .Take(MaxListed)
+            .Select(w => new WatchedMovieDto(w.Id, w.MovieId, w.Movie!.Title, w.Movie.Year, w.Movie.PosterUrl, w.Status,
+                w.RequestedById, w.RequestedBy != null ? w.RequestedBy.Username : null, w.WatchedAt, w.RemindAt, w.RemindAt != null && w.RemindAt > now,
+                w.DeletionRequestedBy != null ? w.DeletionRequestedBy.Username : null, w.DeletionRequestedAt))
+            .ToListAsync(ct);
+        return Results.Ok(new WatchedMoviePage(options.Enabled, options.RequireApproval, options.RemindAfterDays, rows, total));
+    }
+
+    private static async Task<IResult> DeleteAsync(int id, HttpContext http, KrakarrDbContext db, ISettingsService settings, ITorrentEngine engine,
+        Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, IEventHub events, TimeProvider time, ILogger<WatchedMovie> logger, CancellationToken ct)
+    {
+        if (await FindAsync(db, id, http, ct) is not { } watched) return Results.NotFound();
+        var userId = http.User.GetUserId();
+        var staff = http.User.GetRole() is UserRole.Admin or UserRole.Manager;
+        if (!staff && (await settings.GetAsync<WatchedMovieSettings>(ct)).RequireApproval)
         {
-            if (await FindAsync(db, id, http, ct) is not { } watched) return Results.NotFound();
-            watched.Status = WatchedMovieStatus.Kept;
+            if (watched.Status == WatchedMovieStatus.AwaitingApproval) return Results.Ok(new WatchedMovieResult("AwaitingApproval"));
+            watched.Status = WatchedMovieStatus.AwaitingApproval;
+            watched.DeletionRequestedById = userId;
+            watched.DeletionRequestedAt = time.GetUtcNow();
             watched.RemindAt = null;
             await db.SaveChangesAsync(ct);
             await events.PublishAsync(EventNames.NotificationsUpdated, null, ct);
-            return Results.Ok(new WatchedMovieResult("Kept"));
-        });
+            return Results.Ok(new WatchedMovieResult("AwaitingApproval"));
+        }
 
-        // Remind me later: ask again after the configured number of days. A deletion waiting for staff stays as it is.
-        group.MapPost("/{id:int}/remind", async (int id, HttpContext http, KrakarrDbContext db, ISettingsService settings, IEventHub events, TimeProvider time, CancellationToken ct) =>
-        {
-            if (await FindAsync(db, id, http, ct) is not { } watched) return Results.NotFound();
-            if (watched.Status != WatchedMovieStatus.Pending)
-                return Results.Problem("Its deletion is waiting for approval: delete or keep it instead.", statusCode: StatusCodes.Status409Conflict);
-            var days = Math.Clamp((await settings.GetAsync<WatchedMovieSettings>(ct)).RemindAfterDays, 1, WatchedMovieSettings.MaxRemindAfterDays);
-            watched.RemindAt = time.GetUtcNow().AddDays(days);
-            await db.SaveChangesAsync(ct);
-            await events.PublishAsync(EventNames.NotificationsUpdated, null, ct);
-            return Results.Ok(new WatchedMovieResult("Snoozed", watched.RemindAt));
-        });
+        var movie = await db.Movies.Include(m => m.MovieFile).FirstOrDefaultAsync(m => m.Id == watched.MovieId, ct);
+        if (movie is null) return Results.NotFound();
+        if (await MovieEndpoints.DeleteAsync(db, engine, mediaServers, movie, deleteFiles: true, ct) is { } error)
+            return Results.Problem(error, statusCode: StatusCodes.Status400BadRequest);
+        await MovieService.PruneCollectionsAsync(db, ct);
+        logger.LogInformation("Deleted watched movie {Title} ({Year}) for user {UserId}", movie.Title, movie.Year, userId);
+        await events.PublishAsync(EventNames.MovieUpdated, new { movie.Id }, ct);
+        await events.PublishAsync(EventNames.NotificationsUpdated, null, ct);
+        return Results.Ok(new WatchedMovieResult("Deleted"));
+    }
 
-        return app;
+    private static async Task<IResult> KeepAsync(int id, HttpContext http, KrakarrDbContext db, IEventHub events, CancellationToken ct)
+    {
+        if (await FindAsync(db, id, http, ct) is not { } watched) return Results.NotFound();
+        watched.Status = WatchedMovieStatus.Kept;
+        watched.RemindAt = null;
+        await db.SaveChangesAsync(ct);
+        await events.PublishAsync(EventNames.NotificationsUpdated, null, ct);
+        return Results.Ok(new WatchedMovieResult("Kept"));
+    }
+
+    private static async Task<IResult> RemindAsync(int id, HttpContext http, KrakarrDbContext db, ISettingsService settings, IEventHub events, TimeProvider time,
+        CancellationToken ct)
+    {
+        if (await FindAsync(db, id, http, ct) is not { } watched) return Results.NotFound();
+        if (watched.Status != WatchedMovieStatus.Pending)
+            return Results.Problem("Its deletion is waiting for approval: delete or keep it instead.", statusCode: StatusCodes.Status409Conflict);
+        var days = Math.Clamp((await settings.GetAsync<WatchedMovieSettings>(ct)).RemindAfterDays, 1, WatchedMovieSettings.MaxRemindAfterDays);
+        watched.RemindAt = time.GetUtcNow().AddDays(days);
+        await db.SaveChangesAsync(ct);
+        await events.PublishAsync(EventNames.NotificationsUpdated, null, ct);
+        return Results.Ok(new WatchedMovieResult("Snoozed", watched.RemindAt));
     }
 
     /// <summary>Staff see every question; anyone else only those about the movies they requested (the API key, none).</summary>

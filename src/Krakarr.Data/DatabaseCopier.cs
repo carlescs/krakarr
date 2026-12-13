@@ -74,6 +74,14 @@ public static class DatabaseCopier
             .ToList());
 
         // Keys inside a cycle can't all be inserted parents first; the optional ones are filled in afterwards.
+        var deferred = CyclicOptionalKeys(tables, edges);
+        return new CopyPlan(CopyOrder(tables, edges, deferred), deferred);
+    }
+
+    /// <summary>The optional foreign keys of each table that point into its own cycle of references.</summary>
+    private static Dictionary<IEntityType, IReadOnlyList<IForeignKey>> CyclicOptionalKeys(
+        List<IEntityType> tables, Dictionary<IEntityType, List<(IForeignKey Key, IEntityType Principal)>> edges)
+    {
         var component = StronglyConnectedComponents(tables, t => edges[t].Select(e => e.Principal));
         var deferred = new Dictionary<IEntityType, IReadOnlyList<IForeignKey>>();
         foreach (var table in tables)
@@ -86,10 +94,19 @@ public static class DatabaseCopier
             if (cyclic.Count > 0) deferred[table] = cyclic;
         }
 
+        return deferred;
+    }
+
+    /// <summary>The tables, each after the ones it references (other than through <paramref name="deferred"/> keys).</summary>
+    private static List<IEntityType> CopyOrder(
+        List<IEntityType> tables,
+        Dictionary<IEntityType, List<(IForeignKey Key, IEntityType Principal)>> edges,
+        Dictionary<IEntityType, IReadOnlyList<IForeignKey>> deferred)
+    {
         var ordered = new List<IEntityType>(tables.Count);
         var state = new Dictionary<IEntityType, bool>(); // false = visiting, true = done
         foreach (var table in tables) Visit(table);
-        return new CopyPlan(ordered, deferred);
+        return ordered;
 
         void Visit(IEntityType type)
         {
@@ -346,26 +363,32 @@ public static class DatabaseCopier
             var value = navigation.GetGetter().GetClrValueUsingContainingEntity(entry.Entity);
             if (value is null) continue;
 
-            if (navigation.IsCollection)
-            {
-                var accessor = navigation.GetCollectionAccessor()!;
-                foreach (var item in (IEnumerable)value)
-                {
-                    accessor.Add(copy, CopyGraph(source, source.Entry(item), pairs), forMaterialization: true);
-                }
-            }
-            else
-            {
-                var owned = CopyGraph(source, source.Entry(value), pairs);
-                switch (navigation.GetMemberInfo(forMaterialization: true, forSet: true))
-                {
-                    case PropertyInfo property: property.SetValue(copy, owned); break;
-                    case FieldInfo field: field.SetValue(copy, owned); break;
-                }
-            }
+            CopyOwned(source, navigation, value, copy, pairs);
         }
 
         return copy;
+    }
+
+    /// <summary>Sets on <paramref name="copy"/> copies of the entities that <paramref name="navigation"/> owns.</summary>
+    private static void CopyOwned(DbContext source, INavigation navigation, object value, object copy, List<(EntityEntry, object)> pairs)
+    {
+        if (navigation.IsCollection)
+        {
+            var accessor = navigation.GetCollectionAccessor()!;
+            foreach (var item in (IEnumerable)value)
+            {
+                accessor.Add(copy, CopyGraph(source, source.Entry(item), pairs), forMaterialization: true);
+            }
+
+            return;
+        }
+
+        var owned = CopyGraph(source, source.Entry(value), pairs);
+        switch (navigation.GetMemberInfo(forMaterialization: true, forSet: true))
+        {
+            case PropertyInfo property: property.SetValue(copy, owned); break;
+            case FieldInfo field: field.SetValue(copy, owned); break;
+        }
     }
 
     /// <summary>

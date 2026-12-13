@@ -80,6 +80,7 @@ public class KrakarrFactory : WebApplicationFactory<Program>
         }
         catch (IOException)
         {
+            // Cleanup is best effort; a file still in use shouldn't fail the test.
         }
     }
 }

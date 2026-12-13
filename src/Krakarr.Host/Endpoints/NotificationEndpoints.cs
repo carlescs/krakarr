@@ -92,37 +92,40 @@ public static class NotificationEndpoints
         var target = (await ActiveAsync(sources, context, ct))
             .Where(n => id is null || n.Id == id)
             .ToList();
-        if (target.Count > 0)
-        {
-            var existing = await db.NotificationDismissals
-                .Where(d => d.UserId == userId)
-                .ToDictionaryAsync(d => d.NotificationId, ct);
-            foreach (var n in target)
-            {
-                if (existing.TryGetValue(n.Id, out var row))
-                {
-                    row.Count = n.Count;
-                    row.DismissedAt = n.Date;
-                }
-                else
-                {
-                    db.NotificationDismissals.Add(new NotificationDismissal
-                    {
-                        UserId = userId,
-                        NotificationId = n.Id,
-                        Count = n.Count,
-                        DismissedAt = n.Date,
-                    });
-                }
-
-                changed++;
-            }
-
-            await db.SaveChangesAsync(ct);
-        }
-
+        changed += await RecordDismissalsAsync(db, userId, target, ct);
         if (changed > 0) await events.PublishAsync(EventNames.NotificationsUpdated, null, ct);
         return Results.NoContent();
+    }
+
+    /// <summary>Remembers what each notification showed when the user dismissed it. Returns how many were dismissed.</summary>
+    private static async Task<int> RecordDismissalsAsync(KrakarrDbContext db, int userId, List<Notification> target, CancellationToken ct)
+    {
+        if (target.Count == 0) return 0;
+
+        var existing = await db.NotificationDismissals
+            .Where(d => d.UserId == userId)
+            .ToDictionaryAsync(d => d.NotificationId, ct);
+        foreach (var n in target)
+        {
+            if (existing.TryGetValue(n.Id, out var row))
+            {
+                row.Count = n.Count;
+                row.DismissedAt = n.Date;
+            }
+            else
+            {
+                db.NotificationDismissals.Add(new NotificationDismissal
+                {
+                    UserId = userId,
+                    NotificationId = n.Id,
+                    Count = n.Count,
+                    DismissedAt = n.Date,
+                });
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+        return target.Count;
     }
 }
 

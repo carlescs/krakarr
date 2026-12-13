@@ -225,7 +225,7 @@ export class SettingsPage implements OnInit {
     this.api.settings('languages').then(l => this.wantedLanguages = l.preferred, () => {});
     this.api.settings('telemetry').then(t => this.telemetry.set(t), () => {});
     this.api.telemetryStatus().then(s => this.telemetryStatus.set(s), () => {});
-    this.languageCatalog.load().catch(() => {});
+    this.languageCatalog.load().catch(() => { /* Optional catalogue: until it loads, codes show instead of names; the next load retries. */ });
     const [subs, langs] = await Promise.all([this.api.settings('subtitles'), this.api.subtitleLanguages()]);
     if (subs) {
       subs.subdl ??= { enabled: true };
@@ -308,7 +308,7 @@ export class SettingsPage implements OnInit {
         case 'downloads': await Promise.all([this.saveSection('downloads', this.downloads()), this.saveSection('automation', this.automation())]); break;
         case 'subtitles':
           await this.saveSection('subtitles', this.subtitles());
-          this.subtitleLanguages.load(true).catch(() => {});
+          this.subtitleLanguages.load(true).catch(() => { /* The settings are saved; a stale catalogue only affects names until the next load. */ });
           break;
         case 'metadata': await this.saveSection('metadata', this.metadata()); break;
         case 'telemetry': await this.saveTelemetry(); return;
