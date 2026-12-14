@@ -17,7 +17,8 @@ public sealed class MovieRssSyncTask(
     IIndexerSearchService indexerSearch,
     MovieService movies,
     ISettingsService settings,
-    ILogger<MovieRssSyncTask> logger) : IScheduledTask
+    ILogger<MovieRssSyncTask> logger,
+    TimeProvider? time = null) : IScheduledTask
 {
     public string Name => "RSS sync (movies)";
     public TimeSpan Interval => TimeSpan.FromMinutes(new AutomationSettings().RssSyncIntervalMinutes);
@@ -75,7 +76,7 @@ public sealed class MovieRssSyncTask(
         var movie = await db.Movies.Include(m => m.QualityProfile).Include(m => m.MovieFile).Include(m => m.AlternateTitles)
             .AsSplitQuery()
             .FirstOrDefaultAsync(m => m.Id == id, ct);
-        if (movie?.QualityProfile is null || !MovieReleases.IsAvailable(movie, MovieService.Today)
+        if (movie?.QualityProfile is null || !MovieReleases.IsAvailable(movie, MovieService.TodayOf(time ?? TimeProvider.System))
             || await movies.HasActiveDownloadAsync(movie.Id, ct))
         {
             return;

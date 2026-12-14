@@ -458,7 +458,7 @@ public sealed class SeriesService(
         // Keep a title the user edited; otherwise follow the metadata source.
         if (!HasCustomTitle(s)) s.Title = info.Title;
         s.MetadataTitle = info.Title;
-        s.SortTitle = SortTitle(s.Title);
+        s.SortTitle = MediaTitles.SortTitle(s.Title);
         s.Year = info.Year;
         s.Overview = info.Overview;
         s.PosterUrl = info.PosterUrl ?? s.PosterUrl;
@@ -503,18 +503,7 @@ public sealed class SeriesService(
         var trimmed = title.Trim();
         if (s.MetadataTitle.Length == 0) s.MetadataTitle = s.Title;
         s.Title = trimmed.Length == 0 ? s.MetadataTitle : trimmed;
-        s.SortTitle = SortTitle(s.Title);
-    }
-
-    private static string SortTitle(string title)
-    {
-        var t = title.Trim();
-        foreach (var article in new[] { "The ", "A ", "An " })
-        {
-            if (t.StartsWith(article, StringComparison.OrdinalIgnoreCase)) return t[article.Length..].ToLowerInvariant();
-        }
-
-        return t.ToLowerInvariant();
+        s.SortTitle = MediaTitles.SortTitle(s.Title);
     }
 
     // ---- Search & grab -----------------------------------------------------------------------
