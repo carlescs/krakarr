@@ -1,4 +1,4 @@
-<div class="flex h-full">
+<div class="flex min-h-full">
   <!-- Sidebar -->
   <aside class="fixed inset-y-0 left-0 z-40 flex w-64 flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] lg:w-60 border-r border-surface-800 bg-surface-900/95 backdrop-blur transition-transform lg:translate-x-0"
          [class.-translate-x-full]="!menuOpen()" [class.max-lg:invisible]="!menuOpen()">
@@ -6,7 +6,7 @@
       <img src="favicon.svg" alt="" class="size-8" />
       <span class="text-lg font-bold tracking-tight text-white">Krakarr</span>
     </a>
-    <nav class="flex-1 space-y-0.5 overflow-y-auto px-3 pb-4">
+    <nav class="flex-1 space-y-0.5 overflow-y-auto px-3 pb-4" aria-label="Sidebar">
       @for (item of nav(); track item.path) {
         @if (item.section) {
           <div class="px-3 pt-4 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">{{ item.section }}</div>
@@ -42,7 +42,7 @@
     </div>
   </aside>
   @if (menuOpen()) {
-    <div class="fixed inset-0 z-30 bg-black/50 backdrop-blur-[1px] lg:hidden" (click)="menuOpen.set(false)"></div>
+    <button type="button" class="fixed inset-0 z-30 bg-black/50 backdrop-blur-[1px] lg:hidden" aria-label="Close menu" (click)="menuOpen.set(false)"></button>
   }
 
   <!-- Main -->
@@ -59,9 +59,9 @@
         <div class="flex-1"></div>
         @if (!events.connected() && events.settled()) {
           <button type="button" class="badge bg-amber-500/15 py-1 text-amber-300 transition hover:bg-amber-500/25"
-                  role="status" title="Live updates disconnected — click to reconnect" (click)="events.start()">
-            <span class="size-2 animate-pulse rounded-full bg-amber-400"></span>
-            <span>Reconnecting…</span>
+                  title="Live updates disconnected — click to reconnect" (click)="events.start()">
+            <span class="size-2 animate-pulse rounded-full bg-amber-400" aria-hidden="true"></span>
+            <output>Reconnecting…</output>
           </button>
         }
         <a routerLink="/discover/search" routerLinkActive="!text-white" class="btn-ghost px-2 text-slate-400" aria-label="Search" title="Search movies, series and people">
