@@ -89,13 +89,13 @@ describe('Shell', () => {
 
   it('surfaces a reconnecting badge in the top bar when the live connection drops', async () => {
     const { fixture, el, events } = await render('User');
-    expect(el.querySelector('header [role="status"]')).toBeNull();
+    expect(el.querySelector('header output')).toBeNull();
     events.settled.set(true);
     events.connected.set(false);
     await settle(fixture);
-    const pill = el.querySelector('header [role="status"]') as HTMLButtonElement;
-    expect(text(pill)).toBe('Reconnecting…');
-    pill.click();
+    const status = el.querySelector('header output') as HTMLElement;
+    expect(text(status)).toBe('Reconnecting…');
+    (status.closest('button') as HTMLButtonElement).click();
     expect(events.start).toHaveBeenCalledTimes(2);
   });
 });
