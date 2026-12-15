@@ -68,13 +68,14 @@ public static class UntrackedEpisodeFiles
         Core.Domain.Series series, IReadOnlyCollection<string> relativePaths, CancellationToken ct)
     {
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        static string NormalizeKey(string path) => OperatingSystem.IsWindows() ? path.Replace('/', '\\') : path;
         var untracked = (await ListAsync(db, series, ct)).ToDictionary(f => f.RelativePath, comparer);
         var notFound = new List<string>();
         var errors = new List<string>();
         var history = new List<HistoryEntry>();
-        foreach (var relative in relativePaths.Distinct(comparer))
+        foreach (var relative in relativePaths.DistinctBy(NormalizeKey, comparer))
         {
-            if (!untracked.TryGetValue(relative, out var file))
+            if (!untracked.TryGetValue(NormalizeKey(relative), out var file))
             {
                 notFound.Add(relative);
                 continue;

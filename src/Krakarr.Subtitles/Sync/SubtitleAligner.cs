@@ -7,8 +7,8 @@ public sealed record Alignment(double OffsetMs, double Ratio, int Matched, int T
 
     public string Describe()
     {
-        var text = $"{(OffsetMs >= 0 ? "+" : "")}{OffsetMs / 1000:0.000} s";
-        if (Math.Abs(Ratio - 1) > 1e-6) text += $", framerate × {Ratio:0.0000}";
+        var text = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{(OffsetMs >= 0 ? "+" : "")}{OffsetMs / 1000:0.000} s");
+        if (Math.Abs(Ratio - 1) > 1e-6) text += string.Create(System.Globalization.CultureInfo.InvariantCulture, $", framerate × {Ratio:0.0000}");
         return text;
     }
 }
@@ -80,7 +80,7 @@ public static class SubtitleAligner
             var matched = MatchedGaps(refStarts, starts, ratio, offset).Count;
             var candidate = new Alignment(Math.Round(offset), ratio, matched, starts.Length);
             // Prefer no framerate change unless another ratio clearly lines up more cues.
-            if (best is null || matched > best.Matched * (best.Ratio == 1 ? 1.1 : 1.0)) best = candidate;
+            if (best is null || matched > best.Matched * (Math.Abs(best.Ratio - 1) < 0.05 ? 1.1 : 1.0)) best = candidate;
         }
 
         if (best is null) return null;

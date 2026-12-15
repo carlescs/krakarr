@@ -34,33 +34,10 @@ public sealed class SeriesImportService(
     public TimeSpan Interval => TimeSpan.FromSeconds(15);
     public TimeSpan InitialDelay => TimeSpan.FromSeconds(25);
 
-    public async Task ExecuteAsync(CancellationToken cancellationToken)
-    {
-        var pending = await db.Downloads
-            .Where(d => d.SeriesId != null && d.CompletedAt != null && !d.Imported && d.ImportMessage == null)
-            .ToListAsync(cancellationToken);
-
-        foreach (var download in pending)
-        {
-            using var activity = KrakarrTelemetry.ActivitySource.StartActivity("import series", ActivityKind.Internal, parentContext: default);
-            activity?.SetTag(KrakarrTelemetry.MediaTypeTag, "series");
-            activity?.SetTag("krakarr.download.name", download.Name);
-            activity?.SetTag("krakarr.download.info_hash", download.InfoHash);
-            activity?.SetTag(KrakarrTelemetry.IndexerTag, download.IndexerName);
-            try
-            {
-                await ImportAsync(download, cancellationToken);
-                activity?.SetTag("krakarr.import.message", download.ImportMessage);
-                if (!download.Imported) activity?.SetStatus(ActivityStatusCode.Error, download.ImportMessage);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                activity.RecordException(ex);
-                logger.LogError(ex, "Import of {Name} failed", download.Name);
-                await FinishAsync(download, null, [], [$"Import failed: {ex.Message}"], cancellationToken);
-            }
-        }
-    }
+    public Task ExecuteAsync(CancellationToken cancellationToken) =>
+        DownloadImportRunner.ExecuteAsync(
+            db, d => d.SeriesId != null, "series", ImportAsync,
+            (d, msg, ct) => FinishAsync(d, null, [], [msg], ct), logger, cancellationToken);
 
     /// <summary>Drops extras and featurettes (below the minimum size) when real episodes exist.</summary>
     private static IReadOnlyList<(string Path, long Length)> EpisodeVideoFiles(IReadOnlyList<(string Path, long Length)> files, MediaManagementSettings media)

@@ -161,37 +161,26 @@ public static class EpisodeDecisionEngine
         SearchScope? scope, bool requireMonitored, DateOnly today, IReadOnlyList<string>? languages = null, CustomFormatSet? formats = null,
         ReleaseBlocklist? blocklist = null)
     {
-        var parsed = ReleaseParser.Parse(release.Title);
         var rejections = new List<string>();
-        var releaseLanguages = ReleaseLanguages.Resolve(parsed, release);
-        var languageRank = ReleaseLanguages.PreferenceRank(releaseLanguages, languages);
         formats ??= CustomFormatSet.Empty;
-        var matched = formats.Count > 0
-            ? formats.Match(new CustomFormatInput { Parsed = parsed, Languages = releaseLanguages, IndexerName = release.IndexerName, Size = release.Size })
-            : [];
-        var score = profile.FormatScore(matched.Select(m => m.Id));
-
-        if (blocklist?.IsBlocked(release) == true)
-        {
-            rejections.Add("Release is blocklisted");
-        }
+        var eval = ReleaseEvaluation.ParseAndScore(release, profile, languages, formats, blocklist, rejections);
 
         // Anime releases often number episodes absolutely ("Show - 1071"); only series of anime libraries map them.
-        var absolute = parsed.IsAbsolute && UsesAbsoluteNumbering(series);
-        if (parsed.SeasonNumber is null && !absolute)
+        var absolute = eval.Parsed.IsAbsolute && UsesAbsoluteNumbering(series);
+        if (eval.Parsed.SeasonNumber is null && !absolute)
         {
             rejections.Add("Not a TV episode or season release");
-            return Decision(release, parsed, [], rejections, releaseLanguages, languageRank, matched, score);
+            return Decision(release, eval.Parsed, [], rejections, eval.Languages, eval.LanguageRank, eval.CustomFormats, eval.CustomFormatScore);
         }
 
         // Absolute-numbered releases name no season: their episodes' seasons are checked once mapped.
-        var season = parsed.SeasonNumber ?? 0;
+        var season = eval.Parsed.SeasonNumber ?? 0;
         if (!IdMatches(series, release))
         {
-            CheckIdentity(series, parsed, rejections);
+            CheckIdentity(series, eval.Parsed, rejections);
         }
 
-        var mapped = MapEpisodes(parsed, episodes, absolute, season, today, rejections);
+        var mapped = MapEpisodes(eval.Parsed, episodes, absolute, season, today, rejections);
 
         // Never grab episodes before their air date (an unknown date counts as not aired). Season packs already
         // leave unaired episodes out; a single-episode release for one is a fake or a leak.
@@ -205,26 +194,20 @@ public static class EpisodeDecisionEngine
             CheckScope(scope, mapped, absolute, season, rejections);
         }
 
-        if (languageRank is null)
-        {
-            rejections.Add(ReleaseLanguages.Rejection(releaseLanguages, languages!));
-        }
-
-        ProfileChecks.CheckQuality(profile, parsed.Quality, rejections);
+        eval.CheckProfileAndLanguage(release, profile, languages, rejections);
         // Size limits apply per episode.
         if (mapped.Count > 0 && release.Size > 0)
         {
             ProfileChecks.CheckSize(profile, release.Size / mapped.Count / 1024 / 1024, " per episode", rejections);
         }
 
-        ProfileChecks.CheckSeedersAndScore(profile, release, score, rejections);
-        CheckUpgrades(profile, formats, mapped, parsed.Quality, score, rejections);
+        CheckUpgrades(profile, formats, mapped, eval.Parsed.Quality, eval.CustomFormatScore, rejections);
         if (requireMonitored)
         {
             CheckMonitored(series, mapped, rejections);
         }
 
-        return Decision(release, parsed, mapped, rejections.Distinct().ToList(), releaseLanguages, languageRank, matched, score);
+        return Decision(release, eval.Parsed, mapped, rejections.Distinct().ToList(), eval.Languages, eval.LanguageRank, eval.CustomFormats, eval.CustomFormatScore);
     }
 
     /// <summary>
@@ -264,14 +247,13 @@ public static class EpisodeDecisionEngine
     /// True when a parsed release title names the series: its title, its metadata title (when the user renamed it) or one
     /// of its loaded <see cref="Core.Domain.Series.AlternateTitles"/>, all normalised the same way.
     /// </summary>
-    public static bool TitleMatches(Core.Domain.Series series, string? parsedTitle)
-    {
-        var normalized = ReleaseParser.NormalizeTitle(parsedTitle);
-        return normalized.Length > 0
-            && (normalized == SeriesNaming.NormalizedTitle(series.Title)
-                || (series.MetadataTitle.Length > 0 && normalized == SeriesNaming.NormalizedTitle(series.MetadataTitle))
-                || series.AlternateTitles.Any(t => normalized == SeriesNaming.NormalizedTitle(t.Title)));
-    }
+    public static bool TitleMatches(Core.Domain.Series series, string? parsedTitle) =>
+        ReleaseEvaluation.TitleMatchesAny(
+            parsedTitle,
+            series.Title,
+            series.MetadataTitle,
+            series.AlternateTitles.Select(t => t.Title),
+            SeriesNaming.NormalizedTitle);
 
     /// <summary>Approved first, then preferred language, best quality, custom format score, larger coverage (season packs), propers, seeders, indexer priority.</summary>
     public static IReadOnlyList<EpisodeDecision> Rank(IEnumerable<EpisodeDecision> decisions) =>

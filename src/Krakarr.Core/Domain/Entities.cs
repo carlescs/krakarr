@@ -287,7 +287,37 @@ public interface IOmdbFields
     DateTimeOffset? OmdbUpdated { get; set; }
 }
 
-public class Movie : IOmdbFields
+/// <summary>Common properties shared by top-level library items (<see cref="Movie"/> and <see cref="Series"/>).</summary>
+public interface ILibraryItem
+{
+    int Id { get; }
+    string Title { get; }
+    string SortTitle { get; }
+    string Path { get; }
+    bool Monitored { get; set; }
+    int QualityProfileId { get; set; }
+    int LibraryId { get; set; }
+}
+
+/// <summary>Title normalization helpers shared across movies and series.</summary>
+public static class MediaTitles
+{
+    private static readonly string[] LeadingArticles = ["The ", "A ", "An "];
+
+    /// <summary>Lowercase sort key with leading English articles ("The ", "A ", "An ") stripped.</summary>
+    public static string SortTitle(string title)
+    {
+        var t = title.Trim();
+        foreach (var article in LeadingArticles)
+        {
+            if (t.StartsWith(article, StringComparison.OrdinalIgnoreCase)) return t[article.Length..].ToLowerInvariant();
+        }
+
+        return t.ToLowerInvariant();
+    }
+}
+
+public class Movie : IOmdbFields, ILibraryItem
 {
     public int Id { get; set; }
     public int TmdbId { get; set; }
@@ -430,7 +460,7 @@ public enum EpisodeNumbering
     Absolute = 2,
 }
 
-public class Series : IOmdbFields
+public class Series : IOmdbFields, ILibraryItem
 {
     public int Id { get; set; }
     /// <summary>TMDB TV id. Always set when series metadata comes from TMDB; otherwise when TheTVDB knows it.</summary>

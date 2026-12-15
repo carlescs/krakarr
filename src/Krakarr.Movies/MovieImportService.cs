@@ -34,33 +34,10 @@ public sealed class MovieImportService(
     public TimeSpan Interval => TimeSpan.FromSeconds(15);
     public TimeSpan InitialDelay => TimeSpan.FromSeconds(20);
 
-    public async Task ExecuteAsync(CancellationToken cancellationToken)
-    {
-        var pending = await db.Downloads
-            .Where(d => d.MovieId != null && d.CompletedAt != null && !d.Imported && d.ImportMessage == null)
-            .ToListAsync(cancellationToken);
-
-        foreach (var download in pending)
-        {
-            using var activity = KrakarrTelemetry.ActivitySource.StartActivity("import movie", ActivityKind.Internal, parentContext: default);
-            activity?.SetTag(KrakarrTelemetry.MediaTypeTag, "movie");
-            activity?.SetTag("krakarr.download.name", download.Name);
-            activity?.SetTag("krakarr.download.info_hash", download.InfoHash);
-            activity?.SetTag(KrakarrTelemetry.IndexerTag, download.IndexerName);
-            try
-            {
-                await ImportAsync(download, cancellationToken);
-                activity?.SetTag("krakarr.import.message", download.ImportMessage);
-                if (!download.Imported) activity?.SetStatus(ActivityStatusCode.Error, download.ImportMessage);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                activity.RecordException(ex);
-                logger.LogError(ex, "Import of {Name} failed", download.Name);
-                await FailAsync(download, $"Import failed: {ex.Message}", cancellationToken);
-            }
-        }
-    }
+    public Task ExecuteAsync(CancellationToken cancellationToken) =>
+        DownloadImportRunner.ExecuteAsync(
+            db, d => d.MovieId != null, "movie", ImportAsync,
+            (d, msg, ct) => FailAsync(d, msg, ct), logger, cancellationToken);
 
     public async Task ImportAsync(Download download, CancellationToken ct)
     {

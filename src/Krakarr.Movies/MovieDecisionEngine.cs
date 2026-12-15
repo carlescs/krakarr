@@ -78,48 +78,31 @@ public static class MovieDecisionEngine
     public static ReleaseDecision Evaluate(Movie movie, QualityProfile profile, Quality? existingFileQuality, ReleaseInfo release,
         IReadOnlyList<string>? languages = null, CustomFormatSet? formats = null, int existingFormatScore = 0, ReleaseBlocklist? blocklist = null)
     {
-        var parsed = ReleaseParser.Parse(release.Title);
         var rejections = new List<string>();
-        if (blocklist?.IsBlocked(release) == true)
-        {
-            rejections.Add("Release is blocklisted");
-        }
-
-        var releaseLanguages = ReleaseLanguages.Resolve(parsed, release);
-        var languageRank = ReleaseLanguages.PreferenceRank(releaseLanguages, languages);
-        var matched = formats is { Count: > 0 }
-            ? formats.Match(new CustomFormatInput { Parsed = parsed, Languages = releaseLanguages, IndexerName = release.IndexerName, Size = release.Size })
-            : [];
-        var score = profile.FormatScore(matched.Select(m => m.Id));
+        var eval = ReleaseEvaluation.ParseAndScore(release, profile, languages, formats, blocklist, rejections);
 
         if (!IdMatches(movie, release))
         {
-            CheckIdentity(movie, parsed, rejections);
+            CheckIdentity(movie, eval.Parsed, rejections);
         }
 
-        if (languageRank is null)
-        {
-            rejections.Add(ReleaseLanguages.Rejection(releaseLanguages, languages!));
-        }
-
-        ProfileChecks.CheckQuality(profile, parsed.Quality, rejections);
+        eval.CheckProfileAndLanguage(release, profile, languages, rejections);
         if (release.Size > 0)
         {
             ProfileChecks.CheckSize(profile, release.Size / 1024 / 1024, "", rejections);
         }
 
-        ProfileChecks.CheckSeedersAndScore(profile, release, score, rejections);
         if (existingFileQuality is not null
-            && UpgradeRejection(profile, existingFileQuality, existingFormatScore, parsed.Quality, score) is { } upgrade)
+            && UpgradeRejection(profile, existingFileQuality, existingFormatScore, eval.Parsed.Quality, eval.CustomFormatScore) is { } upgrade)
         {
             rejections.Add(upgrade);
         }
 
         return new ReleaseDecision
         {
-            Release = release, Parsed = parsed, Rejections = rejections,
-            Languages = releaseLanguages, LanguageRank = languageRank ?? int.MaxValue,
-            CustomFormats = matched, CustomFormatScore = score,
+            Release = release, Parsed = eval.Parsed, Rejections = rejections,
+            Languages = eval.Languages, LanguageRank = eval.LanguageRank ?? int.MaxValue,
+            CustomFormats = eval.CustomFormats, CustomFormatScore = eval.CustomFormatScore,
         };
     }
 
@@ -127,14 +110,8 @@ public static class MovieDecisionEngine
     /// True when a parsed release title names the movie: its title, original title or one of its loaded
     /// <see cref="Movie.AlternateTitles"/>, all normalised the same way.
     /// </summary>
-    public static bool TitleMatches(Movie movie, string? parsedTitle)
-    {
-        var normalized = ReleaseParser.NormalizeTitle(parsedTitle);
-        return normalized.Length > 0
-            && (normalized == ReleaseParser.NormalizeTitle(movie.Title)
-                || normalized == ReleaseParser.NormalizeTitle(movie.OriginalTitle)
-                || movie.AlternateTitles.Any(t => normalized == ReleaseParser.NormalizeTitle(t.Title)));
-    }
+    public static bool TitleMatches(Movie movie, string? parsedTitle) =>
+        ReleaseEvaluation.TitleMatchesAny(parsedTitle, movie.Title, movie.OriginalTitle, movie.AlternateTitles.Select(t => t.Title));
 
     /// <summary>Approved first, then preferred language, best quality, custom format score, propers/repacks, seeders and indexer priority.</summary>
     public static IReadOnlyList<ReleaseDecision> Rank(IEnumerable<ReleaseDecision> decisions) =>

@@ -403,13 +403,9 @@ public static class SeriesEndpoints
 
     private static async Task<IResult> BulkEditAsync(BulkEditRequest req, KrakarrDbContext db, CancellationToken ct)
     {
-        if (BulkLimits.Clean(req.Ids) is not { } ids) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
-        if (req.Monitored is null && req.QualityProfileId is null && req.LibraryId is null) return Results.Problem("Nothing to change", statusCode: 400);
-        if (req.LibraryId is { } targetLibrary && !await db.LibraryHoldsAsync(targetLibrary, MediaType.Series, ct))
-            return Results.Problem("Library does not exist", statusCode: 400);
-        if (req.QualityProfileId is { } profileId && !await db.QualityProfiles.AnyAsync(p => p.Id == profileId, ct))
-            return Results.Problem("Quality profile does not exist", statusCode: 400);
-        var affected = await db.Series.Where(x => ids.Contains(x.Id)).ExecuteUpdateAsync(s =>
+        var (ids, error) = await LibraryBulkOperations.ValidateBulkEditAsync(db, req, MediaType.Series, ct);
+        if (error is not null) return Results.Problem(error, statusCode: 400);
+        var affected = await db.Series.Where(x => ids!.Contains(x.Id)).ExecuteUpdateAsync(s =>
         {
             if (req.Monitored is { } monitored) s.SetProperty(x => x.Monitored, monitored);
             if (req.QualityProfileId is { } qualityProfileId) s.SetProperty(x => x.QualityProfileId, qualityProfileId);
@@ -430,31 +426,16 @@ public static class SeriesEndpoints
         if (BulkLimits.Clean(req.Ids) is not { } requested) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
         var ids = await db.Series.AsNoTracking().Where(x => requested.Contains(x.Id)).OrderBy(x => x.SortTitle).Select(x => x.Id).ToListAsync(ct);
         if (ids.Count == 0) return Results.NotFound();
-        var command = commands.Enqueue($"Search missing: {ids.Count} series", async (sp, token) =>
-        {
-            var scopedDb = sp.GetRequiredService<KrakarrDbContext>();
-            var service = sp.GetRequiredService<SeriesService>();
-            var (searched, failures) = (0, new List<string>());
-            foreach (var id in ids)
+        var command = LibraryBulkOperations.EnqueueBulkSearch(
+            commands,
+            $"Search missing: {ids.Count} series",
+            ids,
+            async (sp, id, token) =>
             {
-                scopedDb.ChangeTracker.Clear(); // don't keep every searched series (and its episodes) tracked
-                try
-                {
-                    await service.AutoSearchAsync(id, null, null, token);
-                    searched++;
-                }
-                catch (KeyNotFoundException)
-                {
-                    // Deleted since the command was queued.
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    failures.Add(ex.Message);
-                }
-            }
-
-            return BulkLimits.Summary($"Searched {searched} series", failures);
-        });
+                await sp.GetRequiredService<SeriesService>().AutoSearchAsync(id, null, null, token);
+                return false;
+            },
+            (searched, _) => $"Searched {searched} series");
         return Results.Accepted(value: command);
     }
 
@@ -467,58 +448,26 @@ public static class SeriesEndpoints
         return Results.Accepted(value: command);
     }
 
-    private static async Task<string?> RefreshManyAsync(IServiceProvider sp, List<int> ids, CancellationToken token)
-    {
-        var scopedDb = sp.GetRequiredService<KrakarrDbContext>();
-        var service = sp.GetRequiredService<SeriesService>();
-        var (refreshed, failures, skipMetadata) = (0, new List<string>(), false);
-        foreach (var id in ids)
-        {
-            scopedDb.ChangeTracker.Clear(); // RefreshAsync saves; don't keep every refreshed series (and its episodes) tracked
-            var series = await service.LoadAsync(id, token);
-            if (series is null) continue;
-            if (skipMetadata)
-            {
-                await service.RescanDiskAsync(series, token);
-                continue;
-            }
-
-            try
-            {
-                await service.RefreshAsync(series, token);
-                refreshed++;
-            }
-            catch (MetadataException ex)
-            {
-                failures.Add($"{series.Title}: {ex.Message}");
-                if (failures.Count >= 3 && refreshed == 0) skipMetadata = true; // likely a missing key or the source is down; still rescan disk
-            }
-        }
-
-        return BulkLimits.Summary($"Refreshed {refreshed} series", failures);
-    }
+    private static Task<string?> RefreshManyAsync(IServiceProvider sp, List<int> ids, CancellationToken token) =>
+        LibraryBulkOperations.RefreshManyAsync(
+            sp,
+            ids,
+            (s, _, id, ct) => s.GetRequiredService<SeriesService>().LoadAsync(id, ct),
+            (s, series, ct) => s.GetRequiredService<SeriesService>().RefreshAsync(series, ct),
+            (s, series, ct) => s.GetRequiredService<SeriesService>().RescanDiskAsync(series, ct),
+            "series",
+            token);
 
     private static async Task<IResult> BulkDeleteAsync(BulkDeleteRequest req, KrakarrDbContext db, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
     {
         if (BulkLimits.Clean(req.Ids) is not { } ids) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
-        var (deleted, errors) = (0, new List<string>());
-        foreach (var id in ids)
-        {
-            db.ChangeTracker.Clear(); // one series tracked at a time
-            var series = await db.Series.FirstOrDefaultAsync(x => x.Id == id, ct);
-            if (series is null) continue;
-            try
-            {
-                if (await DeleteAsync(db, engine, mediaServers, series, req.DeleteFiles, ct) is { } error) errors.Add(error);
-                else deleted++;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                errors.Add($"{series.Title}: {ex.Message}");
-            }
-        }
-
-        return Results.Ok(new BulkResult(deleted, errors));
+        var result = await LibraryBulkOperations.DeleteManyAsync(
+            db,
+            ids,
+            (id, token) => db.Series.FirstOrDefaultAsync(x => x.Id == id, token),
+            (series, token) => DeleteAsync(db, engine, mediaServers, series, req.DeleteFiles, token),
+            ct);
+        return Results.Ok(result);
     }
 
     private static async Task<IEnumerable<EpisodeDto>> ListEpisodesAsync(int id, KrakarrDbContext db, ITorrentEngine engine, TimeProvider time, CancellationToken ct)
@@ -698,15 +647,9 @@ public static class SeriesEndpoints
 
         if (deleteFiles && Directory.Exists(series.Path))
         {
-            // Only ever delete strictly inside a configured root folder (never a root itself or anything outside).
             var roots = await db.RootFolders.AsNoTracking().Select(r => r.Path).ToListAsync(ct);
-            if (!Krakarr.Media.Files.LibraryPaths.CanDeleteRecursively(roots, series.Path))
-            {
-                return $"Refusing to delete {series.Path}: it is not inside a configured root folder";
-            }
-
-            Directory.Delete(series.Path, recursive: true);
-            mediaServers.PathChanged(series.Path);
+            if (Krakarr.Media.Files.LibraryPaths.DeleteFolderIfInsideRoot(roots, series.Path, mediaServers) is { } folderError)
+                return folderError;
         }
 
         await db.Downloads.Where(d => d.SeriesId == id)

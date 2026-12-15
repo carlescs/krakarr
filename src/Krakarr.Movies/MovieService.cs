@@ -37,7 +37,8 @@ public sealed class MovieService(
     IEventHub eventHub,
     ILogger<MovieService> logger,
     Krakarr.Core.Push.IPushNotifier? push = null,
-    CustomFormatCache? formatCache = null)
+    CustomFormatCache? formatCache = null,
+    TimeProvider? time = null)
 {
     /// <summary>The library's compiled custom formats (cached until they are edited).</summary>
     public Task<CustomFormatSet> FormatsAsync(CancellationToken ct = default) =>
@@ -64,7 +65,7 @@ public sealed class MovieService(
             ImdbId = lookup.ImdbId,
             Title = lookup.Title,
             OriginalTitle = lookup.OriginalTitle,
-            SortTitle = ReleaseSortTitle(lookup.Title),
+            SortTitle = MediaTitles.SortTitle(lookup.Title),
             Year = lookup.Year,
             Overview = lookup.Overview,
             PosterUrl = lookup.PosterUrl,
@@ -114,7 +115,7 @@ public sealed class MovieService(
             }
             movie.Title = lookup.Title;
             movie.OriginalTitle = lookup.OriginalTitle;
-            movie.SortTitle = ReleaseSortTitle(lookup.Title);
+            movie.SortTitle = MediaTitles.SortTitle(lookup.Title);
             movie.Year = lookup.Year;
             movie.Overview = lookup.Overview;
             movie.PosterUrl = lookup.PosterUrl ?? movie.PosterUrl;
@@ -299,7 +300,7 @@ public sealed class MovieService(
         }
 
         collection.Name = lookup.Name;
-        collection.SortName = ReleaseSortTitle(lookup.Name);
+        collection.SortName = MediaTitles.SortTitle(lookup.Name);
         collection.PosterUrl = lookup.PosterUrl ?? collection.PosterUrl;
         collection.FanartUrl = lookup.FanartUrl ?? collection.FanartUrl;
         movie.Collection = collection;
@@ -479,19 +480,11 @@ public sealed class MovieService(
         return file is null ? (null, 0) : (Qualities.FindById(file.QualityId), formats.ScoreOf(file, profile));
     }
 
-    private static string ReleaseSortTitle(string title)
-    {
-        var t = title.Trim();
-        foreach (var article in new[] { "The ", "A ", "An " })
-        {
-            if (t.StartsWith(article, StringComparison.OrdinalIgnoreCase)) return t[article.Length..].ToLowerInvariant();
-        }
+    /// <summary>UTC date used for release-date and availability checks.</summary>
+    public DateOnly Today => TodayOf(time ?? TimeProvider.System);
 
-        return t.ToLowerInvariant();
-    }
-
-    /// <summary>Local date used for release-date and availability checks.</summary>
-    public static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
+    /// <summary>UTC date from <paramref name="time"/> used for release-date and availability checks.</summary>
+    public static DateOnly TodayOf(TimeProvider time) => DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
 
     public static string AvailabilityLabel(MinimumAvailability availability) => availability switch
     {
