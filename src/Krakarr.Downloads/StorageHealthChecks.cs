@@ -81,7 +81,8 @@ public sealed class RootFolderHealthCheck(KrakarrDbContext db, IStorageProbe sto
     /// <summary>Library titles with files below the root folder (only asked when the folder is empty).</summary>
     private async Task<int> TitlesWithFilesAsync(RootFolder root, CancellationToken ct)
     {
-        var prefix = root.Path.TrimEnd('/', '\\') + Path.DirectorySeparatorChar;
+        var sep = root.Path.Contains('/') && !root.Path.Contains('\\') ? '/' : Path.DirectorySeparatorChar;
+        var prefix = root.Path.TrimEnd('/', '\\') + sep;
         return root.MediaType == MediaType.Movie
             ? await db.Movies.AsNoTracking().CountAsync(m => m.MovieFileId != null && m.Path.StartsWith(prefix), ct)
             : await db.Series.AsNoTracking().CountAsync(s => s.Path.StartsWith(prefix) && db.EpisodeFiles.Any(f => f.SeriesId == s.Id), ct);
