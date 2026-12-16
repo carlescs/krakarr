@@ -15,12 +15,12 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261208180537_WatchedMovies";
+    public override string LastMigrationId => "20261216171305_Transcoding";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
-        modelBuilder.HasAnnotation("ProductVersion", "11.0.0");
+        modelBuilder.HasAnnotation("ProductVersion", "11.0.1");
 
         modelBuilder.Entity("Krakarr.Core.Domain.AlternateTitle", b =>
             {
@@ -762,6 +762,9 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Runtime")
                     .HasColumnType("INTEGER");
 
+                b.Property<bool>("SkipTranscode")
+                    .HasColumnType("INTEGER");
+
                 b.Property<string>("SortTitle")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -1159,6 +1162,9 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("SeasonFolder")
                     .HasColumnType("INTEGER");
 
+                b.Property<bool>("SkipTranscode")
+                    .HasColumnType("INTEGER");
+
                 b.Property<string>("SortTitle")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -1270,6 +1276,105 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("MovieFileId");
 
                 b.ToTable("SubtitleFiles");
+            });
+
+        modelBuilder.Entity("Krakarr.Core.Domain.TranscodeJob", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<double?>("EncodeSeconds")
+                    .HasColumnType("REAL");
+
+                b.Property<string>("Encoder")
+                    .HasMaxLength(32)
+                    .HasColumnType("TEXT");
+
+                b.Property<int?>("EpisodeFileId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("Finished")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("Hardware")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Message")
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
+
+                b.Property<int?>("MovieFileId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("MovieId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("OutputSize")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("OwnerId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Queued")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("RuleName")
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<int?>("SeriesId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("SourceCodec")
+                    .HasMaxLength(24)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("SourcePath")
+                    .IsRequired()
+                    .HasMaxLength(1024)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("SourceSize")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("Started")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Status")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("TargetCodec")
+                    .HasMaxLength(24)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("TempPath")
+                    .HasMaxLength(1024)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Trigger")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("EpisodeFileId");
+
+                b.HasIndex("Finished");
+
+                b.HasIndex("MovieFileId");
+
+                b.HasIndex("MovieId");
+
+                b.HasIndex("SeriesId");
+
+                b.HasIndex("Status", "Id");
+
+                b.ToTable("TranscodeJobs");
             });
 
         modelBuilder.Entity("Krakarr.Core.Domain.User", b =>
@@ -1633,6 +1738,29 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("MovieFileId")
                     .OnDelete(DeleteBehavior.Cascade);
+            });
+
+        modelBuilder.Entity("Krakarr.Core.Domain.TranscodeJob", b =>
+            {
+                b.HasOne("Krakarr.Core.Domain.EpisodeFile", null)
+                    .WithMany()
+                    .HasForeignKey("EpisodeFileId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Krakarr.Core.Domain.MovieFile", null)
+                    .WithMany()
+                    .HasForeignKey("MovieFileId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Krakarr.Core.Domain.Movie", null)
+                    .WithMany()
+                    .HasForeignKey("MovieId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Krakarr.Core.Domain.Series", null)
+                    .WithMany()
+                    .HasForeignKey("SeriesId")
+                    .OnDelete(DeleteBehavior.SetNull);
             });
 
         modelBuilder.Entity("Krakarr.Core.Domain.UserPasskey", b =>

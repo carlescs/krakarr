@@ -33,6 +33,8 @@ export class Events {
   readonly indexerStatusUpdated = new Subject<void>();
   /** A library was added, edited, reordered or deleted (navigation). */
   readonly librariesUpdated = new Subject<void>();
+  /** Re-encoding jobs were queued, started, finished or removed (staff only). */
+  readonly transcodeQueueUpdated = new Subject<void>();
 
   /**
    * The connection was (re)established. Events sent while it was down are lost (the tab was in the background, the
@@ -85,6 +87,7 @@ export class Events {
     this.connection.on('healthUpdated', () => this.healthUpdated.next());
     this.connection.on('indexerStatusUpdated', () => this.indexerStatusUpdated.next());
     this.connection.on('librariesUpdated', () => this.librariesUpdated.next());
+    this.connection.on('transcodeQueueUpdated', () => this.transcodeQueueUpdated.next());
     this.connection.onreconnecting(() => {
       this.connected.set(false);
       this.settled.set(true);

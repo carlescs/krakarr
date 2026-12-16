@@ -23,6 +23,7 @@ public static class RoleAccess
         "/api/v1/system/backups",
         "/api/v1/system/database",
         "/api/v1/series/finished", // unmonitors every finished series at once
+        "/api/v1/transcoding/settings", // tool paths and the cache directory decide what runs and where it writes
     ];
 
     /// <summary>Readable by managers (they pick them when adding titles or searching subtitles), changed/tested only by admins.</summary>

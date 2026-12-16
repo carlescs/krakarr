@@ -231,7 +231,7 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       VERSION: 0.0.0-pr.${{ github.event.pull_request.number }}
       # v0.76.2, pinned by digest.
@@ -258,32 +258,73 @@ jobs:
           docker run --rm --entrypoint ffprobe krakarr:ci -hide_banner -version
           docker run --rm --entrypoint ffmpeg krakarr:ci -hide_banner -version
           docker run --rm --entrypoint alass-cli krakarr:ci --version
-      # Starts the image with the hardening docker-compose.yml documents (read-only root, minimal capabilities) and waits
-      # for the image's own HEALTHCHECK (dotnet Krakarr.Host.dll --healthcheck), run every 2 s instead of every 30 s.
+      # Starts the image with the hardening docker-compose.yml documents (read-only root, no capabilities at all: it runs
+      # as 1000:1000, never as root) and waits for the image's own HEALTHCHECK (dotnet Krakarr.Host.dll --healthcheck),
+      # run every 2 s instead of every 30 s. Then the root start (user: "0:0" with PUID/PGID) must still drop to PUID.
       - name: Smoke test
         run: |
+          wait_healthy() {
+            status=starting
+            for _ in $(seq 1 60); do
+              status=$(docker inspect -f '{{.State.Health.Status}}' "$1" 2>/dev/null || echo exited)
+              running=$(docker inspect -f '{{.State.Running}}' "$1")
+              [ "$status" = healthy ] || [ "$running" != true ] && break
+              sleep 2
+            done
+            if [ "$status" != healthy ]; then
+              echo "::error::Container $1 did not become healthy (health: $status)"
+              docker inspect -f '{{json .State}}' "$1"; docker logs "$1" 2>&1 | tail -n 50; exit 1
+            fi
+          }
+          [ "$(docker run --rm --entrypoint id krakarr:ci -u)" = 1000 ] || { echo "::error::The image doesn't run as uid 1000"; exit 1; }
           docker run -d --name krakarr -p 8787:8787 \
+            --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
+            --health-interval 2s --health-start-period 60s \
+            krakarr:ci
+          wait_healthy krakarr
+          health=$(curl -fsS http://localhost:8787/api/v1/health)
+          echo "$health"
+          echo "$health" | grep -q "\"$VERSION\"" || { echo "::error::Health endpoint did not report version $VERSION"; exit 1; }
+
+          docker run -d --name krakarr-root --user 0:0 -e PUID=1234 -e PGID=1234 \
             --read-only --tmpfs /tmp --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID \
             --security-opt no-new-privileges:true \
             --health-interval 2s --health-start-period 60s \
             krakarr:ci
-          status=starting
-          for _ in $(seq 1 60); do
-            status=$(docker inspect -f '{{.State.Health.Status}}' krakarr 2>/dev/null || echo exited)
-            running=$(docker inspect -f '{{.State.Running}}' krakarr)
-            [ "$status" = healthy ] || [ "$running" != true ] && break
-            sleep 2
-          done
-          if [ "$status" != healthy ]; then
-            echo "::error::Container did not become healthy (health: $status)"
-            docker inspect -f '{{json .State}}' krakarr; exit 1
-          fi
-          health=$(curl -fsS http://localhost:8787/api/v1/health)
-          echo "$health"
-          echo "$health" | grep -q "\"$VERSION\"" || { echo "::error::Health endpoint did not report version $VERSION"; exit 1; }
+          wait_healthy krakarr-root
+          # docker top needs a pid column when ps options are given
+          docker top krakarr-root -eo pid,uid,args
+          docker top krakarr-root -eo pid,uid,args | awk '$2 == 1234 && /Krakarr\.Host\.dll/ { found = 1 } END { exit !found }' \
+            || { echo "::error::Started as root, Krakarr didn't drop to PUID 1234"; exit 1; }
+          docker rm -f krakarr-root
       - name: Container logs
         if: ${{ !cancelled() }}
         run: docker logs krakarr 2>&1 | tail -n 200 || true
+      # The re-encoding variant (Dockerfile target "transcode"): the same stages plus the distribution's ffmpeg, so it
+      # builds from the layers above. Encodes a few frames with each software encoder re-encoding falls back to (the
+      # runners have no GPU, so hardware encoders are only checked to be in the build, by the Dockerfile).
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: transcode
+          platforms: linux/${{ matrix.arch }}
+          push: false
+          load: true
+          tags: krakarr:ci-transcode
+          build-args: VERSION=${{ env.VERSION }}
+          cache-from: |
+            type=gha,scope=pr-${{ matrix.arch }}
+            type=gha,scope=pr-${{ matrix.arch }}-transcode
+            type=gha,scope=release-${{ matrix.arch }}-transcode
+          cache-to: type=gha,scope=pr-${{ matrix.arch }}-transcode,mode=max
+      - name: Re-encoding image encodes
+        run: |
+          for encoder in libx265 libsvtav1; do
+            docker run --rm --entrypoint ffmpeg krakarr:ci-transcode -hide_banner -loglevel error \
+              -f lavfi -i testsrc2=size=256x144:rate=10 -frames:v 10 -pix_fmt yuv420p10le -c:v "$encoder" -f null -
+            echo "$encoder: ok"
+          done
+          docker run --rm --entrypoint alass-cli krakarr:ci-transcode --version
       # Known vulnerabilities with a fix available, in the OS packages and the .NET dependencies. Report only: a CVE
       # published in a base image shouldn't block unrelated PRs. Critical ones are flagged as warnings on the run.
       - name: Vulnerability scan

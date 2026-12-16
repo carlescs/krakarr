@@ -17,13 +17,13 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261208180540_WatchedMovies";
+    public override string LastMigrationId => "20261216171308_Transcoding";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder
-            .HasAnnotation("ProductVersion", "11.0.0")
+            .HasAnnotation("ProductVersion", "11.0.1")
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -792,6 +792,9 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Runtime")
                     .HasColumnType("integer");
 
+                b.Property<bool>("SkipTranscode")
+                    .HasColumnType("boolean");
+
                 b.Property<string>("SortTitle")
                     .IsRequired()
                     .HasColumnType("text");
@@ -1205,6 +1208,9 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("SeasonFolder")
                     .HasColumnType("boolean");
 
+                b.Property<bool>("SkipTranscode")
+                    .HasColumnType("boolean");
+
                 b.Property<string>("SortTitle")
                     .IsRequired()
                     .HasColumnType("text");
@@ -1318,6 +1324,107 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("MovieFileId");
 
                 b.ToTable("SubtitleFiles");
+            });
+
+        modelBuilder.Entity("Krakarr.Core.Domain.TranscodeJob", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<double?>("EncodeSeconds")
+                    .HasColumnType("double precision");
+
+                b.Property<string>("Encoder")
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)");
+
+                b.Property<int?>("EpisodeFileId")
+                    .HasColumnType("integer");
+
+                b.Property<DateTimeOffset?>("Finished")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<bool>("Hardware")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("Message")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)");
+
+                b.Property<int?>("MovieFileId")
+                    .HasColumnType("integer");
+
+                b.Property<int?>("MovieId")
+                    .HasColumnType("integer");
+
+                b.Property<long?>("OutputSize")
+                    .HasColumnType("bigint");
+
+                b.Property<int?>("OwnerId")
+                    .HasColumnType("integer");
+
+                b.Property<DateTimeOffset>("Queued")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("RuleName")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<int?>("SeriesId")
+                    .HasColumnType("integer");
+
+                b.Property<string>("SourceCodec")
+                    .HasMaxLength(24)
+                    .HasColumnType("character varying(24)");
+
+                b.Property<string>("SourcePath")
+                    .IsRequired()
+                    .HasMaxLength(1024)
+                    .HasColumnType("character varying(1024)");
+
+                b.Property<long>("SourceSize")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTimeOffset?>("Started")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("Status")
+                    .HasColumnType("integer");
+
+                b.Property<string>("TargetCodec")
+                    .HasMaxLength(24)
+                    .HasColumnType("character varying(24)");
+
+                b.Property<string>("TempPath")
+                    .HasMaxLength(1024)
+                    .HasColumnType("character varying(1024)");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)");
+
+                b.Property<int>("Trigger")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("EpisodeFileId");
+
+                b.HasIndex("Finished");
+
+                b.HasIndex("MovieFileId");
+
+                b.HasIndex("MovieId");
+
+                b.HasIndex("SeriesId");
+
+                b.HasIndex("Status", "Id");
+
+                b.ToTable("TranscodeJobs");
             });
 
         modelBuilder.Entity("Krakarr.Core.Domain.User", b =>
@@ -1687,6 +1794,29 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("MovieFileId")
                     .OnDelete(DeleteBehavior.Cascade);
+            });
+
+        modelBuilder.Entity("Krakarr.Core.Domain.TranscodeJob", b =>
+            {
+                b.HasOne("Krakarr.Core.Domain.EpisodeFile", null)
+                    .WithMany()
+                    .HasForeignKey("EpisodeFileId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Krakarr.Core.Domain.MovieFile", null)
+                    .WithMany()
+                    .HasForeignKey("MovieFileId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Krakarr.Core.Domain.Movie", null)
+                    .WithMany()
+                    .HasForeignKey("MovieId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Krakarr.Core.Domain.Series", null)
+                    .WithMany()
+                    .HasForeignKey("SeriesId")
+                    .OnDelete(DeleteBehavior.SetNull);
             });
 
         modelBuilder.Entity("Krakarr.Core.Domain.UserPasskey", b =>

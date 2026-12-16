@@ -87,6 +87,11 @@ public sealed class DatabaseCopyTests(Postgres.PostgresServer postgres) : IDispo
             MovieId = movie.Id, RequestedById = user.Id, WatchedAt = new DateTimeOffset(2026, 1, 3, 21, 0, 0, TimeSpan.Zero),
             DetectedAt = new DateTimeOffset(2026, 1, 3, 21, 30, 0, TimeSpan.Zero),
         });
+        db.TranscodeJobs.Add(new TranscodeJob
+        {
+            MovieFileId = movieFile.Id, MovieId = movie.Id, Title = "Movie (2020)", SourcePath = "/movies/Movie.mkv", RuleName = "H.264 → HEVC",
+            Status = TranscodeJobStatus.Succeeded, Queued = new DateTimeOffset(2026, 1, 4, 1, 0, 0, TimeSpan.Zero), SourceSize = 2000, OutputSize = 1000,
+        });
         await db.SaveChangesAsync(ct);
     }
 

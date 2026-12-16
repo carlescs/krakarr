@@ -1,0 +1,119 @@
+import { Component, DestroyRef, OnInit, computed, inject, input, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { DatePipe } from '@angular/common';
+import { RouterLink } from '@angular/router';
+import { debounceTime, merge } from 'rxjs';
+import { Api, errorMessage } from '../../../core/api';
+import { BackgroundTasks } from '../../../core/background-tasks';
+import { Events } from '../../../core/events';
+import { BytesPipe, DurationPipe } from '../../../core/format';
+import { TranscodeJob, TranscodeJobPage, TranscodeJobStatus } from '../../../core/models';
+import { Toasts } from '../../../core/toast';
+
+export const TRANSCODE_PAGE_SIZE = 50;
+
+const STATUS_CLASS: Record<TranscodeJobStatus, string> = {
+  Queued: 'bg-slate-500/15 text-slate-300',
+  Running: 'bg-accent-500/15 text-accent-300',
+  Succeeded: 'bg-emerald-500/15 text-emerald-300',
+  Failed: 'bg-rose-500/15 text-rose-300',
+  Skipped: 'bg-amber-500/15 text-amber-300',
+  Cancelled: 'bg-slate-500/15 text-slate-400',
+};
+
+/** The jobs waiting and running (in the order they run), or the finished ones (newest first), one page at a time. */
+@Component({
+  selector: 'kr-transcode-jobs',
+  imports: [RouterLink, DatePipe, BytesPipe, DurationPipe],
+  templateUrl: './transcode-jobs.html',
+  styleUrl: './transcode-jobs.scss',
+})
+export class TranscodeJobs implements OnInit {
+  private readonly api = inject(Api);
+  private readonly events = inject(Events);
+  private readonly toasts = inject(Toasts);
+  private readonly tasks = inject(BackgroundTasks);
+  private readonly destroyRef = inject(DestroyRef);
+
+  readonly status = input.required<'active' | 'history'>();
+  /** Only this title's jobs (detail pages). */
+  readonly movieId = input<number | undefined>();
+  readonly seriesId = input<number | undefined>();
+
+  protected readonly result = signal<TranscodeJobPage | null>(null);
+  protected readonly page = signal(1);
+  protected readonly pages = computed(() => Math.max(1, Math.ceil((this.result()?.total ?? 0) / TRANSCODE_PAGE_SIZE)));
+  protected readonly busy = signal<ReadonlySet<number>>(new Set());
+
+  ngOnInit() {
+    merge(this.events.transcodeQueueUpdated, this.events.resynced).pipe(debounceTime(300), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => void this.load());
+    void this.load();
+  }
+
+  protected async load() {
+    try {
+      this.result.set(await this.api.transcodeJobs({
+        status: this.status(), page: this.page(), pageSize: TRANSCODE_PAGE_SIZE,
+        ...(this.movieId() != null ? { movieId: this.movieId() } : {}), ...(this.seriesId() != null ? { seriesId: this.seriesId() } : {}),
+      }));
+    } catch (e) { this.toasts.error(errorMessage(e)); }
+  }
+
+  protected goTo(page: number) {
+    this.page.set(Math.min(Math.max(1, page), this.pages()));
+    void this.load();
+  }
+
+  protected statusClass(status: TranscodeJobStatus) { return STATUS_CLASS[status]; }
+
+  protected statusLabel(job: TranscodeJob) {
+    return job.status === 'Succeeded' ? 'Done' : job.status === 'Skipped' ? 'Not worth it' : job.status;
+  }
+
+  protected link(job: TranscodeJob) {
+    return job.movieId != null ? ['/movies', job.movieId] : job.seriesId != null ? ['/series', job.seriesId] : null;
+  }
+
+  /** Live progress of a running job, from its background task. */
+  protected progress(job: TranscodeJob) {
+    return this.tasks.items().find(t => t.id === `transcode.${job.id}`) ?? null;
+  }
+
+  /** Space saved (negative: grew) in percent of the original. */
+  protected saved(job: TranscodeJob) {
+    return job.outputSize == null || job.sourceSize <= 0 ? null : Math.round((1 - job.outputSize / job.sourceSize) * 100);
+  }
+
+  protected async remove(job: TranscodeJob) {
+    const active = job.status === 'Queued' || job.status === 'Running';
+    if (job.status === 'Running' && !confirm(`Stop re-encoding ${job.title}? The original file stays as it is.`)) return;
+    await this.run(job, () => this.api.deleteTranscodeJob(job.id), active ? null : 'Removed from the history');
+  }
+
+  protected retry(job: TranscodeJob) {
+    return this.run(job, () => this.api.retryTranscodeJob(job.id), `${job.title} queued again`);
+  }
+
+  protected async clearFailed() {
+    if (!confirm('Remove every failed and cancelled job from the history?')) return;
+    try {
+      const { removed } = await this.api.clearFailedTranscodeJobs();
+      this.toasts.show(`${removed} job(s) removed`);
+      await this.load();
+    } catch (e) { this.toasts.error(errorMessage(e)); }
+  }
+
+  private async run(job: TranscodeJob, action: () => Promise<unknown>, done: string | null) {
+    this.busy.update(b => new Set(b).add(job.id));
+    try {
+      await action();
+      if (done) this.toasts.show(done);
+      await this.load();
+    } catch (e) {
+      this.toasts.error(errorMessage(e));
+    } finally {
+      this.busy.update(b => { const next = new Set(b); next.delete(job.id); return next; });
+    }
+  }
+}

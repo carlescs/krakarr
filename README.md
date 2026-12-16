@@ -27,9 +27,17 @@ There is nothing to wire together: no API keys between apps, no download-client 
 Images are published to the GitHub Container Registry for `linux/amd64` and `linux/arm64`:
 
 ```bash
-docker run -d --name krakarr -p 8787:8787 -p 6881:6881 -p 6881:6881/udp \
+docker run -d --name krakarr --user 1000:1000 -p 8787:8787 -p 6881:6881 -p 6881:6881/udp \
   -v ./config:/config -v /path/to/data:/data ghcr.io/carlescs/krakarr:latest
 ```
+
+The container never runs as root: it runs as `1000:1000` unless `--user` (`user:` in compose) says otherwise, so pick
+the user that owns `./config` and `/path/to/data` on the host (`id -u`, `id -g`).
+
+> **Upgrading from an image that used `PUID`/`PGID`?** Those only apply now when the container is started as root
+> (`user: "0:0"`), which still chowns `/config` and drops to `PUID:PGID` as before. Better: set `user: "PUID:PGID"` and
+> remove them. With the default `1000`, nothing changes. The container log says when `PUID`/`PGID` are ignored or
+> `/config` isn't writable.
 
 Or edit `docker-compose.yml` (volumes) and run `docker compose up -d`. Image tags:
 
@@ -284,6 +292,52 @@ Nothing is moved or renamed.
   follows it in the tasks menu of the top bar (automatic syncs show there for admins and managers) (progress, time left, cancel, then the outcome). Subtitles (SRT, VTT,
   ASS/SSA) can also be shifted by hand by ± ms.
 
+### Re-encoding (H.264 → HEVC / AV1)
+
+Off by default. Re-encodes library files that match your rules to a more efficient codec, with the GPU when there is
+one, to save disk space (often 40-60 % for H.264).
+
+- **Re-encoding → Rules:** rules are tried in order and the first that matches a file decides. A rule can require the
+  codec (in / not in), resolution range, video bitrate or file size, dynamic range, bit depth, library, root folder,
+  quality profile and a minimum age (leave new files alone while they may still be upgraded or seeding). Dolby Vision
+  is excluded by default (its RPU is lost), and HDR10 files only go to encoders that keep the mastering metadata.
+  The action picks HEVC or AV1, hardware/software preference or one encoder, a quality (CRF scale, mapped per encoder)
+  or a bitrate, the speed and 10-bit. Two presets, *H.264 → HEVC (balanced)* and *H.264 → AV1 (max savings)*, get you
+  started; **Preview** lists what the rules would pick now without queuing anything.
+- **Triggers:** after import, a library scan every *N* hours, **Scan library**, or **Re-encode** on a movie, series
+  or season (which ignores the minimum age). Movies and series can be marked **Never re-encode**. Files that are
+  hardlinked (still seeding from the downloads folder) are skipped, and nothing is queued unless an encoder that
+  works here can do it.
+- **Jobs:** a persistent queue with 1-4 workers at low CPU priority, an optional time window (running encodes are
+  stopped and requeued when it closes) and pause/resume (running ffmpeg processes are suspended). Progress shows in
+  the tasks menu. A failed hardware encode is retried with software decoding, then with a software encoder.
+- **Safe replacement:** the new file is written to a work folder (with a free-space check), checked with ffprobe (same
+  video, audio and subtitle streams, same duration), kept only if it saves the rule's minimum (else the file is marked
+  *not worth it*), then moved over the original atomically and renamed (`x264` → `x265` in the name). Media info, size
+  and media servers are updated. Audio, subtitles and chapters are copied as they are; MP4 stays MP4 unless its
+  subtitles need MKV. Leftover temporary files are removed on start.
+- **Re-encoding → Encoders** shows which encoders this host's ffmpeg has and which passed a short test encode;
+  a health check warns when an enabled rule has no working encoder. **History** lists finished jobs and the space saved.
+
+The default image's ffmpeg is too small for this. Use the re-encoding variant, which adds Ubuntu's full ffmpeg (x265,
+SVT-AV1, libaom, VA-API, Quick Sync, NVENC) and the VA-API drivers for Intel and AMD: every tag has one with a
+`-transcode` suffix (`latest-transcode`, `edge-transcode`, `1.2.3-transcode`…), a few hundred MB larger.
+Or build it (`docker build --target transcode .`), or point **Re-encoding → Settings** at your own ffmpeg:
+
+```yaml
+image: ghcr.io/carlescs/krakarr:latest-transcode
+```
+
+To encode with the GPU, pass it to the container:
+
+- **Intel / AMD (VA-API, Quick Sync):** `devices: ["/dev/dri:/dev/dri"]` and `group_add` with the group that owns the
+  device on the host (`stat -c %g /dev/dri/renderD128`), so the container's user can open it. Started as root with
+  `PUID`/`PGID`, the entrypoint adds that group itself.
+- **NVIDIA (NVENC):** install the NVIDIA Container Toolkit and set `runtime: nvidia`,
+  `NVIDIA_VISIBLE_DEVICES=all` (the image already sets `NVIDIA_DRIVER_CAPABILITIES=compute,video,utility`).
+- **Raspberry Pi / Rockchip:** pass `/dev/video*` (V4L2, HEVC by bitrate only) or `/dev/mpp_service` with an ffmpeg
+  built with rkmpp.
+
 ### Media servers (Jellyfin, Emby, Plex)
 
 - **Settings → Media servers:** enter the URL Krakarr reaches each server on and its key: a Jellyfin API key
@@ -352,7 +406,7 @@ selected keeps running only while it still has torrents, so the built-in engine 
 
 | Variable | Default | Description |
 |---|---|---|
-| `PUID` / `PGID` | `1000` | User/group the app runs as (files are created with this owner) |
+| `PUID` / `PGID` | `1000` | Only when the container starts as root (`user: "0:0"`): the user/group it drops to. Otherwise use `user:` |
 | `UMASK` | `002` | File creation mask |
 | `KRAKARR__URLBASE` | *(empty)* | Serve under a sub-path, e.g. `/krakarr`, behind a reverse proxy |
 | `KRAKARR__PORT` | `8787` | HTTP port (outside Docker; in Docker use `ASPNETCORE_HTTP_PORTS`) |
@@ -548,20 +602,19 @@ nothing changes: Krakarr keeps running on the old database and the page shows wh
   password applies at once, and a password change signs out every other session. *Settings → Account → Sign out other
   sessions* does the same without changing the password. Sign-ins also expire 30 days after the password (or passkey)
   was entered.
-- **Hardened container.** The image runs Krakarr as `PUID:PGID`, and `/app` (binaries and web UI) is owned by root and
-  read-only to it; Krakarr writes only to `/config`, `/data` and `/tmp`. So you can lock the container down further
-  (commented out in `docker-compose.yml`):
+- **Hardened container.** The image never runs as root (`1000:1000`, or `user:`), and `/app` (binaries and web UI) is
+  owned by root and read-only to it; Krakarr writes only to `/config`, `/data` and `/tmp`. So it needs no capabilities
+  and you can lock the container down further (commented out in `docker-compose.yml`):
   ```yaml
   read_only: true
   tmpfs:
     - /tmp
   cap_drop: [ALL]
-  cap_add: [CHOWN, SETUID, SETGID]   # the entrypoint chowns /config, then drops to PUID:PGID
   security_opt:
     - no-new-privileges:true
   ```
-  Without `DAC_OVERRIDE` the entrypoint (root) is subject to host file permissions; if it stops with "Permission
-  denied", add `DAC_OVERRIDE` too.
+  If you start it as root (`user: "0:0"`) to use `PUID`/`PGID`, add `cap_add: [CHOWN, SETUID, SETGID]` so the
+  entrypoint can chown `/config` and drop to `PUID:PGID`.
 - **Browser hardening headers.** Every response carries a strict `Content-Security-Policy` (scripts only from Krakarr
   itself, images also from TMDB and TheTVDB), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer` and a restrictive `Permissions-Policy`.
@@ -584,6 +637,7 @@ src/
   Krakarr.Movies/        TMDB, decision engine, search/grab, import, RSS sync (Radarr)
   Krakarr.Series/        TMDB/TVDB, episode decisions, search/grab, import, RSS    (Sonarr)
   Krakarr.Subtitles/     OpenSubtitles provider, scoring, search task, files  (Bazarr)
+  Krakarr.Transcoding/   Rule-based re-encoding: encoder detection, ffmpeg jobs, safe replacement (Tdarr-like)
 web/                     Angular 22 + Tailwind 4 frontend
 tests/                   xUnit v3 unit + HTTP integration tests
 ```

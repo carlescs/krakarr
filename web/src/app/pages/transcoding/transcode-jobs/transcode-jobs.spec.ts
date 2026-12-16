@@ -1,0 +1,91 @@
+import { TestBed } from '@angular/core/testing';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BackgroundTasks } from '../../../core/background-tasks';
+import { TranscodeJob } from '../../../core/models';
+import { button, mockApi, settle, setupTest, text } from '../../../../testing/test-setup';
+import { TranscodeJobs } from './transcode-jobs';
+
+const job = (id: number, extra: Partial<TranscodeJob> = {}): TranscodeJob => ({
+  id, title: `Movie ${id}`, movieId: id, seriesId: null, fileName: `Movie ${id}.mkv`, status: 'Queued', trigger: 'Scan', ruleName: 'H.264 → HEVC',
+  queued: '2026-12-01T10:00:00Z', started: null, finished: null, sourceCodec: 'AVC', targetCodec: 'HEVC', encoder: null, hardware: false,
+  sourceSize: 4_000_000_000, outputSize: null, encodeSeconds: null, message: null, ...extra,
+});
+
+function create(status: 'active' | 'history', items: TranscodeJob[], total = items.length) {
+  const api = setupTest({
+    api: mockApi({
+      transcodeJobs: async () => ({ items, page: 1, pageSize: 50, total }),
+      deleteTranscodeJob: async () => undefined,
+      retryTranscodeJob: async () => undefined,
+      clearFailedTranscodeJobs: async () => ({ removed: 2 }),
+    }),
+  });
+  const fixture = TestBed.createComponent(TranscodeJobs);
+  fixture.componentRef.setInput('status', status);
+  return { api, fixture, el: fixture.nativeElement as HTMLElement };
+}
+
+describe('TranscodeJobs', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('lists the queue with live progress and cancels jobs', async () => {
+    const { api, fixture, el } = create('active', [
+      job(1, { status: 'Running', encoder: 'hevc_vaapi', hardware: true }), job(2),
+    ]);
+    TestBed.inject(BackgroundTasks).items.set([{ id: 'transcode.1', kind: 'transcode', title: 'Re-encoding', state: 'Running', percent: 42, message: '42 %' } as never]);
+    await settle(fixture);
+    expect(api.transcodeJobs).toHaveBeenCalledWith({ status: 'active', page: 1, pageSize: 50 });
+    expect(text(el)).toContain('Movie 1');
+    expect(text(el)).toContain('hevc_vaapi');
+    expect(text(el)).toContain('HW');
+    expect(el.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('42');
+    expect(el.querySelector('a[href="/movies/2"]')).not.toBeNull();
+
+    button(el, 'Cancel').click();
+    await settle(fixture);
+    expect(api.deleteTranscodeJob).toHaveBeenCalledWith(2);
+
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    button(el, 'Stop').click();
+    await settle(fixture);
+    expect(api.deleteTranscodeJob).toHaveBeenCalledWith(1);
+  });
+
+  it('shows the history with savings, retries, removes and clears failed jobs', async () => {
+    const { api, fixture, el } = create('history', [
+      job(3, { status: 'Succeeded', outputSize: 1_000_000_000, encodeSeconds: 600, finished: '2026-12-02T10:00:00Z' }),
+      job(4, { status: 'Failed', message: 'ffmpeg failed' }),
+      job(5, { status: 'Skipped', outputSize: 3_900_000_000, message: 'Not worth it' }),
+    ], 120);
+    await settle(fixture);
+    expect(text(el)).toContain('−75 %');
+    expect(text(el)).toContain('ffmpeg failed');
+    expect(text(el)).toContain('Not worth it');
+    expect(text(el)).toContain('Page 1 of 3');
+    // A finished encode can't be retried.
+    expect(el.querySelectorAll('button[title="Queue it again"]').length).toBe(1);
+
+    button(el, 'Retry').click();
+    await settle(fixture);
+    expect(api.retryTranscodeJob).toHaveBeenCalledWith(4);
+
+    button(el, 'Remove').click();
+    await settle(fixture);
+    expect(api.deleteTranscodeJob).toHaveBeenCalledWith(3);
+
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    button(el, 'Clear failed').click();
+    await settle(fixture);
+    expect(api.clearFailedTranscodeJobs).toHaveBeenCalled();
+
+    button(el, 'Next').click();
+    await settle(fixture);
+    expect(api.transcodeJobs).toHaveBeenLastCalledWith({ status: 'history', page: 2, pageSize: 50 });
+  });
+
+  it('says when the queue is empty', async () => {
+    const { fixture, el } = create('active', []);
+    await settle(fixture);
+    expect(text(el)).toContain('Nothing is waiting to be re-encoded.');
+  });
+});

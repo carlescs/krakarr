@@ -697,3 +697,60 @@ export type AlternateTitleSource = 'Metadata' | 'User' | 'Scene';
 export interface AlternateTitle { id: number; title: string; language: string | null; source: AlternateTitleSource; }
 /** An alternate title as the user enters it. */
 export interface AlternateTitleInput { title: string; language: string | null; }
+
+// Re-encoding (transcoding)
+export type TargetCodec = 'Hevc' | 'Av1';
+export type EncoderPreference = 'Auto' | 'HardwareOnly' | 'SoftwareOnly';
+export type EncodeSpeed = 'Fast' | 'Balanced' | 'Slow';
+export type HardwareBackend = 'Software' | 'Vaapi' | 'Qsv' | 'Nvenc' | 'Rkmpp' | 'V4l2m2m';
+export type TranscodeJobStatus = 'Queued' | 'Running' | 'Succeeded' | 'Failed' | 'Skipped' | 'Cancelled';
+export type TranscodeTrigger = 'Manual' | 'Scan' | 'Import';
+/** Dynamic range classes a rule can be limited to; DV (Dolby Vision) loses its RPU when re-encoded. */
+export const DYNAMIC_RANGES = ['SDR', 'HDR10', 'HDR10+', 'HLG', 'DV'] as const;
+/** Video codecs as media info names them. */
+export const SOURCE_CODECS = ['AVC', 'HEVC', 'MPEG-2', 'MPEG-4', 'VC-1', 'VP9', 'AV1'] as const;
+
+/** Re-encoding settings (admins only): tools, scratch space, workers and the time window. Empty paths are looked up on PATH. */
+export interface TranscodeSettings {
+  enabled: boolean; ffmpegPath: string | null; ffprobePath: string | null; cacheDirectory: string | null; hardwareDevice: string | null;
+  workers: number; softwareThreads: number; lowPriority: boolean; windowStart: string | null; windowEnd: string | null;
+  /** Hours between library scans; 0 = only by hand. */
+  scanIntervalHours: number; afterImport: boolean;
+}
+/** What a file must be for a rule to apply; empty lists and nulls mean "any". */
+export interface TranscodeConditions {
+  codecs: string[]; excludeCodecs: string[]; minResolution: number | null; maxResolution: number | null;
+  minBitrateMbps: number | null; minSizeMb: number | null; dynamicRanges: string[]; bitDepth: number | null;
+  libraryIds: number[]; rootFolders: string[]; qualityProfileIds: number[]; minAgeDays: number;
+}
+/** How a matching file is encoded. `quality` is on the x265 CRF scale (lower = better) and mapped per encoder. */
+export interface TranscodeAction {
+  codec: TargetCodec; preference: EncoderPreference; encoder: string | null; quality: number; bitrateKbps: number | null;
+  speed: EncodeSpeed; tenBit: boolean; forceMkv: boolean; minSavingsPercent: number;
+}
+export interface TranscodeRule { name: string; enabled: boolean; conditions: TranscodeConditions; action: TranscodeAction; }
+export interface EncoderCapability {
+  encoder: string; codec: TargetCodec; backend: HardwareBackend; hardware: boolean; listed: boolean; works: boolean; tenBit: boolean; hdr: boolean; error: string | null;
+}
+export interface TranscodeCapabilities {
+  checkedAt: string; ffmpeg: string | null; ffprobe: string | null; version: string | null; devices: string[]; encoders: EncoderCapability[]; error: string | null;
+}
+export interface TranscodeStats { savedBytes: number; encoded: number; failed: number; skipped: number; queued: number; running: number; }
+export interface TranscodeStatus {
+  enabled: boolean; paused: boolean; inWindow: boolean; canPause: boolean; windowStart: string | null; windowEnd: string | null; stats: TranscodeStats;
+}
+export interface TranscodeJob {
+  id: number; title: string; movieId: number | null; seriesId: number | null; fileName: string; status: TranscodeJobStatus; trigger: TranscodeTrigger;
+  ruleName: string | null; queued: string; started: string | null; finished: string | null; sourceCodec: string | null; targetCodec: string | null;
+  encoder: string | null; hardware: boolean; sourceSize: number; outputSize: number | null; encodeSeconds: number | null; message: string | null;
+}
+export interface TranscodeJobPage { items: TranscodeJob[]; page: number; pageSize: number; total: number; }
+export interface TranscodeMatch {
+  movieFileId: number | null; episodeFileId: number | null; movieId: number | null; seriesId: number | null; title: string; fileName: string;
+  codec: string | null; resolution: number; dynamicRange: string | null; size: number; rule: string; encoder: string; hardware: boolean;
+}
+/** Files a scan matched (the first ones), and why a single file didn't. */
+export interface TranscodeScanResult { checked: number; matched: number; queued: number; matches: TranscodeMatch[]; reason: string | null; }
+/** Which files to check: a movie, a series or one season of it, or a single file. */
+export interface TranscodeScope { movieId?: number; seriesId?: number; seasonNumber?: number; movieFileId?: number; episodeFileId?: number; }
+export interface TranscodeExclusion { movieId: number | null; seriesId: number | null; excluded: boolean; }

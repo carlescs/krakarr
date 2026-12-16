@@ -161,15 +161,35 @@ jobs:
           cache-to: type=gha,scope=release-${{ matrix.arch }},mode=max
           provenance: true
           sbom: true
-      - name: Export digest
+      # The re-encoding variant (target "transcode", tags with a -transcode suffix): the layers above plus ffmpeg.
+      # Its own cache scope, so its export doesn't replace the default image's cache index.
+      - name: Build and push the re-encoding variant by digest
+        id: build-transcode
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: transcode
+          platforms: linux/${{ matrix.arch }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          build-args: VERSION=${{ needs.version.outputs.build-version }}
+          cache-from: |
+            type=gha,scope=release-${{ matrix.arch }}
+            type=gha,scope=release-${{ matrix.arch }}-transcode
+          cache-to: type=gha,scope=release-${{ matrix.arch }}-transcode,mode=max
+          provenance: true
+          sbom: true
+      - name: Export digests
         run: |
-          mkdir -p "$RUNNER_TEMP/digests"
+          mkdir -p "$RUNNER_TEMP/digests/default" "$RUNNER_TEMP/digests/transcode"
           digest="${{ steps.build.outputs.digest }}"
-          touch "$RUNNER_TEMP/digests/${digest#sha256:}"
+          touch "$RUNNER_TEMP/digests/default/${digest#sha256:}"
+          digest="${{ steps.build-transcode.outputs.digest }}"
+          touch "$RUNNER_TEMP/digests/transcode/${digest#sha256:}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digest-${{ matrix.arch }}
-          path: ${{ runner.temp }}/digests/*
+          path: ${{ runner.temp }}/digests/
           if-no-files-found: error
           retention-days: 1
 
@@ -208,19 +228,46 @@ jobs:
             type=raw,value=latest,enable=${{ needs.version.outputs.release == 'true' && needs.version.outputs.prerelease == 'false' }}
       # Copies both per-architecture images (with their provenance and SBOM attestations) under every tag.
       - name: Create manifest list
-        working-directory: ${{ runner.temp }}/digests
+        working-directory: ${{ runner.temp }}/digests/default
         run: |
           [ "$(ls | wc -l)" -eq 2 ] || { echo "::error::Expected 2 image digests, got: $(ls)"; exit 1; }
           tags=$(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON")
           # shellcheck disable=SC2086 # tags and digests are meant to split into arguments
           docker buildx imagetools create $tags $(printf "$IMAGE@sha256:%s " *)
           docker buildx imagetools inspect "$IMAGE:edge"
+      # The re-encoding variant: the same tags with a -transcode suffix (edge-transcode, latest-transcode, 1.2.3-transcode…).
+      - name: Re-encoding image tags
+        id: meta-transcode
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: |
+            latest=false
+            suffix=-transcode,onlatest=true
+          tags: |
+            type=raw,value=edge
+            type=sha,format=short
+            type=semver,pattern={{version}},value=${{ needs.version.outputs.version }},enable=${{ needs.version.outputs.release == 'true' }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ needs.version.outputs.version }},enable=${{ needs.version.outputs.release == 'true' && needs.version.outputs.prerelease == 'false' }}
+            type=semver,pattern={{major}},value=${{ needs.version.outputs.version }},enable=${{ needs.version.outputs.release == 'true' && needs.version.outputs.prerelease == 'false' && !startsWith(needs.version.outputs.version, '0.') }}
+            type=raw,value=latest,enable=${{ needs.version.outputs.release == 'true' && needs.version.outputs.prerelease == 'false' }}
+      - name: Create re-encoding manifest list
+        working-directory: ${{ runner.temp }}/digests/transcode
+        env:
+          META: ${{ steps.meta-transcode.outputs.json }}
+        run: |
+          [ "$(ls | wc -l)" -eq 2 ] || { echo "::error::Expected 2 image digests, got: $(ls)"; exit 1; }
+          tags=$(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$META")
+          # shellcheck disable=SC2086 # tags and digests are meant to split into arguments
+          docker buildx imagetools create $tags $(printf "$IMAGE@sha256:%s " *)
+          docker buildx imagetools inspect "$IMAGE:edge-transcode"
       - name: Summary
         run: |
           {
             echo "### Image"
             echo '```'
             echo "${{ steps.meta.outputs.tags }}"
+            echo "${{ steps.meta-transcode.outputs.tags }}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 

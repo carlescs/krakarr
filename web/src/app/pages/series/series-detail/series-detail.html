@@ -243,6 +243,11 @@
     </section>
   }
 
+  <!-- Re-encoding -->
+  @if (auth.isStaff() && s.episodeFileCount > 0) {
+    <kr-transcode-panel class="mt-6 block" [seriesId]="s.id" [seasons]="fileSeasons()" />
+  }
+
   <!-- History -->
   @if (auth.isStaff()) {
     <section class="card mt-6 p-4 sm:p-5">
