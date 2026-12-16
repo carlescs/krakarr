@@ -24,7 +24,7 @@ public sealed class SetupTokenTests(GeneratedTokenFactory factory) : IClassFixtu
         var client = factory.CreateClient(new() { HandleCookies = true });
         var tokenFile = Path.Combine(factory.ConfigDirectory, "setup-token");
         Assert.True(File.Exists(tokenFile));
-        var token = File.ReadAllText(tokenFile).Trim();
+        var token = (await File.ReadAllTextAsync(tokenFile, ct)).Trim();
         Assert.Equal(32, token.Length);
         if (!OperatingSystem.IsWindows())
         {

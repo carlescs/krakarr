@@ -197,7 +197,7 @@ public abstract class ApiTests
         var ct = TestContext.Current.CancellationToken;
         var client = await LoggedInClientAsync();
         var outside = Directory.CreateTempSubdirectory("krakarr-outside");
-        File.WriteAllText(Path.Combine(outside.FullName, "keep.txt"), "x");
+        await File.WriteAllTextAsync(Path.Combine(outside.FullName, "keep.txt"), "x", ct);
         try
         {
             int id;
