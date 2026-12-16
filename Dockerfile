@@ -123,7 +123,12 @@ ENTRYPOINT ["/entrypoint.sh"]
 # The build fails if the software encoders re-encoding falls back to are missing.
 FROM runtime AS transcode
 ARG TARGETARCH
-RUN apt-get update \
+# apt-get update is retried: an Ubuntu mirror in the middle of a sync serves index files of the wrong size for a while.
+RUN for attempt in 1 2 3 4 5; do \
+         apt-get update && break; \
+         [ "$attempt" = 5 ] && exit 1; \
+         echo "apt-get update failed, retrying in $((attempt * 20)) s" >&2; sleep $((attempt * 20)); \
+       done \
     && apt-get install -y --no-install-recommends ffmpeg mesa-libgallium \
     && if [ "$TARGETARCH" = "amd64" ]; then \
          apt-get install -y --no-install-recommends intel-media-va-driver-non-free libvpl2 libmfx-gen1.2; \
