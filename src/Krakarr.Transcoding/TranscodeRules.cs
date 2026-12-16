@@ -109,22 +109,27 @@ public sealed record TranscodeRule
     public string? Validate()
     {
         if (string.IsNullOrWhiteSpace(Name) || Name.Length > MaxNameLength) return $"Rule names must be 1 to {MaxNameLength} characters";
-        var a = Action;
-        if (a.Quality is < 0 or > 51) return $"{Name}: quality must be between 0 and 51";
-        if (a.BitrateKbps is < 100 or > 200_000) return $"{Name}: the bitrate must be between 100 and 200000 kbit/s";
-        if (a.MinSavingsPercent is < 0 or > 95) return $"{Name}: the minimum saving must be between 0 and 95 %";
-        if (a.Encoder is { Length: > 0 } encoder)
-        {
-            if (EncoderCatalog.Find(encoder) is not { } known) return $"{Name}: unknown encoder {encoder}";
-            if (known.Codec != a.Codec) return $"{Name}: {encoder} doesn't encode {CodecNames.Display(a.Codec)}";
-        }
+        return (ActionProblem() ?? ConditionProblem()) is { } problem ? $"{Name}: {problem}" : null;
+    }
 
+    private string? ActionProblem()
+    {
+        var a = Action;
+        if (a.Quality is < 0 or > 51) return "quality must be between 0 and 51";
+        if (a.BitrateKbps is < 100 or > 200_000) return "the bitrate must be between 100 and 200000 kbit/s";
+        if (a.MinSavingsPercent is < 0 or > 95) return "the minimum saving must be between 0 and 95 %";
+        if (a.Encoder is not { Length: > 0 } encoder) return null;
+        if (EncoderCatalog.Find(encoder) is not { } known) return $"unknown encoder {encoder}";
+        return known.Codec != a.Codec ? $"{encoder} doesn't encode {CodecNames.Display(a.Codec)}" : null;
+    }
+
+    private string? ConditionProblem()
+    {
         var c = Conditions;
-        if (c.MinAgeDays is < 0 or > 3650) return $"{Name}: the minimum age must be between 0 and 3650 days";
-        if (c.BitDepth is not (null or 8 or 10 or 12)) return $"{Name}: bit depth must be 8, 10 or 12";
-        if (c.DynamicRanges.Any(r => !RangeClass.All.Contains(r))) return $"{Name}: unknown dynamic range";
-        if (c.MinResolution is { } min && c.MaxResolution is { } max && min > max) return $"{Name}: the minimum resolution is above the maximum";
-        return null;
+        if (c.MinAgeDays is < 0 or > 3650) return "the minimum age must be between 0 and 3650 days";
+        if (c.BitDepth is not (null or 8 or 10 or 12)) return "bit depth must be 8, 10 or 12";
+        if (c.DynamicRanges.Any(r => !RangeClass.All.Contains(r))) return "unknown dynamic range";
+        return c.MinResolution is { } min && c.MaxResolution is { } max && min > max ? "the minimum resolution is above the maximum" : null;
     }
 }
 

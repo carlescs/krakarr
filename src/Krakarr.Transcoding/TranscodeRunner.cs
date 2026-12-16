@@ -104,8 +104,7 @@ public sealed class TranscodeRunner(
 
         using var activity = KrakarrTelemetry.ActivitySource.StartActivity("transcode");
         activity?.SetTag("krakarr.transcode.job", job.Id);
-        var link = job.MovieId is { } m ? $"/movies/{m}" : job.SeriesId is { } s ? $"/series/{s}" : "/transcoding";
-        var cancel = tasks.Queue(TaskId(job.Id), TaskKind, $"Re-encode {job.Title}", link, job.OwnerId);
+        var cancel = tasks.Queue(TaskId(job.Id), TaskKind, $"Re-encode {job.Title}", Link(job), job.OwnerId);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, control.Token, cancel);
         var token = linked.Token;
 
@@ -119,29 +118,11 @@ public sealed class TranscodeRunner(
         try
         {
             tasks.Stage(TaskId(job.Id), "Checking the file");
-            var outcome = await RunCoreAsync(job, control, token);
-            job.Status = outcome.Status;
-            job.Message = TranscodeScanner.Truncate(outcome.Message, TranscodeJob.MaxMessageLength);
-            tasks.Complete(TaskId(job.Id), outcome.Status == TranscodeJobStatus.Succeeded, outcome.Message);
-            if (outcome.Status == TranscodeJobStatus.Failed) logger.LogWarning("Re-encode of {Title} failed: {Message}", job.Title, outcome.Message);
-            else logger.LogInformation("Re-encode of {Title}: {Message}", job.Title, outcome.Message);
+            Record(job, await RunCoreAsync(job, control, token));
         }
         catch (OperationCanceledException)
         {
-            // Stopped by the window's end or by Krakarr stopping: run it again later. Cancelled from the UI: done.
-            if (control.Requeue || ct.IsCancellationRequested)
-            {
-                job.Status = TranscodeJobStatus.Queued;
-                job.Started = null;
-                job.Message = ct.IsCancellationRequested ? "Stopped when Krakarr stopped; it starts again" : "Stopped at the end of the time window; it starts again in the next one";
-                tasks.Finish(TaskId(job.Id));
-            }
-            else
-            {
-                job.Status = TranscodeJobStatus.Cancelled;
-                job.Message = "Cancelled";
-                tasks.Complete(TaskId(job.Id), false, BackgroundTasks.CancelledMessage, cancelled: true);
-            }
+            Stopped(job, control.Requeue, ct.IsCancellationRequested);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or TimeoutException)
         {
@@ -152,32 +133,125 @@ public sealed class TranscodeRunner(
         }
         finally
         {
-            tasks.Finish(TaskId(job.Id));
             control.Detach();
-            DeleteQuietly(job.TempPath);
-            job.TempPath = null;
-            if (job.Status != TranscodeJobStatus.Queued)
-            {
-                job.Finished = time.GetUtcNow();
-                job.EncodeSeconds = Math.Round(stopwatch.Elapsed.TotalSeconds, 1);
-            }
-
-            // Not the run's token: the outcome must be saved even while stopping.
-            await db.SaveChangesAsync(CancellationToken.None);
-            activity?.SetTag("krakarr.transcode.status", job.Status.ToString());
-            await eventHub.PublishAsync(TranscodeEvents.QueueUpdated, null, CancellationToken.None);
-            if (job.Status == TranscodeJobStatus.Failed) await eventHub.PublishAsync(EventNames.NotificationsUpdated, null, CancellationToken.None);
+            await FinishAsync(job, stopwatch.Elapsed, activity);
         }
+    }
+
+    /// <summary>Where the job's task links to: its movie or series, else the re-encoding page.</summary>
+    private static string Link(TranscodeJob job)
+    {
+        if (job.MovieId is { } m) return $"/movies/{m}";
+        return job.SeriesId is { } s ? $"/series/{s}" : "/transcoding";
+    }
+
+    private void Record(TranscodeJob job, Outcome outcome)
+    {
+        job.Status = outcome.Status;
+        job.Message = TranscodeScanner.Truncate(outcome.Message, TranscodeJob.MaxMessageLength);
+        tasks.Complete(TaskId(job.Id), outcome.Status == TranscodeJobStatus.Succeeded, outcome.Message);
+        if (outcome.Status == TranscodeJobStatus.Failed) logger.LogWarning("Re-encode of {Title} failed: {Message}", job.Title, outcome.Message);
+        else logger.LogInformation("Re-encode of {Title}: {Message}", job.Title, outcome.Message);
+    }
+
+    /// <summary>Stopped by the window's end or by Krakarr stopping: run it again later. Cancelled from the UI: done.</summary>
+    private void Stopped(TranscodeJob job, bool requeue, bool shuttingDown)
+    {
+        if (requeue || shuttingDown)
+        {
+            job.Status = TranscodeJobStatus.Queued;
+            job.Started = null;
+            job.Message = shuttingDown ? "Stopped when Krakarr stopped; it starts again" : "Stopped at the end of the time window; it starts again in the next one";
+            tasks.Finish(TaskId(job.Id));
+        }
+        else
+        {
+            job.Status = TranscodeJobStatus.Cancelled;
+            job.Message = "Cancelled";
+            tasks.Complete(TaskId(job.Id), false, BackgroundTasks.CancelledMessage, cancelled: true);
+        }
+    }
+
+    /// <summary>Cleans up and saves the job's state, whatever happened.</summary>
+    private async Task FinishAsync(TranscodeJob job, TimeSpan elapsed, Activity? activity)
+    {
+        tasks.Finish(TaskId(job.Id));
+        DeleteQuietly(job.TempPath);
+        job.TempPath = null;
+        if (job.Status != TranscodeJobStatus.Queued)
+        {
+            job.Finished = time.GetUtcNow();
+            job.EncodeSeconds = Math.Round(elapsed.TotalSeconds, 1);
+        }
+
+        // Not the run's token: the outcome must be saved even while stopping.
+        await db.SaveChangesAsync(CancellationToken.None);
+        activity?.SetTag("krakarr.transcode.status", job.Status.ToString());
+        await eventHub.PublishAsync(TranscodeEvents.QueueUpdated, null, CancellationToken.None);
+        if (job.Status == TranscodeJobStatus.Failed) await eventHub.PublishAsync(EventNames.NotificationsUpdated, null, CancellationToken.None);
     }
 
     private sealed record Outcome(TranscodeJobStatus Status, string Message);
 
+    /// <summary>A job whose checks passed: the file, the rule and encoders that apply, and where the result goes.</summary>
+    private sealed class Work
+    {
+        public required TranscodeJob Job { get; init; }
+        public required TranscodeJobControl Control { get; init; }
+        public required LibraryFileRow Row { get; init; }
+        public required long Size { get; init; }
+        public required TranscodeSettings Settings { get; init; }
+        public required TranscodeRule Rule { get; init; }
+        public required TranscodeCandidate Candidate { get; init; }
+        public required EncoderChoice Choice { get; init; }
+        public required string Ffmpeg { get; init; }
+        public required string Ffprobe { get; init; }
+        public string Source => Row.FullPath;
+        public string Folder => Path.GetDirectoryName(Source)!;
+        public OutputContainer Container { get; set; }
+        public string Target { get; set; } = "";
+        public string ScratchFolder { get; set; } = "";
+        public string Scratch { get; set; } = "";
+    }
+
+    /// <summary>What every attempt at encoding a file shares.</summary>
+    private sealed record EncodeSetup(ProbedFile Original, string? Transfer, HdrMetadata? Hdr, double? Duration, TimeSpan Timeout, string? Device, string? Nice);
+
     private async Task<Outcome> RunCoreAsync(TranscodeJob job, TranscodeJobControl control, CancellationToken ct)
     {
+        var (work, stop) = await PrepareAsync(job, control, ct);
+        if (work is null) return stop!;
+        if (Place(work) is { } problem) return problem;
+        job.TempPath = work.Scratch;
+        await db.SaveChangesAsync(ct);
+
+        var (used, error) = await EncodeAsync(work, ct);
+        if (used is null) return new(TranscodeJobStatus.Failed, error ?? "The encode failed");
+
+        var size = work.Size;
+        var outputSize = new FileInfo(work.Scratch).Length;
+        job.OutputSize = outputSize;
+        var saved = TranscodeVerification.SavedPercent(size, outputSize);
+        var fellBack = used != work.Choice.Attempts[0] ? $" (fell back to {used.Describe()})" : "";
+        if (saved < work.Rule.Action.MinSavingsPercent)
+        {
+            DeleteQuietly(work.Scratch);
+            return new(TranscodeJobStatus.Skipped,
+                string.Create(CultureInfo.InvariantCulture, $"Not worth it: saved {saved:0.#} %, the rule wants {work.Rule.Action.MinSavingsPercent} %{fellBack}"));
+        }
+
+        await SwapInAsync(work, outputSize, ct);
+        return new(TranscodeJobStatus.Succeeded,
+            string.Create(CultureInfo.InvariantCulture, $"Saved {saved:0.#} % ({Bytes(size - outputSize)}) with {used.Encoder.Name}{fellBack}"));
+    }
+
+    /// <summary>Checks the file again (it may have changed since it was queued) and finds the rule, encoders and tools.</summary>
+    private async Task<(Work? Work, Outcome? Stop)> PrepareAsync(TranscodeJob job, TranscodeJobControl control, CancellationToken ct)
+    {
         var row = await library.FileAsync(job, ct);
-        if (row is null) return new(TranscodeJobStatus.Cancelled, "The file is no longer in the library");
+        if (row is null) return (null, new(TranscodeJobStatus.Cancelled, "The file is no longer in the library"));
         var source = row.FullPath;
-        if (!File.Exists(source)) return new(TranscodeJobStatus.Failed, $"{Path.GetFileName(source)} no longer exists");
+        if (!File.Exists(source)) return (null, new(TranscodeJobStatus.Failed, $"{Path.GetFileName(source)} no longer exists"));
         var size = new FileInfo(source).Length;
         job.SourceSize = size;
         job.SourcePath = TranscodeScanner.Truncate(source, TranscodeJob.MaxPathLength);
@@ -186,107 +260,107 @@ public sealed class TranscodeRunner(
         var rules = (await settings.GetAsync<TranscodeRuleSet>(ct)).Rules;
         var candidate = TranscodeLibrary.Candidate(row) with { Size = size };
         var match = TranscodeDecisionEngine.Match(candidate, rules, time.GetUtcNow(), manual: job.Trigger == TranscodeTrigger.Manual);
-        if (match.Rule is not { } rule) return new(TranscodeJobStatus.Cancelled, $"No rule applies any more ({match.Reason})");
+        if (match.Rule is not { } rule) return (null, new(TranscodeJobStatus.Cancelled, $"No rule applies any more ({match.Reason})"));
         job.RuleName = rule.Name;
         job.SourceCodec = candidate.Info?.VideoCodec;
         job.TargetCodec = CodecNames.MediaInfo(rule.Action.Codec);
-        if (FileLinks.Count(source) > 1) return new(TranscodeJobStatus.Cancelled, "The file is hardlinked to a download that may still be seeding");
+        if (FileLinks.Count(source) > 1) return (null, new(TranscodeJobStatus.Cancelled, "The file is hardlinked to a download that may still be seeding"));
 
-        var capabilities = await detection.GetAsync(s, ct);
-        var choice = EncoderSelector.Choose(rule.Action, capabilities, candidate);
-        if (!choice.Possible) return new(TranscodeJobStatus.Failed, choice.Reason!);
+        var choice = EncoderSelector.Choose(rule.Action, await detection.GetAsync(s, ct), candidate);
+        if (!choice.Possible) return (null, new(TranscodeJobStatus.Failed, choice.Reason!));
         var tools = TranscodeTools.Find(s);
-        if (tools.Ffmpeg is not { } ffmpeg) return new(TranscodeJobStatus.Failed, "ffmpeg was not found");
-        if (tools.Ffprobe is not { } ffprobe) return new(TranscodeJobStatus.Failed, "ffprobe was not found: it is needed to check the result");
+        if (tools.Ffmpeg is not { } ffmpeg) return (null, new(TranscodeJobStatus.Failed, "ffmpeg was not found"));
+        if (tools.Ffprobe is not { } ffprobe) return (null, new(TranscodeJobStatus.Failed, "ffprobe was not found: it is needed to check the result"));
 
-        // ---- Where the result goes ----------------------------------------------------------------------------
-        var container = TranscodeNaming.ContainerFor(source, rule.Action.ForceMkv);
-        var folder = Path.GetDirectoryName(source)!;
-        var target = Path.Combine(folder, TranscodeNaming.FileName(Path.GetFileName(source), rule.Action.Codec, container));
+        return (new Work
+        {
+            Job = job, Control = control, Row = row, Size = size, Settings = s, Rule = rule, Candidate = candidate, Choice = choice,
+            Ffmpeg = ffmpeg, Ffprobe = ffprobe,
+        }, null);
+    }
+
+    /// <summary>Picks the result's name and the scratch file, and checks there is room for both; null when all is well.</summary>
+    private static Outcome? Place(Work w)
+    {
+        var source = w.Source;
+        var folder = w.Folder;
+        w.Container = TranscodeNaming.ContainerFor(source, w.Rule.Action.ForceMkv);
+        var target = Path.Combine(folder, TranscodeNaming.FileName(Path.GetFileName(source), w.Rule.Action.Codec, w.Container));
         if (!PathsEqual(target, source) && File.Exists(target))
-            target = Path.Combine(folder, Path.GetFileNameWithoutExtension(source) + TranscodeNaming.Extension(container));
+            target = Path.Combine(folder, Path.GetFileNameWithoutExtension(source) + TranscodeNaming.Extension(w.Container));
         if (!PathsEqual(target, source) && File.Exists(target)) return new(TranscodeJobStatus.Failed, $"{Path.GetFileName(target)} already exists");
+        w.Target = target;
 
-        var scratchFolder = string.IsNullOrWhiteSpace(s.CacheDirectory) ? folder : s.CacheDirectory;
+        var scratchFolder = string.IsNullOrWhiteSpace(w.Settings.CacheDirectory) ? folder : w.Settings.CacheDirectory;
         Directory.CreateDirectory(scratchFolder);
-        var scratch = Path.Combine(scratchFolder, $"{TempPrefix}{job.Id}{TranscodeNaming.Extension(container)}");
-        if (FreeSpace(scratchFolder) is { } free && free < size)
-            return new(TranscodeJobStatus.Failed, $"Not enough free space in {scratchFolder} ({Bytes(free)} free, the file is {Bytes(size)})");
-        if (!PathsEqual(scratchFolder, folder) && FreeSpace(folder) is { } freeHere && freeHere < size)
+        w.ScratchFolder = scratchFolder;
+        w.Scratch = Path.Combine(scratchFolder, $"{TempPrefix}{w.Job.Id}{TranscodeNaming.Extension(w.Container)}");
+        if (FreeSpace(scratchFolder) is { } free && free < w.Size)
+            return new(TranscodeJobStatus.Failed, $"Not enough free space in {scratchFolder} ({Bytes(free)} free, the file is {Bytes(w.Size)})");
+        if (!PathsEqual(scratchFolder, folder) && FreeSpace(folder) is { } freeHere && freeHere < w.Size)
             return new(TranscodeJobStatus.Failed, $"Not enough free space next to the file to swap it in ({Bytes(freeHere)} free)");
-        job.TempPath = scratch;
-        await db.SaveChangesAsync(ct);
+        return null;
+    }
 
-        // ---- Encode --------------------------------------------------------------------------------------------
-        tasks.Stage(TaskId(job.Id), "Reading the original");
-        var original = await ProbeAsync(ffprobe, source, ct);
-        if (original is null) return new(TranscodeJobStatus.Failed, "ffprobe could not read the original");
-        var transfer = candidate.IsHdr ? FfmpegArguments.TransferFor(candidate.Info?.DynamicRange) : null;
-        var hdr = transfer is not null ? await HdrAsync(ffprobe, source, ct) : null;
-        var duration = original.DurationSeconds ?? candidate.Info?.DurationSeconds;
+    /// <summary>Runs the attempts in order until one gives a good result; the attempt used, or the last error.</summary>
+    private async Task<(EncodeAttempt? Used, string? Error)> EncodeAsync(Work w, CancellationToken ct)
+    {
+        tasks.Stage(TaskId(w.Job.Id), "Reading the original");
+        var original = await ProbeAsync(w.Ffprobe, w.Source, ct);
+        if (original is null) return (null, "ffprobe could not read the original");
+        var transfer = w.Candidate.IsHdr ? FfmpegArguments.TransferFor(w.Candidate.Info?.DynamicRange) : null;
+        var hdr = transfer is not null ? await HdrAsync(w.Ffprobe, w.Source, ct) : null;
+        var duration = original.DurationSeconds ?? w.Candidate.Info?.DurationSeconds;
         var timeout = TimeSpan.FromSeconds(Math.Clamp((duration ?? 7200) * 20, 3600, 48 * 3600));
-        var device = EncoderDetection.RenderNode(s);
-        var nice = s.LowPriority && !OperatingSystem.IsWindows() ? ExternalProcess.Locate(null, "nice") : null;
+        var nice = w.Settings.LowPriority && !OperatingSystem.IsWindows() ? ExternalProcess.Locate(null, "nice") : null;
+        var setup = new EncodeSetup(original, transfer, hdr, duration, timeout, EncoderDetection.RenderNode(w.Settings), nice);
 
         string? lastError = null;
-        EncodeAttempt? used = null;
-        foreach (var attempt in choice.Attempts)
+        foreach (var attempt in w.Choice.Attempts)
         {
-            job.Encoder = attempt.Encoder.Name;
-            job.Hardware = attempt.Encoder.Hardware;
-            tasks.Stage(TaskId(job.Id), $"Encoding to {CodecNames.Display(rule.Action.Codec)} with {attempt.Describe()}");
-            var args = FfmpegArguments.Build(new EncodeRequest(source, scratch, attempt.Encoder, rule.Action, attempt.HardwareDecode, attempt.TenBit,
-                device, attempt.Encoder.Hardware ? 0 : s.SoftwareThreads, transfer, hdr, candidate.Info?.Resolution ?? 1080, container));
-            var (exe, arguments) = nice is null ? (ffmpeg, args) : (nice, (List<string>)["-n", "10", ffmpeg, .. args]);
-            var run = await ExternalProcess.RunAsync(exe, arguments, timeout, ct,
-                onLine: line =>
-                {
-                    if (FfmpegProgress.Percent(line, duration) is { } percent) tasks.Report(TaskId(job.Id), percent);
-                },
-                onStarted: control.Attach);
-            control.Detach();
-
-            if (run.Success && File.Exists(scratch))
-            {
-                tasks.Stage(TaskId(job.Id), "Checking the result");
-                var result = await ProbeAsync(ffprobe, scratch, ct);
-                var problem = TranscodeVerification.Problem(original, result, rule.Action.Codec, new FileInfo(scratch).Length,
-                    attachmentsKept: container == OutputContainer.Matroska);
-                if (problem is null)
-                {
-                    used = attempt;
-                    break;
-                }
-
-                lastError = problem;
-            }
-            else
-            {
-                lastError = $"{attempt.Encoder.Name}: {run.LastLine}";
-            }
-
-            DeleteQuietly(scratch);
-            if (attempt != choice.Attempts[^1]) logger.LogWarning("Re-encoding {Title} with {Attempt} failed ({Error}); trying the next way", job.Title, attempt.Describe(), lastError);
+            lastError = await AttemptAsync(w, attempt, setup, ct);
+            if (lastError is null) return (attempt, null);
+            DeleteQuietly(w.Scratch);
+            if (attempt != w.Choice.Attempts[^1]) logger.LogWarning("Re-encoding {Title} with {Attempt} failed ({Error}); trying the next way", w.Job.Title, attempt.Describe(), lastError);
         }
 
-        if (used is null) return new(TranscodeJobStatus.Failed, lastError ?? "The encode failed");
+        return (null, lastError);
+    }
 
-        var outputSize = new FileInfo(scratch).Length;
-        job.OutputSize = outputSize;
-        var saved = TranscodeVerification.SavedPercent(size, outputSize);
-        var fellBack = used != choice.Attempts[0] ? $" (fell back to {used.Describe()})" : "";
-        if (saved < rule.Action.MinSavingsPercent)
-        {
-            DeleteQuietly(scratch);
-            return new(TranscodeJobStatus.Skipped,
-                string.Create(CultureInfo.InvariantCulture, $"Not worth it: saved {saved:0.#} %, the rule wants {rule.Action.MinSavingsPercent} %{fellBack}"));
-        }
+    /// <summary>Encodes into the scratch file and checks the result; null when it is good, else what went wrong.</summary>
+    private async Task<string?> AttemptAsync(Work w, EncodeAttempt attempt, EncodeSetup setup, CancellationToken ct)
+    {
+        var job = w.Job;
+        job.Encoder = attempt.Encoder.Name;
+        job.Hardware = attempt.Encoder.Hardware;
+        tasks.Stage(TaskId(job.Id), $"Encoding to {CodecNames.Display(w.Rule.Action.Codec)} with {attempt.Describe()}");
+        var args = FfmpegArguments.Build(new EncodeRequest(w.Source, w.Scratch, attempt.Encoder, w.Rule.Action, attempt.HardwareDecode, attempt.TenBit,
+            setup.Device, attempt.Encoder.Hardware ? 0 : w.Settings.SoftwareThreads, setup.Transfer, setup.Hdr, w.Candidate.Info?.Resolution ?? 1080, w.Container));
+        var (exe, arguments) = setup.Nice is null ? (w.Ffmpeg, args) : (setup.Nice, (List<string>)["-n", "10", w.Ffmpeg, .. args]);
+        var run = await ExternalProcess.RunAsync(exe, arguments, setup.Timeout, ct,
+            onLine: line =>
+            {
+                if (FfmpegProgress.Percent(line, setup.Duration) is { } percent) tasks.Report(TaskId(job.Id), percent);
+            },
+            onStarted: w.Control.Attach);
+        w.Control.Detach();
+        if (!run.Success || !File.Exists(w.Scratch)) return $"{attempt.Encoder.Name}: {run.LastLine}";
 
-        // ---- Swap it in ----------------------------------------------------------------------------------------
+        tasks.Stage(TaskId(job.Id), "Checking the result");
+        var result = await ProbeAsync(w.Ffprobe, w.Scratch, ct);
+        return TranscodeVerification.Problem(setup.Original, result, w.Rule.Action.Codec, new FileInfo(w.Scratch).Length,
+            attachmentsKept: w.Container == OutputContainer.Matroska);
+    }
+
+    /// <summary>Replaces the original with the result, moves subtitle sidecars along and updates the library.</summary>
+    private async Task SwapInAsync(Work w, long outputSize, CancellationToken ct)
+    {
+        var job = w.Job;
         tasks.Stage(TaskId(job.Id), "Replacing the original");
-        if (!PathsEqual(scratchFolder, folder))
+        var scratch = w.Scratch;
+        if (!PathsEqual(w.ScratchFolder, w.Folder))
         {
-            var local = Path.Combine(folder, $"{TempPrefix}{job.Id}.part{TranscodeNaming.Extension(container)}");
+            var local = Path.Combine(w.Folder, $"{TempPrefix}{job.Id}.part{TranscodeNaming.Extension(w.Container)}");
             job.TempPath = local;
             await db.SaveChangesAsync(CancellationToken.None);
             await using (var from = new FileStream(scratch, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan | FileOptions.Asynchronous))
@@ -300,19 +374,17 @@ public sealed class TranscodeRunner(
         }
 
         // From here on the original is replaced: don't stop half way.
-        File.Move(scratch, target, overwrite: true);
+        File.Move(scratch, w.Target, overwrite: true);
         job.TempPath = null;
-        if (!PathsEqual(target, source))
+        if (!PathsEqual(w.Target, w.Source))
         {
-            File.Delete(source);
-            await MoveSubtitlesAsync(row, source, target);
+            File.Delete(w.Source);
+            await MoveSubtitlesAsync(w.Row, w.Source, w.Target);
         }
 
-        await UpdateFileAsync(row, target, outputSize);
-        mediaServers.PathChanged(folder);
-        await eventHub.PublishAsync(row.IsMovie ? EventNames.MovieUpdated : EventNames.SeriesUpdated, new { Id = row.ItemId }, CancellationToken.None);
-        return new(TranscodeJobStatus.Succeeded,
-            string.Create(CultureInfo.InvariantCulture, $"Saved {saved:0.#} % ({Bytes(size - outputSize)}) with {used.Encoder.Name}{fellBack}"));
+        await UpdateFileAsync(w.Row, w.Target, outputSize);
+        mediaServers.PathChanged(w.Folder);
+        await eventHub.PublishAsync(w.Row.IsMovie ? EventNames.MovieUpdated : EventNames.SeriesUpdated, new { Id = w.Row.ItemId }, CancellationToken.None);
     }
 
     /// <summary>Stores the new name, size and media info on the file row (quality follows the real resolution).</summary>

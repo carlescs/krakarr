@@ -216,18 +216,18 @@ public static class TranscodeEndpoints
 
     private static async Task<IResult> GetExclusionAsync(int? movieId, int? seriesId, KrakarrDbContext db, CancellationToken ct)
     {
-        bool? excluded = movieId is { } m ? await db.Movies.Where(x => x.Id == m).Select(x => (bool?)x.SkipTranscode).FirstOrDefaultAsync(ct)
-            : seriesId is { } s ? await db.Series.Where(x => x.Id == s).Select(x => (bool?)x.SkipTranscode).FirstOrDefaultAsync(ct)
-            : null;
+        bool? excluded = null;
+        if (movieId is { } m) excluded = await db.Movies.Where(x => x.Id == m).Select(x => (bool?)x.SkipTranscode).FirstOrDefaultAsync(ct);
+        else if (seriesId is { } s) excluded = await db.Series.Where(x => x.Id == s).Select(x => (bool?)x.SkipTranscode).FirstOrDefaultAsync(ct);
         return excluded is { } e ? Results.Ok(new TranscodeExclusionDto(movieId, seriesId, e)) : Results.NotFound();
     }
 
     private static async Task<IResult> SetExclusionAsync(TranscodeExclusionDto req, KrakarrDbContext db, CancellationToken ct)
     {
-        var updated = req.MovieId is { } m ? await db.Movies.Where(x => x.Id == m).ExecuteUpdateAsync(u => u.SetProperty(x => x.SkipTranscode, req.Excluded), ct)
-            : req.SeriesId is { } s ? await db.Series.Where(x => x.Id == s).ExecuteUpdateAsync(u => u.SetProperty(x => x.SkipTranscode, req.Excluded), ct)
-            : -1;
-        if (updated < 0) return Results.Problem("movieId or seriesId is required", statusCode: StatusCodes.Status400BadRequest);
+        int updated;
+        if (req.MovieId is { } m) updated = await db.Movies.Where(x => x.Id == m).ExecuteUpdateAsync(u => u.SetProperty(x => x.SkipTranscode, req.Excluded), ct);
+        else if (req.SeriesId is { } s) updated = await db.Series.Where(x => x.Id == s).ExecuteUpdateAsync(u => u.SetProperty(x => x.SkipTranscode, req.Excluded), ct);
+        else return Results.Problem("movieId or seriesId is required", statusCode: StatusCodes.Status400BadRequest);
         if (updated == 0) return Results.NotFound();
         if (req.Excluded)
         {

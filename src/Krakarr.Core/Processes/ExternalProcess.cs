@@ -156,22 +156,22 @@ public static partial class ExternalProcess
         if (!string.IsNullOrWhiteSpace(configured)) return File.Exists(configured) ? configured : null;
         var paths = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
         string[] suffixes = OperatingSystem.IsWindows() ? [".exe", ".cmd", ".bat", ""] : [""];
-        foreach (var name in names)
-            foreach (var dir in paths)
-                foreach (var suffix in suffixes)
-                {
-                    try
-                    {
-                        var candidate = Path.Combine(dir, name + suffix);
-                        if (File.Exists(candidate)) return candidate;
-                    }
-                    catch (ArgumentException)
-                    {
-                        // Not a valid path on this system: try the next directory.
-                    }
-                }
+        var candidates = names.SelectMany(name => paths.SelectMany(dir => suffixes.Select(suffix => (dir, file: name + suffix))));
+        return candidates.Select(c => Existing(c.dir, c.file)).FirstOrDefault(path => path is not null);
+    }
 
-        return null;
+    /// <summary><paramref name="file"/> in <paramref name="directory"/> when it exists; null when not, or not a valid path here.</summary>
+    private static string? Existing(string directory, string file)
+    {
+        try
+        {
+            var candidate = Path.Combine(directory, file);
+            return File.Exists(candidate) ? candidate : null;
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
     }
 
     // Linux numbers (x86, ARM and most others); macOS differs, where pausing is simply not offered.

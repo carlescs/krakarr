@@ -12,8 +12,10 @@ public sealed record TranscodeTools(string? Ffmpeg, string? Ffprobe)
         if (!string.IsNullOrWhiteSpace(s.FfprobePath)) return new(ffmpeg, File.Exists(s.FfprobePath) ? s.FfprobePath : null);
 
         // The ffprobe of the same build first: a configured jellyfin-ffmpeg comes with its own.
-        var sibling = ffmpeg is null ? null : Path.Combine(Path.GetDirectoryName(ffmpeg) ?? ".", OperatingSystem.IsWindows() ? "ffprobe.exe" : "ffprobe");
-        return new(ffmpeg, sibling is not null && File.Exists(sibling) ? sibling : ExternalProcess.Locate(null, "ffprobe"));
+        if (ffmpeg is null) return new(null, ExternalProcess.Locate(null, "ffprobe"));
+        var name = OperatingSystem.IsWindows() ? "ffprobe.exe" : "ffprobe";
+        var sibling = Path.Combine(Path.GetDirectoryName(ffmpeg) ?? ".", name);
+        return new(ffmpeg, File.Exists(sibling) ? sibling : ExternalProcess.Locate(null, "ffprobe"));
     }
 }
 
@@ -89,9 +91,7 @@ public sealed class EncoderDetection(TimeProvider time, ILogger<EncoderDetection
     {
         var now = time.GetUtcNow();
         var tools = TranscodeTools.Find(settings);
-        var render = RenderNode(settings);
-        List<string> devices = [.. Devices("/dev/dri", "renderD*"), .. Devices("/dev", "nvidia[0-9]*"), .. Devices("/dev", "video*"), .. Devices("/dev", "mpp_service")];
-        if (!string.IsNullOrWhiteSpace(settings.HardwareDevice) && !devices.Contains(settings.HardwareDevice)) devices.Insert(0, settings.HardwareDevice);
+        var devices = DeviceList(settings);
         if (tools.Ffmpeg is not { } ffmpeg)
         {
             return new(now, null, tools.Ffprobe, null, devices, [],
@@ -112,29 +112,36 @@ public sealed class EncoderDetection(TimeProvider time, ILogger<EncoderDetection
             return new(now, ffmpeg, tools.Ffprobe, version, devices, [], ex.Message);
         }
 
+        var render = RenderNode(settings);
         List<EncoderCapability> results = [];
         foreach (var definition in EncoderCatalog.All)
-        {
-            if (!listed.Contains(definition.Name))
-            {
-                results.Add(new(definition.Name, definition.Codec, definition.Backend, definition.Hardware, false, false, false, false, "Not in this ffmpeg build"));
-                continue;
-            }
-
-            if (MissingDevice(definition.Backend, render, devices) is { } missing)
-            {
-                results.Add(new(definition.Name, definition.Codec, definition.Backend, definition.Hardware, true, false, false, false, missing));
-                continue;
-            }
-
-            var eight = await TestAsync(ffmpeg, definition, tenBit: false, render, ct);
-            var ten = eight is null && definition.TenBitCapable ? await TestAsync(ffmpeg, definition, tenBit: true, render, ct) : "skipped";
-            var tenBit = eight is null && ten is null;
-            results.Add(new(definition.Name, definition.Codec, definition.Backend, definition.Hardware, true, eight is null, tenBit,
-                tenBit && definition.HdrCapable, eight));
-        }
+            results.Add(await CheckAsync(ffmpeg, definition, listed, render, devices, ct));
 
         return new(now, ffmpeg, tools.Ffprobe, version, devices, results, null);
+    }
+
+    /// <summary>Hardware devices present, with the configured one first if it isn't among them.</summary>
+    private static List<string> DeviceList(TranscodeSettings settings)
+    {
+        List<string> devices = [.. Devices("/dev/dri", "renderD*"), .. Devices("/dev", "nvidia[0-9]*"), .. Devices("/dev", "video*"), .. Devices("/dev", "mpp_service")];
+        if (!string.IsNullOrWhiteSpace(settings.HardwareDevice) && !devices.Contains(settings.HardwareDevice)) devices.Insert(0, settings.HardwareDevice);
+        return devices;
+    }
+
+    /// <summary>Whether one encoder is listed, has its device, and passes 8-bit and 10-bit test encodes.</summary>
+    private async Task<EncoderCapability> CheckAsync(
+        string ffmpeg, EncoderDefinition definition, HashSet<string> listed, string? render, IReadOnlyList<string> devices, CancellationToken ct)
+    {
+        if (!listed.Contains(definition.Name))
+            return new(definition.Name, definition.Codec, definition.Backend, definition.Hardware, false, false, false, false, "Not in this ffmpeg build");
+        if (MissingDevice(definition.Backend, render, devices) is { } missing)
+            return new(definition.Name, definition.Codec, definition.Backend, definition.Hardware, true, false, false, false, missing);
+
+        var eight = await TestAsync(ffmpeg, definition, tenBit: false, render, ct);
+        var ten = eight is null && definition.TenBitCapable ? await TestAsync(ffmpeg, definition, tenBit: true, render, ct) : "skipped";
+        var tenBit = eight is null && ten is null;
+        return new(definition.Name, definition.Codec, definition.Backend, definition.Hardware, true, eight is null, tenBit,
+            tenBit && definition.HdrCapable, eight);
     }
 
     private static string? MissingDevice(HardwareBackend backend, string? render, IReadOnlyList<string> devices) => backend switch

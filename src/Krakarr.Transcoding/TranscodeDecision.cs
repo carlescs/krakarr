@@ -71,16 +71,25 @@ public static class TranscodeDecisionEngine
     }
 
     /// <summary>Why <paramref name="rule"/> doesn't apply, or null when it does.</summary>
-    public static string? Fails(TranscodeRule rule, TranscodeCandidate file, MediaInfoSummary info, DateTimeOffset now, bool manual = false)
+    public static string? Fails(TranscodeRule rule, TranscodeCandidate file, MediaInfoSummary info, DateTimeOffset now, bool manual = false) =>
+        CodecFails(rule, info.VideoCodec!)
+        ?? PictureFails(rule.Conditions, file, info)
+        ?? PlacementFails(rule.Conditions, file)
+        ?? AgeFails(rule.Conditions, file, now, manual);
+
+    private static string? CodecFails(TranscodeRule rule, string codec)
     {
         var c = rule.Conditions;
-        var codec = info.VideoCodec!;
         // Never "re-encode" into the codec the file already has.
         if (string.Equals(codec, CodecNames.MediaInfo(rule.Action.Codec), StringComparison.OrdinalIgnoreCase))
             return $"already {codec}";
         if (c.Codecs.Count > 0 && !c.Codecs.Contains(codec, StringComparer.OrdinalIgnoreCase)) return $"{codec} isn't one of {string.Join(", ", c.Codecs)}";
-        if (c.ExcludeCodecs.Contains(codec, StringComparer.OrdinalIgnoreCase)) return $"{codec} is excluded";
+        return c.ExcludeCodecs.Contains(codec, StringComparer.OrdinalIgnoreCase) ? $"{codec} is excluded" : null;
+    }
 
+    /// <summary>Resolution, bitrate, size, dynamic range and bit depth.</summary>
+    private static string? PictureFails(TranscodeConditions c, TranscodeCandidate file, MediaInfoSummary info)
+    {
         var resolution = info.Resolution;
         if (c.MinResolution is { } min && (resolution == 0 || resolution < min)) return $"below {min}p";
         if (c.MaxResolution is { } max && (resolution == 0 || resolution > max)) return $"above {max}p";
@@ -90,14 +99,19 @@ public static class TranscodeDecisionEngine
         if (c.MinSizeMb is { } minSize && file.Size < minSize * 1024 * 1024) return $"smaller than {minSize} MB";
 
         if (!c.DynamicRanges.Contains(file.Range, StringComparer.OrdinalIgnoreCase)) return $"{file.Range} files are excluded";
-        if (c.BitDepth is { } depth && (info.BitDepth ?? 8) != depth) return $"not {depth}-bit";
+        return c.BitDepth is { } depth && (info.BitDepth ?? 8) != depth ? $"not {depth}-bit" : null;
+    }
 
+    /// <summary>Library, quality profile and root folder.</summary>
+    private static string? PlacementFails(TranscodeConditions c, TranscodeCandidate file)
+    {
         if (c.LibraryIds.Count > 0 && !c.LibraryIds.Contains(file.LibraryId)) return "in another library";
         if (c.QualityProfileIds.Count > 0 && !c.QualityProfileIds.Contains(file.QualityProfileId)) return "another quality profile";
-        if (c.RootFolders.Count > 0 && !c.RootFolders.Any(r => MediaFolder.IsInside(r, file.ItemFolder))) return "under another root folder";
-
-        if (!manual && c.MinAgeDays > 0 && now - file.DateAdded < TimeSpan.FromDays(c.MinAgeDays))
-            return $"in the library for less than {c.MinAgeDays} days";
-        return null;
+        return c.RootFolders.Count > 0 && !c.RootFolders.Any(r => MediaFolder.IsInside(r, file.ItemFolder)) ? "under another root folder" : null;
     }
+
+    private static string? AgeFails(TranscodeConditions c, TranscodeCandidate file, DateTimeOffset now, bool manual) =>
+        !manual && c.MinAgeDays > 0 && now - file.DateAdded < TimeSpan.FromDays(c.MinAgeDays)
+            ? $"in the library for less than {c.MinAgeDays} days"
+            : null;
 }

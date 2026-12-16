@@ -40,92 +40,121 @@ public sealed class TranscodeScanner(
     {
         var s = await settings.GetAsync<TranscodeSettings>(ct);
         rules ??= (await settings.GetAsync<TranscodeRuleSet>(ct)).Rules;
-        var capabilities = await detection.GetAsync(s, ct);
-        var manual = trigger == TranscodeTrigger.Manual;
-        var now = time.GetUtcNow();
-        List<TranscodeMatch> matches = [];
-        int checkedCount = 0, matched = 0, queued = 0;
-        string? reason = null;
+        var run = new ScanRun(scope, queue, trigger, ownerId, rules, limit, await detection.GetAsync(s, ct), time.GetUtcNow());
 
-        foreach (var movies in new[] { true, false })
+        if (scope.Movies) await ScanFilesAsync(run, movies: true, ct);
+        if (scope.Episodes) await ScanFilesAsync(run, movies: false, ct);
+
+        if (run.Queued > 0)
         {
-            if (movies ? !scope.Movies : !scope.Episodes) continue;
-            var afterId = 0;
-            while (true)
-            {
-                var page = movies ? await library.MoviePageAsync(scope, afterId, ct) : await library.EpisodePageAsync(scope, afterId, ct);
-                if (page.Count == 0) break;
-                afterId = page[^1].FileId;
-                var (skipped, active) = await library.MarksAsync(movies, page.Select(r => r.FileId).ToList(), ct);
-                foreach (var row in page)
-                {
-                    checkedCount++;
-                    var candidate = TranscodeLibrary.Candidate(row, skipped.TryGetValue(row.FileId, out var size) ? size : null, active.Contains(row.FileId));
-                    var match = TranscodeDecisionEngine.Match(candidate, rules, now, manual);
-                    if (match.Rule is not { } rule)
-                    {
-                        reason ??= match.Reason;
-                        continue;
-                    }
-
-                    var choice = EncoderSelector.Choose(rule.Action, capabilities, candidate);
-                    if (!choice.Possible)
-                    {
-                        reason ??= choice.Reason;
-                        continue;
-                    }
-
-                    if (FileLinks.Count(candidate.FullPath) > 1)
-                    {
-                        reason ??= "The file is hardlinked to a download that may still be seeding";
-                        continue;
-                    }
-
-                    matched++;
-                    var title = await library.TitleAsync(row, ct);
-                    var encoder = choice.Attempts[0].Encoder;
-                    if (queue)
-                    {
-                        db.TranscodeJobs.Add(new TranscodeJob
-                        {
-                            MovieFileId = row.IsMovie ? row.FileId : null,
-                            EpisodeFileId = row.IsMovie ? null : row.FileId,
-                            MovieId = row.IsMovie ? row.ItemId : null,
-                            SeriesId = row.IsMovie ? null : row.ItemId,
-                            Title = Truncate(title, TranscodeJob.MaxTitleLength),
-                            SourcePath = Truncate(candidate.FullPath, TranscodeJob.MaxPathLength),
-                            RuleName = rule.Name,
-                            Trigger = trigger,
-                            OwnerId = ownerId,
-                            Queued = now,
-                            SourceCodec = candidate.Info?.VideoCodec,
-                            TargetCodec = CodecNames.MediaInfo(rule.Action.Codec),
-                            Encoder = encoder.Name,
-                            Hardware = encoder.Hardware,
-                            SourceSize = row.Size,
-                        });
-                        queued++;
-                    }
-                    else if (matches.Count < limit)
-                    {
-                        matches.Add(new(row.IsMovie ? row.FileId : null, row.IsMovie ? null : row.FileId, row.IsMovie ? row.ItemId : null,
-                            row.IsMovie ? null : row.ItemId, title, Path.GetFileName(row.RelativePath), candidate.Info?.VideoCodec,
-                            candidate.Info?.Resolution ?? 0, candidate.Info?.DynamicRange, row.Size, rule.Name, encoder.Name, encoder.Hardware));
-                    }
-                }
-
-                if (queue) await db.SaveChangesAsync(ct);
-                db.ChangeTracker.Clear();
-            }
-        }
-
-        if (queued > 0)
-        {
-            logger.LogInformation("Queued {Count} files for re-encoding ({Trigger})", queued, trigger);
+            logger.LogInformation("Queued {Count} files for re-encoding ({Trigger})", run.Queued, trigger);
             await eventHub.PublishAsync(TranscodeEvents.QueueUpdated, null, ct);
         }
 
-        return new(checkedCount, matched, queued, matches, matched == 0 ? reason : null);
+        return new(run.Checked, run.Matched, run.Queued, run.Matches, run.Matched == 0 ? run.Reason : null);
+    }
+
+    /// <summary>Walks the movie or episode files page by page, clearing the change tracker between pages.</summary>
+    private async Task ScanFilesAsync(ScanRun run, bool movies, CancellationToken ct)
+    {
+        var page = await PageAsync(run.Scope, movies, 0, ct);
+        while (page.Count > 0)
+        {
+            var (skipped, active) = await library.MarksAsync(movies, page.Select(r => r.FileId).ToList(), ct);
+            foreach (var row in page)
+                await ConsiderAsync(run, row, skipped.TryGetValue(row.FileId, out var size) ? size : null, active.Contains(row.FileId), ct);
+
+            if (run.Queue) await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
+            page = await PageAsync(run.Scope, movies, page[^1].FileId, ct);
+        }
+    }
+
+    private Task<List<LibraryFileRow>> PageAsync(TranscodeScope scope, bool movies, int afterId, CancellationToken ct) =>
+        movies ? library.MoviePageAsync(scope, afterId, ct) : library.EpisodePageAsync(scope, afterId, ct);
+
+    /// <summary>Checks one file against the rules and, when it matches and can be encoded, queues or lists it.</summary>
+    private async Task ConsiderAsync(ScanRun run, LibraryFileRow row, long? skippedAtSize, bool active, CancellationToken ct)
+    {
+        run.Checked++;
+        var candidate = TranscodeLibrary.Candidate(row, skippedAtSize, active);
+        var match = TranscodeDecisionEngine.Match(candidate, run.Rules, run.Now, run.Manual);
+        if (match.Rule is not { } rule)
+        {
+            run.Reason ??= match.Reason;
+            return;
+        }
+
+        var choice = EncoderSelector.Choose(rule.Action, run.Capabilities, candidate);
+        if (!choice.Possible)
+        {
+            run.Reason ??= choice.Reason;
+            return;
+        }
+
+        if (FileLinks.Count(candidate.FullPath) > 1)
+        {
+            run.Reason ??= "The file is hardlinked to a download that may still be seeding";
+            return;
+        }
+
+        run.Matched++;
+        if (!run.Queue && run.Matches.Count >= run.Limit) return;
+
+        var title = await library.TitleAsync(row, ct);
+        var encoder = choice.Attempts[0].Encoder;
+        if (run.Queue)
+        {
+            db.TranscodeJobs.Add(NewJob(run, row, candidate, rule, encoder, title));
+            run.Queued++;
+        }
+        else
+        {
+            run.Matches.Add(new(row.IsMovie ? row.FileId : null, row.IsMovie ? null : row.FileId, row.IsMovie ? row.ItemId : null,
+                row.IsMovie ? null : row.ItemId, title, Path.GetFileName(row.RelativePath), candidate.Info?.VideoCodec,
+                candidate.Info?.Resolution ?? 0, candidate.Info?.DynamicRange, row.Size, rule.Name, encoder.Name, encoder.Hardware));
+        }
+    }
+
+    private static TranscodeJob NewJob(
+        ScanRun run, LibraryFileRow row, TranscodeCandidate candidate, TranscodeRule rule, EncoderDefinition encoder, string title) => new()
+    {
+        MovieFileId = row.IsMovie ? row.FileId : null,
+        EpisodeFileId = row.IsMovie ? null : row.FileId,
+        MovieId = row.IsMovie ? row.ItemId : null,
+        SeriesId = row.IsMovie ? null : row.ItemId,
+        Title = Truncate(title, TranscodeJob.MaxTitleLength),
+        SourcePath = Truncate(candidate.FullPath, TranscodeJob.MaxPathLength),
+        RuleName = rule.Name,
+        Trigger = run.Trigger,
+        OwnerId = run.OwnerId,
+        Queued = run.Now,
+        SourceCodec = candidate.Info?.VideoCodec,
+        TargetCodec = CodecNames.MediaInfo(rule.Action.Codec),
+        Encoder = encoder.Name,
+        Hardware = encoder.Hardware,
+        SourceSize = row.Size,
+    };
+
+    /// <summary>The inputs and running totals of one scan.</summary>
+    private sealed class ScanRun(
+        TranscodeScope scope, bool queue, TranscodeTrigger trigger, int? ownerId, IReadOnlyList<TranscodeRule> rules, int limit,
+        TranscodeCapabilities capabilities, DateTimeOffset now)
+    {
+        public TranscodeScope Scope { get; } = scope;
+        public bool Queue { get; } = queue;
+        public TranscodeTrigger Trigger { get; } = trigger;
+        public bool Manual => Trigger == TranscodeTrigger.Manual;
+        public int? OwnerId { get; } = ownerId;
+        public IReadOnlyList<TranscodeRule> Rules { get; } = rules;
+        public int Limit { get; } = limit;
+        public TranscodeCapabilities Capabilities { get; } = capabilities;
+        public DateTimeOffset Now { get; } = now;
+        public int Checked { get; set; }
+        public int Matched { get; set; }
+        public int Queued { get; set; }
+        public List<TranscodeMatch> Matches { get; } = [];
+        public string? Reason { get; set; }
     }
 
     internal static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];

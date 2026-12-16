@@ -59,70 +59,59 @@ public static class FfmpegArguments
     public static List<string> Build(EncodeRequest r)
     {
         var e = r.Encoder;
-        var device = string.IsNullOrWhiteSpace(r.Device) ? DefaultDevice : r.Device;
         var hwDecode = r.HardwareDecode && e.HardwareDecode && !r.TestSource;
         List<string> args = ["-hide_banner", "-nostdin", "-y", "-loglevel", "error"];
         if (!r.TestSource) args.AddRange(["-progress", "pipe:1", "-nostats"]);
 
-        // ---- Device and decoding -----------------------------------------------------------------------------
-        switch (e.Backend)
-        {
-            case HardwareBackend.Vaapi when hwDecode:
-                args.AddRange(["-hwaccel", "vaapi", "-hwaccel_device", device, "-hwaccel_output_format", "vaapi"]);
-                break;
-            case HardwareBackend.Vaapi:
-                args.AddRange(["-init_hw_device", $"vaapi=va:{device}", "-filter_hw_device", "va"]);
-                break;
-            case HardwareBackend.Qsv when hwDecode:
-                args.AddRange(["-init_hw_device", $"vaapi=va:{device}", "-init_hw_device", "qsv=qs@va", "-hwaccel", "qsv", "-hwaccel_device", "qs", "-hwaccel_output_format", "qsv"]);
-                break;
-            case HardwareBackend.Qsv:
-                args.AddRange(["-init_hw_device", $"vaapi=va:{device}", "-init_hw_device", "qsv=qs@va", "-filter_hw_device", "qs"]);
-                break;
-            case HardwareBackend.Nvenc when hwDecode:
-                args.AddRange(["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]);
-                break;
-        }
-
-        if (r.TestSource) args.AddRange(["-f", "lavfi", "-i", "testsrc2=size=256x144:rate=25:duration=1"]);
-        else args.AddRange(["-i", r.Input]);
-
-        // ---- Streams: the main video track is encoded, the rest copied ----------------------------------------
-        if (r.TestSource)
-        {
-            args.AddRange(["-map", "0:v:0"]);
-        }
-        else
-        {
-            args.AddRange(["-map", "0:v:0", "-map", "0:a?", "-map", "0:s?"]);
-            if (r.Container == OutputContainer.Matroska) args.AddRange(["-map", "0:t?"]);
-            args.AddRange(["-c", "copy", "-map_metadata", "0", "-map_chapters", "0"]);
-        }
+        args.AddRange(DeviceOptions(e.Backend, hwDecode, string.IsNullOrWhiteSpace(r.Device) ? DefaultDevice : r.Device));
+        args.AddRange(r.TestSource ? ["-f", "lavfi", "-i", "testsrc2=size=256x144:rate=25:duration=1"] : ["-i", r.Input]);
+        args.AddRange(StreamOptions(r));
 
         // ---- Pixel format / upload ----------------------------------------------------------------------------
-        var filter = Filter(e.Backend, hwDecode, r.TenBit);
-        if (filter is not null) args.AddRange(["-filter:v:0", filter]);
+        if (Filter(e.Backend, hwDecode, r.TenBit) is { } filter) args.AddRange(["-filter:v:0", filter]);
         if (PixelFormat(e.Backend, hwDecode, r.TenBit) is { } pix) args.AddRange(["-pix_fmt:v:0", pix]);
 
         // ---- Encoder ------------------------------------------------------------------------------------------
         args.AddRange(["-c:v:0", e.Name]);
         args.AddRange(EncoderOptions(r));
-
         if (r.Transfer is { } transfer)
-        {
             args.AddRange(["-color_primaries:v:0", "bt2020", "-color_trc:v:0", transfer, "-colorspace:v:0", "bt2020nc"]);
-        }
 
-        if (r.TestSource)
-        {
-            args.AddRange(["-frames:v", "10", "-f", "null", "-"]);
-            return args;
-        }
+        args.AddRange(OutputOptions(r));
+        return args;
+    }
 
-        if (e.Codec == TargetCodec.Hevc && r.Container == OutputContainer.Mp4) args.AddRange(["-tag:v:0", "hvc1"]);
+    /// <summary>The hardware device, and hardware decoding when it is used.</summary>
+    private static string[] DeviceOptions(HardwareBackend backend, bool hwDecode, string device) => backend switch
+    {
+        HardwareBackend.Vaapi when hwDecode => ["-hwaccel", "vaapi", "-hwaccel_device", device, "-hwaccel_output_format", "vaapi"],
+        HardwareBackend.Vaapi => ["-init_hw_device", $"vaapi=va:{device}", "-filter_hw_device", "va"],
+        HardwareBackend.Qsv when hwDecode =>
+            ["-init_hw_device", $"vaapi=va:{device}", "-init_hw_device", "qsv=qs@va", "-hwaccel", "qsv", "-hwaccel_device", "qs", "-hwaccel_output_format", "qsv"],
+        HardwareBackend.Qsv => ["-init_hw_device", $"vaapi=va:{device}", "-init_hw_device", "qsv=qs@va", "-filter_hw_device", "qs"],
+        HardwareBackend.Nvenc when hwDecode => ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"],
+        _ => [],
+    };
+
+    /// <summary>Streams: the main video track is encoded, the rest copied.</summary>
+    private static List<string> StreamOptions(EncodeRequest r)
+    {
+        if (r.TestSource) return ["-map", "0:v:0"];
+        List<string> args = ["-map", "0:v:0", "-map", "0:a?", "-map", "0:s?"];
+        if (r.Container == OutputContainer.Matroska) args.AddRange(["-map", "0:t?"]);
+        args.AddRange(["-c", "copy", "-map_metadata", "0", "-map_chapters", "0"]);
+        return args;
+    }
+
+    /// <summary>The muxer and output file, or a null sink for a test encode.</summary>
+    private static List<string> OutputOptions(EncodeRequest r)
+    {
+        if (r.TestSource) return ["-frames:v", "10", "-f", "null", "-"];
+        var mp4 = r.Container == OutputContainer.Mp4;
+        List<string> args = [];
+        if (r.Encoder.Codec == TargetCodec.Hevc && mp4) args.AddRange(["-tag:v:0", "hvc1"]);
         args.AddRange(["-max_muxing_queue_size", "4096"]);
-        if (r.Container == OutputContainer.Mp4) args.AddRange(["-movflags", "+faststart", "-f", "mp4"]);
-        else args.AddRange(["-f", "matroska"]);
+        args.AddRange(mp4 ? ["-movflags", "+faststart", "-f", "mp4"] : ["-f", "matroska"]);
         args.Add(r.Output);
         return args;
     }
@@ -148,72 +137,83 @@ public static class FfmpegArguments
 
     private static IEnumerable<string> EncoderOptions(EncodeRequest r)
     {
-        var a = r.Action;
         var e = r.Encoder;
-        var bitrate = a.BitrateKbps ?? (e.BitrateOnly ? EstimateBitrateKbps(r.Resolution, a.Quality, e.Codec) : (int?)null);
-        var q = Quality(e, a.Quality);
-        var b = bitrate is { } kbps ? string.Create(CultureInfo.InvariantCulture, $"{kbps}k") : null;
-        string S(int v) => v.ToString(CultureInfo.InvariantCulture);
+        var kbps = r.Action.BitrateKbps ?? (e.BitrateOnly ? EstimateBitrateKbps(r.Resolution, r.Action.Quality, e.Codec) : null);
+        var rate = new RateControl(Num(Quality(e, r.Action.Quality)), kbps is { } k ? Num(k) + "k" : null);
 
-        switch (e.Name)
+        return e.Name switch
         {
-            case "libx265":
-            {
-                List<string> o = b is null ? ["-crf", S(q)] : ["-b:v:0", b];
-                o.AddRange(["-preset", a.Speed switch { EncodeSpeed.Fast => "fast", EncodeSpeed.Slow => "slow", _ => "medium" }]);
-                List<string> p = ["log-level=error"];
-                if (r.Threads > 0) p.Add($"pools={S(r.Threads)}");
-                if (r.Transfer is not null)
-                {
-                    p.AddRange(["hdr10-opt=1", "repeat-headers=1"]);
-                    if (r.Transfer == PqTransfer) p.Add("hdr10=1");
-                    if (r.Hdr is { } hdr)
-                    {
-                        p.Add($"master-display={hdr.X265MasterDisplay}");
-                        if (hdr.ContentLight is { } cll) p.Add($"max-cll={cll}");
-                    }
-                }
-
-                o.AddRange(["-x265-params", string.Join(':', p)]);
-                if (r.Threads > 0) o.AddRange(["-threads", S(r.Threads)]);
-                return o;
-            }
-            case "libsvtav1":
-            {
-                List<string> o = b is null ? ["-crf", S(q)] : ["-b:v:0", b];
-                o.AddRange(["-preset", a.Speed switch { EncodeSpeed.Fast => "10", EncodeSpeed.Slow => "5", _ => "8" }]);
-                List<string> p = [];
-                if (r.Threads > 0) p.Add($"lp={S(r.Threads)}");
-                if (r.Transfer is not null && r.Hdr is { } hdr)
-                {
-                    p.Add($"mastering-display={hdr.SvtMasterDisplay}");
-                    if (hdr.ContentLight is { } cll) p.Add($"content-light={cll}");
-                }
-
-                if (p.Count > 0) o.AddRange(["-svtav1-params", string.Join(':', p)]);
-                return o;
-            }
-            case "libaom-av1":
-            {
-                List<string> o = b is null ? ["-crf", S(q), "-b:v:0", "0"] : ["-b:v:0", b];
-                o.AddRange(["-cpu-used", a.Speed switch { EncodeSpeed.Fast => "6", EncodeSpeed.Slow => "3", _ => "4" }, "-row-mt", "1"]);
-                if (r.Threads > 0) o.AddRange(["-threads", S(r.Threads)]);
-                return o;
-            }
-        }
-
-        return e.Backend switch
-        {
-            HardwareBackend.Vaapi => b is null ? ["-rc_mode", "CQP", "-qp", S(q)] : ["-rc_mode", "VBR", "-b:v:0", b],
-            HardwareBackend.Qsv => (b is null ? ["-global_quality", S(q)] : (string[])["-b:v:0", b])
-                .Concat(["-preset", a.Speed switch { EncodeSpeed.Fast => "faster", EncodeSpeed.Slow => "slower", _ => "medium" }]),
-            HardwareBackend.Nvenc => (b is null ? ["-rc", "vbr", "-cq", S(q), "-b:v:0", "0"] : (string[])["-rc", "vbr", "-b:v:0", b])
-                .Concat(["-preset", a.Speed switch { EncodeSpeed.Fast => "p3", EncodeSpeed.Slow => "p7", _ => "p5" }, "-tune", "hq"]),
-            HardwareBackend.Rkmpp => b is null ? ["-rc_mode", "CQP", "-qp_init", S(q)] : ["-rc_mode", "VBR", "-b:v:0", b],
-            HardwareBackend.V4l2m2m => ["-b:v:0", b!],
-            _ => [],
+            "libx265" => X265Options(r, rate),
+            "libsvtav1" => SvtAv1Options(r, rate),
+            "libaom-av1" => AomOptions(r, rate),
+            _ => HardwareOptions(e.Backend, r.Action.Speed, rate),
         };
     }
+
+    /// <summary>A quality (<see cref="Q"/>) or, when set, a bitrate (<see cref="Bitrate"/>, e.g. "4000k").</summary>
+    private sealed record RateControl(string Q, string? Bitrate);
+
+    private static string Num(int value) => value.ToString(CultureInfo.InvariantCulture);
+
+    private static List<string> X265Options(EncodeRequest r, RateControl rate)
+    {
+        List<string> o = rate.Bitrate is { } b ? ["-b:v:0", b] : ["-crf", rate.Q];
+        o.AddRange(["-preset", r.Action.Speed switch { EncodeSpeed.Fast => "fast", EncodeSpeed.Slow => "slow", _ => "medium" }]);
+        List<string> p = ["log-level=error"];
+        if (r.Threads > 0) p.Add($"pools={Num(r.Threads)}");
+        if (r.Transfer is not null) p.AddRange(X265HdrParams(r.Transfer, r.Hdr));
+        o.AddRange(["-x265-params", string.Join(':', p)]);
+        if (r.Threads > 0) o.AddRange(["-threads", Num(r.Threads)]);
+        return o;
+    }
+
+    private static List<string> X265HdrParams(string transfer, HdrMetadata? hdr)
+    {
+        List<string> p = ["hdr10-opt=1", "repeat-headers=1"];
+        if (transfer == PqTransfer) p.Add("hdr10=1");
+        if (hdr is null) return p;
+        p.Add($"master-display={hdr.X265MasterDisplay}");
+        if (hdr.ContentLight is { } cll) p.Add($"max-cll={cll}");
+        return p;
+    }
+
+    private static List<string> SvtAv1Options(EncodeRequest r, RateControl rate)
+    {
+        List<string> o = rate.Bitrate is { } b ? ["-b:v:0", b] : ["-crf", rate.Q];
+        o.AddRange(["-preset", r.Action.Speed switch { EncodeSpeed.Fast => "10", EncodeSpeed.Slow => "5", _ => "8" }]);
+        List<string> p = [];
+        if (r.Threads > 0) p.Add($"lp={Num(r.Threads)}");
+        if (r.Transfer is not null && r.Hdr is { } hdr)
+        {
+            p.Add($"mastering-display={hdr.SvtMasterDisplay}");
+            if (hdr.ContentLight is { } cll) p.Add($"content-light={cll}");
+        }
+
+        if (p.Count > 0) o.AddRange(["-svtav1-params", string.Join(':', p)]);
+        return o;
+    }
+
+    private static List<string> AomOptions(EncodeRequest r, RateControl rate)
+    {
+        List<string> o = rate.Bitrate is { } b ? ["-b:v:0", b] : ["-crf", rate.Q, "-b:v:0", "0"];
+        o.AddRange(["-cpu-used", r.Action.Speed switch { EncodeSpeed.Fast => "6", EncodeSpeed.Slow => "3", _ => "4" }, "-row-mt", "1"]);
+        if (r.Threads > 0) o.AddRange(["-threads", Num(r.Threads)]);
+        return o;
+    }
+
+    private static string[] HardwareOptions(HardwareBackend backend, EncodeSpeed speed, RateControl rate) => backend switch
+    {
+        HardwareBackend.Vaapi => rate.Bitrate is { } b ? ["-rc_mode", "VBR", "-b:v:0", b] : ["-rc_mode", "CQP", "-qp", rate.Q],
+        HardwareBackend.Qsv => [
+            .. rate.Bitrate is { } b ? ["-b:v:0", b] : (string[])["-global_quality", rate.Q],
+            "-preset", speed switch { EncodeSpeed.Fast => "faster", EncodeSpeed.Slow => "slower", _ => "medium" }],
+        HardwareBackend.Nvenc => [
+            .. rate.Bitrate is { } b ? ["-rc", "vbr", "-b:v:0", b] : (string[])["-rc", "vbr", "-cq", rate.Q, "-b:v:0", "0"],
+            "-preset", speed switch { EncodeSpeed.Fast => "p3", EncodeSpeed.Slow => "p7", _ => "p5" }, "-tune", "hq"],
+        HardwareBackend.Rkmpp => rate.Bitrate is { } b ? ["-rc_mode", "VBR", "-b:v:0", b] : ["-rc_mode", "CQP", "-qp_init", rate.Q],
+        HardwareBackend.V4l2m2m => ["-b:v:0", rate.Bitrate!],
+        _ => [],
+    };
 
     /// <summary>
     /// A quality on the x265 CRF scale (0–51) on <paramref name="encoder"/>'s own scale: AV1 CRFs run to 63 and land
