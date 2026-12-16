@@ -51,4 +51,14 @@ describe('TranscodeEncoders', () => {
     expect(text(el)).toContain('ffmpeg was not found on PATH');
     expect(text(el)).toContain('transcode');
   });
+
+  it('points to the re-encoding image when ffmpeg has no encoders', async () => {
+    const none = caps().encoders.map(e => ({ ...e, listed: false, works: false, error: 'Not in this ffmpeg build' }));
+    setupTest({ api: mockApi({ transcodeEncoders: async () => caps({ encoders: none }) }) });
+    const fixture = TestBed.createComponent(TranscodeEncoders);
+    await settle(fixture);
+    const el = fixture.nativeElement as HTMLElement;
+    expect(text(el, '[data-no-encoders]')).toContain('latest-transcode');
+    expect(text(el)).not.toContain('No GPU is visible');
+  });
 });

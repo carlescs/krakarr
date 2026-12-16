@@ -231,7 +231,7 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       VERSION: 0.0.0-pr.${{ github.event.pull_request.number }}
       # v0.76.2, pinned by digest.
@@ -284,6 +284,31 @@ jobs:
       - name: Container logs
         if: ${{ !cancelled() }}
         run: docker logs krakarr 2>&1 | tail -n 200 || true
+      # The re-encoding variant (Dockerfile target "transcode"): the same stages plus the distribution's ffmpeg, so it
+      # builds from the layers above. Encodes a few frames with each software encoder re-encoding falls back to (the
+      # runners have no GPU, so hardware encoders are only checked to be in the build, by the Dockerfile).
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: transcode
+          platforms: linux/${{ matrix.arch }}
+          push: false
+          load: true
+          tags: krakarr:ci-transcode
+          build-args: VERSION=${{ env.VERSION }}
+          cache-from: |
+            type=gha,scope=pr-${{ matrix.arch }}
+            type=gha,scope=pr-${{ matrix.arch }}-transcode
+            type=gha,scope=release-${{ matrix.arch }}-transcode
+          cache-to: type=gha,scope=pr-${{ matrix.arch }}-transcode,mode=max
+      - name: Re-encoding image encodes
+        run: |
+          for encoder in libx265 libsvtav1; do
+            docker run --rm --entrypoint ffmpeg krakarr:ci-transcode -hide_banner -loglevel error \
+              -f lavfi -i testsrc2=size=256x144:rate=10 -frames:v 10 -pix_fmt yuv420p10le -c:v "$encoder" -f null -
+            echo "$encoder: ok"
+          done
+          docker run --rm --entrypoint alass-cli krakarr:ci-transcode --version
       # Known vulnerabilities with a fix available, in the OS packages and the .NET dependencies. Report only: a CVE
       # published in a base image shouldn't block unrelated PRs. Critical ones are flagged as warnings on the run.
       - name: Vulnerability scan

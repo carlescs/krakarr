@@ -25,6 +25,8 @@ export class TranscodeEncoders implements OnInit {
   protected readonly software = computed(() => this.caps()?.encoders.filter(e => !e.hardware) ?? []);
   /** Hardware encoders the ffmpeg build has but that failed: usually a missing device or driver in the container. */
   protected readonly hardwareFailed = computed(() => this.hardware().some(e => e.listed && !e.works));
+  /** The ffmpeg found has none of the encoders (the default image's cut-down one). */
+  protected readonly noneListed = computed(() => !!this.caps() && !this.caps()!.error && !this.caps()!.encoders.some(e => e.listed));
   protected readonly anyHardware = computed(() => this.hardware().some(e => e.works));
 
   async ngOnInit() {

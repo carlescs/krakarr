@@ -11,7 +11,7 @@
         <div class="rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-rose-200">
           {{ c.error }}
           <p class="mt-2 text-xs text-rose-200/80">
-            Re-encoding needs ffmpeg and ffprobe. Use the <code>transcode</code> image (it includes a full ffmpeg with VA-API and Quick Sync drivers),
+            Re-encoding needs ffmpeg and ffprobe. Use the re-encoding image, <code>ghcr.io/carlescs/krakarr:latest-transcode</code> (a full ffmpeg with the VA-API and Quick Sync drivers),
             install them in the container, or set their paths in Settings.
           </p>
         </div>
@@ -24,7 +24,13 @@
           <dd class="font-mono text-slate-300">{{ c.devices.length ? c.devices.join(', ') : 'none' }}</dd>
         </dl>
 
-        @if (!anyHardware()) {
+        @if (noneListed()) {
+          <div class="rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-200" data-no-encoders>
+            This ffmpeg has none of the encoders re-encoding uses: the default image's ffmpeg is cut down to what subtitle
+            syncing needs. Use the re-encoding image, <code>ghcr.io/carlescs/krakarr:latest-transcode</code> (every tag has a
+            <code>-transcode</code> variant), or set the path of a full ffmpeg in Settings.
+          </div>
+        } @else if (!anyHardware()) {
           <div class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
             @if (c.devices.length === 0) {
               No GPU is visible in the container, so only software (CPU) encoders can be used: they work, but slowly.
@@ -34,7 +40,7 @@
               A device is there but no hardware encoder passed its test. Check that the user Krakarr runs as can open it
               (the image adds it to the device's group) and that the driver supports encoding; the errors below say more.
             } @else {
-              This ffmpeg build has no hardware encoders. The <code>transcode</code> image includes one that does.
+              This ffmpeg build has no hardware encoders. The <code>-transcode</code> images include one that does.
             }
           </div>
         }

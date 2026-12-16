@@ -311,11 +311,13 @@ one, to save disk space (often 40-60 % for H.264).
 - **Re-encoding → Encoders** shows which encoders this host's ffmpeg has and which passed a short test encode;
   a health check warns when an enabled rule has no working encoder. **History** lists finished jobs and the space saved.
 
-The default image's ffmpeg is too small for this. Build the `transcode` variant, which adds the distribution's full
-ffmpeg and the VA-API/Quick Sync drivers, or point **Re-encoding → Settings** at your own ffmpeg:
+The default image's ffmpeg is too small for this. Use the re-encoding variant, which adds Ubuntu's full ffmpeg (x265,
+SVT-AV1, libaom, VA-API, Quick Sync, NVENC) and the VA-API drivers for Intel and AMD: every tag has one with a
+`-transcode` suffix (`latest-transcode`, `edge-transcode`, `1.2.3-transcode`…), a few hundred MB larger.
+Or build it (`docker build --target transcode .`), or point **Re-encoding → Settings** at your own ffmpeg:
 
-```bash
-docker build --target transcode -t krakarr:transcode .
+```yaml
+image: ghcr.io/carlescs/krakarr:latest-transcode
 ```
 
 To encode with the GPU, pass it to the container:
@@ -324,7 +326,7 @@ To encode with the GPU, pass it to the container:
   group that owns the device (when running with `user:` instead, add `group_add` with the device's group id,
   `stat -c %g /dev/dri/renderD128`).
 - **NVIDIA (NVENC):** install the NVIDIA Container Toolkit and set `runtime: nvidia`,
-  `NVIDIA_VISIBLE_DEVICES=all` and `NVIDIA_DRIVER_CAPABILITIES=compute,video,utility`.
+  `NVIDIA_VISIBLE_DEVICES=all` (the image already sets `NVIDIA_DRIVER_CAPABILITIES=compute,video,utility`).
 - **Raspberry Pi / Rockchip:** pass `/dev/video*` (V4L2, HEVC by bitrate only) or `/dev/mpp_service` with an ffmpeg
   built with rkmpp.
 

@@ -114,23 +114,28 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
 
 ENTRYPOINT ["/entrypoint.sh"]
 
-# ---- 5. Re-encoding variant (docker build --target transcode) -------------------------------
-# The distribution's full ffmpeg (libx265, SVT-AV1, VA-API, Quick Sync, NVENC) plus the VA-API drivers, for re-encoding
-# files with the GPU or the CPU. Several hundred MB larger, so it is a separate image. It replaces the minimal ffmpeg
-# of the default image (which /usr/local/bin would otherwise put first on PATH); subtitle syncing uses this one.
-# Pass the GPU in with devices: [/dev/dri] (Intel, AMD) or the NVIDIA runtime; see docker-compose.yml.
+# ---- 5. Re-encoding variant (ghcr.io/carlescs/krakarr:latest-transcode, or docker build --target transcode) -------
+# Ubuntu's full ffmpeg (x264, x265, SVT-AV1, libaom, VA-API; Quick Sync through oneVPL on amd64; NVENC through the
+# driver the NVIDIA runtime mounts) plus the VA-API drivers: mesa-libgallium for AMD (it replaced mesa-va-drivers),
+# and on amd64 Intel's iHD driver (the non-free build, the one that can encode; multiverse is enabled in the base
+# image) with the oneVPL GPU runtime. Several hundred MB larger, so it is a separate image. It replaces the minimal
+# ffmpeg of the default image, which /usr/local/bin would otherwise put first on PATH; subtitle syncing uses this one.
+# The build fails if the software encoders re-encoding falls back to are missing.
 FROM runtime AS transcode
 ARG TARGETARCH
-RUN sed -i 's/^Components: .*/Components: main restricted universe multiverse/' /etc/apt/sources.list.d/ubuntu.sources \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg mesa-va-drivers \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg mesa-libgallium \
     && if [ "$TARGETARCH" = "amd64" ]; then \
-         # Intel iHD driver (non-free build: the one that can encode) and the oneVPL runtime Quick Sync needs.
-         apt-get install -y --no-install-recommends intel-media-va-driver-non-free libvpl2 \
-           $(apt-cache search --names-only '^libmfx-gen1' | cut -d' ' -f1 | head -n 1); \
+         apt-get install -y --no-install-recommends intel-media-va-driver-non-free libvpl2 libmfx-gen1.2; \
        fi \
     && rm -rf /var/lib/apt/lists/* /usr/local/bin/ffmpeg /usr/local/bin/ffprobe \
-    && ffmpeg -hide_banner -encoders | grep -q libx265
+    && encoders="$(ffmpeg -hide_banner -encoders)" \
+    && for e in libx265 libsvtav1 hevc_vaapi av1_vaapi; do \
+         echo "$encoders" | grep -q " $e " || { echo "ffmpeg lacks $e" >&2; exit 1; }; \
+       done \
+    && ffprobe -hide_banner -version > /dev/null
+# The NVIDIA runtime mounts only the driver libraries asked for: "video" brings libnvidia-encode for NVENC.
+ENV NVIDIA_DRIVER_CAPABILITIES=compute,video,utility
 LABEL org.opencontainers.image.description="Movies, series, subtitles, indexers and torrents in one container, with ffmpeg for re-encoding"
 
 # ---- Default image ------------------------------------------------------------------------
