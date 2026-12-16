@@ -263,7 +263,7 @@ public sealed class ScheduledTaskRunner : BackgroundService, IScheduledTaskManag
             }
 
             // A trigger can't arrive while running, but drain a stray signal so the next wait isn't cut short.
-            while (state.Signal.CurrentCount > 0 && state.Signal.Wait(0))
+            while (state.Signal.CurrentCount > 0 && await state.Signal.WaitAsync(0, CancellationToken.None))
             {
             }
         }

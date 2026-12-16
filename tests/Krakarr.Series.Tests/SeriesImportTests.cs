@@ -305,10 +305,10 @@ public sealed class SeriesImportTests : IAsyncLifetime
         // Files on disk the library never linked: an older copy of E01, a two-episode file and a copy of another episode.
         var seasonDir = Path.Combine(seriesPath, "Season 01");
         Directory.CreateDirectory(seasonDir);
-        File.WriteAllBytes(Path.Combine(seasonDir, "Test Show - S01E01 - Chapter 1.mkv"), new byte[1024]);
-        File.WriteAllText(Path.Combine(seasonDir, "Test Show - S01E01 - Chapter 1.en.srt"), "1");
-        File.WriteAllBytes(Path.Combine(seasonDir, "Test Show - S01E01E02.mkv"), new byte[1024]);
-        File.WriteAllBytes(Path.Combine(seasonDir, "Test Show - S01E03 - Chapter 3.mkv"), new byte[1024]);
+        await File.WriteAllBytesAsync(Path.Combine(seasonDir, "Test Show - S01E01 - Chapter 1.mkv"), new byte[1024], ct);
+        await File.WriteAllTextAsync(Path.Combine(seasonDir, "Test Show - S01E01 - Chapter 1.en.srt"), "1", ct);
+        await File.WriteAllBytesAsync(Path.Combine(seasonDir, "Test Show - S01E01E02.mkv"), new byte[1024], ct);
+        await File.WriteAllBytesAsync(Path.Combine(seasonDir, "Test Show - S01E03 - Chapter 3.mkv"), new byte[1024], ct);
 
         WriteFile("Test.Show.S01E01.2160p.WEB-DL.x265-KRK.mkv");
         await AddDownloadAsync("Test.Show.S01E01.2160p.WEB-DL.x265-KRK", Qualities.WebDl2160.Id);

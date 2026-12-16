@@ -246,7 +246,7 @@ public sealed class DatabaseSwitchStartupTests : IDisposable
     {
         var ct = TestContext.Current.CancellationToken;
         await DatabaseCopyTests.SeedAsync(_source, ct);
-        File.WriteAllText(_paths.ConfigFile, """{ "Krakarr": { "Port": 9000 }, "database": { "provider": "sqlite" } }""");
+        await File.WriteAllTextAsync(_paths.ConfigFile, """{ "Krakarr": { "Port": 9000 }, "database": { "provider": "sqlite" } }""", ct);
         Stage();
 
         var result = await ApplyAsync(_source);
@@ -260,7 +260,7 @@ public sealed class DatabaseSwitchStartupTests : IDisposable
         Assert.Equal("9000", config["Krakarr:Port"]);
         Assert.Equal("sqlite", config["Database:Provider"]);
         Assert.Equal(_target.ConnectionString, config["Database:ConnectionString"]);
-        Assert.Single(JsonNode.Parse(File.ReadAllText(_paths.ConfigFile))!.AsObject(), p => p.Key.Equals("Database", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(JsonNode.Parse(await File.ReadAllTextAsync(_paths.ConfigFile, ct))!.AsObject(), p => p.Key.Equals("Database", StringComparison.OrdinalIgnoreCase));
         Assert.True(File.Exists(_paths.ConfigFile + DatabaseSwitch.PreSwitchSuffix));
         if (!OperatingSystem.IsWindows())
         {
@@ -498,8 +498,8 @@ public sealed class DatabaseEndpointTests(KrakarrFactory factory) : IClassFixtur
         Assert.True(File.Exists(current));
 
         var old = Path.Combine(factory.ConfigDirectory, "old.db");
-        File.WriteAllBytes(old, new byte[4096]);
-        File.WriteAllBytes(old + "-wal", new byte[1024]);
+        await File.WriteAllBytesAsync(old, new byte[4096], ct);
+        await File.WriteAllBytesAsync(old + "-wal", new byte[1024], ct);
         Remember(old);
         info = await client.GetFromJsonAsync<JsonElement>("/api/v1/system/database", ct);
         Assert.Equal(old, info.GetProperty("oldDatabase").GetProperty("file").GetString());
