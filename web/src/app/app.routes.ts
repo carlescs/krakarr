@@ -35,6 +35,12 @@ export function settingsRouteMatcher(segments: UrlSegment[]): UrlMatchResult | n
   return { consumed: segments, posParams: segments[1] ? { tab: segments[1] } : {} };
 }
 
+/** Matches /transcoding and /transcoding/<tab> with one route, like the settings, so the page stays alive across tabs. */
+export function transcodingRouteMatcher(segments: UrlSegment[]): UrlMatchResult | null {
+  if (segments.length === 0 || segments.length > 2 || segments[0].path !== 'transcoding') return null;
+  return { consumed: segments, posParams: segments[1] ? { tab: segments[1] } : {} };
+}
+
 export const routes: Routes = [
   { path: 'login', canActivate: [guestGuard], loadComponent: () => import('./pages/login/login').then(m => m.LoginPage), title: 'Login · Krakarr' },
   {
@@ -67,6 +73,7 @@ export const routes: Routes = [
       { path: 'requests', loadComponent: () => import('./pages/requests/requests').then(m => m.RequestsPage), title: 'Requests · Krakarr' },
       { matcher: calendarRouteMatcher, loadComponent: () => import('./pages/calendar/calendar').then(m => m.CalendarPage), title: 'Calendar · Krakarr' },
       { path: 'subtitles', canActivate: [roleGuard('Manager')], loadComponent: () => import('./pages/subtitles/subtitles').then(m => m.SubtitlesPage), title: 'Subtitles · Krakarr' },
+      { matcher: transcodingRouteMatcher, canActivate: [roleGuard('Manager')], loadComponent: () => import('./pages/transcoding/transcoding').then(m => m.TranscodingPage), title: 'Re-encoding · Krakarr' },
       { path: 'indexers', canActivate: [roleGuard('Admin')], loadComponent: () => import('./pages/indexers/indexers').then(m => m.IndexersPage), title: 'Indexers · Krakarr' },
       { path: 'search', canActivate: [roleGuard('Manager')], loadComponent: () => import('./pages/search/search').then(m => m.SearchPage), title: 'Search · Krakarr' },
       { path: 'downloads', canActivate: [roleGuard('Manager')], loadComponent: () => import('./pages/downloads/downloads').then(m => m.DownloadsPage), title: 'Downloads · Krakarr' },

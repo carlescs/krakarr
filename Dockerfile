@@ -77,7 +77,7 @@ RUN read _ _ target < /target \
     && rm -rf /tmp/rustup-init $CARGO_HOME/registry
 
 # ---- 4. Runtime ---------------------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/aspnet:11.0
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS runtime
 ARG VERSION
 LABEL org.opencontainers.image.title="Krakarr" \
       org.opencontainers.image.description="Movies, series, subtitles, indexers and torrents in one container" \
@@ -113,3 +113,26 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["dotnet", "/app/Krakarr.Host.dll", "--healthcheck"]
 
 ENTRYPOINT ["/entrypoint.sh"]
+
+# ---- 5. Re-encoding variant (docker build --target transcode) -------------------------------
+# The distribution's full ffmpeg (libx265, SVT-AV1, VA-API, Quick Sync, NVENC) plus the VA-API drivers, for re-encoding
+# files with the GPU or the CPU. Several hundred MB larger, so it is a separate image. It replaces the minimal ffmpeg
+# of the default image (which /usr/local/bin would otherwise put first on PATH); subtitle syncing uses this one.
+# Pass the GPU in with devices: [/dev/dri] (Intel, AMD) or the NVIDIA runtime; see docker-compose.yml.
+FROM runtime AS transcode
+ARG TARGETARCH
+RUN sed -i 's/^Components: .*/Components: main restricted universe multiverse/' /etc/apt/sources.list.d/ubuntu.sources \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg mesa-va-drivers \
+    && if [ "$TARGETARCH" = "amd64" ]; then \
+         # Intel iHD driver (non-free build: the one that can encode) and the oneVPL runtime Quick Sync needs.
+         apt-get install -y --no-install-recommends intel-media-va-driver-non-free libvpl2 \
+           $(apt-cache search --names-only '^libmfx-gen1' | cut -d' ' -f1 | head -n 1); \
+       fi \
+    && rm -rf /var/lib/apt/lists/* /usr/local/bin/ffmpeg /usr/local/bin/ffprobe \
+    && ffmpeg -hide_banner -encoders | grep -q libx265
+LABEL org.opencontainers.image.description="Movies, series, subtitles, indexers and torrents in one container, with ffmpeg for re-encoding"
+
+# ---- Default image ------------------------------------------------------------------------
+# Last, so a plain "docker build" (and the release workflow) builds it.
+FROM runtime

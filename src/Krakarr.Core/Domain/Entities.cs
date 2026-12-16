@@ -373,6 +373,8 @@ public class Movie : IOmdbFields, ILibraryItem
     public string? Writer { get; set; }
     public string? OmdbPlot { get; set; }
     public DateTimeOffset? OmdbUpdated { get; set; }
+    /// <summary>Never re-encode this title's files, whatever the transcoding rules say.</summary>
+    public bool SkipTranscode { get; set; }
 }
 
 /// <summary>A TMDB movie collection ("The Lord of the Rings Collection"). Only collections with movies in the library are kept.</summary>
@@ -526,6 +528,8 @@ public class Series : IOmdbFields, ILibraryItem
     public string? Writer { get; set; }
     public string? OmdbPlot { get; set; }
     public DateTimeOffset? OmdbUpdated { get; set; }
+    /// <summary>Never re-encode this title's files, whatever the transcoding rules say.</summary>
+    public bool SkipTranscode { get; set; }
 }
 
 public enum AlternateTitleSource

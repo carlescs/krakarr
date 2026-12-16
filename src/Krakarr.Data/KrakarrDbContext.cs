@@ -41,6 +41,7 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
     public DbSet<WatchedMovie> WatchedMovies => Set<WatchedMovie>();
     public DbSet<AlternateTitle> AlternateTitles => Set<AlternateTitle>();
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
+    public DbSet<TranscodeJob> TranscodeJobs => Set<TranscodeJob>();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
@@ -340,6 +341,30 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.Property(x => x.Name).HasMaxLength(PushSubscriptionLimits.Name);
             e.HasIndex(x => x.UserId);
             e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<TranscodeJob>(e =>
+        {
+            e.Property(x => x.Title).HasMaxLength(TranscodeJob.MaxTitleLength);
+            e.Property(x => x.SourcePath).HasMaxLength(TranscodeJob.MaxPathLength);
+            e.Property(x => x.TempPath).HasMaxLength(TranscodeJob.MaxPathLength);
+            e.Property(x => x.RuleName).HasMaxLength(TranscodeJob.MaxRuleLength);
+            e.Property(x => x.SourceCodec).HasMaxLength(TranscodeJob.MaxCodecLength);
+            e.Property(x => x.TargetCodec).HasMaxLength(TranscodeJob.MaxCodecLength);
+            e.Property(x => x.Encoder).HasMaxLength(TranscodeJob.MaxEncoderLength);
+            e.Property(x => x.Message).HasMaxLength(TranscodeJob.MaxMessageLength);
+            // The queue is read in order of status then id; history newest first.
+            e.HasIndex(x => new { x.Status, x.Id });
+            e.HasIndex(x => x.Finished);
+            e.HasIndex(x => x.MovieFileId);
+            e.HasIndex(x => x.EpisodeFileId);
+            e.HasIndex(x => x.MovieId);
+            e.HasIndex(x => x.SeriesId);
+            // History outlives the file and the title: the links just go.
+            e.HasOne<MovieFile>().WithMany().HasForeignKey(x => x.MovieFileId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<EpisodeFile>().WithMany().HasForeignKey(x => x.EpisodeFileId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Movie>().WithMany().HasForeignKey(x => x.MovieId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Series>().WithMany().HasForeignKey(x => x.SeriesId).OnDelete(DeleteBehavior.SetNull);
         });
     }
 

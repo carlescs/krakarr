@@ -89,6 +89,11 @@ public sealed class RoleAccessTests
     [InlineData("POST", "/api/v1/qualityprofiles", UserRole.Admin)]
     [InlineData("DELETE", "/api/v1/rootfolders/1", UserRole.Admin)]
     [InlineData("POST", "/api/v1/subtitles/providers/test", UserRole.Admin)]
+    [InlineData("GET", "/api/v1/transcoding/settings", UserRole.Admin)]
+    [InlineData("PUT", "/api/v1/transcoding/settings", UserRole.Admin)]
+    [InlineData("PUT", "/api/v1/transcoding/rules", UserRole.Manager)]
+    [InlineData("POST", "/api/v1/transcoding/queue", UserRole.Manager)]
+    [InlineData("GET", "/api/v1/transcoding/jobs", UserRole.Manager)]
     public void Required_role(string method, string path, UserRole expected) =>
         Assert.Equal(expected, RoleAccess.RequiredRole(method, path));
 

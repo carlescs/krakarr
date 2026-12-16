@@ -8,7 +8,7 @@ import type { Passkey, PasskeyCreationOptionsJson, PasskeyCredentialJson, Passke
 import type { PushDevice, PushStatus, PushTestResult, PushTopic } from './push';
 import {
   AuthStatus, AutomationSettings, BlocklistItem, BackupInfo, BackupList, BackupSettings, CommandInfo, DirectoryListing, DownloadClientSettings, DownloadClientStatus, DownloadClientTestResult, GeneralSettings, HistoryPage, HistoryQuery, Indexer, SearchIndexer,
-  IndexerTestResult, ProwlarrImportResult, ProwlarrListResult, SearchStreamEvent, Language, LanguageCatalog, LanguageSettings, TorrentDetails, MovieImportCandidate, SeriesImportCandidate, ScoredSubtitle, BestSubtitleMatches, SubtitleCandidate, SubtitleCandidates, SubtitleFile, SubtitleFileRef, SubtitleProvider, SubtitleSettings, SubtitleSyncTools, RedundantSubtitlePage, WantedSubtitleLanguages, WantedSubtitlePage, WantedSubtitleQuery, Episode, EpisodeDetails, EpisodeNumbering, SeasonDetails, EpisodeRelease, MediaInfo, MediaType, MonitorMode, Series, SeriesListPage, SeriesListQuery, MediaManagementSettings, MetadataSettings, OrganizePreview, Movie, MovieCollectionDetails, MovieCollectionSummary, MovieFilter, MovieListPage, MovieListQuery, MovieLookup, Quality, QualityProfile, CustomFormat, CustomFormatApp, CustomFormatImportResult, CustomFormatSchema, CustomFormatTestResult,
+  IndexerTestResult, ProwlarrImportResult, ProwlarrListResult, SearchStreamEvent, Language, LanguageCatalog, LanguageSettings, TorrentDetails, MovieImportCandidate, SeriesImportCandidate, ScoredSubtitle, BestSubtitleMatches, SubtitleCandidate, SubtitleCandidates, SubtitleFile, SubtitleFileRef, SubtitleProvider, SubtitleSettings, SubtitleSyncTools, RedundantSubtitlePage, TranscodeCapabilities, TranscodeExclusion, TranscodeJobPage, TranscodeRule, TranscodeScanResult, TranscodeScope, TranscodeSettings, TranscodeStatus, WantedSubtitleLanguages, WantedSubtitlePage, WantedSubtitleQuery, Episode, EpisodeDetails, EpisodeNumbering, SeasonDetails, EpisodeRelease, MediaInfo, MediaType, MonitorMode, Series, SeriesListPage, SeriesListQuery, MediaManagementSettings, MetadataSettings, OrganizePreview, Movie, MovieCollectionDetails, MovieCollectionSummary, MovieFilter, MovieListPage, MovieListQuery, MovieLookup, Quality, QualityProfile, CustomFormat, CustomFormatApp, CustomFormatImportResult, CustomFormatSchema, CustomFormatTestResult,
   Library, SaveLibrary, ReleaseDecision, ReleaseInfo, Credits, MovieDetails, SeriesDetails, PersonDetails, PersonLookup, KeywordLookup, CalendarEntry, MinimumAvailability, DiscoverPage, MovieDiscoverList, SeriesDiscoverList, RootFolder, ScheduledTaskInfo, SearchResult, SearchType, SeriesLookup, SystemStatus, TorrentStatus,
   DashboardStats, OmdbInfo, UserAccount, UserRole, JellyfinSettings, EmbySettings, PlexSettings, MediaServerTestResult, MediaServerUser, MediaServerAccounts, PlayState, RecentlyPlayed, SeriesPlayStatus, TelemetrySettings, TelemetryStatus, MediaRequest, MediaRequestPage, RequestSortKey, RequestStatus, ApproveRequestOptions, AppNotification, BackgroundTask, Subscription, SubscriptionState, Subscriber, BulkResult, UntrackedFile, BulkDownloadAction, ImportIssue, DownloadMediaInfo, HealthReport, IndexerStatus, WatchedMovieSettings, WatchedMoviePage, WatchedMovieAction, WatchedMovieResult,
   AlternateTitle, AlternateTitleInput, DatabaseDetails, DatabaseInfo, DatabaseTargetRequest, DatabaseTestResult, DatabaseSwitchStaged
@@ -515,6 +515,35 @@ export class Api {
   /** Moves every cue by offsetMs (negative = earlier). */
   shiftSubtitle(id: number, offsetMs: number) { return this.post<SubtitleFile>(`subtitles/${id}/shift`, { offsetMs }); }
   subtitleSyncTools() { return this.get<SubtitleSyncTools>('subtitles/sync/tools'); }
+
+  // Re-encoding
+  transcodeStatus() { return this.get<TranscodeStatus>('transcoding/status'); }
+  pauseTranscoding() { return this.post<void>('transcoding/pause'); }
+  resumeTranscoding() { return this.post<void>('transcoding/resume'); }
+  /** Admins only. */
+  transcodeSettings() { return this.get<TranscodeSettings>('transcoding/settings'); }
+  saveTranscodeSettings(settings: TranscodeSettings) { return this.put<TranscodeSettings>('transcoding/settings', settings); }
+  transcodeRules() { return this.get<TranscodeRule[]>('transcoding/rules'); }
+  saveTranscodeRules(rules: TranscodeRule[]) { return this.put<TranscodeRule[]>('transcoding/rules', rules); }
+  transcodePresets() { return this.get<TranscodeRule[]>('transcoding/presets'); }
+  transcodeEncoders() { return this.get<TranscodeCapabilities>('transcoding/encoders'); }
+  detectTranscodeEncoders() { return this.post<TranscodeCapabilities>('transcoding/encoders/detect'); }
+  /** Files the rules (saved ones, or `rules`) would re-encode in the scope (the whole library when empty); queues nothing. */
+  previewTranscode(scope: TranscodeScope = {}, rules?: TranscodeRule[]) { return this.post<TranscodeScanResult>('transcoding/preview', { ...scope, rules: rules ?? null }); }
+  /** Queues the matching files of a movie, series, season or file, ignoring the minimum age and "not worth it" marks. */
+  queueTranscode(scope: TranscodeScope) { return this.post<TranscodeScanResult>('transcoding/queue', scope); }
+  scanTranscode() { return this.post<void>('transcoding/scan'); }
+  transcodeJobs(query: { status: 'active' | 'history'; page: number; pageSize: number; movieId?: number; seriesId?: number }) {
+    return this.get<TranscodeJobPage>('transcoding/jobs', query);
+  }
+  /** Cancels a queued or running job, or removes a finished one from the history. */
+  deleteTranscodeJob(id: number) { return this.delete<void>(`transcoding/jobs/${id}`); }
+  retryTranscodeJob(id: number) { return this.post<void>(`transcoding/jobs/${id}/retry`); }
+  clearFailedTranscodeJobs() { return this.delete<{ removed: number }>('transcoding/jobs'); }
+  transcodeExclusion(ref: { movieId?: number; seriesId?: number }) { return this.get<TranscodeExclusion>('transcoding/exclusions', ref); }
+  setTranscodeExclusion(ref: { movieId?: number; seriesId?: number }, excluded: boolean) {
+    return this.put<TranscodeExclusion>('transcoding/exclusions', { movieId: ref.movieId ?? null, seriesId: ref.seriesId ?? null, excluded });
+  }
 
   // Library import
   scanMovieImport(rootFolderId: number) { return this.get<MovieImportCandidate[]>('movies/import/scan', { rootFolderId }); }

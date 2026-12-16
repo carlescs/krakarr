@@ -1,0 +1,222 @@
+using Krakarr.Core.Configuration;
+using Krakarr.Core.Domain;
+using Krakarr.Core.Events;
+using Krakarr.Core.Jobs;
+using Krakarr.Core.MediaServers;
+using Krakarr.Core.Processes;
+using Krakarr.Data;
+using Krakarr.Media.Files;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Krakarr.Transcoding.Tests;
+
+/// <summary>
+/// Encodes a tiny generated H.264 clip to HEVC with libx265, end to end: scan, queue, encode, verify, replace. Needs an
+/// ffmpeg with libx264 and libx265 on PATH; skipped otherwise.
+/// </summary>
+public sealed class EncodeIntegrationTests : IAsyncLifetime
+{
+    private readonly SqliteConnection _connection = new("Data Source=:memory:");
+    private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("krakarr-transcode");
+    private readonly RecordingMediaServers _mediaServers = new();
+    private ServiceProvider _services = null!;
+    private string _movieFolder = null!;
+
+    private static readonly Lazy<Task<string?>> Missing = new(FindMissingAsync);
+
+    /// <summary>Why the test can't run here, or null.</summary>
+    private static async Task<string?> FindMissingAsync()
+    {
+        var ffmpeg = ExternalProcess.Locate(null, "ffmpeg");
+        if (ffmpeg is null || ExternalProcess.Locate(null, "ffprobe") is null) return "ffmpeg and ffprobe are not installed";
+        var list = await ExternalProcess.CaptureAsync(ffmpeg, ["-hide_banner", "-encoders"], 256 * 1024, TimeSpan.FromSeconds(30), CancellationToken.None);
+        var encoders = EncoderCatalog.ParseEncoderList(list.Output);
+        return encoders.Contains("libx264") && encoders.Contains("libx265") ? null : "ffmpeg has no libx264 or libx265";
+    }
+
+    private sealed class RecordingMediaServers : IMediaServerNotifier
+    {
+        public List<string> Paths { get; } = [];
+        public void PathChanged(string path) => Paths.Add(path);
+    }
+
+    public async ValueTask InitializeAsync()
+    {
+        await _connection.OpenAsync();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddDbContext<KrakarrDbContext>(o => o.UseSqlite(_connection));
+        services.AddKrakarrData();
+        services.AddSingleton<IEventHub, NullEventHub>();
+        services.AddSingleton<IMediaServerNotifier>(_mediaServers);
+        services.AddSingleton<BackgroundTasks>();
+        services.AddKrakarrTranscoding();
+        _services = services.BuildServiceProvider();
+        using var scope = _services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().Database.EnsureCreatedAsync();
+        _movieFolder = Path.Combine(_root.FullName, "movies", "Clip (2020)");
+        Directory.CreateDirectory(_movieFolder);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _services.DisposeAsync();
+        await _connection.DisposeAsync();
+        SqliteConnection.ClearAllPools();
+        _root.Delete(recursive: true);
+    }
+
+    private static TranscodeRule Rule(int minSavings = 0, int quality = 34) => new()
+    {
+        Name = "To HEVC",
+        Conditions = new() { Codecs = ["AVC"] },
+        Action = new() { Codec = TargetCodec.Hevc, Preference = EncoderPreference.SoftwareOnly, Quality = quality, Speed = EncodeSpeed.Fast, MinSavingsPercent = minSavings },
+    };
+
+    /// <summary>A noisy 3 s H.264 clip (<paramref name="crf"/>: 10 = big, 40 = already small) with an audio track and an SRT track, plus an external subtitle.</summary>
+    private async Task<(int MovieId, string Video)> AddClipAsync(CancellationToken ct, int crf = 10)
+    {
+        var video = Path.Combine(_movieFolder, "Clip (2020) [WEBDL-1080p] x264.mkv");
+        var srt = Path.Combine(_root.FullName, "in.srt");
+        await File.WriteAllTextAsync(srt, "1\n00:00:00,500 --> 00:00:02,000\nHello\n", ct);
+        var run = await ExternalProcess.RunAsync("ffmpeg",
+            ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25:duration=3,noise=alls=40:allf=t",
+             "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-i", srt,
+             "-map", "0", "-map", "1", "-map", "2", "-c:v", "libx264", "-preset", "ultrafast", "-crf", crf.ToString(System.Globalization.CultureInfo.InvariantCulture), "-c:a", "aac", "-c:s", "srt", video],
+            TimeSpan.FromMinutes(2), ct);
+        Assert.True(run.Success, run.Output);
+        await File.WriteAllTextAsync(Path.ChangeExtension(video, ".en.srt"), "1\n00:00:00,500 --> 00:00:02,000\nHello\n", ct);
+
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        var profile = new QualityProfile { Name = "HD" };
+        var movie = new Movie { TmdbId = 1, Title = "Clip", Year = 2020, Path = _movieFolder, QualityProfile = profile };
+        db.Movies.Add(movie);
+        await db.SaveChangesAsync(ct);
+        var file = new MovieFile
+        {
+            MovieId = movie.Id, RelativePath = Path.GetFileName(video), Size = new FileInfo(video).Length, QualityId = Qualities.WebDl1080.Id,
+            DateAdded = DateTimeOffset.UtcNow.AddDays(-30), MediaInfo = await MediaInfoSummary.ReadFileAsync(video, ct),
+        };
+        db.MovieFiles.Add(file);
+        await db.SaveChangesAsync(ct);
+        movie.MovieFileId = file.Id;
+        db.SubtitleFiles.Add(new SubtitleFile { MovieFileId = file.Id, Language = "en", Path = Path.ChangeExtension(video, ".en.srt"), Provider = "disk" });
+        await db.SaveChangesAsync(ct);
+        return (movie.Id, video);
+    }
+
+    private async Task ConfigureAsync(TranscodeRule rule, CancellationToken ct)
+    {
+        using var scope = _services.CreateScope();
+        var settings = scope.ServiceProvider.GetRequiredService<ISettingsService>();
+        await settings.SaveAsync(new TranscodeSettings { Enabled = true, SoftwareThreads = 2 }, ct);
+        await settings.SaveAsync(new TranscodeRuleSet { Rules = [rule] }, ct);
+    }
+
+    private async Task<TranscodeJob> QueueAndRunAsync(int movieId, CancellationToken ct)
+    {
+        int jobId;
+        using (var scope = _services.CreateScope())
+        {
+            var result = await scope.ServiceProvider.GetRequiredService<TranscodeScanner>().ScanAsync(new TranscodeScope(MovieId: movieId), queue: true, ct: ct);
+            Assert.True(result.Queued == 1, result.Reason);
+            jobId = await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().TranscodeJobs.Select(j => j.Id).SingleAsync(ct);
+        }
+
+        using (var scope = _services.CreateScope())
+        {
+            using var control = new TranscodeJobControl(jobId);
+            await scope.ServiceProvider.GetRequiredService<TranscodeRunner>().RunAsync(control, ct);
+        }
+
+        using (var scope = _services.CreateScope())
+            return await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().TranscodeJobs.AsNoTracking().SingleAsync(j => j.Id == jobId, ct);
+    }
+
+    [Fact]
+    public async Task Encodes_verifies_and_replaces_the_file()
+    {
+        if (await Missing.Value is { } why) Assert.Skip(why);
+        var ct = TestContext.Current.CancellationToken;
+        await ConfigureAsync(Rule(), ct);
+        var (movieId, video) = await AddClipAsync(ct);
+        var originalSize = new FileInfo(video).Length;
+
+        var job = await QueueAndRunAsync(movieId, ct);
+
+        Assert.True(job.Status == TranscodeJobStatus.Succeeded, job.Message);
+        Assert.Equal("libx265", job.Encoder);
+        Assert.False(job.Hardware);
+        Assert.Equal("AVC", job.SourceCodec);
+        Assert.Equal("HEVC", job.TargetCodec);
+        Assert.True(job.OutputSize < originalSize);
+        Assert.Null(job.TempPath);
+
+        var renamed = Path.Combine(_movieFolder, "Clip (2020) [WEBDL-1080p] x265.mkv");
+        Assert.False(File.Exists(video));
+        Assert.True(File.Exists(renamed));
+        Assert.True(File.Exists(Path.ChangeExtension(renamed, ".en.srt")));
+        Assert.DoesNotContain(Directory.EnumerateFiles(_movieFolder), TranscodeRunner.IsTempFile);
+        Assert.Contains(_movieFolder, _mediaServers.Paths);
+
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        var file = await db.MovieFiles.SingleAsync(ct);
+        Assert.Equal(Path.GetFileName(renamed), file.RelativePath);
+        Assert.Equal(new FileInfo(renamed).Length, file.Size);
+        Assert.Equal("HEVC", MediaInfoSummary.Parse(file.MediaInfo)?.VideoCodec);
+        Assert.Equal(Path.ChangeExtension(renamed, ".en.srt"), (await db.SubtitleFiles.SingleAsync(ct)).Path);
+
+        // The output keeps the audio and subtitle tracks.
+        var info = await MediaInfoReader.ReadAsync(renamed, ct);
+        Assert.Single(info.Audio);
+        Assert.Single(info.Subtitles);
+
+        // Already HEVC now: another scan finds nothing.
+        var again = await scope.ServiceProvider.GetRequiredService<TranscodeScanner>().ScanAsync(new TranscodeScope(), queue: false, TranscodeTrigger.Scan, ct: ct);
+        Assert.Equal(0, again.Matched);
+    }
+
+    [Fact]
+    public async Task Keeps_the_original_when_the_result_is_not_worth_it()
+    {
+        if (await Missing.Value is { } why) Assert.Skip(why);
+        var ct = TestContext.Current.CancellationToken;
+        // A small source encoded at a much higher quality only grows.
+        await ConfigureAsync(Rule(minSavings: 10, quality: 0), ct);
+        var (movieId, video) = await AddClipAsync(ct, crf: 40);
+        var originalSize = new FileInfo(video).Length;
+
+        var job = await QueueAndRunAsync(movieId, ct);
+
+        Assert.True(job.Status == TranscodeJobStatus.Skipped, job.Message);
+        Assert.StartsWith("Not worth it", job.Message);
+        Assert.Equal(originalSize, new FileInfo(video).Length);
+        Assert.DoesNotContain(Directory.EnumerateFiles(_movieFolder), TranscodeRunner.IsTempFile);
+
+        // Marked: the scheduled scan leaves it alone, a scan by hand doesn't.
+        using var scope = _services.CreateScope();
+        var scanner = scope.ServiceProvider.GetRequiredService<TranscodeScanner>();
+        Assert.Equal(0, (await scanner.ScanAsync(new TranscodeScope(), queue: false, TranscodeTrigger.Scan, ct: ct)).Matched);
+        Assert.Equal(1, (await scanner.ScanAsync(new TranscodeScope(MovieId: movieId), queue: false, TranscodeTrigger.Manual, ct: ct)).Matched);
+    }
+
+    [Fact]
+    public async Task Detection_finds_the_software_encoders()
+    {
+        if (await Missing.Value is { } why) Assert.Skip(why);
+        var ct = TestContext.Current.CancellationToken;
+        var detection = _services.GetRequiredService<EncoderDetection>();
+        var caps = await detection.DetectAsync(new TranscodeSettings(), ct);
+        Assert.Null(caps.Error);
+        var x265 = caps.Encoders.Single(e => e.Encoder == "libx265");
+        Assert.True(x265.Works, x265.Error);
+        Assert.True(x265.TenBit);
+        Assert.True(x265.Hdr);
+        Assert.Same(caps, await detection.GetAsync(new TranscodeSettings(), ct));
+        Assert.Contains(caps.Encoders, e => e.Encoder == "hevc_vaapi");
+    }
+}

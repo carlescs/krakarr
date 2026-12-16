@@ -1,0 +1,235 @@
+<div class="mb-4 flex flex-wrap items-center gap-2">
+  <p class="mr-auto max-w-2xl text-sm text-slate-400">
+    Rules are tried in order and the first one that matches a file decides how it is encoded. Files already in the target codec are never picked.
+  </p>
+  @if (presets().length > 0) {
+    <select aria-label="Add a preset" class="input w-auto" (change)="addPreset($event)" [disabled]="(rules()?.length ?? 0) >= maxRules">
+      <option value="">Add a preset…</option>
+      @for (p of presets(); track p.name) { <option [value]="p.name">{{ p.name }}</option> }
+    </select>
+  }
+  <button class="btn-secondary" (click)="add()" [disabled]="(rules()?.length ?? 0) >= maxRules">Add rule</button>
+</div>
+
+@if (rules(); as list) {
+  @if (list.length === 0) {
+    <div class="card px-5 py-8 text-sm text-slate-500">No rules yet: nothing will be re-encoded. Start from a preset or add a rule.</div>
+  }
+  <div class="space-y-3">
+    @for (r of list; track $index; let i = $index) {
+      <section class="card">
+        <div class="flex flex-wrap items-center gap-3 px-4 py-3">
+          <label class="flex items-center gap-2" [title]="r.enabled ? 'Enabled' : 'Disabled'">
+            <input type="checkbox" class="accent-accent-500" [attr.aria-label]="'Enable ' + r.name" [(ngModel)]="r.enabled" (ngModelChange)="changed()" />
+          </label>
+          <button type="button" class="min-w-0 flex-1 text-left" (click)="open.set(open() === i ? null : i)" [attr.aria-expanded]="open() === i">
+            <span class="font-medium" [class]="r.enabled ? 'text-white' : 'text-slate-500'">{{ r.name }}</span>
+            <span class="block truncate text-xs text-slate-500">{{ summary(r) }}</span>
+          </button>
+          <button class="btn-ghost btn-sm" (click)="move(i, -1)" [disabled]="i === 0" aria-label="Move up">↑</button>
+          <button class="btn-ghost btn-sm" (click)="move(i, 1)" [disabled]="i === list.length - 1" aria-label="Move down">↓</button>
+          <button class="btn-ghost btn-sm text-rose-300" (click)="remove(i)" [attr.aria-label]="'Delete ' + r.name">Delete</button>
+        </div>
+        @if (open() === i) {
+          <div class="space-y-5 border-t border-surface-700 px-4 py-4 text-sm">
+            <div class="max-w-sm">
+              <label class="label" [for]="'rule-name-' + i">Name</label>
+              <input [id]="'rule-name-' + i" class="input" maxlength="100" [(ngModel)]="r.name" (ngModelChange)="changed()" />
+            </div>
+
+            <fieldset class="space-y-3">
+              <legend class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Files that match</legend>
+              <div>
+                <span class="label">Codec is</span>
+                <div class="flex flex-wrap gap-1.5" role="group" aria-label="Codec is">
+                  @for (c of codecs; track c) {
+                    <button type="button" class="badge cursor-pointer" [class]="r.conditions.codecs.includes(c) ? 'bg-accent-500/20 text-accent-200' : 'bg-surface-700 text-slate-400'"
+                            [attr.aria-pressed]="r.conditions.codecs.includes(c)" (click)="flip(r.conditions, 'codecs', c)">{{ c }}</button>
+                  }
+                </div>
+                <p class="hint">None selected = any codec.</p>
+              </div>
+              <div>
+                <span class="label">Codec is not</span>
+                <div class="flex flex-wrap gap-1.5" role="group" aria-label="Codec is not">
+                  @for (c of codecs; track c) {
+                    <button type="button" class="badge cursor-pointer" [class]="r.conditions.excludeCodecs.includes(c) ? 'bg-rose-500/20 text-rose-200' : 'bg-surface-700 text-slate-400'"
+                            [attr.aria-pressed]="r.conditions.excludeCodecs.includes(c)" (click)="flip(r.conditions, 'excludeCodecs', c)">{{ c }}</button>
+                  }
+                </div>
+              </div>
+              <div>
+                <span class="label">Dynamic range</span>
+                <div class="flex flex-wrap gap-1.5" role="group" aria-label="Dynamic range">
+                  @for (d of ranges; track d) {
+                    <button type="button" class="badge cursor-pointer" [class]="r.conditions.dynamicRanges.includes(d) ? 'bg-accent-500/20 text-accent-200' : 'bg-surface-700 text-slate-400'"
+                            [attr.aria-pressed]="r.conditions.dynamicRanges.includes(d)" (click)="flip(r.conditions, 'dynamicRanges', d)">{{ d }}</button>
+                  }
+                </div>
+                <p class="hint">Dolby Vision (DV) loses its enhancement data when re-encoded. HDR10 files only go to encoders that keep the HDR metadata.</p>
+              </div>
+              <div class="grid gap-3 sm:grid-cols-3">
+                <div>
+                  <label class="label" [for]="'rule-minres-' + i">Resolution from</label>
+                  <select [id]="'rule-minres-' + i" class="input" [(ngModel)]="r.conditions.minResolution" (ngModelChange)="changed()">
+                    <option [ngValue]="null">Any</option>
+                    @for (p of resolutions; track p) { <option [ngValue]="p">{{ p }}p</option> }
+                  </select>
+                </div>
+                <div>
+                  <label class="label" [for]="'rule-maxres-' + i">Resolution up to</label>
+                  <select [id]="'rule-maxres-' + i" class="input" [(ngModel)]="r.conditions.maxResolution" (ngModelChange)="changed()">
+                    <option [ngValue]="null">Any</option>
+                    @for (p of resolutions; track p) { <option [ngValue]="p">{{ p }}p</option> }
+                  </select>
+                </div>
+                <div>
+                  <label class="label" [for]="'rule-depth-' + i">Bit depth</label>
+                  <select [id]="'rule-depth-' + i" class="input" [(ngModel)]="r.conditions.bitDepth" (ngModelChange)="changed()">
+                    <option [ngValue]="null">Any</option><option [ngValue]="8">8-bit</option><option [ngValue]="10">10-bit</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="label" [for]="'rule-bitrate-' + i">Video bitrate at least (Mb/s)</label>
+                  <input [id]="'rule-bitrate-' + i" class="input" type="number" min="0" step="0.5" [ngModel]="r.conditions.minBitrateMbps"
+                         (ngModelChange)="r.conditions.minBitrateMbps = numberOrNull($event); changed()" />
+                </div>
+                <div>
+                  <label class="label" [for]="'rule-size-' + i">File size at least (MB)</label>
+                  <input [id]="'rule-size-' + i" class="input" type="number" min="0" [ngModel]="r.conditions.minSizeMb"
+                         (ngModelChange)="r.conditions.minSizeMb = numberOrNull($event); changed()" />
+                </div>
+                <div>
+                  <label class="label" [for]="'rule-age-' + i">Imported at least (days ago)</label>
+                  <input [id]="'rule-age-' + i" class="input" type="number" min="0" [(ngModel)]="r.conditions.minAgeDays" (ngModelChange)="changed()" />
+                  <p class="hint">Leaves new files alone while they may still be upgraded or seeding.</p>
+                </div>
+              </div>
+              @if (libraries().length > 1) {
+                <div>
+                  <span class="label">Libraries</span>
+                  <div class="flex flex-wrap gap-1.5" role="group" aria-label="Libraries">
+                    @for (l of libraries(); track l.id) {
+                      <button type="button" class="badge cursor-pointer" [class]="r.conditions.libraryIds.includes(l.id) ? 'bg-accent-500/20 text-accent-200' : 'bg-surface-700 text-slate-400'"
+                              [attr.aria-pressed]="r.conditions.libraryIds.includes(l.id)" (click)="flip(r.conditions, 'libraryIds', l.id)">{{ l.name }}</button>
+                    }
+                  </div>
+                </div>
+              }
+              @if (folders().length > 1) {
+                <div>
+                  <span class="label">Root folders</span>
+                  <div class="flex flex-wrap gap-1.5" role="group" aria-label="Root folders">
+                    @for (f of folders(); track f.id) {
+                      <button type="button" class="badge cursor-pointer font-mono" [class]="r.conditions.rootFolders.includes(f.path) ? 'bg-accent-500/20 text-accent-200' : 'bg-surface-700 text-slate-400'"
+                              [attr.aria-pressed]="r.conditions.rootFolders.includes(f.path)" (click)="flip(r.conditions, 'rootFolders', f.path)">{{ f.path }}</button>
+                    }
+                  </div>
+                </div>
+              }
+              @if (profiles().length > 1) {
+                <div>
+                  <span class="label">Quality profiles</span>
+                  <div class="flex flex-wrap gap-1.5" role="group" aria-label="Quality profiles">
+                    @for (p of profiles(); track p.id) {
+                      <button type="button" class="badge cursor-pointer" [class]="r.conditions.qualityProfileIds.includes(p.id) ? 'bg-accent-500/20 text-accent-200' : 'bg-surface-700 text-slate-400'"
+                              [attr.aria-pressed]="r.conditions.qualityProfileIds.includes(p.id)" (click)="flip(r.conditions, 'qualityProfileIds', p.id)">{{ p.name }}</button>
+                    }
+                  </div>
+                  <p class="hint">None selected = any library, folder or profile.</p>
+                </div>
+              }
+            </fieldset>
+
+            <fieldset class="space-y-3">
+              <legend class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Encode to</legend>
+              <div class="grid gap-3 sm:grid-cols-3">
+                <div>
+                  <label class="label" [for]="'rule-codec-' + i">Codec</label>
+                  <select [id]="'rule-codec-' + i" class="input" [(ngModel)]="r.action.codec" (ngModelChange)="r.action.encoder = null; changed()">
+                    @for (t of targets; track t.id) { <option [ngValue]="t.id">{{ t.label }}</option> }
+                  </select>
+                </div>
+                <div>
+                  <label class="label" [for]="'rule-pref-' + i">Encoder</label>
+                  <select [id]="'rule-pref-' + i" class="input" [(ngModel)]="r.action.preference" (ngModelChange)="changed()">
+                    @for (p of preferences; track p.id) { <option [ngValue]="p.id">{{ p.label }}</option> }
+                  </select>
+                </div>
+                <div>
+                  <label class="label" [for]="'rule-encoder-' + i">Use only</label>
+                  <select [id]="'rule-encoder-' + i" class="input" [(ngModel)]="r.action.encoder" (ngModelChange)="changed()">
+                    <option [ngValue]="null">Best available</option>
+                    @for (e of encodersFor(r.action.codec); track e.encoder) { <option [ngValue]="e.encoder">{{ e.encoder }}</option> }
+                    @if (unavailable(r)) {
+                      <option [ngValue]="r.action.encoder">{{ r.action.encoder }} (not working here)</option>
+                    }
+                  </select>
+                </div>
+                <div>
+                  <label class="label" [for]="'rule-quality-' + i">Quality</label>
+                  <input [id]="'rule-quality-' + i" class="input" type="number" min="0" max="51" [(ngModel)]="r.action.quality" (ngModelChange)="changed()" />
+                  <p class="hint">CRF scale: lower = better and bigger. 22–26 suits most HEVC; it's adjusted per encoder.</p>
+                </div>
+                <div>
+                  <label class="label" [for]="'rule-kbps-' + i">Or a fixed bitrate (kb/s)</label>
+                  <input [id]="'rule-kbps-' + i" class="input" type="number" min="0" [ngModel]="r.action.bitrateKbps" placeholder="use quality"
+                         (ngModelChange)="r.action.bitrateKbps = numberOrNull($event) || null; changed()" />
+                </div>
+                <div>
+                  <label class="label" [for]="'rule-speed-' + i">Speed</label>
+                  <select [id]="'rule-speed-' + i" class="input" [(ngModel)]="r.action.speed" (ngModelChange)="changed()">
+                    @for (s of speeds; track s) { <option [ngValue]="s">{{ s }}</option> }
+                  </select>
+                </div>
+                <div>
+                  <label class="label" [for]="'rule-savings-' + i">Keep only if smaller by (%)</label>
+                  <input [id]="'rule-savings-' + i" class="input" type="number" min="0" max="90" [(ngModel)]="r.action.minSavingsPercent" (ngModelChange)="changed()" />
+                  <p class="hint">Otherwise the original stays and the file is marked "not worth it".</p>
+                </div>
+              </div>
+              <label class="flex items-center gap-2"><input type="checkbox" class="accent-accent-500" [(ngModel)]="r.action.tenBit" (ngModelChange)="changed()" /> Encode in 10-bit (smoother gradients, same size)</label>
+              <label class="flex items-center gap-2"><input type="checkbox" class="accent-accent-500" [(ngModel)]="r.action.forceMkv" (ngModelChange)="changed()" /> Always write MKV</label>
+              <p class="hint">Audio, subtitles and chapters are copied as they are. MP4 files stay MP4 unless their subtitles need MKV.</p>
+            </fieldset>
+          </div>
+        }
+      </section>
+    }
+  </div>
+
+  <div class="mt-4 flex flex-wrap items-center justify-end gap-2">
+    @if (dirty()) { <span class="mr-auto text-xs text-amber-300">Unsaved changes</span> }
+    <button class="btn-secondary" (click)="runPreview()" [disabled]="previewing()" title="List the files these rules would re-encode now, without queuing anything">
+      {{ previewing() ? 'Checking…' : 'Preview' }}
+    </button>
+    <button class="btn-primary" (click)="save()" [disabled]="saving() || !dirty()">{{ saving() ? 'Saving…' : 'Save' }}</button>
+  </div>
+
+  @if (preview(); as p) {
+    <section class="card mt-6">
+      <div class="border-b border-surface-700 px-5 py-3 text-sm text-slate-400">
+        {{ p.matched }} of {{ p.checked }} file(s) would be re-encoded
+        @if (p.matched > p.matches.length) { <span class="text-slate-500">(first {{ p.matches.length }} shown)</span> }
+        @if (p.reason) { <span class="block text-xs text-amber-300">{{ p.reason }}</span> }
+      </div>
+      @if (p.matches.length > 0) {
+        <ul class="divide-y divide-surface-800 text-sm">
+          @for (m of p.matches; track m.fileName + m.title) {
+            <li class="px-5 py-2">
+              @if (m.movieId != null) { <a [routerLink]="['/movies', m.movieId]" class="font-medium text-white hover:underline">{{ m.title }}</a> }
+              @else if (m.seriesId != null) { <a [routerLink]="['/series', m.seriesId]" class="font-medium text-white hover:underline">{{ m.title }}</a> }
+              @else { <span class="font-medium text-white">{{ m.title }}</span> }
+              <span class="block truncate text-xs text-slate-500" [title]="m.fileName">{{ m.fileName }}</span>
+              <span class="block text-xs text-slate-400">
+                {{ m.codec ?? '?' }} {{ m.resolution }}p{{ m.dynamicRange ? ' ' + m.dynamicRange : '' }} · {{ m.size | bytes }} · {{ m.rule }} · {{ m.encoder }}{{ m.hardware ? ' (HW)' : '' }}
+              </span>
+            </li>
+          }
+        </ul>
+      }
+    </section>
+  }
+} @else {
+  <p class="text-sm text-slate-500">Loading…</p>
+}

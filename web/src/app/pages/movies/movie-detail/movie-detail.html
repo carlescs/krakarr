@@ -124,6 +124,9 @@
       <kr-subtitle-list [files]="subtitles()" [deletable]="auth.isStaff()" [searchable]="auth.isStaff()"
                         (find)="openSubtitles($event)" (changed)="loadSubtitles()" />
     </section>
+    @if (auth.isStaff()) {
+      <kr-transcode-panel [movieId]="m.id" />
+    }
     @if (confirmDeleteFile()) {
       <kr-delete-files title="Delete movie file" [paths]="[f.relativePath]" unmonitorLabel="Unmonitor the movie"
                        [action]="deleteFile" (closed)="confirmDeleteFile.set(false)" (deleted)="fileDeleted()" />

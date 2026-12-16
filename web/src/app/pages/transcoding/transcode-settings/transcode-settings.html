@@ -1,0 +1,79 @@
+@if (settings(); as s) {
+  <form class="space-y-6" (ngSubmit)="save()">
+    <section class="card space-y-4 p-4 sm:p-5">
+      <label class="flex items-center gap-2 text-sm font-medium text-white">
+        <input type="checkbox" class="accent-accent-500" name="enabled" [(ngModel)]="s.enabled" /> Re-encode files that match a rule
+      </label>
+      <p class="hint">Files are only queued when an encoder that works on this host can handle them. The original is replaced only after the new file is checked
+        (same streams and duration) and is smaller by the rule's minimum savings.</p>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <label class="flex items-center gap-2 text-sm">
+          <input type="checkbox" class="accent-accent-500" name="afterImport" [(ngModel)]="s.afterImport" /> Check new files after import
+        </label>
+        <div>
+          <label class="label" for="transcode-scan-interval">Scan the library every (hours)</label>
+          <input id="transcode-scan-interval" name="scanIntervalHours" class="input" type="number" min="0" max="720" [(ngModel)]="s.scanIntervalHours" />
+          <p class="hint">0 = only when you click "Scan library".</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card space-y-4 p-4 sm:p-5">
+      <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-400">When and how much</h2>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label class="label" for="transcode-workers">Encodes at the same time</label>
+          <input id="transcode-workers" name="workers" class="input" type="number" min="1" max="4" [(ngModel)]="s.workers" />
+        </div>
+        <div>
+          <label class="label" for="transcode-threads">CPU threads for software encoders</label>
+          <input id="transcode-threads" name="softwareThreads" class="input" type="number" min="0" max="64" [(ngModel)]="s.softwareThreads" />
+          <p class="hint">0 = all cores.</p>
+        </div>
+      </div>
+      <label class="flex items-center gap-2 text-sm">
+        <input type="checkbox" class="accent-accent-500" name="lowPriority" [(ngModel)]="s.lowPriority" /> Run ffmpeg at low CPU priority
+      </label>
+      <label class="flex items-center gap-2 text-sm">
+        <input type="checkbox" class="accent-accent-500" name="windowEnabled" [(ngModel)]="windowEnabled" /> Only encode between
+      </label>
+      @if (windowEnabled) {
+        <div class="flex flex-wrap items-center gap-2">
+          <input aria-label="Window start" name="windowStart" class="input w-32" type="time" [(ngModel)]="s.windowStart" />
+          <span class="text-sm text-slate-400">and</span>
+          <input aria-label="Window end" name="windowEnd" class="input w-32" type="time" [(ngModel)]="s.windowEnd" />
+        </div>
+        <p class="hint">Encodes still running when the window closes are stopped and queued again; they start over in the next window.</p>
+      }
+    </section>
+
+    <section class="card space-y-4 p-4 sm:p-5">
+      <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-400">Tools and storage</h2>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label class="label" for="transcode-ffmpeg">ffmpeg path</label>
+          <input id="transcode-ffmpeg" name="ffmpegPath" class="input font-mono" placeholder="ffmpeg on PATH" [(ngModel)]="s.ffmpegPath" />
+        </div>
+        <div>
+          <label class="label" for="transcode-ffprobe">ffprobe path</label>
+          <input id="transcode-ffprobe" name="ffprobePath" class="input font-mono" placeholder="next to ffmpeg, or on PATH" [(ngModel)]="s.ffprobePath" />
+        </div>
+        <div>
+          <label class="label" for="transcode-cache">Work folder</label>
+          <input id="transcode-cache" name="cacheDirectory" class="input font-mono" placeholder="next to each file" [(ngModel)]="s.cacheDirectory" />
+          <p class="hint">Where new files are written while encoding (e.g. a fast local disk). Leftovers are removed on start.</p>
+        </div>
+        <div>
+          <label class="label" for="transcode-device">GPU device</label>
+          <input id="transcode-device" name="hardwareDevice" class="input font-mono" placeholder="first /dev/dri/renderD*" [(ngModel)]="s.hardwareDevice" />
+        </div>
+      </div>
+    </section>
+
+    <div class="flex justify-end">
+      <button type="submit" class="btn-primary" [disabled]="saving()">{{ saving() ? 'Saving…' : 'Save' }}</button>
+    </div>
+  </form>
+} @else {
+  <p class="text-sm text-slate-500">Loading…</p>
+}

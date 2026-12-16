@@ -36,6 +36,7 @@ import { EpisodeDetailsDialog } from '../episode-details/episode-details';
 import { DeleteFilesDialog } from '../../../shared/delete-files/delete-files';
 import { MediaDownloads } from '../../../shared/media-downloads/media-downloads';
 import { QualityRequestModal } from '../../../shared/quality-request-modal/quality-request-modal';
+import { TranscodePanel } from '../../../shared/transcode-panel/transcode-panel';
 
 const ICON_SEARCH = 'm21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z';
 const ICON_LIST = 'M8.25 6.75h12M8.25 12h12m-12 5.25h12M3.75 6.75h.007v.008H3.75V6.75Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0ZM3.75 12h.007v.008H3.75V12Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm-.375 5.25h.007v.008H3.75v-.008Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z';
@@ -66,7 +67,7 @@ export function episodeCodes(episodes: readonly Pick<Episode, 'seasonNumber' | '
 
 @Component({
   selector: 'kr-series-detail',
-  imports: [DeleteFilesDialog, MoreMenu, MediaDownloads, RouterLink, ExternalLinks, OmdbFacts, EpisodeDetailsDialog, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, LanguageOverride, AlternateTitles, FormsModule, DatePipe, NgTemplateOutlet, Poster, Overview, Progress, Modal, IndexerProgress, BytesPipe, AgoPipe, SubtitleManager, SubtitleBestMatch, SortHeader],
+  imports: [DeleteFilesDialog, MoreMenu, MediaDownloads, RouterLink, ExternalLinks, OmdbFacts, EpisodeDetailsDialog, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, LanguageOverride, AlternateTitles, FormsModule, DatePipe, NgTemplateOutlet, Poster, Overview, Progress, Modal, IndexerProgress, BytesPipe, AgoPipe, SubtitleManager, SubtitleBestMatch, SortHeader, TranscodePanel],
   templateUrl: './series-detail.html',
   styleUrl: './series-detail.scss',
 })
@@ -225,6 +226,8 @@ export class SeriesDetailPage implements OnInit {
   protected deleteFiles = false;
   private expandedInitialised = false;
 
+  /** Seasons that have files, for queuing one season's re-encode. */
+  protected readonly fileSeasons = computed(() => (this.series()?.seasons ?? []).filter(x => x.episodeFileCount > 0).map(x => x.seasonNumber).sort((a, b) => a - b));
   protected readonly seasonsDesc = computed(() => [...(this.series()?.seasons ?? [])].sort((a, b) =>
     a.seasonNumber === 0 ? 1 : b.seasonNumber === 0 ? -1 : b.seasonNumber - a.seasonNumber));
   protected readonly profileName = computed(() => this.profiles().find(p => p.id === this.series()?.qualityProfileId)?.name ?? '');

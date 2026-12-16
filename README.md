@@ -284,6 +284,50 @@ Nothing is moved or renamed.
   follows it in the tasks menu of the top bar (automatic syncs show there for admins and managers) (progress, time left, cancel, then the outcome). Subtitles (SRT, VTT,
   ASS/SSA) can also be shifted by hand by ± ms.
 
+### Re-encoding (H.264 → HEVC / AV1)
+
+Off by default. Re-encodes library files that match your rules to a more efficient codec, with the GPU when there is
+one, to save disk space (often 40-60 % for H.264).
+
+- **Re-encoding → Rules:** rules are tried in order and the first that matches a file decides. A rule can require the
+  codec (in / not in), resolution range, video bitrate or file size, dynamic range, bit depth, library, root folder,
+  quality profile and a minimum age (leave new files alone while they may still be upgraded or seeding). Dolby Vision
+  is excluded by default (its RPU is lost), and HDR10 files only go to encoders that keep the mastering metadata.
+  The action picks HEVC or AV1, hardware/software preference or one encoder, a quality (CRF scale, mapped per encoder)
+  or a bitrate, the speed and 10-bit. Two presets, *H.264 → HEVC (balanced)* and *H.264 → AV1 (max savings)*, get you
+  started; **Preview** lists what the rules would pick now without queuing anything.
+- **Triggers:** after import, a library scan every *N* hours, **Scan library**, or **Re-encode** on a movie, series
+  or season (which ignores the minimum age). Movies and series can be marked **Never re-encode**. Files that are
+  hardlinked (still seeding from the downloads folder) are skipped, and nothing is queued unless an encoder that
+  works here can do it.
+- **Jobs:** a persistent queue with 1-4 workers at low CPU priority, an optional time window (running encodes are
+  stopped and requeued when it closes) and pause/resume (running ffmpeg processes are suspended). Progress shows in
+  the tasks menu. A failed hardware encode is retried with software decoding, then with a software encoder.
+- **Safe replacement:** the new file is written to a work folder (with a free-space check), checked with ffprobe (same
+  video, audio and subtitle streams, same duration), kept only if it saves the rule's minimum (else the file is marked
+  *not worth it*), then moved over the original atomically and renamed (`x264` → `x265` in the name). Media info, size
+  and media servers are updated. Audio, subtitles and chapters are copied as they are; MP4 stays MP4 unless its
+  subtitles need MKV. Leftover temporary files are removed on start.
+- **Re-encoding → Encoders** shows which encoders this host's ffmpeg has and which passed a short test encode;
+  a health check warns when an enabled rule has no working encoder. **History** lists finished jobs and the space saved.
+
+The default image's ffmpeg is too small for this. Build the `transcode` variant, which adds the distribution's full
+ffmpeg and the VA-API/Quick Sync drivers, or point **Re-encoding → Settings** at your own ffmpeg:
+
+```bash
+docker build --target transcode -t krakarr:transcode .
+```
+
+To encode with the GPU, pass it to the container:
+
+- **Intel / AMD (VA-API, Quick Sync):** `devices: ["/dev/dri:/dev/dri"]`. The entrypoint adds the `PUID` user to the
+  group that owns the device (when running with `user:` instead, add `group_add` with the device's group id,
+  `stat -c %g /dev/dri/renderD128`).
+- **NVIDIA (NVENC):** install the NVIDIA Container Toolkit and set `runtime: nvidia`,
+  `NVIDIA_VISIBLE_DEVICES=all` and `NVIDIA_DRIVER_CAPABILITIES=compute,video,utility`.
+- **Raspberry Pi / Rockchip:** pass `/dev/video*` (V4L2, HEVC by bitrate only) or `/dev/mpp_service` with an ffmpeg
+  built with rkmpp.
+
 ### Media servers (Jellyfin, Emby, Plex)
 
 - **Settings → Media servers:** enter the URL Krakarr reaches each server on and its key: a Jellyfin API key
@@ -584,6 +628,7 @@ src/
   Krakarr.Movies/        TMDB, decision engine, search/grab, import, RSS sync (Radarr)
   Krakarr.Series/        TMDB/TVDB, episode decisions, search/grab, import, RSS    (Sonarr)
   Krakarr.Subtitles/     OpenSubtitles provider, scoring, search task, files  (Bazarr)
+  Krakarr.Transcoding/   Rule-based re-encoding: encoder detection, ffmpeg jobs, safe replacement (Tdarr-like)
 web/                     Angular 22 + Tailwind 4 frontend
 tests/                   xUnit v3 unit + HTTP integration tests
 ```

@@ -3,6 +3,7 @@ using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
 using Krakarr.Core.Telemetry;
 using Krakarr.Data;
+using Krakarr.Core.Processes;
 using Krakarr.Media.Files;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -21,21 +22,7 @@ public sealed record SubtitleSyncTools(string? Alass, string? Ffsubsync, string?
         Locate(s.FfmpegPath, "ffmpeg"));
 
     /// <summary>The configured file when it exists, else the first of <paramref name="names"/> found on PATH.</summary>
-    public static string? Locate(string? configured, params string[] names)
-    {
-        if (!string.IsNullOrWhiteSpace(configured)) return File.Exists(configured) ? configured : null;
-        var paths = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
-        string[] suffixes = OperatingSystem.IsWindows() ? [".exe", ".cmd", ".bat", ""] : [""];
-        foreach (var name in names)
-            foreach (var dir in paths)
-                foreach (var suffix in suffixes)
-                {
-                    var candidate = Path.Combine(dir, name + suffix);
-                    if (File.Exists(candidate)) return candidate;
-                }
-
-        return null;
-    }
+    public static string? Locate(string? configured, params string[] names) => ExternalProcess.Locate(configured, names);
 }
 
 /// <summary>Outcome of a sync, as shown to the user and stored in <see cref="SubtitleFile.SyncNote"/>.</summary>

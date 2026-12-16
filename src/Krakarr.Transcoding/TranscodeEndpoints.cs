@@ -1,0 +1,241 @@
+using Krakarr.Core.Domain;
+using Krakarr.Core.Health;
+using Krakarr.Core.Jobs;
+using Krakarr.Data;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+
+namespace Krakarr.Transcoding;
+
+public sealed record TranscodeStatsDto(long SavedBytes, int Encoded, int Failed, int Skipped, int Queued, int Running);
+public sealed record TranscodeStatusDto(bool Enabled, bool Paused, bool InWindow, bool CanPause, string? WindowStart, string? WindowEnd, TranscodeStatsDto Stats);
+
+public sealed record TranscodeJobDto(
+    int Id, string Title, int? MovieId, int? SeriesId, string FileName, TranscodeJobStatus Status, TranscodeTrigger Trigger, string? RuleName,
+    DateTimeOffset Queued, DateTimeOffset? Started, DateTimeOffset? Finished, string? SourceCodec, string? TargetCodec, string? Encoder,
+    bool Hardware, long SourceSize, long? OutputSize, double? EncodeSeconds, string? Message);
+
+public sealed record TranscodeJobPageDto(IReadOnlyList<TranscodeJobDto> Items, int Page, int PageSize, int Total);
+
+/// <summary>Which files to check: a movie, a series (or one season of it), or one file. <paramref name="Rules"/> previews unsaved rules.</summary>
+public sealed record TranscodeScopeRequest(
+    int? MovieId = null, int? SeriesId = null, int? SeasonNumber = null, int? MovieFileId = null, int? EpisodeFileId = null,
+    List<TranscodeRule>? Rules = null)
+{
+    public bool Empty => MovieId is null && SeriesId is null && MovieFileId is null && EpisodeFileId is null;
+    public TranscodeScope Scope => new(MovieId, SeriesId, SeasonNumber, MovieFileId, EpisodeFileId);
+}
+
+public sealed record TranscodeExclusionDto(int? MovieId, int? SeriesId, bool Excluded);
+
+public static class TranscodeEndpoints
+{
+    public const int MaxPageSize = 200;
+
+    public static IEndpointRouteBuilder MapTranscodeEndpoints(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/api/v1/transcoding").WithTags("Re-encoding");
+
+        group.MapGet("/status", StatusAsync);
+        group.MapPost("/pause", (TranscodeWorker worker) => { worker.Pause(); return Results.NoContent(); });
+        group.MapPost("/resume", (TranscodeWorker worker) => { worker.Resume(); return Results.NoContent(); });
+
+        // Tool paths and the cache directory decide what runs and where it writes: admins only (see RoleAccess).
+        group.MapGet("/settings", (ISettingsService settings, CancellationToken ct) => settings.GetAsync<TranscodeSettings>(ct));
+        group.MapPut("/settings", SaveSettingsAsync);
+
+        group.MapGet("/rules", async (ISettingsService settings, CancellationToken ct) => (await settings.GetAsync<TranscodeRuleSet>(ct)).Rules);
+        group.MapPut("/rules", SaveRulesAsync);
+        group.MapGet("/presets", () => TranscodeRuleSet.Presets);
+
+        group.MapGet("/encoders", async (ISettingsService settings, EncoderDetection detection, CancellationToken ct) =>
+            detection.Current ?? await detection.GetAsync(await settings.GetAsync<TranscodeSettings>(ct), ct));
+        group.MapPost("/encoders/detect", async (ISettingsService settings, EncoderDetection detection, IHealthMonitor health, CancellationToken ct) =>
+        {
+            var result = await detection.DetectAsync(await settings.GetAsync<TranscodeSettings>(ct), ct);
+            health.RequestCheck();
+            return result;
+        });
+
+        // Lists the files the rules (saved, or the ones sent) would re-encode, without queuing anything.
+        group.MapPost("/preview", (TranscodeScopeRequest? req, TranscodeScanner scanner, CancellationToken ct) =>
+            scanner.ScanAsync(req?.Scope ?? new TranscodeScope(), queue: false, rules: req?.Rules, ct: ct));
+
+        // Queues the files of a movie, series, season or single file that a rule matches (by hand: ignores the minimum
+        // age and "not worth it" marks).
+        group.MapPost("/queue", QueueAsync);
+        // Runs the library scan now.
+        group.MapPost("/scan", (IScheduledTaskManager tasks) => tasks.Trigger(nameof(TranscodeScanTask)[..^4]) switch
+        {
+            TaskTriggerResult.NotFound => Results.NotFound(),
+            TaskTriggerResult.AlreadyRunning => Results.Problem("A scan is already running", statusCode: StatusCodes.Status409Conflict),
+            _ => Results.Accepted(),
+        });
+
+        // status: active (queued and running, in order) or history (finished, newest first).
+        group.MapGet("/jobs", ListJobsAsync);
+        group.MapDelete("/jobs/{id:int}", DeleteJobAsync);
+        group.MapPost("/jobs/{id:int}/retry", RetryJobAsync);
+        // Removes failed and cancelled jobs from the history.
+        group.MapDelete("/jobs", ClearFailedAsync);
+
+        group.MapGet("/exclusions", GetExclusionAsync);
+        group.MapPut("/exclusions", SetExclusionAsync);
+        return app;
+    }
+
+    private static async Task<TranscodeStatusDto> StatusAsync(KrakarrDbContext db, ISettingsService settings, TranscodeWorker worker, CancellationToken ct)
+    {
+        var s = await settings.GetAsync<TranscodeSettings>(ct);
+        var state = worker.State;
+        var counts = await db.TranscodeJobs.AsNoTracking().GroupBy(j => j.Status).Select(g => new { Status = g.Key, Count = g.Count() }).ToListAsync(ct);
+        var saved = await db.TranscodeJobs.AsNoTracking().Where(j => j.Status == TranscodeJobStatus.Succeeded && j.OutputSize != null)
+            .SumAsync(j => j.SourceSize - j.OutputSize!.Value, ct);
+        int Count(TranscodeJobStatus status) => counts.FirstOrDefault(c => c.Status == status)?.Count ?? 0;
+        return new(s.Enabled, state.Paused, state.InWindow, state.CanPauseProcesses, s.WindowStart, s.WindowEnd,
+            new(saved, Count(TranscodeJobStatus.Succeeded), Count(TranscodeJobStatus.Failed), Count(TranscodeJobStatus.Skipped),
+                Count(TranscodeJobStatus.Queued), Count(TranscodeJobStatus.Running)));
+    }
+
+    private static async Task<IResult> SaveSettingsAsync(TranscodeSettings incoming, ISettingsService settings, TranscodeWorker worker, IHealthMonitor health, CancellationToken ct)
+    {
+        if (incoming.Validate() is { } error) return Results.ValidationProblem(new Dictionary<string, string[]> { ["settings"] = [error] });
+        await settings.SaveAsync(incoming, ct);
+        worker.Wake();
+        health.RequestCheck();
+        return Results.Ok(incoming);
+    }
+
+    private static async Task<IResult> SaveRulesAsync(List<TranscodeRule> rules, ISettingsService settings, IHealthMonitor health, CancellationToken ct)
+    {
+        var set = new TranscodeRuleSet { Rules = rules.Select(r => r with { Name = r.Name.Trim() }).ToList() };
+        if (set.Validate() is { } error) return Results.ValidationProblem(new Dictionary<string, string[]> { ["rules"] = [error] });
+        await settings.SaveAsync(set, ct);
+        health.RequestCheck();
+        return Results.Ok(set.Rules);
+    }
+
+    private static async Task<IResult> QueueAsync(TranscodeScopeRequest req, HttpContext http, TranscodeScanner scanner, TranscodeWorker worker, CancellationToken ct)
+    {
+        if (req.Empty) return Results.Problem("movieId, seriesId, movieFileId or episodeFileId is required", statusCode: StatusCodes.Status400BadRequest);
+        var result = await scanner.ScanAsync(req.Scope, queue: true, TranscodeTrigger.Manual, MediaSubscriptions.GetUserId(http.User), ct: ct);
+        if (result.Queued > 0) worker.Wake();
+        return Results.Ok(result);
+    }
+
+    private static async Task<IResult> ListJobsAsync(KrakarrDbContext db, string? status, int? page, int? pageSize, int? movieId, int? seriesId, CancellationToken ct)
+    {
+        var size = Math.Clamp(pageSize ?? 50, 1, MaxPageSize);
+        var number = Math.Max(1, page ?? 1);
+        var query = db.TranscodeJobs.AsNoTracking();
+        if (movieId is { } m) query = query.Where(j => j.MovieId == m);
+        if (seriesId is { } s) query = query.Where(j => j.SeriesId == s);
+        IQueryable<TranscodeJob> ordered;
+        switch (status)
+        {
+            case null or "" or "active":
+                ordered = query.Where(j => j.Status == TranscodeJobStatus.Queued || j.Status == TranscodeJobStatus.Running)
+                    .OrderByDescending(j => j.Status == TranscodeJobStatus.Running).ThenBy(j => j.Id);
+                break;
+            case "history":
+                ordered = query.Where(j => j.Status != TranscodeJobStatus.Queued && j.Status != TranscodeJobStatus.Running).OrderByDescending(j => j.Id);
+                break;
+            default:
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["status"] = ["Use active or history"] });
+        }
+
+        var total = await ordered.CountAsync(ct);
+        var items = await ordered.Skip((number - 1) * size).Take(size).Select(j => new TranscodeJobDto(
+            j.Id, j.Title, j.MovieId, j.SeriesId, j.SourcePath, j.Status, j.Trigger, j.RuleName, j.Queued, j.Started, j.Finished,
+            j.SourceCodec, j.TargetCodec, j.Encoder, j.Hardware, j.SourceSize, j.OutputSize, j.EncodeSeconds, j.Message)).ToListAsync(ct);
+        return Results.Ok(new TranscodeJobPageDto(items.Select(i => i with { FileName = Path.GetFileName(i.FileName) }).ToList(), number, size, total));
+    }
+
+    /// <summary>Cancels a queued or running job; a finished one is removed from the history (which clears a "not worth it" mark).</summary>
+    private static async Task<IResult> DeleteJobAsync(int id, KrakarrDbContext db, TranscodeWorker worker, TimeProvider time, Krakarr.Core.Events.IEventHub events, CancellationToken ct)
+    {
+        var job = await db.TranscodeJobs.FirstOrDefaultAsync(j => j.Id == id, ct);
+        if (job is null) return Results.NotFound();
+        if (job.Status == TranscodeJobStatus.Running)
+        {
+            return worker.Cancel(id) ? Results.Accepted() : Results.Problem("The job is finishing", statusCode: StatusCodes.Status409Conflict);
+        }
+
+        if (job.Status == TranscodeJobStatus.Queued)
+        {
+            job.Status = TranscodeJobStatus.Cancelled;
+            job.Finished = time.GetUtcNow();
+            job.Message = "Cancelled before it started";
+        }
+        else
+        {
+            db.TranscodeJobs.Remove(job);
+        }
+
+        await db.SaveChangesAsync(ct);
+        await events.PublishAsync(TranscodeEvents.QueueUpdated, null, ct);
+        return Results.NoContent();
+    }
+
+    /// <summary>Queues a finished job's file again, as if by hand.</summary>
+    private static async Task<IResult> RetryJobAsync(int id, HttpContext http, KrakarrDbContext db, TranscodeWorker worker, TimeProvider time, Krakarr.Core.Events.IEventHub events, CancellationToken ct)
+    {
+        var job = await db.TranscodeJobs.FirstOrDefaultAsync(j => j.Id == id, ct);
+        if (job is null) return Results.NotFound();
+        if (job.IsActive) return Results.Problem("The job is already queued", statusCode: StatusCodes.Status409Conflict);
+        if (job.MovieFileId is null && job.EpisodeFileId is null) return Results.Problem("The file is no longer in the library", statusCode: StatusCodes.Status409Conflict);
+        var fileId = job.MovieFileId;
+        var episodeFileId = job.EpisodeFileId;
+        if (await db.TranscodeJobs.AnyAsync(j => (fileId != null ? j.MovieFileId == fileId : j.EpisodeFileId == episodeFileId)
+                                                 && (j.Status == TranscodeJobStatus.Queued || j.Status == TranscodeJobStatus.Running), ct))
+            return Results.Problem("The file is already queued", statusCode: StatusCodes.Status409Conflict);
+
+        job.Status = TranscodeJobStatus.Queued;
+        job.Trigger = TranscodeTrigger.Manual;
+        job.OwnerId = MediaSubscriptions.GetUserId(http.User);
+        job.Queued = time.GetUtcNow();
+        job.Started = job.Finished = null;
+        job.OutputSize = null;
+        job.EncodeSeconds = null;
+        job.Message = null;
+        await db.SaveChangesAsync(ct);
+        worker.Wake();
+        await events.PublishAsync(TranscodeEvents.QueueUpdated, null, ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> ClearFailedAsync(KrakarrDbContext db, Krakarr.Core.Events.IEventHub events, CancellationToken ct)
+    {
+        var removed = await db.TranscodeJobs.Where(j => j.Status == TranscodeJobStatus.Failed || j.Status == TranscodeJobStatus.Cancelled).ExecuteDeleteAsync(ct);
+        await events.PublishAsync(TranscodeEvents.QueueUpdated, null, ct);
+        await events.PublishAsync(Krakarr.Core.Events.EventNames.NotificationsUpdated, null, ct);
+        return Results.Ok(new { Removed = removed });
+    }
+
+    private static async Task<IResult> GetExclusionAsync(int? movieId, int? seriesId, KrakarrDbContext db, CancellationToken ct)
+    {
+        bool? excluded = movieId is { } m ? await db.Movies.Where(x => x.Id == m).Select(x => (bool?)x.SkipTranscode).FirstOrDefaultAsync(ct)
+            : seriesId is { } s ? await db.Series.Where(x => x.Id == s).Select(x => (bool?)x.SkipTranscode).FirstOrDefaultAsync(ct)
+            : null;
+        return excluded is { } e ? Results.Ok(new TranscodeExclusionDto(movieId, seriesId, e)) : Results.NotFound();
+    }
+
+    private static async Task<IResult> SetExclusionAsync(TranscodeExclusionDto req, KrakarrDbContext db, CancellationToken ct)
+    {
+        var updated = req.MovieId is { } m ? await db.Movies.Where(x => x.Id == m).ExecuteUpdateAsync(u => u.SetProperty(x => x.SkipTranscode, req.Excluded), ct)
+            : req.SeriesId is { } s ? await db.Series.Where(x => x.Id == s).ExecuteUpdateAsync(u => u.SetProperty(x => x.SkipTranscode, req.Excluded), ct)
+            : -1;
+        if (updated < 0) return Results.Problem("movieId or seriesId is required", statusCode: StatusCodes.Status400BadRequest);
+        if (updated == 0) return Results.NotFound();
+        if (req.Excluded)
+        {
+            // Excluding a title drops its waiting jobs; a running one finishes (it re-checks the rules first only when it starts).
+            var jobs = req.MovieId is { } mm ? db.TranscodeJobs.Where(j => j.MovieId == mm) : db.TranscodeJobs.Where(j => j.SeriesId == req.SeriesId);
+            await jobs.Where(j => j.Status == TranscodeJobStatus.Queued).ExecuteDeleteAsync(ct);
+        }
+
+        return Results.Ok(req);
+    }
+}

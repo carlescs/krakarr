@@ -21,6 +21,7 @@
     <ProjectReference Include="../Krakarr.Movies/Krakarr.Movies.csproj" />
     <ProjectReference Include="../Krakarr.Series/Krakarr.Series.csproj" />
     <ProjectReference Include="../Krakarr.Subtitles/Krakarr.Subtitles.csproj" />
+    <ProjectReference Include="../Krakarr.Transcoding/Krakarr.Transcoding.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" />
     <PackageReference Include="OpenTelemetry" />

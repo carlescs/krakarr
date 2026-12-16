@@ -25,6 +25,17 @@ services:
       # One mount for downloads AND the library so imports can hardlink instead of copy.
       # Inside the container: /data/downloads (torrents) and e.g. /data/media/movies (root folder).
       - /path/to/data:/data
+    # Optional: re-encoding (H.264 → HEVC/AV1) with the GPU. Needs the image with a full ffmpeg, built with
+    #   build: { context: ., target: transcode }
+    # Intel / AMD (VA-API, Quick Sync): pass the render device in. The entrypoint adds PUID to the group that owns it;
+    # group_add is only needed when the container runs with user: instead of PUID/PGID.
+    # devices:
+    #   - /dev/dri:/dev/dri
+    # group_add:
+    #   - "105"             # the device's group id on the host: stat -c %g /dev/dri/renderD128
+    # NVIDIA (NVENC): needs the NVIDIA Container Toolkit on the host.
+    # runtime: nvidia
+    # environment: NVIDIA_VISIBLE_DEVICES=all, NVIDIA_DRIVER_CAPABILITIES=compute,video,utility (add to the list above)
     # Optional hardening: Krakarr writes only to /config, /data and /tmp, and the entrypoint needs just the capabilities
     # to chown /config and drop to PUID:PGID. The entrypoint runs as root without DAC_OVERRIDE, so host permissions apply
     # to it: if it stops with "Permission denied", add DAC_OVERRIDE to cap_add.

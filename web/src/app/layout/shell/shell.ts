@@ -37,6 +37,7 @@ const ICONS: Record<string, string> = {
   user: 'M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z',
   chevronDown: 'm19.5 8.25-7.5 7.5-7.5-7.5',
   menu: 'M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5',
+  arrowsCompress: 'M9 9V4.5M9 9H4.5M9 9 3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5 5.25 5.25',
   inbox: 'M2.25 13.5h3.86a2.25 2.25 0 0 1 2.012 1.244l.256.512a2.25 2.25 0 0 0 2.013 1.244h3.218a2.25 2.25 0 0 0 2.013-1.244l.256-.512a2.25 2.25 0 0 1 2.013-1.244h3.859m-19.5.338V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18v-4.162c0-.224-.034-.447-.1-.661L19.24 5.338a2.25 2.25 0 0 0-2.15-1.588H6.911a2.25 2.25 0 0 0-2.15 1.588L2.35 13.177a2.25 2.25 0 0 0-.1.661Z',
 };
 
@@ -74,6 +75,7 @@ export class Shell implements OnInit, OnDestroy {
     { path: '/requests', label: 'Requests', icon: 'inbox' },
     { path: '/watched', label: 'Watched', icon: 'eye' },
     { path: '/subtitles', label: 'Subtitles', icon: 'cc', access: 'staff' },
+    { path: '/transcoding', label: 'Re-encoding', icon: 'arrowsCompress', access: 'staff' },
     { path: '/search', label: 'Search', icon: 'search', section: 'Sources', access: 'staff' },
     { path: '/indexers', label: 'Indexers', icon: 'server', access: 'admin' },
     { path: '/downloads', label: 'Downloads', icon: 'download', access: 'staff' },

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Krakarr.Transcoding.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Krakarr.Core/Krakarr.Core.csproj" />
+    <ProjectReference Include="../Krakarr.Data/Krakarr.Data.csproj" />
+    <ProjectReference Include="../Krakarr.Media/Krakarr.Media.csproj" />
+  </ItemGroup>
+</Project>

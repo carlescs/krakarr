@@ -1,0 +1,77 @@
+<section class="card">
+  <div class="flex flex-wrap items-center gap-3 border-b border-surface-700 px-5 py-3">
+    <h2 class="mr-auto text-sm font-semibold uppercase tracking-wide text-slate-400">Encoders</h2>
+    @if (caps(); as c) { <span class="text-xs text-slate-500">Checked {{ c.checkedAt | date: 'short' }}</span> }
+    <button class="btn-secondary btn-sm" (click)="detect()" [disabled]="detecting()"
+            title="Run ffmpeg again and test every encoder with a short clip">{{ detecting() ? 'Testing…' : 'Test again' }}</button>
+  </div>
+  @if (caps(); as c) {
+    <div class="space-y-4 px-5 py-4 text-sm">
+      @if (c.error) {
+        <div class="rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-rose-200">
+          {{ c.error }}
+          <p class="mt-2 text-xs text-rose-200/80">
+            Re-encoding needs ffmpeg and ffprobe. Use the <code>transcode</code> image (it includes a full ffmpeg with VA-API and Quick Sync drivers),
+            install them in the container, or set their paths in Settings.
+          </p>
+        </div>
+      } @else {
+        <dl class="grid gap-x-6 gap-y-1 text-xs sm:grid-cols-[auto_1fr]">
+          <dt class="text-slate-500">ffmpeg</dt><dd class="break-all font-mono text-slate-300">{{ c.ffmpeg }}</dd>
+          <dt class="text-slate-500">ffprobe</dt><dd class="break-all font-mono text-slate-300">{{ c.ffprobe ?? 'not found' }}</dd>
+          @if (c.version) { <dt class="text-slate-500">Version</dt><dd class="break-all text-slate-300">{{ c.version }}</dd> }
+          <dt class="text-slate-500">Devices</dt>
+          <dd class="font-mono text-slate-300">{{ c.devices.length ? c.devices.join(', ') : 'none' }}</dd>
+        </dl>
+
+        @if (!anyHardware()) {
+          <div class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+            @if (c.devices.length === 0) {
+              No GPU is visible in the container, so only software (CPU) encoders can be used: they work, but slowly.
+              To use a GPU pass it to the container: <code>/dev/dri</code> with <code>group_add: [render]</code> for Intel and AMD,
+              or the NVIDIA runtime (<code>runtime: nvidia</code>, <code>NVIDIA_DRIVER_CAPABILITIES=compute,video,utility</code>). See the README.
+            } @else if (hardwareFailed()) {
+              A device is there but no hardware encoder passed its test. Check that the user Krakarr runs as can open it
+              (the image adds it to the device's group) and that the driver supports encoding; the errors below say more.
+            } @else {
+              This ffmpeg build has no hardware encoders. The <code>transcode</code> image includes one that does.
+            }
+          </div>
+        }
+
+        @for (group of [{ title: 'Hardware', list: hardware() }, { title: 'Software', list: software() }]; track group.title) {
+          <div>
+            <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{{ group.title }}</h3>
+            @if (group.list.length === 0) {
+              <p class="text-xs text-slate-500">None in this ffmpeg build.</p>
+            } @else {
+              <ul class="divide-y divide-surface-800 rounded-lg border border-surface-700">
+                @for (e of group.list; track e.encoder) {
+                  <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                    <span class="font-mono text-slate-200">{{ e.encoder }}</span>
+                    <span class="badge bg-surface-700 text-slate-300">{{ codec(e) }}</span>
+                    <span class="text-xs text-slate-500">{{ backend(e) }}</span>
+                    <span class="ml-auto flex flex-wrap items-center gap-1.5">
+                      @if (e.works) {
+                        <span class="badge bg-emerald-500/15 text-emerald-300">Works</span>
+                        @if (e.tenBit) { <span class="badge bg-surface-700 text-slate-300" title="Can write 10-bit video">10-bit</span> }
+                        @if (e.hdr) { <span class="badge bg-surface-700 text-slate-300" title="Keeps HDR10 metadata">HDR</span> }
+                      } @else if (e.listed) {
+                        <span class="badge bg-rose-500/15 text-rose-300">Failed</span>
+                      } @else {
+                        <span class="badge bg-surface-700 text-slate-500">Not in this build</span>
+                      }
+                    </span>
+                    @if (e.error && e.listed && !e.works) { <p class="w-full break-words font-mono text-xs text-slate-500">{{ e.error }}</p> }
+                  </li>
+                }
+              </ul>
+            }
+          </div>
+        }
+      }
+    </div>
+  } @else {
+    <p class="px-5 py-8 text-sm text-slate-500">Testing encoders…</p>
+  }
+</section>

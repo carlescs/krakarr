@@ -1,0 +1,42 @@
+<section class="card mb-6 p-4 sm:p-5" data-transcode>
+  <div class="mb-3 flex flex-wrap items-center gap-2">
+    <h2 class="flex-1 text-sm font-semibold uppercase tracking-wide text-slate-400">Re-encoding</h2>
+    @if (seasons().length > 1) {
+      <select aria-label="Season" class="input w-auto py-1 text-xs" [(ngModel)]="season">
+        <option [ngValue]="null">Whole series</option>
+        @for (s of seasons(); track s) { <option [ngValue]="s">{{ s === 0 ? 'Specials' : 'Season ' + s }}</option> }
+      </select>
+    }
+    <button class="btn-ghost btn-sm" (click)="check()" [disabled]="busy()" title="See whether a rule would re-encode these files, without queuing anything">Check</button>
+    <button class="btn-secondary btn-sm" (click)="queue()" [disabled]="busy() || excluded() === true"
+            title="Queue the files a rule matches now, even if they are newer than the rule's minimum age">Re-encode</button>
+  </div>
+  @if (excluded() !== null) {
+    <label class="flex items-center gap-2 text-sm">
+      <input type="checkbox" class="accent-accent-500" [ngModel]="excluded()" (ngModelChange)="setExcluded($event)" /> Never re-encode
+    </label>
+  }
+  @for (j of jobs(); track j.id) {
+    <p class="mt-2 text-xs text-slate-400">
+      <span class="badge" [class]="j.status === 'Running' ? 'bg-accent-500/15 text-accent-300' : 'bg-slate-500/15 text-slate-300'">{{ j.status }}</span>
+      {{ j.fileName }} → {{ j.targetCodec }}
+    </p>
+  }
+  @if (jobs().length > 0) {
+    <a routerLink="/transcoding/queue" class="mt-1 inline-block text-xs text-slate-400 underline">Open the queue</a>
+  }
+  @if (preview(); as p) {
+    <div class="mt-3 border-t border-surface-700 pt-3 text-xs text-slate-400" data-transcode-preview>
+      @if (p.matches.length > 0) {
+        <p>{{ p.matched }} of {{ p.checked }} file(s) match:</p>
+        <ul class="mt-1 space-y-0.5">
+          @for (m of p.matches; track m.fileName) {
+            <li class="truncate" [title]="m.fileName">{{ m.fileName }} · {{ m.codec }} {{ m.resolution }}p · {{ m.size | bytes }} · {{ m.rule }} · {{ m.encoder }}</li>
+          }
+        </ul>
+      } @else {
+        <p>{{ p.reason ?? 'No file matches a re-encoding rule.' }}</p>
+      }
+    </div>
+  }
+</section>

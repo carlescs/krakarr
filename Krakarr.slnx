@@ -11,6 +11,7 @@
     <Project Path="src/Krakarr.Movies/Krakarr.Movies.csproj" />
     <Project Path="src/Krakarr.Series/Krakarr.Series.csproj" />
     <Project Path="src/Krakarr.Subtitles/Krakarr.Subtitles.csproj" />
+    <Project Path="src/Krakarr.Transcoding/Krakarr.Transcoding.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Krakarr.Downloads.Tests/Krakarr.Downloads.Tests.csproj" />
@@ -20,6 +21,7 @@
     <Project Path="tests/Krakarr.Movies.Tests/Krakarr.Movies.Tests.csproj" />
     <Project Path="tests/Krakarr.Series.Tests/Krakarr.Series.Tests.csproj" />
     <Project Path="tests/Krakarr.Subtitles.Tests/Krakarr.Subtitles.Tests.csproj" />
+    <Project Path="tests/Krakarr.Transcoding.Tests/Krakarr.Transcoding.Tests.csproj" />
   </Folder>
   <Folder Name="/Solution Items/">
     <File Path="Directory.Build.props" />
