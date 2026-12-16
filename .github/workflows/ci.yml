@@ -292,8 +292,9 @@ jobs:
             --health-interval 2s --health-start-period 60s \
             krakarr:ci
           wait_healthy krakarr-root
-          docker top krakarr-root -eo uid,args
-          docker top krakarr-root -eo uid,args | grep -q "^1234 .*Krakarr.Host.dll" \
+          # docker top needs a pid column when ps options are given
+          docker top krakarr-root -eo pid,uid,args
+          docker top krakarr-root -eo pid,uid,args | awk '$2 == 1234 && /Krakarr\.Host\.dll/ { found = 1 } END { exit !found }' \
             || { echo "::error::Started as root, Krakarr didn't drop to PUID 1234"; exit 1; }
           docker rm -f krakarr-root
       - name: Container logs
