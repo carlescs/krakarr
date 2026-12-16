@@ -97,6 +97,7 @@
       <div class="mb-3 flex flex-wrap items-center gap-2">
         <h2 class="flex-1 text-sm font-semibold uppercase tracking-wide text-slate-400">File</h2>
         @if (auth.isStaff()) {
+          <kr-reencode-file [movieFileId]="f.id" />
           <button class="btn-ghost btn-sm text-rose-300" (click)="confirmDeleteFile.set(true)">Delete file</button>
         }
       </div>

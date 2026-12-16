@@ -14,6 +14,7 @@ import { Progress } from '../../../shared/progress/progress';
 import { SubtitleList } from '../../../shared/subtitle-list/subtitle-list';
 import { MediaInfoView } from '../../../shared/media-info/media-info';
 import { PlayStatus } from '../../../shared/play-status/play-status';
+import { ReencodeFile } from '../../../shared/reencode-file/reencode-file';
 
 /**
  * Dialog with everything about one library episode: what the library stores (file, subtitles, status) plus TMDB's
@@ -21,7 +22,7 @@ import { PlayStatus } from '../../../shared/play-status/play-status';
  */
 @Component({
   selector: 'kr-episode-details',
-  imports: [RouterLink, PlayStatus, Modal, MoreMenu, CreditsView, ExternalLinks, Progress, SubtitleList, MediaInfoView, DatePipe, BytesPipe, AgoPipe],
+  imports: [RouterLink, PlayStatus, Modal, MoreMenu, CreditsView, ExternalLinks, Progress, SubtitleList, MediaInfoView, DatePipe, BytesPipe, AgoPipe, ReencodeFile],
   templateUrl: './episode-details.html',
   styleUrl: './episode-details.scss',
 })
