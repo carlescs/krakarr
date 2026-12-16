@@ -43,8 +43,14 @@ if [ -n "$PUID_SET" ] && { [ "$PUID" != "$uid" ] || [ "$PGID" != "$gid" ]; }; th
     echo "krakarr: running as $uid:$gid; PUID=$PUID/PGID=$PGID only apply when the container starts as root." >&2
     echo "krakarr: set user: \"$PUID:$PGID\" in compose (docker run --user $PUID:$PGID) to run as that user instead." >&2
 fi
-if [ ! -w /config ]; then
-    echo "krakarr: /config isn't writable by $uid:$gid. Run as the owner of the folder mounted there (user: \"UID:GID\")," >&2
-    echo "krakarr: or give it to this user on the host: chown -R $uid:$gid <the folder>." >&2
+# Files left by another user (an older image that ran as PUID, a copy made as root) break things later in confusing ways:
+# the sign-in keys are only readable by their owner, so logging in fails. Say so now, with the fix.
+blocked="$(find /config -xdev \( ! -readable -o ! -writable \) -print 2>/dev/null | head -n 5)"
+if [ -n "$blocked" ]; then
+    owner="$(stat -c %u:%g "$(echo "$blocked" | head -n 1)")"
+    echo "krakarr: some of /config can't be read or written by $uid:$gid (Krakarr's user); signing in and saving will fail:" >&2
+    echo "$blocked" | sed 's/^/krakarr:   /' >&2
+    echo "krakarr: run as their owner (user: \"$owner\" in compose, docker run --user $owner)," >&2
+    echo "krakarr: or give the folder mounted at /config to this user on the host: chown -R $uid:$gid <the folder>." >&2
 fi
 exec dotnet /app/Krakarr.Host.dll "$@"
