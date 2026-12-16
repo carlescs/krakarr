@@ -36,8 +36,10 @@ the user that owns `./config` and `/path/to/data` on the host (`id -u`, `id -g`)
 
 > **Upgrading from an image that used `PUID`/`PGID`?** Those only apply now when the container is started as root
 > (`user: "0:0"`), which still chowns `/config` and drops to `PUID:PGID` as before. Better: set `user: "PUID:PGID"` and
-> remove them. With the default `1000`, nothing changes. The container log says when `PUID`/`PGID` are ignored or
-> `/config` isn't writable.
+> remove them. With the default `1000`, nothing changes. If you used another `PUID` and don't set `user:`, signing in
+> fails: the sign-in keys in `/config/keys` are only readable by the user that wrote them. Set `user: "PUID:PGID"`, or
+> give the folder to the new user (`chown -R 1000:1000 <your config folder>`). The container log says when
+> `PUID`/`PGID` are ignored or files in `/config` belong to another user, and which owner to use.
 
 Or edit `docker-compose.yml` (volumes) and run `docker compose up -d`. Image tags:
 
