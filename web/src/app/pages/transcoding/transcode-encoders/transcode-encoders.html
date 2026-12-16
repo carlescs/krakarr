@@ -34,11 +34,11 @@
           <div class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
             @if (c.devices.length === 0) {
               No GPU is visible in the container, so only software (CPU) encoders can be used: they work, but slowly.
-              To use a GPU pass it to the container: <code>/dev/dri</code> with <code>group_add: [render]</code> for Intel and AMD,
-              or the NVIDIA runtime (<code>runtime: nvidia</code>, <code>NVIDIA_DRIVER_CAPABILITIES=compute,video,utility</code>). See the README.
+              To use a GPU pass it to the container: <code>/dev/dri</code> plus <code>group_add</code> with the group that owns it on the host
+              (<code>stat -c %g /dev/dri/renderD128</code>) for Intel and AMD, or the NVIDIA runtime (<code>runtime: nvidia</code>). See the README.
             } @else if (hardwareFailed()) {
               A device is there but no hardware encoder passed its test. Check that the user Krakarr runs as can open it
-              (the image adds it to the device's group) and that the driver supports encoding; the errors below say more.
+              (<code>group_add</code> with the device's group id on the host) and that the driver supports encoding; the errors below say more.
             } @else {
               This ffmpeg build has no hardware encoders. The <code>-transcode</code> images include one that does.
             }

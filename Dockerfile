@@ -86,8 +86,6 @@ ENV ASPNETCORE_HTTP_PORTS=8787 \
     DOTNET_RUNNING_IN_CONTAINER=true \
     DOTNET_gcServer=0 \
     Krakarr__DownloadDirectory=/data/downloads \
-    PUID=1000 \
-    PGID=1000 \
     UMASK=002
 
 # Subtitle sync tools (alass-cli, ffmpeg, ffprobe); Krakarr finds them on PATH.
@@ -95,10 +93,11 @@ COPY --from=tools /out/bin/ /usr/local/bin/
 WORKDIR /app
 COPY --from=build /app ./
 COPY docker/entrypoint.sh /entrypoint.sh
-# /app (the binaries and web UI) must stay owned by root and read-only for PUID, so the app can't be made to rewrite its
+# /app (the binaries and web UI) must stay owned by root and read-only to the user Krakarr runs as, so it can't rewrite its
 # own code. COPY already gives root:root; the check fails the build if a later change loosens it. Krakarr writes only to
 # /config, /data and /tmp, which is what lets the container run with read_only: true (see docker-compose.yml).
-RUN chmod +x /entrypoint.sh && mkdir -p /config /data \
+RUN chmod +x /entrypoint.sh && mkdir -p /config /data/downloads \
+    && chown 1000:1000 /config /data /data/downloads \
     && chmod -R go-w /app \
     && if [ -n "$(find /app /entrypoint.sh \( ! -user 0 -o ! -group 0 -o -perm /022 \) -print -quit)" ]; then \
          echo "/app must be owned by root and not writable by group/others" >&2; exit 1; \
@@ -112,6 +111,11 @@ EXPOSE 8787 6881/tcp 6881/udp
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["dotnet", "/app/Krakarr.Host.dll", "--healthcheck"]
 
+# Runs as uid/gid 1000 (the base image's "ubuntu" user), never as root: pick another with user: "UID:GID" in compose.
+# /config and /data above belong to it, so fresh named volumes are writable. Starting as root (user: "0:0") still works
+# the linuxserver.io way: the entrypoint chowns /config and drops to PUID:PGID.
+ENV HOME=/config
+USER 1000:1000
 ENTRYPOINT ["/entrypoint.sh"]
 
 # ---- 5. Re-encoding variant (ghcr.io/carlescs/krakarr:latest-transcode, or docker build --target transcode) -------
@@ -123,6 +127,7 @@ ENTRYPOINT ["/entrypoint.sh"]
 # The build fails if the software encoders re-encoding falls back to are missing.
 FROM runtime AS transcode
 ARG TARGETARCH
+USER root
 # apt-get update is retried: an Ubuntu mirror in the middle of a sync serves index files of the wrong size for a while.
 RUN for attempt in 1 2 3 4 5; do \
          apt-get update && break; \
@@ -141,8 +146,10 @@ RUN for attempt in 1 2 3 4 5; do \
     && ffprobe -hide_banner -version > /dev/null
 # The NVIDIA runtime mounts only the driver libraries asked for: "video" brings libnvidia-encode for NVENC.
 ENV NVIDIA_DRIVER_CAPABILITIES=compute,video,utility
+USER 1000:1000
 LABEL org.opencontainers.image.description="Movies, series, subtitles, indexers and torrents in one container, with ffmpeg for re-encoding"
 
 # ---- Default image ------------------------------------------------------------------------
 # Last, so a plain "docker build" (and the release workflow) builds it.
 FROM runtime
+USER 1000:1000

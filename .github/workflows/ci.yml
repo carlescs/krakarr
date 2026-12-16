@@ -258,29 +258,44 @@ jobs:
           docker run --rm --entrypoint ffprobe krakarr:ci -hide_banner -version
           docker run --rm --entrypoint ffmpeg krakarr:ci -hide_banner -version
           docker run --rm --entrypoint alass-cli krakarr:ci --version
-      # Starts the image with the hardening docker-compose.yml documents (read-only root, minimal capabilities) and waits
-      # for the image's own HEALTHCHECK (dotnet Krakarr.Host.dll --healthcheck), run every 2 s instead of every 30 s.
+      # Starts the image with the hardening docker-compose.yml documents (read-only root, no capabilities at all: it runs
+      # as 1000:1000, never as root) and waits for the image's own HEALTHCHECK (dotnet Krakarr.Host.dll --healthcheck),
+      # run every 2 s instead of every 30 s. Then the root start (user: "0:0" with PUID/PGID) must still drop to PUID.
       - name: Smoke test
         run: |
+          wait_healthy() {
+            status=starting
+            for _ in $(seq 1 60); do
+              status=$(docker inspect -f '{{.State.Health.Status}}' "$1" 2>/dev/null || echo exited)
+              running=$(docker inspect -f '{{.State.Running}}' "$1")
+              [ "$status" = healthy ] || [ "$running" != true ] && break
+              sleep 2
+            done
+            if [ "$status" != healthy ]; then
+              echo "::error::Container $1 did not become healthy (health: $status)"
+              docker inspect -f '{{json .State}}' "$1"; docker logs "$1" 2>&1 | tail -n 50; exit 1
+            fi
+          }
+          [ "$(docker run --rm --entrypoint id krakarr:ci -u)" = 1000 ] || { echo "::error::The image doesn't run as uid 1000"; exit 1; }
           docker run -d --name krakarr -p 8787:8787 \
+            --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
+            --health-interval 2s --health-start-period 60s \
+            krakarr:ci
+          wait_healthy krakarr
+          health=$(curl -fsS http://localhost:8787/api/v1/health)
+          echo "$health"
+          echo "$health" | grep -q "\"$VERSION\"" || { echo "::error::Health endpoint did not report version $VERSION"; exit 1; }
+
+          docker run -d --name krakarr-root --user 0:0 -e PUID=1234 -e PGID=1234 \
             --read-only --tmpfs /tmp --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID \
             --security-opt no-new-privileges:true \
             --health-interval 2s --health-start-period 60s \
             krakarr:ci
-          status=starting
-          for _ in $(seq 1 60); do
-            status=$(docker inspect -f '{{.State.Health.Status}}' krakarr 2>/dev/null || echo exited)
-            running=$(docker inspect -f '{{.State.Running}}' krakarr)
-            [ "$status" = healthy ] || [ "$running" != true ] && break
-            sleep 2
-          done
-          if [ "$status" != healthy ]; then
-            echo "::error::Container did not become healthy (health: $status)"
-            docker inspect -f '{{json .State}}' krakarr; exit 1
-          fi
-          health=$(curl -fsS http://localhost:8787/api/v1/health)
-          echo "$health"
-          echo "$health" | grep -q "\"$VERSION\"" || { echo "::error::Health endpoint did not report version $VERSION"; exit 1; }
+          wait_healthy krakarr-root
+          docker top krakarr-root -eo uid,args
+          docker top krakarr-root -eo uid,args | grep -q "^1234 .*Krakarr.Host.dll" \
+            || { echo "::error::Started as root, Krakarr didn't drop to PUID 1234"; exit 1; }
+          docker rm -f krakarr-root
       - name: Container logs
         if: ${{ !cancelled() }}
         run: docker logs krakarr 2>&1 | tail -n 200 || true

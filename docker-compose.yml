@@ -4,9 +4,9 @@ services:
     # build: .                               # build locally instead of pulling
     container_name: krakarr
     restart: unless-stopped
+    # The user Krakarr runs as (never root): the owner of ./config and /path/to/data on the host (id -u, id -g).
+    user: "1000:1000"
     environment:
-      PUID: "1000"
-      PGID: "1000"
       TZ: "Etc/UTC"
       # Optional: serve under a sub path behind a reverse proxy, e.g. /krakarr
       # KRAKARR__URLBASE: "/krakarr"
@@ -27,8 +27,7 @@ services:
       - /path/to/data:/data
     # Optional: re-encoding (H.264 → HEVC/AV1) with the GPU. Needs the image with a full ffmpeg:
     #   image: ghcr.io/carlescs/krakarr:latest-transcode   (or :edge-transcode, :<version>-transcode)
-    # Intel / AMD (VA-API, Quick Sync): pass the render device in. The entrypoint adds PUID to the group that owns it;
-    # group_add is only needed when the container runs with user: instead of PUID/PGID.
+    # Intel / AMD (VA-API, Quick Sync): pass the render device in, with the group that owns it on the host.
     # devices:
     #   - /dev/dri:/dev/dri
     # group_add:
@@ -36,14 +35,11 @@ services:
     # NVIDIA (NVENC): needs the NVIDIA Container Toolkit on the host.
     # runtime: nvidia
     # environment: NVIDIA_VISIBLE_DEVICES=all (add to the list above; the image sets NVIDIA_DRIVER_CAPABILITIES)
-    # Optional hardening: Krakarr writes only to /config, /data and /tmp, and the entrypoint needs just the capabilities
-    # to chown /config and drop to PUID:PGID. The entrypoint runs as root without DAC_OVERRIDE, so host permissions apply
-    # to it: if it stops with "Permission denied", add DAC_OVERRIDE to cap_add.
+    # Optional hardening: Krakarr writes only to /config, /data and /tmp and runs as user:, so it needs no capabilities.
     # read_only: true
     # tmpfs:
     #   - /tmp
     # cap_drop: [ALL]
-    # cap_add: [CHOWN, SETUID, SETGID]
     # security_opt:
     #   - no-new-privileges:true
 

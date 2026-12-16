@@ -1,7 +1,10 @@
 #!/bin/sh
-# Runs Krakarr as PUID:PGID (linuxserver.io style) so files in mounted volumes get the right owner.
+# The image runs as 1000:1000 (or the user: given in compose) and starts Krakarr directly. Started as root (user: "0:0"),
+# it works the linuxserver.io way instead: it chowns /config and drops to PUID:PGID, so files get that owner.
 set -e
 
+# Whether PUID/PGID were given, before the defaults fill them in: they only matter when starting as root.
+PUID_SET="${PUID:+yes}${PGID:+yes}"
 PUID="${PUID:-1000}"
 PGID="${PGID:-1000}"
 umask "${UMASK:-002}"
@@ -33,4 +36,15 @@ if [ "$(id -u)" = "0" ]; then
     exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups dotnet /app/Krakarr.Host.dll "$@"
 fi
 
+# Not root (the default: the image runs as 1000:1000, or whatever user: says). PUID/PGID can't be applied without root.
+uid="$(id -u)"
+gid="$(id -g)"
+if [ -n "$PUID_SET" ] && { [ "$PUID" != "$uid" ] || [ "$PGID" != "$gid" ]; }; then
+    echo "krakarr: running as $uid:$gid; PUID=$PUID/PGID=$PGID only apply when the container starts as root." >&2
+    echo "krakarr: set user: \"$PUID:$PGID\" in compose (docker run --user $PUID:$PGID) to run as that user instead." >&2
+fi
+if [ ! -w /config ]; then
+    echo "krakarr: /config isn't writable by $uid:$gid. Run as the owner of the folder mounted there (user: \"UID:GID\")," >&2
+    echo "krakarr: or give it to this user on the host: chown -R $uid:$gid <the folder>." >&2
+fi
 exec dotnet /app/Krakarr.Host.dll "$@"

@@ -27,9 +27,17 @@ There is nothing to wire together: no API keys between apps, no download-client 
 Images are published to the GitHub Container Registry for `linux/amd64` and `linux/arm64`:
 
 ```bash
-docker run -d --name krakarr -p 8787:8787 -p 6881:6881 -p 6881:6881/udp \
+docker run -d --name krakarr --user 1000:1000 -p 8787:8787 -p 6881:6881 -p 6881:6881/udp \
   -v ./config:/config -v /path/to/data:/data ghcr.io/carlescs/krakarr:latest
 ```
+
+The container never runs as root: it runs as `1000:1000` unless `--user` (`user:` in compose) says otherwise, so pick
+the user that owns `./config` and `/path/to/data` on the host (`id -u`, `id -g`).
+
+> **Upgrading from an image that used `PUID`/`PGID`?** Those only apply now when the container is started as root
+> (`user: "0:0"`), which still chowns `/config` and drops to `PUID:PGID` as before. Better: set `user: "PUID:PGID"` and
+> remove them. With the default `1000`, nothing changes. The container log says when `PUID`/`PGID` are ignored or
+> `/config` isn't writable.
 
 Or edit `docker-compose.yml` (volumes) and run `docker compose up -d`. Image tags:
 
@@ -322,9 +330,9 @@ image: ghcr.io/carlescs/krakarr:latest-transcode
 
 To encode with the GPU, pass it to the container:
 
-- **Intel / AMD (VA-API, Quick Sync):** `devices: ["/dev/dri:/dev/dri"]`. The entrypoint adds the `PUID` user to the
-  group that owns the device (when running with `user:` instead, add `group_add` with the device's group id,
-  `stat -c %g /dev/dri/renderD128`).
+- **Intel / AMD (VA-API, Quick Sync):** `devices: ["/dev/dri:/dev/dri"]` and `group_add` with the group that owns the
+  device on the host (`stat -c %g /dev/dri/renderD128`), so the container's user can open it. Started as root with
+  `PUID`/`PGID`, the entrypoint adds that group itself.
 - **NVIDIA (NVENC):** install the NVIDIA Container Toolkit and set `runtime: nvidia`,
   `NVIDIA_VISIBLE_DEVICES=all` (the image already sets `NVIDIA_DRIVER_CAPABILITIES=compute,video,utility`).
 - **Raspberry Pi / Rockchip:** pass `/dev/video*` (V4L2, HEVC by bitrate only) or `/dev/mpp_service` with an ffmpeg
@@ -398,7 +406,7 @@ selected keeps running only while it still has torrents, so the built-in engine 
 
 | Variable | Default | Description |
 |---|---|---|
-| `PUID` / `PGID` | `1000` | User/group the app runs as (files are created with this owner) |
+| `PUID` / `PGID` | `1000` | Only when the container starts as root (`user: "0:0"`): the user/group it drops to. Otherwise use `user:` |
 | `UMASK` | `002` | File creation mask |
 | `KRAKARR__URLBASE` | *(empty)* | Serve under a sub-path, e.g. `/krakarr`, behind a reverse proxy |
 | `KRAKARR__PORT` | `8787` | HTTP port (outside Docker; in Docker use `ASPNETCORE_HTTP_PORTS`) |
@@ -594,20 +602,19 @@ nothing changes: Krakarr keeps running on the old database and the page shows wh
   password applies at once, and a password change signs out every other session. *Settings → Account → Sign out other
   sessions* does the same without changing the password. Sign-ins also expire 30 days after the password (or passkey)
   was entered.
-- **Hardened container.** The image runs Krakarr as `PUID:PGID`, and `/app` (binaries and web UI) is owned by root and
-  read-only to it; Krakarr writes only to `/config`, `/data` and `/tmp`. So you can lock the container down further
-  (commented out in `docker-compose.yml`):
+- **Hardened container.** The image never runs as root (`1000:1000`, or `user:`), and `/app` (binaries and web UI) is
+  owned by root and read-only to it; Krakarr writes only to `/config`, `/data` and `/tmp`. So it needs no capabilities
+  and you can lock the container down further (commented out in `docker-compose.yml`):
   ```yaml
   read_only: true
   tmpfs:
     - /tmp
   cap_drop: [ALL]
-  cap_add: [CHOWN, SETUID, SETGID]   # the entrypoint chowns /config, then drops to PUID:PGID
   security_opt:
     - no-new-privileges:true
   ```
-  Without `DAC_OVERRIDE` the entrypoint (root) is subject to host file permissions; if it stops with "Permission
-  denied", add `DAC_OVERRIDE` too.
+  If you start it as root (`user: "0:0"`) to use `PUID`/`PGID`, add `cap_add: [CHOWN, SETUID, SETGID]` so the
+  entrypoint can chown `/config` and drop to `PUID:PGID`.
 - **Browser hardening headers.** Every response carries a strict `Content-Security-Policy` (scripts only from Krakarr
   itself, images also from TMDB and TheTVDB), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer` and a restrictive `Permissions-Policy`.
