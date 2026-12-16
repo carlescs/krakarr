@@ -61,12 +61,13 @@ public sealed class TranscodeImportTask(
 /// <summary>When the import check last ran (in memory: after a restart, the scheduled scan catches up).</summary>
 public sealed class TranscodeImportWatermark(TimeProvider time)
 {
+    private readonly Lock _gate = new();
     private DateTimeOffset _last = time.GetUtcNow();
 
     /// <summary>Moves the mark to <paramref name="now"/> and returns where it was.</summary>
     public DateTimeOffset? Advance(DateTimeOffset now)
     {
-        lock (this)
+        lock (_gate)
         {
             var previous = _last;
             _last = now;

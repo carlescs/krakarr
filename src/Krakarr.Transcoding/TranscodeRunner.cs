@@ -21,6 +21,7 @@ public sealed class TranscodeJobControl(int jobId) : IDisposable
     private readonly CancellationTokenSource _cts = new();
     private Process? _process;
     private bool _paused;
+    private readonly Lock _gate = new();
 
     public int JobId => jobId;
     public CancellationToken Token => _cts.Token;
@@ -36,7 +37,7 @@ public sealed class TranscodeJobControl(int jobId) : IDisposable
 
     public void Attach(Process process)
     {
-        lock (this)
+        lock (_gate)
         {
             _process = process;
             if (_paused) ExternalProcess.Suspend(process);
@@ -45,12 +46,12 @@ public sealed class TranscodeJobControl(int jobId) : IDisposable
 
     public void Detach()
     {
-        lock (this) _process = null;
+        lock (_gate) _process = null;
     }
 
     public void Pause()
     {
-        lock (this)
+        lock (_gate)
         {
             _paused = true;
             if (_process is { } p) ExternalProcess.Suspend(p);
@@ -59,7 +60,7 @@ public sealed class TranscodeJobControl(int jobId) : IDisposable
 
     public void Resume()
     {
-        lock (this)
+        lock (_gate)
         {
             _paused = false;
             if (_process is { } p) ExternalProcess.Resume(p);

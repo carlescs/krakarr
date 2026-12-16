@@ -147,16 +147,9 @@ public static partial class FileLinks
         try
         {
             // struct statx is laid out the same on every Linux architecture: stx_nlink is the u32 at offset 16.
-            Span<byte> buffer = stackalloc byte[256];
-            unsafe
-            {
-                fixed (byte* p = buffer)
-                {
-                    if (statx(AtFdCwd, path, 0, StatxNlink, p) != 0) return null;
-                }
-            }
-
-            return (int)BitConverter.ToUInt32(buffer[16..20]);
+            var buffer = new byte[256];
+            if (statx(AtFdCwd, path, 0, StatxNlink, buffer) != 0) return null;
+            return (int)BitConverter.ToUInt32(buffer, 16);
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
         {
@@ -165,5 +158,5 @@ public static partial class FileLinks
     }
 
     [LibraryImport("libc", EntryPoint = "statx", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
-    private static unsafe partial int statx(int dirfd, string pathname, int flags, uint mask, byte* statxbuf);
+    private static partial int statx(int dirfd, string pathname, int flags, uint mask, [Out] byte[] statxbuf);
 }
