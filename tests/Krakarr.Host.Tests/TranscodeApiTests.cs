@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Krakarr.Core.Domain;
+using Krakarr.Core.Jobs;
 using Krakarr.Data;
+using Krakarr.Transcoding;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Krakarr.Host.Tests;
@@ -87,6 +89,47 @@ public sealed class TranscodeApiTests(KrakarrFactory factory) : IClassFixture<Kr
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/transcoding/jobs/{id}", ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync($"/api/v1/transcoding/jobs/{id}", ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/v1/transcoding/exclusions?movieId=987654", ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Lists_the_progress_of_running_jobs_whoever_queued_them()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = await factory.AdminClientAsync(ct);
+        int movieId, jobId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            var movie = new Movie { TmdbId = 922_002, Title = "Encoding", Path = "/data/movies/Encoding", QualityProfile = new QualityProfile { Name = "transcode-progress" } };
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync(ct);
+            movieId = movie.Id;
+            var job = new TranscodeJob { Title = "Encoding", SourcePath = "/data/movies/Encoding/a.mkv", MovieId = movieId, Status = TranscodeJobStatus.Running, OwnerId = 9_999 };
+            db.TranscodeJobs.Add(job);
+            await db.SaveChangesAsync(ct);
+            jobId = job.Id;
+        }
+
+        // Queued by someone else: the admin's tasks menu doesn't list it, the re-encoding queue still shows how far it got.
+        var tasks = factory.Services.GetRequiredService<BackgroundTasks>();
+        var taskId = TranscodeRunner.TaskId(jobId);
+        tasks.Queue(taskId, TranscodeRunner.TaskKind, "Re-encode Encoding", null, ownerId: 9_999);
+        try
+        {
+            tasks.Stage(taskId, "Encoding to HEVC with libx265");
+            tasks.Report(taskId, 42.6);
+
+            var active = await client.GetFromJsonAsync<JsonElement>($"/api/v1/transcoding/jobs?status=active&movieId={movieId}", ct);
+            var progress = active.GetProperty("items")[0].GetProperty("progress");
+            Assert.Equal(jobId, progress.GetProperty("jobId").GetInt32());
+            Assert.Equal("Encoding to HEVC with libx265", progress.GetProperty("stage").GetString());
+            Assert.Equal(42, progress.GetProperty("percent").GetDouble());
+        }
+        finally
+        {
+            tasks.Complete(taskId, false, "Test over");
+            tasks.Dismiss(taskId);
+        }
     }
 
     [Fact]

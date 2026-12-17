@@ -1,7 +1,7 @@
 import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { HubConnection, HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr';
 import { Subject } from 'rxjs';
-import { BackgroundTaskProgress, CommandInfo, HistoryItem, ScheduledTaskInfo, TorrentStatus } from './models';
+import { BackgroundTaskProgress, CommandInfo, HistoryItem, ScheduledTaskInfo, TorrentStatus, TranscodeProgress } from './models';
 
 /** How long to wait before reopening a connection that closed for good or failed to open. */
 const RETRY_MS = 5000;
@@ -35,6 +35,8 @@ export class Events {
   readonly librariesUpdated = new Subject<void>();
   /** Re-encoding jobs were queued, started, finished or removed (staff only). */
   readonly transcodeQueueUpdated = new Subject<void>();
+  /** A running re-encode moved to a new stage or got further (staff only, whoever queued it). */
+  readonly transcodeProgress = new Subject<TranscodeProgress>();
 
   /**
    * The connection was (re)established. Events sent while it was down are lost (the tab was in the background, the
@@ -88,6 +90,7 @@ export class Events {
     this.connection.on('indexerStatusUpdated', () => this.indexerStatusUpdated.next());
     this.connection.on('librariesUpdated', () => this.librariesUpdated.next());
     this.connection.on('transcodeQueueUpdated', () => this.transcodeQueueUpdated.next());
+    this.connection.on('transcodeProgress', (p: TranscodeProgress) => this.transcodeProgress.next(p));
     this.connection.onreconnecting(() => {
       this.connected.set(false);
       this.settled.set(true);

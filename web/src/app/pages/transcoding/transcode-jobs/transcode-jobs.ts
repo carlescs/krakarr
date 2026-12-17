@@ -4,10 +4,9 @@ import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { debounceTime, merge } from 'rxjs';
 import { Api, errorMessage } from '../../../core/api';
-import { BackgroundTasks } from '../../../core/background-tasks';
 import { Events } from '../../../core/events';
 import { BytesPipe, DurationPipe } from '../../../core/format';
-import { TranscodeJob, TranscodeJobPage, TranscodeJobStatus } from '../../../core/models';
+import { TranscodeJob, TranscodeJobPage, TranscodeJobStatus, TranscodeProgress } from '../../../core/models';
 import { Toasts } from '../../../core/toast';
 
 export const TRANSCODE_PAGE_SIZE = 50;
@@ -32,7 +31,6 @@ export class TranscodeJobs implements OnInit {
   private readonly api = inject(Api);
   private readonly events = inject(Events);
   private readonly toasts = inject(Toasts);
-  private readonly tasks = inject(BackgroundTasks);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly status = input.required<'active' | 'history'>();
@@ -44,19 +42,26 @@ export class TranscodeJobs implements OnInit {
   protected readonly page = signal(1);
   protected readonly pages = computed(() => Math.max(1, Math.ceil((this.result()?.total ?? 0) / TRANSCODE_PAGE_SIZE)));
   protected readonly busy = signal<ReadonlySet<number>>(new Set());
+  /** Live progress of the running jobs listed, by job id: from the list, then from `transcodeProgress` events. */
+  private readonly live = signal<ReadonlyMap<number, TranscodeProgress>>(new Map());
 
   ngOnInit() {
     merge(this.events.transcodeQueueUpdated, this.events.resynced).pipe(debounceTime(300), takeUntilDestroyed(this.destroyRef))
       .subscribe(() => void this.load());
+    if (this.status() === 'active') {
+      this.events.transcodeProgress.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(p => this.applyProgress(p));
+    }
     void this.load();
   }
 
   protected async load() {
     try {
-      this.result.set(await this.api.transcodeJobs({
+      const result = await this.api.transcodeJobs({
         status: this.status(), page: this.page(), pageSize: TRANSCODE_PAGE_SIZE,
         ...(this.movieId() != null ? { movieId: this.movieId() } : {}), ...(this.seriesId() != null ? { seriesId: this.seriesId() } : {}),
-      }));
+      });
+      this.result.set(result);
+      this.live.set(new Map(result.items.flatMap(j => j.status === 'Running' && j.progress ? [[j.id, j.progress] as const] : [])));
     } catch (e) { this.toasts.error(errorMessage(e)); }
   }
 
@@ -75,9 +80,15 @@ export class TranscodeJobs implements OnInit {
     return job.movieId != null ? ['/movies', job.movieId] : job.seriesId != null ? ['/series', job.seriesId] : null;
   }
 
-  /** Live progress of a running job, from its background task. */
+  /** Live progress of a running job. */
   protected progress(job: TranscodeJob) {
-    return this.tasks.items().find(t => t.id === `transcode.${job.id}`) ?? null;
+    return this.live().get(job.id) ?? null;
+  }
+
+  /** Applies an update to a running job on this page; others (other pages, just started) come with the next refetch. */
+  private applyProgress(update: TranscodeProgress) {
+    if (!this.result()?.items.some(j => j.id === update.jobId && j.status === 'Running')) return;
+    this.live.update(live => new Map(live).set(update.jobId, update));
   }
 
   /** Space saved (negative: grew) in percent of the original. */

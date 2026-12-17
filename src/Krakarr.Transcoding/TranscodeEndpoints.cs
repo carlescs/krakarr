@@ -15,7 +15,10 @@ public sealed record TranscodeStatusDto(bool Enabled, bool Paused, bool InWindow
 public sealed record TranscodeJobDto(
     int Id, string Title, int? MovieId, int? SeriesId, string FileName, TranscodeJobStatus Status, TranscodeTrigger Trigger, string? RuleName,
     DateTimeOffset Queued, DateTimeOffset? Started, DateTimeOffset? Finished, string? SourceCodec, string? TargetCodec, string? Encoder,
-    bool Hardware, long SourceSize, long? OutputSize, double? EncodeSeconds, string? Message);
+    bool Hardware, long SourceSize, long? OutputSize, double? EncodeSeconds, string? Message, TranscodeProgressDto? Progress);
+
+/// <summary>Where a running job is: its stage (e.g. "Encoding to HEVC with hevc_vaapi"), how far that stage got and the time it has left.</summary>
+public sealed record TranscodeProgressDto(int JobId, string? Stage, double? Percent, double? RemainingSeconds);
 
 public sealed record TranscodeJobPageDto(IReadOnlyList<TranscodeJobDto> Items, int Page, int PageSize, int Total);
 
@@ -135,7 +138,7 @@ public static class TranscodeEndpoints
         return Results.Ok(result);
     }
 
-    private static async Task<IResult> ListJobsAsync(KrakarrDbContext db, string? status, int? page, int? pageSize, int? movieId, int? seriesId, CancellationToken ct)
+    private static async Task<IResult> ListJobsAsync(KrakarrDbContext db, BackgroundTasks tasks, string? status, int? page, int? pageSize, int? movieId, int? seriesId, CancellationToken ct)
     {
         var size = Math.Clamp(pageSize ?? 50, 1, MaxPageSize);
         var number = Math.Max(1, page ?? 1);
@@ -159,8 +162,12 @@ public static class TranscodeEndpoints
         var total = await ordered.CountAsync(ct);
         var items = await ordered.Skip((number - 1) * size).Take(size).Select(j => new TranscodeJobDto(
             j.Id, j.Title, j.MovieId, j.SeriesId, j.SourcePath, j.Status, j.Trigger, j.RuleName, j.Queued, j.Started, j.Finished,
-            j.SourceCodec, j.TargetCodec, j.Encoder, j.Hardware, j.SourceSize, j.OutputSize, j.EncodeSeconds, j.Message)).ToListAsync(ct);
-        return Results.Ok(new TranscodeJobPageDto(items.Select(i => i with { FileName = Path.GetFileName(i.FileName) }).ToList(), number, size, total));
+            j.SourceCodec, j.TargetCodec, j.Encoder, j.Hardware, j.SourceSize, j.OutputSize, j.EncodeSeconds, j.Message, null)).ToListAsync(ct);
+        return Results.Ok(new TranscodeJobPageDto(items.Select(i => i with
+        {
+            FileName = Path.GetFileName(i.FileName),
+            Progress = i.Status == TranscodeJobStatus.Running ? TranscodeProgressRelay.Progress(tasks, i.Id) : null,
+        }).ToList(), number, size, total));
     }
 
     /// <summary>Cancels a queued or running job; a finished one is removed from the history (which clears a "not worth it" mark).</summary>
