@@ -33,9 +33,14 @@ on:
 permissions:
   contents: read
 
+# A newer push to main cancels the run in progress, as long as it hasn't started publishing: CI, versioning and the
+# image builds stop, and the newer commit is built instead. Once "publish" has started, it and "release" finish
+# (their `if` stays true while the run is cancelled, so GitHub lets them run on), so a cancel never leaves a
+# half-published image or a version image without its git tag. A manual run ("Run workflow") waits for the run in
+# progress instead of cancelling it, but a later push cancels it like any other run (re-run it then).
 concurrency:
   group: release
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/krakarr
@@ -198,22 +203,34 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: [version, image]
+    # always() keeps the job running if the run is cancelled once it has started (see "concurrency" above); the
+    # results stop it from starting after a cancelled or failed build.
+    if: ${{ always() && needs.version.result == 'success' && needs.image.result == 'success' }}
+    # Never two at once, so an older run still publishing can't move "edge" back after a newer one.
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: write
     steps:
+      # Every step has `if: !failure()`: a step without `if` (success()) would be skipped once the run is cancelled.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ !failure() }}
         with:
           pattern: digest-*
           merge-multiple: true
           path: ${{ runner.temp }}/digests
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: ${{ !failure() }}
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: ${{ !failure() }}
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Image tags
+        if: ${{ !failure() }}
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
@@ -228,6 +245,7 @@ jobs:
             type=raw,value=latest,enable=${{ needs.version.outputs.release == 'true' && needs.version.outputs.prerelease == 'false' }}
       # Copies both per-architecture images (with their provenance and SBOM attestations) under every tag.
       - name: Create manifest list
+        if: ${{ !failure() }}
         working-directory: ${{ runner.temp }}/digests/default
         run: |
           [ "$(ls | wc -l)" -eq 2 ] || { echo "::error::Expected 2 image digests, got: $(ls)"; exit 1; }
@@ -237,6 +255,7 @@ jobs:
           docker buildx imagetools inspect "$IMAGE:edge"
       # The re-encoding variant: the same tags with a -transcode suffix (edge-transcode, latest-transcode, 1.2.3-transcode…).
       - name: Re-encoding image tags
+        if: ${{ !failure() }}
         id: meta-transcode
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
@@ -252,6 +271,7 @@ jobs:
             type=semver,pattern={{major}},value=${{ needs.version.outputs.version }},enable=${{ needs.version.outputs.release == 'true' && needs.version.outputs.prerelease == 'false' && !startsWith(needs.version.outputs.version, '0.') }}
             type=raw,value=latest,enable=${{ needs.version.outputs.release == 'true' && needs.version.outputs.prerelease == 'false' }}
       - name: Create re-encoding manifest list
+        if: ${{ !failure() }}
         working-directory: ${{ runner.temp }}/digests/transcode
         env:
           META: ${{ steps.meta-transcode.outputs.json }}
@@ -262,6 +282,7 @@ jobs:
           docker buildx imagetools create $tags $(printf "$IMAGE@sha256:%s " *)
           docker buildx imagetools inspect "$IMAGE:edge-transcode"
       - name: Summary
+        if: ${{ !failure() }}
         run: |
           {
             echo "### Image"
@@ -276,14 +297,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     needs: [version, publish]
-    if: needs.version.outputs.release == 'true'
+    # Like "publish": once the image is published, a cancel doesn't stop the release from being tagged.
+    if: ${{ always() && needs.publish.result == 'success' && needs.version.outputs.release == 'true' }}
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ !failure() }}
         with:
           name: release-notes
       - name: Create release
+        if: ${{ !failure() }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.version.outputs.tag }}
