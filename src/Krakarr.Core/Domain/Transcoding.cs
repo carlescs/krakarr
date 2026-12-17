@@ -64,6 +64,8 @@ public class TranscodeJob
     public long? OutputSize { get; set; }
     /// <summary>Seconds the encode took.</summary>
     public double? EncodeSeconds { get; set; }
+    /// <summary>Length of the video in seconds, as ffprobe read it; with <see cref="EncodeSeconds"/> it gives the encode speed.</summary>
+    public double? DurationSeconds { get; set; }
     /// <summary>Why it failed or was skipped, or a note on the outcome (e.g. "Fell back to software").</summary>
     public string? Message { get; set; }
     /// <summary>The scratch file being written while it runs, deleted on failure and at startup.</summary>

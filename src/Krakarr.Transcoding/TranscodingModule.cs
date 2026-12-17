@@ -20,6 +20,7 @@ public static class TranscodingModule
         services.AddScoped<TranscodeLibrary>();
         services.AddScoped<TranscodeScanner>();
         services.AddScoped<TranscodeRunner>();
+        services.AddScoped<TranscodeStatistics>();
         services.AddScheduledTask<TranscodeScanTask>();
         services.AddScheduledTask<TranscodeImportTask>();
         services.AddScoped<IHealthCheck, TranscodeHealthCheck>();

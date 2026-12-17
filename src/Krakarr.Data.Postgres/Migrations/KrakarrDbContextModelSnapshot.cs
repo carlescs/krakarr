@@ -17,7 +17,7 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216171308_Transcoding";
+    public override string LastMigrationId => "20261217112623_TranscodeDuration";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1333,6 +1333,9 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer");
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<double?>("DurationSeconds")
+                    .HasColumnType("double precision");
 
                 b.Property<double?>("EncodeSeconds")
                     .HasColumnType("double precision");

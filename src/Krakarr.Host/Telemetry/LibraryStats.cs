@@ -24,7 +24,8 @@ public sealed record LibrarySnapshot(
     long EpisodeFilesSize,
     int SubtitleFiles,
     int PendingRequests,
-    int EnabledIndexers);
+    int EnabledIndexers,
+    int TranscodeQueued = 0);
 
 /// <summary>
 /// Observable gauges for the library and the download client. Library totals are recounted with a handful of
@@ -82,6 +83,8 @@ public sealed class LibraryStats : IDisposable
             "{request}", "Requests waiting for approval.");
         _meter.CreateObservableGauge("krakarr.indexers.enabled", () => Library(s => [M(s.EnabledIndexers)]),
             "{indexer}", "Enabled indexers.");
+        _meter.CreateObservableGauge("krakarr.transcode.queue", () => Library(s => [M(s.TranscodeQueued)]),
+            "{job}", "Re-encode jobs waiting in the queue.");
 
         _meter.CreateObservableGauge("krakarr.downloads.torrents", ObserveTorrents, "{torrent}", "Torrents in the download client, by state.");
         _meter.CreateObservableGauge("krakarr.downloads.rate", ObserveRates, "By/s", "Current transfer rate of the download client.");
@@ -193,7 +196,8 @@ public sealed class LibraryStats : IDisposable
             EpisodeFilesSize: await db.EpisodeFiles.SumAsync(f => (long?)f.Size, ct) ?? 0,
             SubtitleFiles: await db.SubtitleFiles.CountAsync(ct),
             PendingRequests: await db.MediaRequests.CountAsync(r => r.Status == RequestStatus.Pending, ct),
-            EnabledIndexers: await db.Indexers.CountAsync(i => i.Enabled, ct));
+            EnabledIndexers: await db.Indexers.CountAsync(i => i.Enabled, ct),
+            TranscodeQueued: await db.TranscodeJobs.CountAsync(j => j.Status == TranscodeJobStatus.Queued, ct));
     }
 
     private IEnumerable<Measurement<long>> Library(Func<LibrarySnapshot, Measurement<long>[]> select) =>

@@ -744,6 +744,18 @@ export interface TranscodeJob {
   ruleName: string | null; queued: string; started: string | null; finished: string | null; sourceCodec: string | null; targetCodec: string | null;
   encoder: string | null; hardware: boolean; sourceSize: number; outputSize: number | null; encodeSeconds: number | null; message: string | null;
 }
+/** Sums over finished jobs; bytes cover successes, encode/media seconds also "not worth it" encodes (their ratio is the speed). */
+export interface TranscodeTotals {
+  encoded: number; skipped: number; failed: number; cancelled: number; hardwareEncodes: number; sourceBytes: number; outputBytes: number;
+  encodeSeconds: number; mediaSeconds: number;
+}
+export interface TranscodeBucket { start: string; encoded: number; skipped: number; failed: number; savedBytes: number; }
+export interface TranscodeStatistics {
+  days: number | null; bucket: 'day' | 'month'; totals: TranscodeTotals; timeline: TranscodeBucket[];
+  encoders: { encoder: string; hardware: boolean; totals: TranscodeTotals }[];
+  codecs: { sourceCodec: string | null; targetCodec: string | null; totals: TranscodeTotals }[];
+  rules: { rule: string | null; totals: TranscodeTotals }[];
+}
 export interface TranscodeJobPage { items: TranscodeJob[]; page: number; pageSize: number; total: number; }
 export interface TranscodeMatch {
   movieFileId: number | null; episodeFileId: number | null; movieId: number | null; seriesId: number | null; title: string; fileName: string;

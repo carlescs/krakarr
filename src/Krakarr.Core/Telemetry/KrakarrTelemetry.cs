@@ -55,6 +55,24 @@ public static class KrakarrTelemetry
         "krakarr.command.duration", "s", "Duration of queued commands (searches, refreshes, library imports).",
         advice: new InstrumentAdvice<double> { HistogramBucketBoundaries = [0.1, 0.5, 1, 5, 15, 60, 300, 900, 3600] });
 
+    // ---- Re-encoding ----
+    public static readonly Counter<long> TranscodeJobs = Meter.CreateCounter<long>(
+        "krakarr.transcode.jobs", "{job}", "Re-encode jobs that ended, by outcome (succeeded, skipped, failed, cancelled, requeued), encoder and target codec.");
+    public static readonly Histogram<double> TranscodeDuration = Meter.CreateHistogram<double>(
+        "krakarr.transcode.duration", "s", "Time a re-encode job ran, from the first check to the swap.",
+        advice: new InstrumentAdvice<double> { HistogramBucketBoundaries = [10, 60, 300, 600, 1200, 1800, 3600, 7200, 14400, 28800, 57600] });
+    public static readonly Histogram<double> TranscodeSpeed = Meter.CreateHistogram<double>(
+        "krakarr.transcode.speed", "1", "Encode speed relative to playback (2 = twice realtime) of successful ffmpeg attempts.",
+        advice: new InstrumentAdvice<double> { HistogramBucketBoundaries = [0.1, 0.25, 0.5, 1, 2, 4, 8, 16, 32] });
+    public static readonly Counter<long> TranscodeAttempts = Meter.CreateCounter<long>(
+        "krakarr.transcode.attempts", "{attempt}", "ffmpeg encode attempts by encoder and outcome; a failed hardware attempt falls back to the next.");
+    public static readonly Counter<long> TranscodeSourceSize = Meter.CreateCounter<long>(
+        "krakarr.transcode.source.size", "By", "Size of the originals of successful re-encodes.");
+    public static readonly Counter<long> TranscodeSavedSize = Meter.CreateCounter<long>(
+        "krakarr.transcode.saved.size", "By", "Disk space saved by successful re-encodes.");
+    public static readonly UpDownCounter<long> TranscodeRunning = Meter.CreateUpDownCounter<long>(
+        "krakarr.transcode.running", "{job}", "Re-encode jobs running now.");
+
     // ---- Auth ----
     public static readonly Counter<long> Logins = Meter.CreateCounter<long>(
         "krakarr.auth.logins", "{login}", "Sign-in attempts.");
@@ -68,6 +86,9 @@ public static class KrakarrTelemetry
     public const string EventTag = "krakarr.event";
     public const string SearchKindTag = "krakarr.search.kind";
     public const string ClientTag = "krakarr.download_client";
+    public const string EncoderTag = "krakarr.transcode.encoder";
+    public const string HardwareTag = "krakarr.transcode.hardware";
+    public const string CodecTag = "krakarr.transcode.codec";
 
     public const string Success = "success";
     public const string Failure = "failure";

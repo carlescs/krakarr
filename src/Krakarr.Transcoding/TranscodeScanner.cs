@@ -1,5 +1,6 @@
 using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
+using Krakarr.Core.Telemetry;
 using Krakarr.Data;
 using Microsoft.Extensions.Logging;
 
@@ -38,6 +39,8 @@ public sealed class TranscodeScanner(
         TranscodeScope scope, bool queue, TranscodeTrigger trigger = TranscodeTrigger.Manual, int? ownerId = null,
         IReadOnlyList<TranscodeRule>? rules = null, int limit = MaxPreview, CancellationToken ct = default)
     {
+        using var activity = queue ? KrakarrTelemetry.ActivitySource.StartActivity("transcode scan") : null;
+        activity?.SetTag("krakarr.transcode.trigger", trigger.ToString().ToLowerInvariant());
         var s = await settings.GetAsync<TranscodeSettings>(ct);
         rules ??= (await settings.GetAsync<TranscodeRuleSet>(ct)).Rules;
         var run = new ScanRun(scope, queue, trigger, ownerId, rules, limit, await detection.GetAsync(s, ct), time.GetUtcNow());
@@ -45,6 +48,9 @@ public sealed class TranscodeScanner(
         if (scope.Movies) await ScanFilesAsync(run, movies: true, ct);
         if (scope.Episodes) await ScanFilesAsync(run, movies: false, ct);
 
+        activity?.SetTag("krakarr.transcode.checked", run.Checked);
+        activity?.SetTag("krakarr.transcode.matched", run.Matched);
+        activity?.SetTag("krakarr.transcode.queued", run.Queued);
         if (run.Queued > 0)
         {
             logger.LogInformation("Queued {Count} files for re-encoding ({Trigger})", run.Queued, trigger);

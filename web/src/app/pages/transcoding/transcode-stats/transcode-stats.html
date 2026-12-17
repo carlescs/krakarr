@@ -1,0 +1,197 @@
+<div class="mb-4 flex flex-wrap items-center gap-2">
+  <div class="mr-auto inline-flex rounded-lg border border-surface-700 p-0.5" role="group" aria-label="Period">
+    @for (p of periods; track p.days) {
+      <button type="button" class="rounded-md px-3 py-1 text-xs font-medium transition"
+              [class]="days() === p.days ? 'bg-surface-700 text-white' : 'text-slate-400 hover:text-slate-200'"
+              [attr.aria-pressed]="days() === p.days" (click)="setDays(p.days)">{{ p.label }}</button>
+    }
+  </div>
+</div>
+
+@if (error(); as e) {
+  <div class="card mb-4 border-rose-500/30 px-5 py-3 text-sm text-rose-200">{{ e }}</div>
+}
+
+@if (totals(); as t) {
+  @if (empty()) {
+    <div class="card px-5 py-8 text-center text-sm text-slate-400" data-empty>No re-encode finished in this period.</div>
+  } @else {
+    <div class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div class="card px-4 py-3">
+        <div class="text-xs uppercase tracking-wide text-slate-500">Space saved</div>
+        <div class="mt-1 text-lg font-semibold text-white" data-saved>{{ t.saved | bytes }}</div>
+        @if (t.savedShare !== null) {
+          <div class="text-xs text-slate-500">{{ t.savedShare | percent: '1.0-1' }} of {{ t.sourceBytes | bytes }}</div>
+        }
+      </div>
+      <div class="card px-4 py-3">
+        <div class="text-xs uppercase tracking-wide text-slate-500">Re-encoded</div>
+        <div class="mt-1 text-lg font-semibold tabular-nums text-white">{{ t.encoded | number }}</div>
+        @if (t.encoded > 0) {
+          <div class="text-xs text-slate-500">{{ t.hardwareEncodes / t.encoded | percent }} on the GPU</div>
+        }
+      </div>
+      <div class="card px-4 py-3">
+        <div class="text-xs uppercase tracking-wide text-slate-500">Success rate</div>
+        <div class="mt-1 text-lg font-semibold tabular-nums text-white">{{ t.successRate === null ? '—' : (t.successRate | percent: '1.0-1') }}</div>
+        <div class="text-xs text-slate-500">
+          @if (t.failed > 0) { <span class="text-rose-300">{{ t.failed | number }} failed</span> } @else { none failed }
+          @if (t.skipped > 0) { · {{ t.skipped | number }} not worth it }
+        </div>
+      </div>
+      <div class="card px-4 py-3">
+        <div class="text-xs uppercase tracking-wide text-slate-500">Encode time</div>
+        <div class="mt-1 text-lg font-semibold tabular-nums text-white">{{ t.encodeSeconds > 0 ? (t.encodeSeconds | duration) : '—' }}</div>
+        @if (t.mediaSeconds > 0) { <div class="text-xs text-slate-500">for {{ t.mediaSeconds | duration }} of video</div> }
+      </div>
+      <div class="card col-span-2 px-4 py-3 lg:col-span-1">
+        <div class="text-xs uppercase tracking-wide text-slate-500">Average speed</div>
+        <div class="mt-1 text-lg font-semibold tabular-nums text-white" data-speed>{{ t.speed === null ? '—' : (t.speed | number: '1.1-1') + '×' }}</div>
+        <div class="text-xs text-slate-500">of realtime</div>
+      </div>
+    </div>
+
+    @if (chart(); as c) {
+      <section class="card mb-6 px-5 py-4">
+        <h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-400">Space saved per {{ c.monthly ? 'month' : 'day' }}</h2>
+        <div class="relative">
+          <div class="flex items-stretch gap-2">
+            <!-- One axis: the top label is the busiest bucket, the bottom the baseline. -->
+            <div class="flex w-14 shrink-0 flex-col justify-between text-right text-[11px] tabular-nums text-slate-500">
+              <span>{{ c.max | bytes: 0 }}</span><span>0</span>
+            </div>
+            <div class="relative h-40 flex-1 border-b border-surface-600" (mouseleave)="hovered.set(null)">
+              <div class="pointer-events-none absolute inset-x-0 top-0 border-t border-dashed border-surface-700"></div>
+              <div class="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-surface-800"></div>
+              <div class="absolute inset-0 flex items-end gap-[2px]" data-timeline>
+                @for (b of c.bars; track b.start; let i = $index) {
+                  <!-- The whole column is the hit target; the bar inside it is the mark. -->
+                  <button type="button" class="flex h-full min-w-0 flex-1 cursor-default items-end p-0 outline-none focus-visible:bg-surface-800/60"
+                       [attr.aria-label]="(b.start | date: (c.monthly ? 'MMMM y' : 'MMM d') : 'UTC') + ': ' + (b.savedBytes | bytes) + ' saved, ' + b.encoded + ' re-encoded' + (b.failed ? ', ' + b.failed + ' failed' : '')"
+                       (mouseenter)="hovered.set(i)" (focus)="hovered.set(i)" (blur)="hovered.set(null)">
+                    @if (b.height > 0) {
+                      <div class="w-full rounded-t transition-colors"
+                           [class]="hovered() === i ? 'bg-accent-300' : 'bg-accent-500'"
+                           [style.height.%]="b.height < 1.5 ? 1.5 : b.height"></div>
+                    }
+                  </button>
+                }
+              </div>
+              @if (hoveredBar(); as h) {
+                <div class="pointer-events-none absolute bottom-full z-10 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg border border-surface-600 bg-surface-900 px-3 py-2 text-xs shadow-lg"
+                     [style.left.%]="tooltipLeft(hovered()!)" data-tooltip>
+                  <div class="font-medium text-white">{{ h.start | date: (c.monthly ? 'MMMM y' : 'EEE, MMM d') : 'UTC' }}</div>
+                  <div class="text-slate-300">{{ h.savedBytes | bytes }} saved</div>
+                  <div class="text-slate-400">{{ h.encoded }} re-encoded@if (h.skipped) { · {{ h.skipped }} not worth it }@if (h.failed) { · <span class="text-rose-300">{{ h.failed }} failed</span> }</div>
+                </div>
+              }
+            </div>
+          </div>
+          <div class="ml-16 mt-1 flex justify-between text-[11px] text-slate-500">
+            <span>{{ c.first | date: (c.monthly ? 'MMM y' : 'MMM d') : 'UTC' }}</span>
+            <span>{{ c.last | date: (c.monthly ? 'MMM y' : 'MMM d') : 'UTC' }}</span>
+          </div>
+        </div>
+      </section>
+    }
+
+    <div class="grid gap-6 xl:grid-cols-2">
+      <section class="card overflow-hidden xl:col-span-2">
+        <h2 class="border-b border-surface-700 px-5 py-3 text-sm font-semibold uppercase tracking-wide text-slate-400">By encoder</h2>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm" data-encoders>
+            <thead class="text-left text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th class="px-5 py-2 font-medium">Encoder</th>
+                <th class="px-3 py-2 text-right font-medium">Re-encoded</th>
+                <th class="px-3 py-2 text-right font-medium">Not worth it</th>
+                <th class="px-3 py-2 text-right font-medium">Failed</th>
+                <th class="px-3 py-2 text-right font-medium">Saved</th>
+                <th class="px-3 py-2 text-right font-medium">Smaller by</th>
+                <th class="px-5 py-2 text-right font-medium" title="Video seconds encoded per second">Speed</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-surface-800">
+              @for (e of encoders(); track e.encoder + e.hardware) {
+                <tr>
+                  <td class="px-5 py-2">
+                    <span class="font-mono text-slate-200">{{ e.encoder }}</span>
+                    <span class="badge ml-2" [class]="e.hardware ? 'bg-emerald-500/15 text-emerald-300' : 'bg-surface-700 text-slate-300'">{{ e.hardware ? 'GPU' : 'CPU' }}</span>
+                  </td>
+                  <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap text-slate-200">{{ e.totals.encoded | number }}</td>
+                  <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap text-slate-400">{{ e.totals.skipped | number }}</td>
+                  <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap" [class]="e.totals.failed ? 'text-rose-300' : 'text-slate-400'">{{ e.totals.failed | number }}</td>
+                  <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap text-slate-200">{{ e.view.saved | bytes }}</td>
+                  <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap text-slate-300">{{ e.view.savedShare === null ? '—' : (e.view.savedShare | percent: '1.0-1') }}</td>
+                  <td class="px-5 py-2 text-right tabular-nums whitespace-nowrap text-slate-300">{{ e.view.speed === null ? '—' : (e.view.speed | number: '1.1-1') + '×' }}</td>
+                </tr>
+              } @empty {
+                <tr><td colspan="7" class="px-5 py-3 text-slate-500">No encoder ran in this period.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card overflow-hidden">
+        <h2 class="border-b border-surface-700 px-5 py-3 text-sm font-semibold uppercase tracking-wide text-slate-400">By codec</h2>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm" data-codecs>
+          <thead class="text-left text-xs uppercase tracking-wide text-slate-500">
+            <tr>
+              <th class="px-5 py-2 font-medium">Codec</th>
+              <th class="px-3 py-2 text-right font-medium">Files</th>
+              <th class="px-3 py-2 text-right font-medium">Saved</th>
+              <th class="px-5 py-2 text-right font-medium">Smaller by</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-surface-800">
+            @for (c of codecs(); track (c.sourceCodec ?? '') + (c.targetCodec ?? '')) {
+              <tr>
+                <td class="whitespace-nowrap px-5 py-2 text-slate-200">{{ c.sourceCodec ?? '?' }} → {{ c.targetCodec ?? '?' }}</td>
+                <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap text-slate-200">{{ c.totals.encoded | number }}
+                  @if (c.totals.skipped) { <span class="text-xs text-slate-500">+{{ c.totals.skipped }}</span> }
+                </td>
+                <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap text-slate-200">{{ c.view.saved | bytes }}</td>
+                <td class="px-5 py-2 text-right tabular-nums whitespace-nowrap text-slate-300">{{ c.view.savedShare === null ? '—' : (c.view.savedShare | percent: '1.0-1') }}</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="4" class="px-5 py-3 text-slate-500">Nothing encoded in this period.</td></tr>
+            }
+          </tbody>
+        </table>
+        </div>
+      </section>
+
+      <section class="card overflow-hidden">
+        <h2 class="border-b border-surface-700 px-5 py-3 text-sm font-semibold uppercase tracking-wide text-slate-400">By rule</h2>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm" data-rules>
+          <thead class="text-left text-xs uppercase tracking-wide text-slate-500">
+            <tr>
+              <th class="px-5 py-2 font-medium">Rule</th>
+              <th class="px-3 py-2 text-right font-medium">Re-encoded</th>
+              <th class="px-3 py-2 text-right font-medium">Failed</th>
+              <th class="px-5 py-2 text-right font-medium">Saved</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-surface-800">
+            @for (r of rules(); track r.rule) {
+              <tr>
+                <td class="px-5 py-2" [class]="r.rule ? 'text-slate-200' : 'italic text-slate-500'">{{ r.rule ?? 'No rule' }}</td>
+                <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap text-slate-200">{{ r.totals.encoded | number }}</td>
+                <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap" [class]="r.totals.failed ? 'text-rose-300' : 'text-slate-400'">{{ r.totals.failed | number }}</td>
+                <td class="px-5 py-2 text-right tabular-nums whitespace-nowrap text-slate-200">{{ r.view.saved | bytes }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        </div>
+      </section>
+    </div>
+    <p class="mt-4 text-xs text-slate-500">
+      Counts jobs in the history: removing a job from it, and the clean-up of old failed and cancelled jobs, drop them from these figures.
+      Speed is the length of the video divided by the time the job took.
+    </p>
+  }
+}
