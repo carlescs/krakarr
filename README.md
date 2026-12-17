@@ -304,8 +304,8 @@ one, to save disk space (often 40-60 % for H.264).
   The action picks HEVC or AV1, hardware/software preference or one encoder, a quality (CRF scale, mapped per encoder)
   or a bitrate, the speed and 10-bit. Two presets, *H.264 → HEVC (balanced)* and *H.264 → AV1 (max savings)*, get you
   started; **Preview** lists what the rules would pick now without queuing anything.
-- **Triggers:** after import, a library scan every *N* hours, **Scan library**, or **Re-encode** on a movie, series
-  or season (which ignores the minimum age). Movies and series can be marked **Never re-encode**. Files that are
+- **Triggers:** after import, a library scan every *N* hours, **Scan library**, or **Re-encode** on a movie, series,
+  season or episode (which ignores the minimum age). Movies and series can be marked **Never re-encode**. Files that are
   hardlinked (still seeding from the downloads folder) are skipped, and nothing is queued unless an encoder that
   works here can do it.
 - **Jobs:** a persistent queue with 1-4 workers at low CPU priority, an optional time window (running encodes are

@@ -38,11 +38,10 @@ import { DeleteFilesDialog } from '../../../shared/delete-files/delete-files';
 import { PlayStatus } from '../../../shared/play-status/play-status';
 import { QualityRequestModal } from '../../../shared/quality-request-modal/quality-request-modal';
 import { TranscodePanel } from '../../../shared/transcode-panel/transcode-panel';
-import { ReencodeFile } from '../../../shared/reencode-file/reencode-file';
 
 @Component({
   selector: 'kr-movie-detail',
-  imports: [RouterLink, DeleteFilesDialog, PlayStatus, MoreMenu, MediaDownloads, ExternalLinks, OmdbFacts, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, LanguageOverride, AlternateTitles, MovieReleases, FormsModule, DatePipe, Poster, Overview, Modal, IndexerProgress, SubtitleManager, SubtitleList, MediaInfoView, SortHeader, BytesPipe, AgoPipe, TranscodePanel, ReencodeFile],
+  imports: [RouterLink, DeleteFilesDialog, PlayStatus, MoreMenu, MediaDownloads, ExternalLinks, OmdbFacts, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, LanguageOverride, AlternateTitles, MovieReleases, FormsModule, DatePipe, Poster, Overview, Modal, IndexerProgress, SubtitleManager, SubtitleList, MediaInfoView, SortHeader, BytesPipe, AgoPipe, TranscodePanel],
   templateUrl: './movie-detail.html',
   styleUrl: './movie-detail.scss',
 })
