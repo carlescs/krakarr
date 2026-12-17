@@ -35,26 +35,31 @@ public static class TranscodeQueueOrder
         if (rows.Any(r => r.Status != TranscodeJobStatus.Queued)) return MoveResult.NotQueued;
         var anchor = rows.Single(r => r.Id == anchorId);
         var before = req.BeforeId is not null;
-
-        // The neighbour on the other side of the gap the job goes into (the job itself left out).
-        var queued = db.TranscodeJobs.AsNoTracking().Where(j => j.Status == TranscodeJobStatus.Queued && j.Id != id);
-        var other = before
-            ? await queued.Where(j => j.Position < anchor.Position || (j.Position == anchor.Position && j.Id < anchor.Id))
-                .OrderByDescending(j => j.Position).ThenByDescending(j => j.Id).Select(j => new Slot(j.Id, j.Position, j.Status)).FirstOrDefaultAsync(ct)
-            : await queued.Where(j => j.Position > anchor.Position || (j.Position == anchor.Position && j.Id > anchor.Id))
-                .OrderBy(j => j.Position).ThenBy(j => j.Id).Select(j => new Slot(j.Id, j.Position, j.Status)).FirstOrDefaultAsync(ct);
-
-        long? position = other is null
-            ? before ? anchor.Position - Gap : anchor.Position + Gap
-            : Between(before ? other.Position : anchor.Position, before ? anchor.Position : other.Position);
-        if (position is { } p)
-        {
+        var other = await NeighbourAsync(db, id, anchor, before, ct);
+        if (NewPosition(anchor, other, before) is { } p)
             await db.TranscodeJobs.Where(j => j.Id == id).ExecuteUpdateAsync(u => u.SetProperty(j => j.Position, p), ct);
-            return MoveResult.Moved;
-        }
-
-        await RenumberAsync(db, id, anchor.Id, before, ct);
+        else
+            await RenumberAsync(db, id, anchor.Id, before, ct);
         return MoveResult.Moved;
+    }
+
+    /// <summary>The waiting job on the other side of the gap the moved job goes into (the moved job left out).</summary>
+    private static Task<Slot?> NeighbourAsync(KrakarrDbContext db, int id, Slot anchor, bool before, CancellationToken ct)
+    {
+        var queued = db.TranscodeJobs.AsNoTracking().Where(j => j.Status == TranscodeJobStatus.Queued && j.Id != id);
+        var side = before
+            ? queued.Where(j => j.Position < anchor.Position || (j.Position == anchor.Position && j.Id < anchor.Id))
+                .OrderByDescending(j => j.Position).ThenByDescending(j => j.Id)
+            : queued.Where(j => j.Position > anchor.Position || (j.Position == anchor.Position && j.Id > anchor.Id))
+                .OrderBy(j => j.Position).ThenBy(j => j.Id);
+        return side.Select(j => new Slot(j.Id, j.Position, j.Status)).FirstOrDefaultAsync(ct);
+    }
+
+    /// <summary>The position next to the anchor, or null when its neighbour leaves no room.</summary>
+    private static long? NewPosition(Slot anchor, Slot? other, bool before)
+    {
+        if (other is null) return before ? anchor.Position - Gap : anchor.Position + Gap;
+        return before ? Between(other.Position, anchor.Position) : Between(anchor.Position, other.Position);
     }
 
     /// <summary>A position strictly between two others, or null when they leave no room.</summary>
