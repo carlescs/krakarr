@@ -313,7 +313,8 @@ public sealed class TranscodeRunner(
         var s = await settings.GetAsync<TranscodeSettings>(ct);
         var rules = (await settings.GetAsync<TranscodeRuleSet>(ct)).Rules;
         var candidate = TranscodeLibrary.Candidate(row) with { Size = size };
-        var match = TranscodeDecisionEngine.Match(candidate, rules, time.GetUtcNow(), manual: job.Trigger == TranscodeTrigger.Manual);
+        var match = TranscodeDecisionEngine.Match(candidate, rules, time.GetUtcNow(),
+            manual: job.Trigger is TranscodeTrigger.Manual or TranscodeTrigger.Forced, force: job.Trigger == TranscodeTrigger.Forced);
         if (match.Rule is not { } rule) return (null, new(TranscodeJobStatus.Cancelled, $"No rule applies any more ({match.Reason})"));
         job.RuleName = rule.Name;
         job.SourceCodec = candidate.Info?.VideoCodec;
