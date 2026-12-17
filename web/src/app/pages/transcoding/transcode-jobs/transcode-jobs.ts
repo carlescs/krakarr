@@ -84,7 +84,7 @@ export class TranscodeJobs implements OnInit {
   };
 
   protected drop(event: CdkDragDrop<TranscodeJob[]>) {
-    if (event.previousIndex !== event.currentIndex) this.moveTo(event.previousIndex, event.currentIndex);
+    if (event.previousIndex !== event.currentIndex) void this.moveTo(event.previousIndex, event.currentIndex);
   }
 
   /** Arrow keys on a job's handle move it one place up or down. */
@@ -94,7 +94,7 @@ export class TranscodeJobs implements OnInit {
     const from = items.indexOf(job);
     const to = from + by;
     if (from < 0 || to >= items.length || !this.canDropAt(to)) return;
-    this.moveTo(from, to);
+    void this.moveTo(from, to);
     // The list re-renders in the new order; keep the focus on the handle that moved.
     queueMicrotask(() => document.querySelector<HTMLElement>(`[data-move-handle="${job.id}"]`)?.focus());
   }
