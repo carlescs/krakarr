@@ -47,6 +47,8 @@ export class EpisodeDetailsDialog {
   readonly interactive = output<void>();
   /** Opens the subtitle dialog, searching the given missing language first (or every missing one). */
   readonly manageSubtitles = output<string | null>();
+  /** Asks to re-encode the episode's file now (forcing it is offered when no rule matches). */
+  readonly reencode = output<void>();
   /** Asks to delete the episode's file. */
   readonly deleteFile = output<void>();
   /** Asks to delete one of `otherFiles` (its path relative to the series folder). */

@@ -8,7 +8,7 @@ import { Libraries, libraryRoute } from '../../../core/libraries';
 import { Auth } from '../../../core/auth';
 import { Events } from '../../../core/events';
 import { AgoPipe, BytesPipe, airsOn, scoreClass } from '../../../core/format';
-import { Episode, EpisodeRelease, HistoryItem, MediaRequest, OrganizePreview, PlayState, QualityProfile, SeasonInfo, Series, SeriesPlayStatus, SubtitleFile, EpisodeNumbering, UntrackedFile } from '../../../core/models';
+import { Episode, EpisodeRelease, HistoryItem, MediaRequest, OrganizePreview, PlayState, QualityProfile, SeasonInfo, Series, SeriesPlayStatus, SubtitleFile, EpisodeNumbering, TranscodeScanResult, TranscodeScope, UntrackedFile } from '../../../core/models';
 import { Toasts } from '../../../core/toast';
 import { ReleaseSearch } from '../../../core/indexer-search';
 import { Languages } from '../../../core/languages';
@@ -37,6 +37,7 @@ import { DeleteFilesDialog } from '../../../shared/delete-files/delete-files';
 import { MediaDownloads } from '../../../shared/media-downloads/media-downloads';
 import { QualityRequestModal } from '../../../shared/quality-request-modal/quality-request-modal';
 import { TranscodePanel } from '../../../shared/transcode-panel/transcode-panel';
+import { ForceTranscodeDialog, queuedMessage } from '../../../shared/force-transcode/force-transcode';
 
 const ICON_SEARCH = 'm21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z';
 const ICON_LIST = 'M8.25 6.75h12M8.25 12h12m-12 5.25h12M3.75 6.75h.007v.008H3.75V6.75Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0ZM3.75 12h.007v.008H3.75V12Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm-.375 5.25h.007v.008H3.75v-.008Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z';
@@ -69,7 +70,7 @@ export function episodeCodes(episodes: readonly Pick<Episode, 'seasonNumber' | '
 
 @Component({
   selector: 'kr-series-detail',
-  imports: [DeleteFilesDialog, MoreMenu, MediaDownloads, RouterLink, ExternalLinks, OmdbFacts, EpisodeDetailsDialog, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, LanguageOverride, AlternateTitles, FormsModule, DatePipe, NgTemplateOutlet, Poster, Overview, Progress, Modal, IndexerProgress, BytesPipe, AgoPipe, SubtitleManager, SubtitleBestMatch, SortHeader, TranscodePanel],
+  imports: [DeleteFilesDialog, MoreMenu, MediaDownloads, RouterLink, ExternalLinks, OmdbFacts, EpisodeDetailsDialog, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, LanguageOverride, AlternateTitles, FormsModule, DatePipe, NgTemplateOutlet, Poster, Overview, Progress, Modal, IndexerProgress, BytesPipe, AgoPipe, SubtitleManager, SubtitleBestMatch, SortHeader, TranscodePanel, ForceTranscodeDialog],
   templateUrl: './series-detail.html',
   styleUrl: './series-detail.scss',
 })
@@ -94,6 +95,8 @@ export class SeriesDetailPage implements OnInit {
   protected readonly icons = { search: ICON_SEARCH, list: ICON_LIST, bookmark: ICON_BOOKMARK, cc: ICON_CC, trash: ICON_TRASH, download: ICON_DOWNLOAD, reencode: ICON_REENCODE };
   /** Episode whose file is being sent to the re-encoding queue. */
   protected readonly reencodingEpisodeId = signal<number | null>(null);
+  /** An episode whose re-encode no rule matched, while the force dialog asks about it. */
+  protected readonly forceReencode = signal<{ label: string; scope: TranscodeScope; reason: string | null } | null>(null);
   protected readonly airsOn = airsOn;
   protected readonly subtitles = signal<SubtitleFile[]>([]);
   protected readonly subtitleEpisode = signal<Episode | null>(null);
@@ -493,19 +496,28 @@ export class SeriesDetailPage implements OnInit {
     this.toasts.show(`Searching ${this.code(e)}…`);
   }
 
-  /** Queues an episode's file for re-encoding now, even if it is newer than the rule's minimum age. */
+  /**
+   * Queues an episode's file for re-encoding now, even if it is newer than the rule's minimum age. When no rule's
+   * conditions match it, asks whether to force it.
+   */
   async reencodeEpisode(e: Episode) {
     if (!e.episodeFile) return;
     this.reencodingEpisodeId.set(e.id);
     try {
-      const result = await this.api.queueTranscode({ episodeFileId: e.episodeFile.id });
-      this.toasts.show(result.queued > 0 ? `${this.code(e)} queued for re-encoding`
-        : result.reason ?? 'No re-encoding rule matches this file');
+      const scope = { episodeFileId: e.episodeFile.id };
+      const result = await this.api.queueTranscode(scope);
+      if (result.queued === 0 && result.canForce) this.forceReencode.set({ label: this.code(e), scope, reason: result.reason });
+      else this.toasts.show(queuedMessage(result, this.code(e)));
     } catch (err) {
       this.toasts.error(errorMessage(err));
     } finally {
       this.reencodingEpisodeId.set(null);
     }
+  }
+
+  protected forcedReencode(result: TranscodeScanResult, label: string) {
+    this.forceReencode.set(null);
+    this.toasts.show(queuedMessage(result, label));
   }
 
   /** Swaps the details dialog for the interactive search or the subtitle manager, so only one dialog is open. */

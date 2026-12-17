@@ -39,8 +39,11 @@ public sealed record TranscodeCandidate(
     public bool IsHdr => Range != RangeClass.Sdr;
 }
 
-/// <summary>The rule a file matched, or why none did.</summary>
-public sealed record RuleMatch(TranscodeRule? Rule, string? Reason)
+/// <summary>
+/// The rule a file matched, or why none did. <paramref name="Fallback"/>: when no rule matched only because of the rules'
+/// conditions, the rule forcing the file would use (null when forcing would not help either).
+/// </summary>
+public sealed record RuleMatch(TranscodeRule? Rule, string? Reason, TranscodeRule? Fallback = null)
 {
     public bool Matched => Rule is not null;
 }
@@ -72,7 +75,8 @@ public static class TranscodeDecisionEngine
             first ??= $"{rule.Name}: {reason}";
         }
 
-        return force ? Forced(rules, info.VideoCodec) : new(null, first ?? "No enabled rule");
+        var forced = Forced(rules, info.VideoCodec);
+        return force ? forced : new(null, first ?? "No enabled rule", forced.Rule);
     }
 
     /// <summary>The first enabled rule that encodes to another codec than <paramref name="codec"/>, whatever its conditions.</summary>
