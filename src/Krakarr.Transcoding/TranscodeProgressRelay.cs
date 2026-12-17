@@ -16,10 +16,12 @@ public sealed class TranscodeProgressRelay(BackgroundTasks tasks, IEventHub even
     private const string Prefix = "transcode.";
 
     /// <summary>Where the running job <paramref name="jobId"/> is, from its background task; null when it isn't tracked.</summary>
-    public static TranscodeProgressDto? Progress(BackgroundTasks tasks, int jobId) =>
-        tasks.Find(TranscodeRunner.TaskId(jobId)) is { IsFinished: false, Started: not null } task
-            ? new TranscodeProgressDto(jobId, task.Message, task.Percent is { } p ? Math.Floor(p) : null, task.RemainingSeconds)
-            : null;
+    public static TranscodeProgressDto? Progress(BackgroundTasks tasks, int jobId)
+    {
+        if (tasks.Find(TranscodeRunner.TaskId(jobId)) is not { IsFinished: false, Started: not null } task) return null;
+        double? percent = task.Percent is { } p ? Math.Floor(p) : null;
+        return new TranscodeProgressDto(jobId, task.Message, percent, task.RemainingSeconds);
+    }
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
