@@ -181,7 +181,7 @@
                           <button class="btn-ghost btn-sm" title="Subtitles" (click)="openSubtitles(e, null)">
                             <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons.cc" /></svg>
                           </button>
-                          <button class="btn-ghost btn-sm max-sm:hidden" title="Re-encode the file now, if a rule matches it" [disabled]="reencodingEpisodeId() === e.id"
+                          <button class="btn-ghost btn-sm max-sm:hidden" title="Re-encode the file now (offers to force it when no rule matches)" [disabled]="reencodingEpisodeId() === e.id"
                                   (click)="reencodeEpisode(e)" data-reencode-episode>
                             <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons.reencode" /></svg>
                           </button>
@@ -356,7 +356,7 @@
     <kr-episode-details [seriesId]="s.id" [episode]="e" [playStatus]="episodePlay().get(e.id) ?? []" [subtitles]="e.episodeFile ? (subtitlesByFile().get(e.episodeFile.id) ?? []) : []" [otherFiles]="untrackedByEpisode().get(e.id) ?? []"
                         [downloadRequested]="isEpisodeDownloadRequested(e)" [requestingDownload]="requestingKey() === 'ep:' + e.id"
                         (closed)="detailEpisodeId.set(null)" (searched)="searchEpisode(e)" (requestDownload)="requestEpisodeDownload(e)"
-                        (interactive)="fromDetails(e, 'interactive')" (manageSubtitles)="fromDetails(e, 'subtitles', $event)" (deleteFile)="fromDetails(e, 'delete')" (deleteOtherFile)="detailEpisodeId.set(null); untrackedDeletion.set([$event])" (subtitlesChanged)="loadSubtitles()" />
+                        (interactive)="fromDetails(e, 'interactive')" (manageSubtitles)="fromDetails(e, 'subtitles', $event)" (reencode)="detailEpisodeId.set(null); reencodeEpisode(e)" (deleteFile)="fromDetails(e, 'delete')" (deleteOtherFile)="detailEpisodeId.set(null); untrackedDeletion.set([$event])" (subtitlesChanged)="loadSubtitles()" />
   }
 
   @if (fileDeletion(); as d) {
@@ -367,6 +367,10 @@
   @if (untrackedDeletion(); as paths) {
     <kr-delete-files [title]="paths.length === 1 ? 'Delete file' : 'Delete ' + paths.length + ' files'" [paths]="paths" unmonitorLabel="" [action]="deleteUntrackedFiles"
                      (closed)="untrackedDeletion.set(null)" (deleted)="untrackedDeleted()" />
+  }
+
+  @if (forceReencode(); as f) {
+    <kr-force-transcode [label]="f.label" [scope]="f.scope" [reason]="f.reason" (closed)="forceReencode.set(null)" (forced)="forcedReencode($event, f.label)" />
   }
 
   @if (subtitleEpisode(); as e) {

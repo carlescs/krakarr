@@ -9,16 +9,13 @@
     }
     <button class="btn-ghost btn-sm" (click)="check()" [disabled]="busy()" title="See whether a rule would re-encode these files, without queuing anything">Check</button>
     <button class="btn-secondary btn-sm" (click)="queue()" [disabled]="busy() || excluded() === true"
-            title="Queue the files a rule matches now, even if they are newer than the rule's minimum age">Re-encode</button>
+            title="Queue the files a rule matches now, even if they are newer than the rule's minimum age; offers to force them when no rule matches">Re-encode</button>
   </div>
   @if (excluded() !== null) {
     <label class="flex items-center gap-2 text-sm">
       <input type="checkbox" class="accent-accent-500" [ngModel]="excluded()" (ngModelChange)="setExcluded($event)" /> Never re-encode
     </label>
   }
-  <label class="mt-1 flex items-center gap-2 text-sm" title="Use the first enabled rule that encodes to another codec, even if the file's bitrate, size, resolution or other conditions don't match it">
-    <input type="checkbox" aria-label="Force" class="accent-accent-500" [(ngModel)]="force" (ngModelChange)="preview.set(null)" /> Force (ignore the rules' conditions)
-  </label>
   @for (j of jobs(); track j.id) {
     <p class="mt-2 text-xs text-slate-400">
       <span class="badge" [class]="j.status === 'Running' ? 'bg-accent-500/15 text-accent-300' : 'bg-slate-500/15 text-slate-300'">{{ j.status }}</span>
@@ -39,7 +36,11 @@
         </ul>
       } @else {
         <p>{{ p.reason ?? 'No file matches a re-encoding rule.' }}</p>
+        @if (p.canForce && p.queued === 0) { <p class="mt-1">Re-encode will offer to force it anyway, ignoring the rules' conditions.</p> }
       }
     </div>
   }
 </section>
+@if (forceAsk(); as f) {
+  <kr-force-transcode [label]="f.label" [scope]="f.scope" [reason]="f.reason" (closed)="forceAsk.set(null)" (forced)="forced($event)" />
+}

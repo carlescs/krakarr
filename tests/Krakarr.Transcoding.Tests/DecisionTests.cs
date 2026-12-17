@@ -47,14 +47,18 @@ public sealed class DecisionTests
         ];
         var file = File(ageDays: 1);
 
-        Assert.False(TranscodeDecisionEngine.Match(file, rules, Now, manual: true).Matched);
+        var manual = TranscodeDecisionEngine.Match(file, rules, Now, manual: true);
+        Assert.False(manual.Matched);
+        Assert.Equal("hevc", manual.Fallback?.Name); // what forcing it would use
         Assert.Equal("hevc", TranscodeDecisionEngine.Match(file, rules, Now, force: true).Rule?.Name);
         // A rule that matches outright still wins; HEVC files go to the first rule that encodes to something else.
         Assert.Equal("av1", TranscodeDecisionEngine.Match(File(codec: "MPEG-2"), rules, Now, force: true).Rule?.Name);
         Assert.Equal("av1", TranscodeDecisionEngine.Match(File(codec: "HEVC"), rules, Now, force: true).Rule?.Name);
         Assert.Contains("already has", TranscodeDecisionEngine.Match(File(codec: "HEVC"), [rules[0]], Now, force: true).Reason);
+        Assert.Null(TranscodeDecisionEngine.Match(File(codec: "HEVC"), [rules[0]], Now, manual: true).Fallback);
         // Never past the title's own "never re-encode", nor past disabled rules.
         Assert.False(TranscodeDecisionEngine.Match(file with { Excluded = true }, rules, Now, force: true).Matched);
+        Assert.Null(TranscodeDecisionEngine.Match(file with { Excluded = true }, rules, Now, manual: true).Fallback);
         Assert.False(TranscodeDecisionEngine.Match(file, [rules[0] with { Enabled = false }], Now, force: true).Matched);
     }
 

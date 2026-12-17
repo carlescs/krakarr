@@ -308,6 +308,39 @@ describe('SeriesDetailPage', () => {
     expect(show).toHaveBeenCalledWith('S01E01 queued for re-encoding');
   });
 
+  it('offers to force an episode no rule matches', async () => {
+    const file = { id: 10, relativePath: 'Season 01/Show - S01E01.mkv', size: 5e9, quality: 'WEBDL-1080p', dateAdded: '2026-11-29T00:00:00Z' };
+    const api = setupTest({ api: mockApi({
+      series: async () => ({ id: 1, title: 'Show', monitored: true, seasonFolder: true, qualityProfileId: 1, seasons: [{ seasonNumber: 1, monitored: true, episodeCount: 1, episodeFileCount: 1 }] }),
+      episodes: async () => [{ id: 1, seasonNumber: 1, episodeNumber: 1, title: 'One', monitored: true, hasAired: true, episodeFile: file }],
+      qualityProfiles: async () => [],
+      history: async () => ({ items: [] }),
+      subtitleFiles: async () => [],
+      libraryRequests: async () => [],
+      untrackedFiles: async () => [],
+      queueTranscode: async () => ({ checked: 1, matched: 0, queued: 0, matches: [], reason: 'Rule: below 2160p', canForce: true }),
+    }) });
+    const toasts = TestBed.inject(Toasts);
+    const show = vi.spyOn(toasts, 'show');
+    const fixture = TestBed.createComponent(SeriesDetailPage);
+    fixture.componentRef.setInput('id', 1);
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    root.querySelector<HTMLButtonElement>('[data-reencode-episode]')!.click();
+    await settle(fixture);
+    const dialog = root.querySelector<HTMLElement>('kr-force-transcode')!;
+    expect(dialog.textContent).toContain('No re-encoding rule matches S01E01');
+    expect(show).not.toHaveBeenCalled();
+
+    api.queueTranscode.mockResolvedValue({ checked: 1, matched: 1, queued: 1, matches: [], reason: null });
+    dialog.querySelector<HTMLButtonElement>('[data-force]')!.click();
+    await settle(fixture);
+    expect(api.queueTranscode).toHaveBeenLastCalledWith({ episodeFileId: 10, force: true });
+    expect(show).toHaveBeenCalledWith('S01E01 queued for re-encoding');
+    expect(root.querySelector('kr-force-transcode')).toBeNull();
+  });
+
   it('lists files on disk that no episode uses, flags the episode and deletes them', async () => {
     const tracked = { id: 10, relativePath: 'Season 01/Show - S01E08 [WEBDL-2160p].mkv', size: 5e9, quality: 'WEBDL-2160p', dateAdded: '2026-11-29T00:00:00Z' };
     const copy = { relativePath: 'Season 01/Show - S01E08.mkv', size: 3e9, modified: '2026-11-20T00:00:00Z', quality: 'Unknown', episodes: 'S01E08', episodeIds: [8], problem: null };

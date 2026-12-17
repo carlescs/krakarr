@@ -8,14 +8,16 @@ import { Events } from '../../core/events';
 import { BytesPipe } from '../../core/format';
 import { TranscodeJob, TranscodeScanResult, TranscodeScope } from '../../core/models';
 import { Toasts } from '../../core/toast';
+import { ForceTranscodeDialog, queuedMessage } from '../force-transcode/force-transcode';
 
 /**
  * Re-encoding for one movie or series (staff): whether the rules would pick its files, queuing them by hand (a whole
- * series or one season), the jobs waiting or running for it, and "never re-encode".
+ * series or one season; when no rule's conditions match, offering to force them), the jobs waiting or running for it,
+ * and "never re-encode".
  */
 @Component({
   selector: 'kr-transcode-panel',
-  imports: [FormsModule, RouterLink, BytesPipe],
+  imports: [FormsModule, RouterLink, BytesPipe, ForceTranscodeDialog],
   templateUrl: './transcode-panel.html',
   styleUrl: './transcode-panel.scss',
 })
@@ -34,10 +36,10 @@ export class TranscodePanel implements OnInit {
   protected readonly jobs = signal<TranscodeJob[]>([]);
   protected readonly preview = signal<TranscodeScanResult | null>(null);
   protected readonly busy = signal(false);
+  /** The rejected re-encode the force dialog asks about, if open. */
+  protected readonly forceAsk = signal<{ scope: TranscodeScope; label: string; reason: string | null } | null>(null);
   /** null = the whole series. */
   protected season: number | null = null;
-  /** Ignore the rules' conditions: any file not already in a rule's target codec is picked. */
-  protected force = false;
   private readonly ref = computed(() => (this.movieId() != null ? { movieId: this.movieId() } : { seriesId: this.seriesId() }));
 
   ngOnInit() {
@@ -50,8 +52,14 @@ export class TranscodePanel implements OnInit {
     return {
       ...this.ref(),
       ...(this.season != null && this.seriesId() != null ? { seasonNumber: this.season } : {}),
-      ...(this.force ? { force: true } : {}),
     };
+  }
+
+  /** What the scope names, for the force dialog. */
+  private label(): string {
+    if (this.movieId() != null) return 'this movie';
+    if (this.season == null) return 'this series';
+    return this.season === 0 ? 'the specials' : `season ${this.season}`;
   }
 
   private async loadJobs() {
@@ -75,16 +83,24 @@ export class TranscodePanel implements OnInit {
   protected async queue() {
     this.busy.set(true);
     try {
-      const result = await this.api.queueTranscode(this.scope());
+      const scope = this.scope();
+      const result = await this.api.queueTranscode(scope);
       this.preview.set(result);
-      this.toasts.show(result.queued > 0 ? `${result.queued} file(s) queued for re-encoding`
-        : result.reason ?? 'No file matches a re-encoding rule');
+      if (result.queued === 0 && result.canForce) this.forceAsk.set({ scope, label: this.label(), reason: result.reason });
+      else this.toasts.show(queuedMessage(result));
       await this.loadJobs();
     } catch (e) {
       this.toasts.error(errorMessage(e));
     } finally {
       this.busy.set(false);
     }
+  }
+
+  protected async forced(result: TranscodeScanResult) {
+    this.forceAsk.set(null);
+    this.preview.set(result);
+    this.toasts.show(queuedMessage(result));
+    await this.loadJobs();
   }
 
   protected async setExcluded(excluded: boolean) {

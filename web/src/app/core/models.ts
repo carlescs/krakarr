@@ -766,7 +766,8 @@ export interface TranscodeMatch {
   codec: string | null; resolution: number; dynamicRange: string | null; size: number; rule: string; encoder: string; hardware: boolean;
 }
 /** Files a scan matched (the first ones), and why a single file didn't. */
-export interface TranscodeScanResult { checked: number; matched: number; queued: number; matches: TranscodeMatch[]; reason: string | null; }
+/** `canForce`: nothing matched, but forcing would pick at least one file (only for scans by hand). */
+export interface TranscodeScanResult { checked: number; matched: number; queued: number; matches: TranscodeMatch[]; reason: string | null; canForce?: boolean; }
 /** Which files to check: a movie, a series or one season of it, or a single file. */
 /** `force`: by hand, ignoring the rules' conditions (the first enabled rule to another codec is used when none matches). */
 export interface TranscodeScope { movieId?: number; seriesId?: number; seasonNumber?: number; movieFileId?: number; episodeFileId?: number; force?: boolean; }

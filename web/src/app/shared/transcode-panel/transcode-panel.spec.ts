@@ -44,13 +44,12 @@ describe('TranscodePanel', () => {
     expect(el.querySelector('a[href="/transcoding/queue"]')).not.toBeNull();
   });
 
-  it('forces a movie through the first rule, whatever its conditions', async () => {
+  it('offers to force a movie no rule matches, and forces it', async () => {
     const api = setupTest({
       api: mockApi({
         transcodeExclusion: async () => ({ movieId: 3, seriesId: null, excluded: false }),
         transcodeJobs: async () => ({ items: [], page: 1, pageSize: 20, total: 0 }),
-        previewTranscode: async () => result(1),
-        queueTranscode: async () => result(1),
+        queueTranscode: async () => ({ ...result(0, 'Rule: AVC isn\'t one of MPEG-2'), canForce: true }),
       }),
     });
     const fixture = TestBed.createComponent(TranscodePanel);
@@ -58,14 +57,43 @@ describe('TranscodePanel', () => {
     await settle(fixture);
     const el = fixture.nativeElement as HTMLElement;
 
-    el.querySelector<HTMLInputElement>('input[aria-label="Force"]')!.click();
-    await settle(fixture);
-    button(el, 'Check').click();
-    await settle(fixture);
-    expect(api.previewTranscode).toHaveBeenCalledWith({ movieId: 3, force: true });
     button(el, 'Re-encode').click();
     await settle(fixture);
-    expect(api.queueTranscode).toHaveBeenCalledWith({ movieId: 3, force: true });
+    expect(api.queueTranscode).toHaveBeenCalledWith({ movieId: 3 });
+    expect(text(el, '[data-reason]')).toBe('Rule: AVC isn\'t one of MPEG-2');
+
+    // Cancelling closes the dialog without queuing anything more.
+    button(el, 'Cancel').click();
+    await settle(fixture);
+    expect(el.querySelector('kr-force-transcode')).toBeNull();
+    expect(api.queueTranscode).toHaveBeenCalledTimes(1);
+
+    button(el, 'Re-encode').click();
+    await settle(fixture);
+    api.queueTranscode.mockResolvedValue(result(1));
+    button(el, 'Force re-encode').click();
+    await settle(fixture);
+    expect(api.queueTranscode).toHaveBeenLastCalledWith({ movieId: 3, force: true });
+    expect(el.querySelector('kr-force-transcode')).toBeNull();
+    expect(text(el)).toContain('1 of 3 file(s) match');
+  });
+
+  it('only reports a rejection forcing would not help', async () => {
+    setupTest({
+      api: mockApi({
+        transcodeExclusion: async () => ({ movieId: 3, seriesId: null, excluded: false }),
+        transcodeJobs: async () => ({ items: [], page: 1, pageSize: 20, total: 0 }),
+        queueTranscode: async () => result(0, 'Already queued'),
+      }),
+    });
+    const fixture = TestBed.createComponent(TranscodePanel);
+    fixture.componentRef.setInput('movieId', 3);
+    await settle(fixture);
+    const el = fixture.nativeElement as HTMLElement;
+    button(el, 'Re-encode').click();
+    await settle(fixture);
+    expect(el.querySelector('kr-force-transcode')).toBeNull();
+    expect(text(el)).toContain('Already queued');
   });
 
   it('marks a movie as never re-encoded', async () => {
