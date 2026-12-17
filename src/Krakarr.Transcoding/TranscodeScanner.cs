@@ -113,6 +113,7 @@ public sealed class TranscodeScanner(
         var encoder = choice.Attempts[0].Encoder;
         if (run.Queue)
         {
+            run.Position = (run.Position ?? await TranscodeQueueOrder.LastPositionAsync(db, ct)) + TranscodeQueueOrder.Gap;
             db.TranscodeJobs.Add(NewJob(run, row, candidate, rule, encoder, title));
             run.Queued++;
         }
@@ -141,6 +142,7 @@ public sealed class TranscodeScanner(
         Trigger = run.Trigger,
         OwnerId = run.OwnerId,
         Queued = run.Now,
+        Position = run.Position ?? 0,
         SourceCodec = candidate.Info?.VideoCodec,
         TargetCodec = CodecNames.MediaInfo(rule.Action.Codec),
         Encoder = encoder.Name,
@@ -166,6 +168,8 @@ public sealed class TranscodeScanner(
         public int Checked { get; set; }
         public int Matched { get; set; }
         public int Queued { get; set; }
+        /// <summary>Queue position of the last job this scan queued, read from the queue at its first.</summary>
+        public long? Position { get; set; }
         public List<TranscodeMatch> Matches { get; } = [];
         public string? Reason { get; set; }
     }
