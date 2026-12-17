@@ -71,15 +71,15 @@ public static class TranscodeDecisionEngine
             first ??= $"{rule.Name}: {reason}";
         }
 
-        if (force)
-        {
-            var forced = rules.FirstOrDefault(r => r.Enabled && !IsTarget(r, info.VideoCodec));
-            return forced is not null
-                ? new(forced, null)
-                : new(null, rules.Any(r => r.Enabled) ? $"Every enabled rule encodes to {info.VideoCodec}, the codec the file already has" : "No enabled rule");
-        }
+        return force ? Forced(rules, info.VideoCodec) : new(null, first ?? "No enabled rule");
+    }
 
-        return new(null, first ?? "No enabled rule");
+    /// <summary>The first enabled rule that encodes to another codec than <paramref name="codec"/>, whatever its conditions.</summary>
+    private static RuleMatch Forced(IReadOnlyList<TranscodeRule> rules, string codec)
+    {
+        if (rules.FirstOrDefault(r => r.Enabled && !IsTarget(r, codec)) is { } rule) return new(rule, null);
+        if (!rules.Any(r => r.Enabled)) return new(null, "No enabled rule");
+        return new(null, $"Every enabled rule encodes to {codec}, the codec the file already has");
     }
 
     /// <summary>Why <paramref name="rule"/> doesn't apply, or null when it does.</summary>
