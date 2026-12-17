@@ -49,10 +49,14 @@ public static class TranscodeDecisionEngine
 {
     /// <summary>
     /// The first enabled rule whose conditions all hold. <paramref name="manual"/> (queued by hand) ignores the minimum
-    /// age and the "not worth it" mark, but never the title's own "never re-encode".
+    /// age and the "not worth it" mark, but never the title's own "never re-encode". <paramref name="force"/> (also by
+    /// hand) falls back, when no rule matches, to the first enabled rule that encodes to another codec than the file's,
+    /// whatever its other conditions.
     /// </summary>
-    public static RuleMatch Match(TranscodeCandidate file, IReadOnlyList<TranscodeRule> rules, DateTimeOffset now, bool manual = false)
+    public static RuleMatch Match(
+        TranscodeCandidate file, IReadOnlyList<TranscodeRule> rules, DateTimeOffset now, bool manual = false, bool force = false)
     {
+        manual |= force;
         if (file.Excluded) return new(null, "This title is set to never be re-encoded");
         if (file.Active) return new(null, "Already queued");
         if (!manual && file.SkippedAtSize == file.Size) return new(null, "Already tried: re-encoding didn't save enough space");
@@ -67,7 +71,15 @@ public static class TranscodeDecisionEngine
             first ??= $"{rule.Name}: {reason}";
         }
 
-        return new(null, first ?? "No enabled rule");
+        return force ? Forced(rules, info.VideoCodec) : new(null, first ?? "No enabled rule");
+    }
+
+    /// <summary>The first enabled rule that encodes to another codec than <paramref name="codec"/>, whatever its conditions.</summary>
+    private static RuleMatch Forced(IReadOnlyList<TranscodeRule> rules, string codec)
+    {
+        if (rules.FirstOrDefault(r => r.Enabled && !IsTarget(r, codec)) is { } rule) return new(rule, null);
+        if (!rules.Any(r => r.Enabled)) return new(null, "No enabled rule");
+        return new(null, $"Every enabled rule encodes to {codec}, the codec the file already has");
     }
 
     /// <summary>Why <paramref name="rule"/> doesn't apply, or null when it does.</summary>
@@ -81,11 +93,14 @@ public static class TranscodeDecisionEngine
     {
         var c = rule.Conditions;
         // Never "re-encode" into the codec the file already has.
-        if (string.Equals(codec, CodecNames.MediaInfo(rule.Action.Codec), StringComparison.OrdinalIgnoreCase))
-            return $"already {codec}";
+        if (IsTarget(rule, codec)) return $"already {codec}";
         if (c.Codecs.Count > 0 && !c.Codecs.Contains(codec, StringComparer.OrdinalIgnoreCase)) return $"{codec} isn't one of {string.Join(", ", c.Codecs)}";
         return c.ExcludeCodecs.Contains(codec, StringComparer.OrdinalIgnoreCase) ? $"{codec} is excluded" : null;
     }
+
+    /// <summary>Whether <paramref name="codec"/> (media info's name) is what <paramref name="rule"/> encodes to.</summary>
+    private static bool IsTarget(TranscodeRule rule, string codec) =>
+        string.Equals(codec, CodecNames.MediaInfo(rule.Action.Codec), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Resolution, bitrate, size, dynamic range and bit depth.</summary>
     private static string? PictureFails(TranscodeConditions c, TranscodeCandidate file, MediaInfoSummary info)

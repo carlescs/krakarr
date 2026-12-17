@@ -704,7 +704,7 @@ export type EncoderPreference = 'Auto' | 'HardwareOnly' | 'SoftwareOnly';
 export type EncodeSpeed = 'Fast' | 'Balanced' | 'Slow';
 export type HardwareBackend = 'Software' | 'Vaapi' | 'Qsv' | 'Nvenc' | 'Rkmpp' | 'V4l2m2m';
 export type TranscodeJobStatus = 'Queued' | 'Running' | 'Succeeded' | 'Failed' | 'Skipped' | 'Cancelled';
-export type TranscodeTrigger = 'Manual' | 'Scan' | 'Import';
+export type TranscodeTrigger = 'Manual' | 'Scan' | 'Import' | 'Forced';
 /** Dynamic range classes a rule can be limited to; DV (Dolby Vision) loses its RPU when re-encoded. */
 export const DYNAMIC_RANGES = ['SDR', 'HDR10', 'HDR10+', 'HLG', 'DV'] as const;
 /** Video codecs as media info names them. */
@@ -768,5 +768,6 @@ export interface TranscodeMatch {
 /** Files a scan matched (the first ones), and why a single file didn't. */
 export interface TranscodeScanResult { checked: number; matched: number; queued: number; matches: TranscodeMatch[]; reason: string | null; }
 /** Which files to check: a movie, a series or one season of it, or a single file. */
-export interface TranscodeScope { movieId?: number; seriesId?: number; seasonNumber?: number; movieFileId?: number; episodeFileId?: number; }
+/** `force`: by hand, ignoring the rules' conditions (the first enabled rule to another codec is used when none matches). */
+export interface TranscodeScope { movieId?: number; seriesId?: number; seasonNumber?: number; movieFileId?: number; episodeFileId?: number; force?: boolean; }
 export interface TranscodeExclusion { movieId: number | null; seriesId: number | null; excluded: boolean; }

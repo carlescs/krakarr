@@ -33,7 +33,8 @@ public sealed class TranscodeScanner(
     /// <summary>
     /// Checks the files in <paramref name="scope"/>. With <paramref name="queue"/> the matches become jobs; otherwise
     /// up to <paramref name="limit"/> of them are listed. <paramref name="rules"/> overrides the saved rules (preview of
-    /// unsaved edits). Manual scans ignore the minimum age and "not worth it" marks.
+    /// unsaved edits). Manual scans ignore the minimum age and "not worth it" marks; forced ones (<see cref="TranscodeTrigger.Forced"/>)
+    /// fall back to the first rule that encodes to another codec when none matches.
     /// </summary>
     public async Task<TranscodeScanResult> ScanAsync(
         TranscodeScope scope, bool queue, TranscodeTrigger trigger = TranscodeTrigger.Manual, int? ownerId = null,
@@ -84,7 +85,7 @@ public sealed class TranscodeScanner(
     {
         run.Checked++;
         var candidate = TranscodeLibrary.Candidate(row, skippedAtSize, active);
-        var match = TranscodeDecisionEngine.Match(candidate, run.Rules, run.Now, run.Manual);
+        var match = TranscodeDecisionEngine.Match(candidate, run.Rules, run.Now, run.Manual, run.Force);
         if (match.Rule is not { } rule)
         {
             run.Reason ??= match.Reason;
@@ -150,7 +151,8 @@ public sealed class TranscodeScanner(
         public TranscodeScope Scope { get; } = scope;
         public bool Queue { get; } = queue;
         public TranscodeTrigger Trigger { get; } = trigger;
-        public bool Manual => Trigger == TranscodeTrigger.Manual;
+        public bool Manual => Trigger is TranscodeTrigger.Manual or TranscodeTrigger.Forced;
+        public bool Force => Trigger == TranscodeTrigger.Forced;
         public int? OwnerId { get; } = ownerId;
         public IReadOnlyList<TranscodeRule> Rules { get; } = rules;
         public int Limit { get; } = limit;

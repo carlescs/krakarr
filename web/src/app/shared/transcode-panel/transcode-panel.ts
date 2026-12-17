@@ -36,6 +36,8 @@ export class TranscodePanel implements OnInit {
   protected readonly busy = signal(false);
   /** null = the whole series. */
   protected season: number | null = null;
+  /** Ignore the rules' conditions: any file not already in a rule's target codec is picked. */
+  protected force = false;
   private readonly ref = computed(() => (this.movieId() != null ? { movieId: this.movieId() } : { seriesId: this.seriesId() }));
 
   ngOnInit() {
@@ -45,7 +47,11 @@ export class TranscodePanel implements OnInit {
   }
 
   private scope(): TranscodeScope {
-    return { ...this.ref(), ...(this.season != null && this.seriesId() != null ? { seasonNumber: this.season } : {}) };
+    return {
+      ...this.ref(),
+      ...(this.season != null && this.seriesId() != null ? { seasonNumber: this.season } : {}),
+      ...(this.force ? { force: true } : {}),
+    };
   }
 
   private async loadJobs() {

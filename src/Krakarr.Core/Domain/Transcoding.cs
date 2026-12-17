@@ -20,6 +20,8 @@ public enum TranscodeTrigger
     Manual = 0,
     Scan = 1,
     Import = 2,
+    /// <summary>By hand, ignoring the rules' conditions: the first enabled rule that encodes to another codec is used.</summary>
+    Forced = 3,
 }
 
 /// <summary>

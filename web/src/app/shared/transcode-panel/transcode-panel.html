@@ -16,6 +16,9 @@
       <input type="checkbox" class="accent-accent-500" [ngModel]="excluded()" (ngModelChange)="setExcluded($event)" /> Never re-encode
     </label>
   }
+  <label class="mt-1 flex items-center gap-2 text-sm" title="Use the first enabled rule that encodes to another codec, even if the file's bitrate, size, resolution or other conditions don't match it">
+    <input type="checkbox" aria-label="Force" class="accent-accent-500" [(ngModel)]="force" (ngModelChange)="preview.set(null)" /> Force (ignore the rules' conditions)
+  </label>
   @for (j of jobs(); track j.id) {
     <p class="mt-2 text-xs text-slate-400">
       <span class="badge" [class]="j.status === 'Running' ? 'bg-accent-500/15 text-accent-300' : 'bg-slate-500/15 text-slate-300'">{{ j.status }}</span>
