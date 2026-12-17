@@ -82,7 +82,7 @@ public sealed class HealthMonitor(
             {
                 if (await _requested.WaitAsync(wait, stoppingToken)) await Task.Delay(Debounce, time, stoppingToken);
                 // Requests made during the delay are covered by this run.
-                while (await _requested.WaitAsync(0, CancellationToken.None))
+                while (await _requested.WaitAsync(0, stoppingToken))
                 {
                 }
 
