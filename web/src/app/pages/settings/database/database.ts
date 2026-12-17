@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Api, errorMessage } from '../../../core/api';
 import { BytesPipe } from '../../../core/format';
 import { DatabaseDetails, DatabaseInfo, DatabaseProvider, DatabaseTargetRequest, DatabaseTestResult } from '../../../core/models';
+import { Dialogs } from '../../../core/dialogs';
 import { Toasts } from '../../../core/toast';
 
 const PROVIDER_NAMES: Record<DatabaseProvider, string> = { sqlite: 'SQLite', postgres: 'PostgreSQL' };
@@ -21,6 +22,7 @@ const PROVIDER_NAMES: Record<DatabaseProvider, string> = { sqlite: 'SQLite', pos
 export class DatabaseSettings implements OnInit {
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
+  private readonly dialogs = inject(Dialogs);
 
   protected readonly providerNames = PROVIDER_NAMES;
   protected readonly info = signal<DatabaseInfo | null>(null);
@@ -96,7 +98,7 @@ export class DatabaseSettings implements OnInit {
     const name = PROVIDER_NAMES[this.form().provider];
     const deleting = this.info()?.provider === 'sqlite' && this.deleteSource()
       ? ' Once the copy succeeds, the SQLite file is deleted and can only come back from a backup.' : '';
-    if (!confirm(`Switch to ${name}? Krakarr copies all its data into the new database the next time it starts.${deleting}`)) return;
+    if (!(await this.dialogs.confirm(`Switch to ${name}? Krakarr copies all its data into the new database the next time it starts.${deleting}`, { okLabel: 'Switch' }))) return;
     this.staging.set(true);
     try {
       const leavingSqlite = this.info()?.provider === 'sqlite';
@@ -115,7 +117,7 @@ export class DatabaseSettings implements OnInit {
   /** Deletes the SQLite file left behind once the switch has proven itself. */
   async deleteOld() {
     const old = this.info()?.oldDatabase;
-    if (!old || !confirm(`Delete ${old.file}? Only a backup can bring it back.`)) return;
+    if (!old || !(await this.dialogs.confirm(`Delete ${old.file}? Only a backup can bring it back.`, { okLabel: 'Delete', danger: true }))) return;
     this.deletingOld.set(true);
     try {
       await this.api.deleteOldDatabase();

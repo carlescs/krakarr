@@ -1,3 +1,4 @@
+import { Dialogs } from '../../../core/dialogs';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PushDevice, PushStatus } from '../../../core/push';
@@ -13,6 +14,8 @@ const status = (devices: PushDevice[], availableTopics: PushStatus['availableTop
   ({ publicKey: 'AQID', availableTopics, devices });
 
 describe('PushSettings', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   afterEach(() => {
     vi.unstubAllGlobals();
     unstubPush();
@@ -86,7 +89,7 @@ describe('PushSettings', () => {
     await settle(fixture);
     const el = fixture.nativeElement as HTMLElement;
 
-    vi.stubGlobal('confirm', () => true);
+    vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     button(el, 'Remove Firefox on Linux').click();
     await settle(fixture);
     expect(api.deletePushDevice).toHaveBeenCalledWith(1);

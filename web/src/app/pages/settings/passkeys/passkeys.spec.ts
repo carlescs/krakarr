@@ -1,3 +1,4 @@
+import { Dialogs } from '../../../core/dialogs';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Toasts } from '../../../core/toast';
@@ -12,6 +13,8 @@ const options = {
 };
 
 describe('PasskeySettings', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   afterEach(() => vi.unstubAllGlobals());
 
   it('lists, adds and removes passkeys', async () => {
@@ -42,7 +45,7 @@ describe('PasskeySettings', () => {
     });
     expect([...el.querySelectorAll('.passkey-name')].map(n => n.textContent?.trim())).toEqual(['Phone', 'YubiKey']);
 
-    vi.stubGlobal('confirm', () => true);
+    vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     button(el, 'Remove Phone').click();
     await settle(fixture);
     expect(api.deletePasskey).toHaveBeenCalledWith(1);
@@ -72,7 +75,7 @@ describe('PasskeySettings', () => {
     const api = setupTest({ api: mockApi({ passkeys: async () => [phone], renamePasskey: async () => ({ ...phone, name: 'Work phone' }) }) });
     const fixture = TestBed.createComponent(PasskeySettings);
     await settle(fixture);
-    vi.stubGlobal('prompt', () => ' Work phone ');
+    vi.spyOn(Dialogs.prototype, 'prompt').mockResolvedValue(' Work phone ');
     button(fixture.nativeElement as HTMLElement, 'Rename Phone').click();
     await settle(fixture);
     expect(api.renamePasskey).toHaveBeenCalledWith(1, 'Work phone');

@@ -4,6 +4,7 @@ import { Api, errorMessage } from '../../../core/api';
 import {
   PUSH_TOPICS, PushDevice, PushStatus, PushTopic, currentSubscription, deviceName, pushSupport, subscribe, subscriptionJson,
 } from '../../../core/push';
+import { Dialogs } from '../../../core/dialogs';
 import { Toasts } from '../../../core/toast';
 
 /** Push notifications for the signed-in user: turn them on for this device, pick topics, and manage other devices. */
@@ -16,6 +17,7 @@ import { Toasts } from '../../../core/toast';
 export class PushSettings implements OnInit {
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
+  private readonly dialogs = inject(Dialogs);
   protected readonly support = pushSupport();
   protected readonly status = signal<PushStatus | null>(null);
   protected readonly loading = signal(true);
@@ -107,7 +109,7 @@ export class PushSettings implements OnInit {
   }
 
   async forget(device: PushDevice) {
-    if (!confirm(`Stop sending notifications to "${device.name ?? 'this device'}"?`)) return;
+    if (!(await this.dialogs.confirm(`Stop sending notifications to "${device.name ?? 'this device'}"?`, { okLabel: 'Stop', danger: true }))) return;
     try {
       await this.api.deletePushDevice(device.id);
       this.remove(device.id);

@@ -3,6 +3,7 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Api, errorMessage } from '../../../core/api';
 import { EmbySettings, JellyfinSettings, MediaServerTestResult, MediaServerUser, PathMapping, PlexSettings, WatchedMovieSettings } from '../../../core/models';
+import { Dialogs } from '../../../core/dialogs';
 import { Toasts } from '../../../core/toast';
 
 type Server = 'jellyfin' | 'emby' | 'plex';
@@ -32,6 +33,7 @@ const blankPlex = (): PlexSettings => ({ url: null, token: null, pathMappings: [
 export class MediaServerSettings implements OnInit {
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
+  private readonly dialogs = inject(Dialogs);
 
   protected readonly names = NAMES;
   protected readonly jellyfin = signal<JellyfinSettings | null>(null);
@@ -92,7 +94,7 @@ export class MediaServerSettings implements OnInit {
 
   /** Removes a server after confirmation, clearing its stored settings so Krakarr stops talking to it. */
   async remove(server: Server) {
-    if (this.removing() || !confirm(`Remove ${NAMES[server]}? Its settings are cleared and Krakarr stops talking to it.`)) return;
+    if (this.removing() || !(await this.dialogs.confirm(`Remove ${NAMES[server]}? Its settings are cleared and Krakarr stops talking to it.`, { okLabel: 'Remove', danger: true }))) return;
     if (this.stored().has(server)) {
       this.removing.set(server);
       try {

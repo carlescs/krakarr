@@ -1,3 +1,4 @@
+import { Dialogs } from '../../core/dialogs';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MediaRequest, UserRole } from '../../core/models';
@@ -26,6 +27,8 @@ async function render(role: UserRole, results: MediaRequest[], extra: Record<str
 }
 
 describe('RequestsPage', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   afterEach(() => vi.unstubAllGlobals());
 
   it('shows staff the pending queue with approve and decline', async () => {
@@ -108,7 +111,7 @@ describe('RequestsPage', () => {
   });
 
   it('lets users withdraw their own pending requests', async () => {
-    vi.stubGlobal('confirm', () => true);
+    vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     const { api, fixture, el } = await render('User', [request({ id: 5 })], { deleteRequest: async () => undefined });
     expect(api.requests).toHaveBeenCalledWith(undefined, 1, {});
     expect(text(el, 'h1')).toBe('My requests');

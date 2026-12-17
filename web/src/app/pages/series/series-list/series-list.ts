@@ -13,6 +13,7 @@ import { revealOn } from '../../../core/reveal';
 import { PagedSelection, ViewMode, storeView, storedView } from '../../../core/selection';
 import { Subscriptions } from '../../../core/subscriptions';
 import { TableSort } from '../../../core/table-sort';
+import { Dialogs } from '../../../core/dialogs';
 import { Toasts } from '../../../core/toast';
 import { gridMetrics, gridSlots, observeContainerWidth, KrVirtualTable } from '../../../core/virtual-scroll';
 import { BulkActions } from '../../../shared/bulk-actions/bulk-actions';
@@ -61,6 +62,7 @@ export class SeriesListPage {
   protected readonly heading = computed(() => this.library()?.name ?? 'Series');
   private readonly subscriptions = inject(Subscriptions);
   private readonly toasts = inject(Toasts);
+  private readonly dialogs = inject(Dialogs);
 
   protected readonly loading = this.cache.loading;
   protected readonly total = this.cache.total;
@@ -216,8 +218,8 @@ export class SeriesListPage {
   }
 
   /** Stops following every finished series (ended, everything aired downloaded). Other users keep following them. */
-  protected unfollowFinished() {
-    if (!confirm('Unfollow every finished series? A series is finished once it has ended and every monitored episode that has aired is downloaded. Other users keep following them.')) return;
+  protected async unfollowFinished() {
+    if (!(await this.dialogs.confirm('Unfollow every finished series? A series is finished once it has ended and every monitored episode that has aired is downloaded. Other users keep following them.', { okLabel: 'Unfollow' }))) return;
     return this.runFinished(async () => {
       const n = await this.subscriptions.unfollowFinishedSeries();
       this.toasts.success(n ? `Unfollowed ${n} finished series` : 'You follow no finished series');
@@ -225,8 +227,8 @@ export class SeriesListPage {
   }
 
   /** Admins: stops monitoring every finished series. */
-  protected unmonitorFinished() {
-    if (!confirm('Stop monitoring every finished series? A series is finished once it has ended and every monitored episode that has aired is downloaded.')) return;
+  protected async unmonitorFinished() {
+    if (!(await this.dialogs.confirm('Stop monitoring every finished series? A series is finished once it has ended and every monitored episode that has aired is downloaded.', { okLabel: 'Stop monitoring' }))) return;
     return this.runFinished(async () => {
       const { affected } = await this.api.unmonitorFinishedSeries();
       this.toasts.success(affected ? `Stopped monitoring ${affected} finished series` : 'No monitored series is finished');

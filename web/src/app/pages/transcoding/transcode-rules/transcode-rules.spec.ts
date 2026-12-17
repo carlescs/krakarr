@@ -1,3 +1,4 @@
+import { Dialogs } from '../../../core/dialogs';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TranscodeRule } from '../../../core/models';
@@ -74,7 +75,7 @@ describe('TranscodeRules', () => {
 
     el.querySelectorAll<HTMLButtonElement>('button[aria-label="Move up"]')[1].click();
     await settle(fixture);
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     button(el, 'Delete H.264 → AV1 (max savings) 2').click();
     await settle(fixture);
     button(el, 'Save').click();

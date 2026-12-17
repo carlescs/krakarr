@@ -1,3 +1,4 @@
+import { Dialogs } from '../../../core/dialogs';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { button, mockApi, settle, setupTest, text, type } from '../../../../testing/test-setup';
@@ -96,14 +97,14 @@ describe('MediaServerSettings', () => {
 
   it('removes a server after confirmation, clearing its settings', async () => {
     const { api, el, fixture } = await render();
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false);
+    const confirm = vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValueOnce(false);
     button(el, 'Remove Plex').click();
     await settle(fixture);
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Remove Plex?'));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Remove Plex?'), expect.anything());
     expect(headings(el)).toEqual(['Jellyfin', 'Plex']);
     expect(api.saveSettings).not.toHaveBeenCalled();
 
-    confirm.mockReturnValueOnce(true);
+    confirm.mockResolvedValueOnce(true);
     button(el, 'Remove Plex').click();
     await settle(fixture);
     expect(api.saveSettings).toHaveBeenCalledWith('plex', { url: null, token: null, pathMappings: [], playStatus: false });
@@ -113,7 +114,7 @@ describe('MediaServerSettings', () => {
 
   it('removes a server that was only just added without saving anything', async () => {
     const { api, el, fixture } = await render();
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     type(el, '#add-server', 'emby');
     await settle(fixture);
     button(el, 'Remove Emby').click();

@@ -1,3 +1,4 @@
+import { Dialogs } from '../../../core/dialogs';
 import { CdkVirtualScrollViewport } from '@angular/cdk/scrolling';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
@@ -72,6 +73,8 @@ async function render(list: SeriesListItem[], role: UserRole = 'Admin', extra: R
 const titles = (el: HTMLElement) => [...el.querySelectorAll('a[href^="/series/"] .truncate.text-xs.font-medium')].map(e => e.textContent);
 
 describe('SeriesListPage', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   afterEach(() => localStorage.clear());
 
   it('shows a sortable table with bulk selection', async () => {
@@ -149,7 +152,7 @@ describe('SeriesListPage', () => {
   });
 
   it('lets admins unmonitor and everyone unfollow finished series from the menu', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const confirmSpy = vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     const finished = {
       unmonitorFinishedSeries: async () => ({ affected: 2, errors: [] }),
       unfollowFinishedSeries: async () => ({ affected: 1, errors: [] }),

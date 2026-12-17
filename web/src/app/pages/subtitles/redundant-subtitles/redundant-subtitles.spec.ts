@@ -1,3 +1,4 @@
+import { Dialogs } from '../../../core/dialogs';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RedundantSubtitle } from '../../../core/models';
@@ -37,13 +38,13 @@ describe('RedundantSubtitles', () => {
     expect(text(el)).toContain('en SDH');
 
     // Cancelling the prompt keeps the file.
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const confirm = vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(false);
     button(el, 'Delete Dark - S01E01.de.srt').click();
     await settle(fixture);
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Dark - S01E01.de.srt'));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Dark - S01E01.de.srt'), expect.anything());
     expect(api.deleteSubtitle).not.toHaveBeenCalled();
 
-    confirm.mockReturnValue(true);
+    confirm.mockResolvedValue(true);
     button(el, 'Delete Dark - S01E01.de.srt').click();
     await settle(fixture);
     expect(api.deleteSubtitle).toHaveBeenCalledWith(7);
@@ -73,13 +74,13 @@ describe('RedundantSubtitles', () => {
     await settle(fixture);
     expect(text(el, '[role="toolbar"]')).toContain('2 selected');
 
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const confirm = vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(false);
     button(el, 'Delete selected').click();
     await settle(fixture);
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Delete 2 downloaded subtitles'));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Delete 2 downloaded subtitles'), expect.anything());
     expect(api.deleteSubtitles).not.toHaveBeenCalled();
 
-    confirm.mockReturnValue(true);
+    confirm.mockResolvedValue(true);
     button(el, 'Delete selected').click();
     await settle(fixture);
     expect(api.deleteSubtitles).toHaveBeenCalledWith([7, 8]);
@@ -97,7 +98,7 @@ describe('RedundantSubtitles', () => {
     const fixture = TestBed.createComponent(RedundantSubtitles);
     await settle(fixture);
     const el = fixture.nativeElement as HTMLElement;
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     el.querySelector<HTMLInputElement>('input[aria-label="Select all"]')!.click();
     await settle(fixture);
 

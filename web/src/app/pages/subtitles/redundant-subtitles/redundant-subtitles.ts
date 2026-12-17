@@ -7,6 +7,7 @@ import { Api, errorMessage } from '../../../core/api';
 import { Events } from '../../../core/events';
 import { EmbeddedSubtitle, RedundantSubtitle } from '../../../core/models';
 import { Selection } from '../../../core/selection';
+import { Dialogs } from '../../../core/dialogs';
 import { Toasts } from '../../../core/toast';
 
 /** Rows loaded per "Show more"; a reload asks for everything shown so far, in slices of the endpoint's limit. */
@@ -25,6 +26,7 @@ const RELOAD_DELAY_MS = 2000;
 export class RedundantSubtitles implements OnInit {
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
+  private readonly dialogs = inject(Dialogs);
   private readonly events = inject(Events);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -88,7 +90,7 @@ export class RedundantSubtitles implements OnInit {
   }
 
   async remove(row: RedundantSubtitle) {
-    if (!confirm(`Delete the downloaded ${this.describe(row)} subtitle "${row.fileName}" for ${row.label}? The video already has an embedded ${row.languageName} track. The file is removed from disk.`)) return;
+    if (!(await this.dialogs.confirm(`Delete the downloaded ${this.describe(row)} subtitle "${row.fileName}" for ${row.label}? The video already has an embedded ${row.languageName} track. The file is removed from disk.`, { okLabel: 'Delete', danger: true }))) return;
     this.deleting.update(s => new Set(s).add(row.id));
     try {
       await this.api.deleteSubtitle(row.id);
@@ -107,7 +109,7 @@ export class RedundantSubtitles implements OnInit {
     const ids = this.selection.selected();
     if (ids.length === 0 || this.bulkDeleting()) return;
     const noun = ids.length === 1 ? 'subtitle' : 'subtitles';
-    if (!confirm(`Delete ${ids.length} downloaded ${noun}? Their videos already have an embedded track in the same language. The files are removed from disk.`)) return;
+    if (!(await this.dialogs.confirm(`Delete ${ids.length} downloaded ${noun}? Their videos already have an embedded track in the same language. The files are removed from disk.`, { okLabel: 'Delete', danger: true }))) return;
     this.bulkDeleting.set(true);
     try {
       const result = await this.api.deleteSubtitles(ids);

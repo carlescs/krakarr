@@ -6,6 +6,7 @@ import { Api, errorMessage } from '../../core/api';
 import { Events } from '../../core/events';
 import { Indexer, IndexerCategory, IndexerStatus, IndexerTestResult, ProwlarrIndexer } from '../../core/models';
 import { Languages } from '../../core/languages';
+import { Dialogs } from '../../core/dialogs';
 import { Toasts } from '../../core/toast';
 import { CategoryPicker } from '../../shared/category-picker/category-picker';
 import { Modal } from '../../shared/modal/modal';
@@ -29,6 +30,7 @@ const blankIndexer = (): Indexer => ({
 export class IndexersPage implements OnInit {
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
+  private readonly dialogs = inject(Dialogs);
   protected readonly languages = inject(Languages);
   private readonly events = inject(Events);
   private readonly destroyRef = inject(DestroyRef);
@@ -152,7 +154,7 @@ export class IndexersPage implements OnInit {
   }
 
   async remove(f: Indexer) {
-    if (!confirm(`Delete indexer ${f.name}?`)) return;
+    if (!(await this.dialogs.confirm(`Delete indexer ${f.name}?`, { okLabel: 'Delete', danger: true }))) return;
     await this.api.deleteIndexer(f.id);
     this.form.set(null);
     await this.load();

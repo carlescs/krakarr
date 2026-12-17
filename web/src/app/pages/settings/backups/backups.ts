@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Api, backupUrl, errorMessage } from '../../../core/api';
 import { BytesPipe } from '../../../core/format';
 import { BackupInfo, BackupList, BackupSettings } from '../../../core/models';
+import { Dialogs } from '../../../core/dialogs';
 import { Toasts } from '../../../core/toast';
 
 /**
@@ -20,6 +21,7 @@ export class BackupSettingsPanel implements OnInit {
   private readonly api = inject(Api);
   protected readonly backupUrl = backupUrl;
   private readonly toasts = inject(Toasts);
+  private readonly dialogs = inject(Dialogs);
 
   protected readonly settings = signal<BackupSettings | null>(null);
   protected readonly list = signal<BackupList | null>(null);
@@ -70,7 +72,7 @@ export class BackupSettingsPanel implements OnInit {
   }
 
   async remove(b: BackupInfo) {
-    if (!confirm(`Delete ${b.name}?`)) return;
+    if (!(await this.dialogs.confirm(`Delete ${b.name}?`, { okLabel: 'Delete', danger: true }))) return;
     try {
       await this.api.deleteBackup(b.name);
       await this.reload();
@@ -80,7 +82,7 @@ export class BackupSettingsPanel implements OnInit {
   }
 
   async restore(b: BackupInfo) {
-    if (!confirm(`Restore ${b.name}? It replaces the current database and settings the next time Krakarr starts.`)) return;
+    if (!(await this.dialogs.confirm(`Restore ${b.name}? It replaces the current database and settings the next time Krakarr starts.`, { okLabel: 'Restore', danger: true }))) return;
     await this.stage(() => this.api.restoreBackup(b.name));
   }
 
@@ -88,7 +90,7 @@ export class BackupSettingsPanel implements OnInit {
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
-    if (!confirm(`Restore ${file.name}? It replaces the current database and settings the next time Krakarr starts.`)) return;
+    if (!(await this.dialogs.confirm(`Restore ${file.name}? It replaces the current database and settings the next time Krakarr starts.`, { okLabel: 'Restore', danger: true }))) return;
     await this.stage(() => this.api.uploadBackup(file));
   }
 

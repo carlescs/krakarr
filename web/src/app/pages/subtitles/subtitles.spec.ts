@@ -1,8 +1,9 @@
+import { Dialogs } from '../../core/dialogs';
 import { CdkVirtualScrollViewport } from '@angular/cdk/scrolling';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router } from '@angular/router';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WantedSubtitle, WantedSubtitlePage, WantedSubtitleQuery } from '../../core/models';
 import { button, mockApi, settle, setupTest, text } from '../../../testing/test-setup';
 import { Events } from '../../core/events';
@@ -25,6 +26,8 @@ const list = async (q: WantedSubtitleQuery & { page: number; pageSize: number })
 const settings = { enabled: true, openSubtitles: { apiKey: 'key' }, languages: ['es'], searchIntervalHours: 6 };
 
 describe('SubtitlesPage', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it('lists files missing subtitles and searches them', async () => {
     const api = setupTest({
       api: mockApi({
@@ -151,13 +154,13 @@ describe('SubtitlesPage', () => {
     await settle(fixture);
     const el = fixture.nativeElement as HTMLElement;
 
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const confirmSpy = vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(false);
     button(el, 'Mark all not found').click();
     await settle(fixture);
     expect(confirmSpy).toHaveBeenCalled();
     expect(api.markAllSubtitlesNotFound).not.toHaveBeenCalled();
 
-    confirmSpy.mockReturnValue(true);
+    confirmSpy.mockResolvedValue(true);
     button(el, 'Mark all not found').click();
     await settle(fixture);
     expect(api.markAllSubtitlesNotFound).toHaveBeenCalledTimes(1);

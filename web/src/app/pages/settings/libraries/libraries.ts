@@ -4,6 +4,7 @@ import { Api, errorMessage } from '../../../core/api';
 import { BytesPipe } from '../../../core/format';
 import { LIBRARY_ICONS, Libraries, libraryIconPath } from '../../../core/libraries';
 import { Library, MediaType, MonitorMode, QualityProfile, RootFolder, SaveLibrary } from '../../../core/models';
+import { Dialogs } from '../../../core/dialogs';
 import { Toasts } from '../../../core/toast';
 import { FolderBrowser } from '../../../shared/folder-browser/folder-browser';
 import { Modal } from '../../../shared/modal/modal';
@@ -39,6 +40,7 @@ export function parseCategories(text: string): number[] {
 export class LibrarySettings implements OnInit {
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
+  private readonly dialogs = inject(Dialogs);
   private readonly service = inject(Libraries);
 
   protected readonly icons = LIBRARY_ICONS;
@@ -137,7 +139,7 @@ export class LibrarySettings implements OnInit {
   }
 
   async remove(l: Library) {
-    if (!confirm(`Delete the library ${l.name}? Its root folders are removed from Krakarr; the files on disk stay.`)) return;
+    if (!(await this.dialogs.confirm(`Delete the library ${l.name}? Its root folders are removed from Krakarr; the files on disk stay.`, { okLabel: 'Delete', danger: true }))) return;
     try {
       await this.api.deleteLibrary(l.id);
       this.toasts.success(`Deleted ${l.name}`);
@@ -180,7 +182,7 @@ export class LibrarySettings implements OnInit {
   }
 
   async removeFolder(folder: RootFolder) {
-    if (!confirm(`Remove the root folder ${folder.path}? Titles in it stay in the library; the files on disk stay.`)) return;
+    if (!(await this.dialogs.confirm(`Remove the root folder ${folder.path}? Titles in it stay in the library; the files on disk stay.`, { okLabel: 'Remove', danger: true }))) return;
     try {
       await this.api.deleteRootFolder(folder.id);
       await this.changed();

@@ -1,0 +1,15 @@
+@if (dialogs.current(); as d) {
+  <kr-modal [title]="d.options.title ?? titles[d.kind]" (closed)="cancel()">
+    <form id="kr-dialog-form" (ngSubmit)="accept()">
+      <p class="text-sm whitespace-pre-line text-slate-300" data-dialog-message>{{ d.message }}</p>
+      @if (d.kind === 'prompt') {
+        <input #field class="input mt-3 w-full" name="value" [(ngModel)]="text" [placeholder]="d.options.placeholder ?? ''"
+               [attr.aria-label]="d.message" data-dialog-input />
+      }
+    </form>
+    <ng-container footer>
+      @if (d.kind !== 'alert') { <button type="button" class="btn-ghost" (click)="cancel()">{{ d.options.cancelLabel ?? 'Cancel' }}</button> }
+      <button #ok type="submit" form="kr-dialog-form" [class]="d.options.danger ? 'btn-danger' : 'btn-primary'">{{ d.options.okLabel ?? 'OK' }}</button>
+    </ng-container>
+  </kr-modal>
+}

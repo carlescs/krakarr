@@ -49,6 +49,7 @@ cd web && npx ng build && npx ng test --watch=false            # frontend build 
 - Other code talks to downloads only through `ITorrentEngine`, which `DownloadClientRouter` points at the selected client.
 - Frontend: standalone components, signals for async state, Tailwind utility classes (`btn-*`, `input`, `card` and others defined in `web/src/styles.css`).
   - Each component lives in its own folder with separate files: `foo/foo.ts`, `foo/foo.html`, `foo/foo.scss` (usually empty, styling is Tailwind) and `foo/foo.spec.ts`. `ng generate component` follows this. `core/` holds services and helpers, not components.
+  - Never use the browser's `alert`/`confirm`/`prompt`: `Dialogs` (`core/dialogs.ts`) shows them as in-app dialogs and returns a promise (`if (!(await this.dialogs.confirm('Delete …?', { okLabel: 'Delete', danger: true }))) return;`). Specs stub it with `vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true)`.
   - Specs render the real template against a mocked API: `setupTest()`, `mockApi()` and `settle()` from `web/src/testing/test-setup.ts`. API methods a test doesn't stub never resolve.
 
 ## Memory usage

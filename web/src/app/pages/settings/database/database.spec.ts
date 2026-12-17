@@ -1,3 +1,4 @@
+import { Dialogs } from '../../../core/dialogs';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseInfo } from '../../../core/models';
@@ -52,7 +53,7 @@ describe('DatabaseSettings', () => {
   });
 
   it('tests the connection, then stages the switch', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     let current = info();
     const api = mockApi({
       database: async () => current,
@@ -84,7 +85,7 @@ describe('DatabaseSettings', () => {
   });
 
   it('can delete the SQLite file once the data is copied', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const confirm = vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     let current = info();
     const api = mockApi({
       database: async () => current,
@@ -108,7 +109,7 @@ describe('DatabaseSettings', () => {
   });
 
   it('deletes the old SQLite file left behind by a switch', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     let current = info({ provider: 'postgres', location: 'krakarr@db:5432/krakarr',
       oldDatabase: { file: '/config/krakarr.db', size: 2048, switchedAt: '2026-11-26T10:00:00Z' } });
     const api = mockApi({ database: async () => current, deleteOldDatabase: async () => { current = { ...current, oldDatabase: null }; } });
