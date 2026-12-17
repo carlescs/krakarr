@@ -19,11 +19,10 @@ async function render(url = '/settings') {
 
 const routed = [provideRouter([{ matcher: settingsRouteMatcher, component: SettingsPage }])];
 
-/** The tab link labelled `label`. */
-function tabLink(root: HTMLElement, label: string): HTMLAnchorElement {
-  const found = [...root.querySelectorAll<HTMLAnchorElement>('h1 + div a')].find(a => a.textContent?.trim() === label);
-  if (!found) throw new Error(`No tab "${label}"`);
-  return found;
+/** Opens a section the way the sidebar's settings menu does: by navigating to /settings/<id> on the same page. */
+async function open(fixture: { detectChanges(): void; whenStable(): Promise<unknown> }, id: string) {
+  await TestBed.inject(Router).navigateByUrl(`/settings/${id}`);
+  await settle(fixture as never);
 }
 
 const task = (t: Partial<ScheduledTaskInfo>): ScheduledTaskInfo => ({
@@ -31,23 +30,36 @@ const task = (t: Partial<ScheduledTaskInfo>): ScheduledTaskInfo => ({
 });
 
 describe('SettingsPage', () => {
-  it('shows every tab and loads the settings', async () => {
+  it('opens the first section under its own URL and keeps the page across sections', async () => {
     const api = setupTest({ providers: routed, api: mockApi({ qualityProfiles: async () => [] }) });
     const { fixture, el, page, harness } = await render();
-    expect(text(el, 'h1')).toBe('Settings');
-    expect([...el.querySelectorAll('h1 + div a')].map(b => b.textContent)).toEqual([
-      'Media management', 'Libraries', 'Quality profiles', 'Custom formats', 'Download client', 'Subtitles', 'Metadata', 'Media servers', 'Telemetry', 'Health', 'Tasks', 'Backups', 'Database', 'Users', 'General',
-    ]);
+    expect(TestBed.inject(Router).url).toBe('/settings/media');
+    expect(text(el, 'h1')).toBe('Media management');
     expect(api.settings).toHaveBeenCalledWith('media');
     expect(api.settings).toHaveBeenCalledWith('general');
 
-    tabLink(el, 'Users').click();
-    await settle(fixture);
+    await open(fixture, 'users');
     expect(el.querySelector('kr-users-settings')).not.toBeNull();
-    expect(TestBed.inject(Router).url).toBe('/settings/users');
-    // Same page instance, so the settings aren't fetched again and unsaved edits on other tabs survive.
+    expect(text(el, 'h1')).toBe('Users');
+    // Same page instance, so the settings aren't fetched again and unsaved edits on other sections survive.
     expect(harness.routeDebugElement?.componentInstance).toBe(page);
     expect(api.settings.mock.calls.filter(([section]) => section === 'media')).toHaveLength(1);
+  });
+
+  it('holds the re-encoding options, rules and encoders', async () => {
+    const api = setupTest({
+      providers: routed,
+      api: mockApi({ transcodeSettings: async () => ({ enabled: false }), transcodeRules: async () => [] }),
+    });
+    const { fixture, el } = await render('/settings/reencoding');
+    expect(text(el, 'h1')).toBe('Re-encoding');
+    expect(el.querySelector('kr-transcode-settings')).not.toBeNull();
+    expect(api.transcodeSettings).toHaveBeenCalled();
+    await open(fixture, 'reencoding-rules');
+    expect(text(el, 'h1')).toBe('Re-encoding rules');
+    expect(el.querySelector('kr-transcode-rules')).not.toBeNull();
+    await open(fixture, 'encoders');
+    expect(el.querySelector('kr-transcode-encoders')).not.toBeNull();
   });
 
   it('opens the tab named in the URL', async () => {
@@ -68,15 +80,6 @@ describe('SettingsPage', () => {
     expect(navigate).toHaveBeenCalledWith(['/settings'], { replaceUrl: true });
   });
 
-  it('links every tab to its own URL', async () => {
-    setupTest({ api: mockApi({ health: async () => ({ checkedAt: null, issues: [] }) }) });
-    const fixture = TestBed.createComponent(SettingsPage);
-    await settle(fixture);
-    const links = [...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>('a[href^="/settings/"]')];
-    expect(links.map(a => a.getAttribute('href'))).toContain('/settings/health');
-    expect(links.find(a => a.getAttribute('aria-current') === 'page')?.getAttribute('href')).toBe('/settings/media');
-  });
-
   it('lists scheduled tasks, runs one and follows live updates', async () => {
     const api = setupTest({
       providers: routed,
@@ -86,8 +89,7 @@ describe('SettingsPage', () => {
       }),
     });
     const { fixture, el } = await render();
-    tabLink(el, 'Tasks').click();
-    await settle(fixture);
+    await open(fixture, 'tasks');
     expect(text(el, 'tbody')).toContain('RSS sync');
     expect(text(el, 'tbody')).toContain('Every 15m');
     expect(text(el, 'tbody')).toContain('3m ago (failed)');
@@ -119,8 +121,7 @@ describe('SettingsPage', () => {
     });
     const { page, fixture, el } = await render();
     page.telemetryStatusDelayMs = 0;
-    tabLink(el, 'Telemetry').click();
-    await settle(fixture);
+    await open(fixture, 'telemetry');
     expect(text(el)).toContain('Telemetry is off');
 
     const protocol = el.querySelector('select') as HTMLSelectElement;
@@ -155,8 +156,7 @@ describe('SettingsPage', () => {
       }),
     });
     const { fixture, el } = await render();
-    tabLink(el, 'Subtitles').click();
-    await settle(fixture);
+    await open(fixture, 'subtitles');
     expect(text(el, '[data-sync-tools]')).toContain('alass · found');
     expect(text(el, '[data-sync-tools]')).toContain('ffsubsync · not found');
     [...el.querySelectorAll('[data-sync-settings] label')].find(l => l.textContent?.includes('Sync new subtitles automatically'))!.querySelector('input')!.click();
@@ -181,8 +181,7 @@ describe('SettingsPage', () => {
       }),
     });
     const { fixture, el } = await render();
-    tabLink(el, 'Download client').click();
-    await settle(fixture);
+    await open(fixture, 'downloads');
     button(el, 'Save').click();
     await settle(fixture);
     expect(api.saveSettings).toHaveBeenCalledWith('downloads', expect.objectContaining({ client: 'Embedded' }));

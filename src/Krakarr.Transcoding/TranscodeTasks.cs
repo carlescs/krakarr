@@ -167,14 +167,14 @@ public sealed class TranscodeHealthCheck(ISettingsService settings, EncoderDetec
         if (!s.Enabled) return [];
         // Detection runs at startup and on demand; a health run never starts the test encodes itself.
         if (detection.Current is not { } capabilities) return [];
-        if (capabilities.Error is { } error) return [new("ffmpeg", HealthSeverity.Error, $"Re-encoding is on but can't run: {error}", "/transcoding/encoders")];
+        if (capabilities.Error is { } error) return [new("ffmpeg", HealthSeverity.Error, $"Re-encoding is on but can't run: {error}", "/settings/encoders")];
         var rules = (await settings.GetAsync<TranscodeRuleSet>(ct)).Rules.Where(r => r.Enabled).ToList();
         List<HealthProblem> problems = [];
         foreach (var codec in rules.Select(r => r.Action.Codec).Distinct())
         {
             if (!capabilities.Works(codec))
                 problems.Add(new($"encoder.{codec}", HealthSeverity.Warning,
-                    $"No working {CodecNames.Display(codec)} encoder: rules encoding to {CodecNames.Display(codec)} queue nothing", "/transcoding/encoders"));
+                    $"No working {CodecNames.Display(codec)} encoder: rules encoding to {CodecNames.Display(codec)} queue nothing", "/settings/encoders"));
         }
 
         return problems;
