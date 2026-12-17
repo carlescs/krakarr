@@ -69,20 +69,18 @@ public static class TranscodeEndpoints
             return result;
         });
 
-        // Lists the files the rules (saved, or the ones sent) would re-encode, without queuing anything.
+        // Lists the files the rules (saved, or the ones sent) would re-encode, without queuing anything. For the whole
+        // library it answers as the library scan would (minimum age, "not worth it" marks); for a title or file, as
+        // queuing it by hand (or forcing it) would.
         group.MapPost("/preview", (TranscodeScopeRequest? req, TranscodeScanner scanner, CancellationToken ct) =>
-            scanner.ScanAsync(req?.Scope ?? new TranscodeScope(), queue: false, req?.Trigger ?? TranscodeTrigger.Manual, rules: req?.Rules, ct: ct));
+            scanner.ScanAsync(req?.Scope ?? new TranscodeScope(), queue: false,
+                req is null || (req.Empty && !req.Force) ? TranscodeTrigger.Scan : req.Trigger, rules: req?.Rules, ct: ct));
 
         // Queues the files of a movie, series, season or single file that a rule matches (by hand: ignores the minimum
         // age and "not worth it" marks; forced: any file not already in a rule's target codec).
         group.MapPost("/queue", QueueAsync);
-        // Runs the library scan now.
-        group.MapPost("/scan", (IScheduledTaskManager tasks) => tasks.Trigger(nameof(TranscodeScanTask)[..^4]) switch
-        {
-            TaskTriggerResult.NotFound => Results.NotFound(),
-            TaskTriggerResult.AlreadyRunning => Results.Problem("A scan is already running", statusCode: StatusCodes.Status409Conflict),
-            _ => Results.Accepted(),
-        });
+        // Runs the library scan now; what it queued shows in the caller's tasks menu.
+        group.MapPost("/scan", ScanAsync);
 
         // status: active (queued and running, in order) or history (finished, newest first).
         group.MapGet("/jobs", ListJobsAsync);
@@ -133,6 +131,19 @@ public static class TranscodeEndpoints
         await settings.SaveAsync(set, ct);
         health.RequestCheck();
         return Results.Ok(set.Rules);
+    }
+
+    private static IResult ScanAsync(HttpContext http, IScheduledTaskManager tasks, TranscodeScanRequests requests)
+    {
+        var previous = requests.Add(MediaSubscriptions.GetUserId(http.User));
+        var result = tasks.Trigger(nameof(TranscodeScanTask)[..^4]);
+        if (result != TaskTriggerResult.Started) requests.Restore(previous);
+        return result switch
+        {
+            TaskTriggerResult.NotFound => Results.NotFound(),
+            TaskTriggerResult.AlreadyRunning => Results.Problem("A scan is already running", statusCode: StatusCodes.Status409Conflict),
+            _ => Results.Accepted(),
+        };
     }
 
     private static async Task<IResult> QueueAsync(TranscodeScopeRequest req, HttpContext http, TranscodeScanner scanner, TranscodeWorker worker, CancellationToken ct)

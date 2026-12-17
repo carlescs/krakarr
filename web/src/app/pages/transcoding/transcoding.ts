@@ -91,7 +91,7 @@ export class TranscodingPage implements OnInit {
   protected async scan() {
     try {
       await this.api.scanTranscode();
-      this.toasts.show('Scanning the library for files to re-encode…');
+      this.toasts.show('Scanning the library for files to re-encode… The result shows in the tasks menu.');
     } catch (e) { this.toasts.error(errorMessage(e)); }
   }
 }

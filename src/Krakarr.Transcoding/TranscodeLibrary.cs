@@ -98,6 +98,29 @@ public sealed class TranscodeLibrary(KrakarrDbContext db)
         row.FullPath, row.ItemPath, row.Size, MediaInfoSummary.Parse(row.MediaInfo), row.LibraryId, row.QualityProfileId, row.DateAdded,
         row.Excluded, skippedAtSize, active);
 
+    /// <summary>
+    /// For the minimum age of rules that aren't queued by hand: counts a file from when it was written when that is
+    /// earlier than when it was added. Files of a library imported in place are added on the import day, though they may
+    /// have been on disk for years; a fresh download is written when it arrives. Reads the file only when the age could
+    /// decide (an enabled rule has a minimum age the file hasn't reached yet).
+    /// </summary>
+    public static TranscodeCandidate WithFileAge(TranscodeCandidate file, IReadOnlyList<TranscodeRule> rules, DateTimeOffset now)
+    {
+        var minAgeDays = rules.Where(r => r.Enabled).Select(r => r.Conditions.MinAgeDays).DefaultIfEmpty(0).Max();
+        if (minAgeDays <= 0 || now - file.DateAdded >= TimeSpan.FromDays(minAgeDays)) return file;
+        try
+        {
+            var info = new FileInfo(file.FullPath);
+            if (!info.Exists) return file;
+            var written = new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero);
+            return written < file.DateAdded ? file with { DateAdded = written } : file;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return file;
+        }
+    }
+
     /// <summary>"Dune (2021)" or "Severance S01E03".</summary>
     public async Task<string> TitleAsync(LibraryFileRow row, CancellationToken ct)
     {

@@ -15,6 +15,7 @@ public static class TranscodingModule
         services.TryAddSingleton<IMediaServerNotifier, NullMediaServerNotifier>();
         services.AddSingleton<EncoderDetection>();
         services.AddSingleton<TranscodeImportWatermark>();
+        services.AddSingleton<TranscodeScanRequests>();
         services.AddSingleton<TranscodeWorker>();
         services.AddHostedService(sp => sp.GetRequiredService<TranscodeWorker>());
         services.AddHostedService<TranscodeProgressRelay>();
