@@ -1,6 +1,6 @@
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { debounceTime, merge } from 'rxjs';
 import { Api, errorMessage } from '../../core/api';
 import { Auth } from '../../core/auth';
@@ -8,21 +8,21 @@ import { Events } from '../../core/events';
 import { BytesPipe } from '../../core/format';
 import { TranscodeStatus } from '../../core/models';
 import { Toasts } from '../../core/toast';
-import { TranscodeEncoders } from './transcode-encoders/transcode-encoders';
 import { TranscodeJobs } from './transcode-jobs/transcode-jobs';
-import { TranscodeRules } from './transcode-rules/transcode-rules';
-import { TranscodeSettingsForm } from './transcode-settings/transcode-settings';
 import { TranscodeStats } from './transcode-stats/transcode-stats';
 
-export type TranscodingTab = 'queue' | 'history' | 'stats' | 'rules' | 'encoders' | 'settings';
+export type TranscodingTab = 'queue' | 'history' | 'stats';
+
+/** Tabs this page used to have, now sections of the settings: old links and bookmarks go there. */
+const MOVED_TO_SETTINGS: Record<string, string> = { rules: 'reencoding-rules', encoders: 'encoders', settings: 'reencoding' };
 
 /**
- * Re-encoding: the queue and history of jobs, statistics, the rules that pick files, which encoders work on this host and (admins)
- * the settings. Each tab has its own URL, /transcoding/<tab>, so the health check and notifications can link to one.
+ * Re-encoding: the queue and history of jobs and statistics. Each tab has its own URL, /transcoding/<tab>, so notifications can
+ * link to one. The rules, the encoders and the options are admin settings (Settings → Re-encoding).
  */
 @Component({
   selector: 'kr-transcoding',
-  imports: [RouterLink, BytesPipe, TranscodeJobs, TranscodeRules, TranscodeEncoders, TranscodeSettingsForm, TranscodeStats],
+  imports: [RouterLink, BytesPipe, TranscodeJobs, TranscodeStats],
   templateUrl: './transcoding.html',
   styleUrl: './transcoding.scss',
 })
@@ -32,17 +32,14 @@ export class TranscodingPage implements OnInit {
   private readonly events = inject(Events);
   private readonly toasts = inject(Toasts);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
-  protected readonly tabs = computed(() => {
-    const tabs: { id: TranscodingTab; label: string }[] = [
-      { id: 'queue', label: 'Queue' }, { id: 'history', label: 'History' }, { id: 'stats', label: 'Stats' },
-      { id: 'rules', label: 'Rules' }, { id: 'encoders', label: 'Encoders' },
-    ];
-    if (this.auth.isAdmin()) tabs.push({ id: 'settings', label: 'Settings' });
-    return tabs;
-  });
-  protected readonly canConfigure = computed(() => this.tabs().some(t => t.id === 'settings'));
+  protected readonly tabs: { id: TranscodingTab; label: string }[] = [
+    { id: 'queue', label: 'Queue' }, { id: 'history', label: 'History' }, { id: 'stats', label: 'Stats' },
+  ];
+  /** Only admins can change the settings, so only they are pointed there. */
+  protected readonly canConfigure = this.auth.isAdmin;
   protected readonly tab = signal<TranscodingTab>('queue');
   protected readonly status = signal<TranscodeStatus | null>(null);
   protected readonly busy = signal(false);
@@ -61,7 +58,12 @@ export class TranscodingPage implements OnInit {
   ngOnInit() {
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(params => {
       const wanted = params.get('tab');
-      this.tab.set(this.tabs().some(t => t.id === wanted) ? wanted as TranscodingTab : 'queue');
+      const moved = wanted ? MOVED_TO_SETTINGS[wanted] : undefined;
+      if (moved && this.auth.isAdmin()) {
+        void this.router.navigate(['/settings', moved], { replaceUrl: true });
+        return;
+      }
+      this.tab.set(this.tabs.some(t => t.id === wanted) ? wanted as TranscodingTab : 'queue');
     });
     merge(this.events.transcodeQueueUpdated, this.events.resynced).pipe(debounceTime(300), takeUntilDestroyed(this.destroyRef))
       .subscribe(() => void this.loadStatus());

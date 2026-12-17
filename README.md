@@ -297,7 +297,7 @@ Nothing is moved or renamed.
 Off by default. Re-encodes library files that match your rules to a more efficient codec, with the GPU when there is
 one, to save disk space (often 40-60 % for H.264).
 
-- **Re-encoding → Rules:** rules are tried in order and the first that matches a file decides. A rule can require the
+- **Settings → Re-encoding → Rules:** rules are tried in order and the first that matches a file decides. A rule can require the
   codec (in / not in), resolution range, video bitrate or file size, dynamic range, bit depth, library, root folder,
   quality profile and a minimum age (leave new files alone while they may still be upgraded or seeding). Dolby Vision
   is excluded by default (its RPU is lost), and HDR10 files only go to encoders that keep the mastering metadata.
@@ -318,7 +318,7 @@ one, to save disk space (often 40-60 % for H.264).
   *not worth it*), then moved over the original atomically and renamed (`x264` → `x265` in the name). Media info, size
   and media servers are updated. Audio, subtitles and chapters are copied as they are; MP4 stays MP4 unless its
   subtitles need MKV. Leftover temporary files are removed on start.
-- **Re-encoding → Encoders** shows which encoders this host's ffmpeg has and which passed a short test encode;
+- **Settings → Re-encoding → Encoders** shows which encoders this host's ffmpeg has and which passed a short test encode;
   a health check warns when an enabled rule has no working encoder. **History** lists finished jobs and the space saved.
 - **Re-encoding → Stats:** space saved, files re-encoded (and how many on the GPU), success rate, encode time and
   speed (× realtime) over 7, 30 or 90 days, a year or all time, with space saved per day (or month) and tables by
@@ -327,7 +327,7 @@ one, to save disk space (often 40-60 % for H.264).
 The default image's ffmpeg is too small for this. Use the re-encoding variant, which adds Ubuntu's full ffmpeg (x265,
 SVT-AV1, libaom, VA-API, Quick Sync, NVENC) and the VA-API drivers for Intel and AMD: every tag has one with a
 `-transcode` suffix (`latest-transcode`, `edge-transcode`, `1.2.3-transcode`…), a few hundred MB larger.
-Or build it (`docker build --target transcode .`), or point **Re-encoding → Settings** at your own ffmpeg:
+Or build it (`docker build --target transcode .`), or point **Settings → Re-encoding → Options** at your own ffmpeg:
 
 ```yaml
 image: ghcr.io/carlescs/krakarr:latest-transcode

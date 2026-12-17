@@ -6,29 +6,55 @@
       <img src="favicon.svg" alt="" class="size-8" />
       <span class="text-lg font-bold tracking-tight text-white">Krakarr</span>
     </a>
-    <nav class="flex-1 space-y-0.5 overflow-y-auto px-3 pb-4" aria-label="Sidebar">
-      @for (item of nav(); track item.path) {
-        @if (item.section) {
-          <div class="px-3 pt-4 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">{{ item.section }}</div>
+    <!-- Two menus side by side: the settings menu slides in over the main one while a settings page is open. -->
+    <div class="relative flex-1 overflow-hidden">
+      <nav class="absolute inset-0 space-y-0.5 overflow-y-auto px-3 pb-4 transition duration-300 ease-out motion-reduce:transition-none"
+           [class]="settingsMenuOpen() ? '-translate-x-full opacity-0' : ''" [attr.inert]="settingsMenuOpen() ? '' : null" aria-label="Sidebar">
+        @for (item of nav(); track item.path) {
+          @if (item.section) {
+            <div class="px-3 pt-4 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">{{ item.section }}</div>
+          }
+          <a [routerLink]="item.path === '/settings' ? settingsUrl() : item.path" routerLinkActive="!bg-surface-700/70 !text-white"
+             (click)="item.path === '/settings' ? openSettings() : menuOpen.set(false)"
+             class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm lg:py-2 font-medium text-slate-400 transition hover:bg-surface-800 hover:text-slate-100">
+            <svg class="size-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.6" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" [attr.d]="item.iconPath ?? icons[item.icon]" />
+            </svg>
+            <span class="flex-1">{{ item.label }}</span>
+            @if (item.path === '/downloads' && activeDownloads() > 0) {
+              <span class="badge bg-accent-500/15 text-accent-300">{{ activeDownloads() }}</span>
+            }
+            @if (item.path === '/requests' && pendingRequests() > 0) {
+              <span class="badge bg-amber-500/15 text-amber-300" title="Waiting for approval">{{ pendingRequests() }}</span>
+            }
+            @if (item.path === '/watched' && watchedToAnswer() > 0) {
+              <span class="badge bg-amber-500/15 text-amber-300" title="Waiting for an answer">{{ watchedToAnswer() }}</span>
+            }
+          </a>
         }
-        <a [routerLink]="item.path" routerLinkActive="!bg-surface-700/70 !text-white" (click)="menuOpen.set(false)"
-           class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm lg:py-2 font-medium text-slate-400 transition hover:bg-surface-800 hover:text-slate-100">
-          <svg class="size-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.6" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" [attr.d]="item.iconPath ?? icons[item.icon]" />
-          </svg>
-          <span class="flex-1">{{ item.label }}</span>
-          @if (item.path === '/downloads' && activeDownloads() > 0) {
-            <span class="badge bg-accent-500/15 text-accent-300">{{ activeDownloads() }}</span>
+      </nav>
+      @if (auth.isAdmin()) {
+        <nav class="absolute inset-0 overflow-y-auto px-3 pb-4 transition duration-300 ease-out motion-reduce:transition-none"
+             [class]="settingsMenuOpen() ? '' : 'translate-x-full opacity-0'" [attr.inert]="settingsMenuOpen() ? null : ''" aria-label="Settings">
+          <button type="button" class="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-white transition hover:bg-surface-800"
+                  (click)="settingsMenuOpen.set(false)" title="Back to the main menu">
+            <svg class="size-5 shrink-0 text-slate-400" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons['chevronLeft']" />
+            </svg>
+            Settings
+          </button>
+          @for (group of settingsGroups; track group.title) {
+            <div class="px-3 pt-4 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">{{ group.title }}</div>
+            <div class="space-y-0.5">
+              @for (section of group.sections; track section.id) {
+                <a [routerLink]="['/settings', section.id]" routerLinkActive="!bg-surface-700/70 !text-white" ariaCurrentWhenActive="page" (click)="menuOpen.set(false)"
+                   class="block rounded-lg px-3 py-2.5 text-sm font-medium text-slate-400 transition hover:bg-surface-800 hover:text-slate-100 lg:py-1.5">{{ section.label }}</a>
+              }
+            </div>
           }
-          @if (item.path === '/requests' && pendingRequests() > 0) {
-            <span class="badge bg-amber-500/15 text-amber-300" title="Waiting for approval">{{ pendingRequests() }}</span>
-          }
-          @if (item.path === '/watched' && watchedToAnswer() > 0) {
-            <span class="badge bg-amber-500/15 text-amber-300" title="Waiting for an answer">{{ watchedToAnswer() }}</span>
-          }
-        </a>
+        </nav>
       }
-    </nav>
+    </div>
     <div class="border-t border-surface-800 px-5 py-3 text-xs text-slate-400">
       <div class="flex items-center justify-between gap-2">
         <button type="button" class="flex items-center gap-1.5 text-left transition hover:text-slate-200 disabled:pointer-events-none"
@@ -54,7 +80,7 @@
         </button>
         <a routerLink="/" class="flex min-w-0 items-center gap-2 lg:hidden">
           <img src="favicon.svg" alt="" class="size-7 shrink-0" />
-          <span class="truncate font-semibold text-white">{{ current()?.label ?? 'Krakarr' }}</span>
+          <span class="truncate font-semibold text-white">{{ pageTitle() }}</span>
         </a>
         <div class="flex-1"></div>
         @if (!events.connected() && events.settled()) {

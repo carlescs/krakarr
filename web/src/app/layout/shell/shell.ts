@@ -1,4 +1,4 @@
-import { Component, DestroyRef, ElementRef, OnDestroy, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, OnDestroy, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { filter, map } from 'rxjs';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
@@ -12,6 +12,7 @@ import { NotificationBell } from '../../shared/notification-bell/notification-be
 import { BackgroundTasksMenu } from '../../shared/background-tasks/background-tasks';
 import { BackgroundTasks } from '../../core/background-tasks';
 import { Libraries, libraryIconPath, libraryRoute } from '../../core/libraries';
+import { SETTINGS_GROUPS, settingsSectionOf, settingsTitle } from '../../core/settings-nav';
 
 interface NavItem {
   path: string; label: string; icon: string; section?: string; access?: 'staff' | 'admin';
@@ -36,6 +37,7 @@ const ICONS: Record<string, string> = {
   signOut: 'M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9',
   user: 'M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z',
   chevronDown: 'm19.5 8.25-7.5 7.5-7.5-7.5',
+  chevronLeft: 'M15.75 19.5 8.25 12l7.5-7.5',
   menu: 'M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5',
   arrowsCompress: 'M9 9V4.5M9 9H4.5M9 9 3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5 5.25 5.25',
   inbox: 'M2.25 13.5h3.86a2.25 2.25 0 0 1 2.012 1.244l.256.512a2.25 2.25 0 0 0 2.013 1.244h3.218a2.25 2.25 0 0 0 2.013-1.244l.256-.512a2.25 2.25 0 0 1 2.013-1.244h3.859m-19.5.338V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18v-4.162c0-.224-.034-.447-.1-.661L19.24 5.338a2.25 2.25 0 0 0-2.15-1.588H6.911a2.25 2.25 0 0 0-2.15 1.588L2.35 13.177a2.25 2.25 0 0 0-.1.661Z',
@@ -105,6 +107,20 @@ export class Shell implements OnInit, OnDestroy {
     this.router.events.pipe(filter(e => e instanceof NavigationEnd), map(e => (e as NavigationEnd).urlAfterRedirects)),
     { initialValue: this.router.url });
   protected readonly current = computed(() => this.nav().find(n => isUnder(this.url(), n.path)));
+  /** What the mobile top bar calls the page: the settings section open, else the menu entry. */
+  protected readonly pageTitle = computed(() => {
+    const section = settingsSectionOf(this.url());
+    return section ? settingsTitle(section) : this.current()?.label ?? 'Krakarr';
+  });
+
+  /**
+   * The settings menu slides over the main menu while a settings page is open. Its back button slides the main menu back
+   * without leaving the page; going to any other page does too.
+   */
+  protected readonly settingsGroups = SETTINGS_GROUPS;
+  protected readonly settingsMenuOpen = signal(false);
+  /** The last settings section visited, so the Settings entry reopens it rather than the first section. */
+  protected readonly settingsUrl = signal('/settings');
   protected readonly moreActive = computed(() => !this.tabs().some(t => isUnder(this.url(), t.path)));
 
   protected readonly activeDownloads = computed(() =>
@@ -112,6 +128,22 @@ export class Shell implements OnInit, OnDestroy {
   protected readonly totalDown = computed(() => this.events.downloads().reduce((s, d) => s + d.downloadRate, 0));
   protected readonly totalUp = computed(() => this.events.downloads().reduce((s, d) => s + d.uploadRate, 0));
   protected readonly initial = computed(() => (this.auth.status()?.username?.[0] ?? '?').toUpperCase());
+
+  constructor() {
+    effect(() => {
+      const url = this.url();
+      const inSettings = isUnder(url, '/settings');
+      untracked(() => {
+        this.settingsMenuOpen.set(inSettings);
+        if (settingsSectionOf(url)) this.settingsUrl.set(url.split(/[?#]/)[0]);
+      });
+    });
+  }
+
+  /** The Settings entry opens the settings menu in place; in the mobile drawer, it stays open to pick a section. */
+  protected openSettings() {
+    this.settingsMenuOpen.set(true);
+  }
 
   private readonly pushNavigation = inject(PushNavigation);
   private readonly destroyRef = inject(DestroyRef);
