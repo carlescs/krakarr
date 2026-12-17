@@ -84,6 +84,7 @@ public sealed class TranscodeScanner(
     {
         run.Checked++;
         var candidate = TranscodeLibrary.Candidate(row, skippedAtSize, active);
+        if (!run.Manual) candidate = TranscodeLibrary.WithFileAge(candidate, run.Rules, run.Now);
         var match = TranscodeDecisionEngine.Match(candidate, run.Rules, run.Now, run.Manual);
         if (match.Rule is not { } rule)
         {

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Health;
 using Krakarr.Core.Jobs;
@@ -7,9 +8,17 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Krakarr.Transcoding;
 
-/// <summary>Scans the whole library for files the rules match and queues them, every <see cref="TranscodeSettings.ScanIntervalHours"/>.</summary>
-public sealed class TranscodeScanTask(TranscodeScanner scanner, ISettingsService settings, TranscodeWorker worker) : IScheduledTask
+/// <summary>
+/// Scans the whole library for files the rules match and queues them, every <see cref="TranscodeSettings.ScanIntervalHours"/>.
+/// A scan started from the re-encoding page reports what it found to <see cref="BackgroundTasks"/> (the tasks menu of
+/// whoever started it); scheduled ones don't, so they don't fill the menu.
+/// </summary>
+public sealed class TranscodeScanTask(
+    TranscodeScanner scanner, ISettingsService settings, TranscodeWorker worker, TranscodeScanRequests requests, BackgroundTasks tasks) : IScheduledTask
 {
+    public const string TaskId = "transcode-scan";
+    public const string TaskKind = "transcode-scan";
+
     public string Name => "Scan library for re-encoding";
     public TimeSpan Interval => TimeSpan.FromHours(24);
     public TimeSpan InitialDelay => TimeSpan.FromMinutes(5);
@@ -22,10 +31,77 @@ public sealed class TranscodeScanTask(TranscodeScanner scanner, ISettingsService
 
     public async Task ExecuteAsync(CancellationToken cancellationToken)
     {
-        var s = await settings.GetAsync<TranscodeSettings>(cancellationToken);
-        if (!s.Enabled) return;
-        var result = await scanner.ScanAsync(new TranscodeScope(), queue: true, TranscodeTrigger.Scan, ct: cancellationToken);
-        if (result.Queued > 0) worker.Wake();
+        var request = requests.Take();
+        var cancel = request is { } r ? tasks.Queue(TaskId, TaskKind, "Scan library for re-encoding", "/transcoding", r.OwnerId) : CancellationToken.None;
+        try
+        {
+            var s = await settings.GetAsync<TranscodeSettings>(cancellationToken);
+            if (!s.Enabled)
+            {
+                if (request is not null) tasks.Complete(TaskId, false, "Re-encoding is off");
+                return;
+            }
+
+            if (request is not null) tasks.Stage(TaskId, "Checking the library…");
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, cancel);
+            var result = await scanner.ScanAsync(new TranscodeScope(), queue: true, TranscodeTrigger.Scan, ct: linked.Token);
+            if (result.Queued > 0) worker.Wake();
+            if (request is not null) tasks.Complete(TaskId, true, Describe(result));
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            tasks.Complete(TaskId, false, BackgroundTasks.CancelledMessage, cancelled: true);
+        }
+        catch (Exception ex) when (request is not null)
+        {
+            tasks.Complete(TaskId, false, ex is OperationCanceledException ? BackgroundTasks.CancelledMessage : ex.Message,
+                cancelled: ex is OperationCanceledException);
+            throw;
+        }
+    }
+
+    /// <summary>"Queued 3 of 1,200 files" or "Nothing to queue in 1,200 files: H.264 → HEVC: in the library for less than 14 days".</summary>
+    public static string Describe(TranscodeScanResult result) => result.Queued > 0
+        ? string.Create(CultureInfo.InvariantCulture, $"Queued {result.Queued:N0} of {result.Checked:N0} file(s)")
+        : string.Create(CultureInfo.InvariantCulture, $"Nothing to queue in {result.Checked:N0} file(s)") + (result.Reason is { } reason ? $": {reason}" : "");
+}
+
+/// <summary>
+/// A scan asked for from the re-encoding page, waiting for <see cref="TranscodeScanTask"/> to pick it up: who asked, so
+/// the outcome shows in their tasks menu.
+/// </summary>
+public sealed class TranscodeScanRequests
+{
+    public sealed record Request(int? OwnerId);
+
+    private readonly Lock _gate = new();
+    private Request? _pending;
+
+    /// <summary>Records a request; returns the one it replaces, for <see cref="Restore"/>.</summary>
+    public Request? Add(int? ownerId)
+    {
+        lock (_gate)
+        {
+            var previous = _pending;
+            _pending = new(ownerId);
+            return previous;
+        }
+    }
+
+    /// <summary>Puts back what <see cref="Add"/> replaced, when the scan wasn't started (one was already running or due).</summary>
+    public void Restore(Request? previous)
+    {
+        lock (_gate) _pending = previous;
+    }
+
+    public Request? Take()
+    {
+        lock (_gate)
+        {
+            var request = _pending;
+            _pending = null;
+            return request;
+        }
     }
 }
 
