@@ -11,8 +11,11 @@ public sealed record TranscodeMatch(
     int? MovieFileId, int? EpisodeFileId, int? MovieId, int? SeriesId, string Title, string FileName,
     string? Codec, int Resolution, string? DynamicRange, long Size, string Rule, string Encoder, bool Hardware);
 
-/// <summary>What a scan found: matches (the first <c>limit</c> of them), and why a single file didn't match.</summary>
-public sealed record TranscodeScanResult(int Checked, int Matched, int Queued, IReadOnlyList<TranscodeMatch> Matches, string? Reason);
+/// <summary>
+/// What a scan found: matches (the first <c>limit</c> of them), and why a single file didn't match. <paramref name="CanForce"/>:
+/// nothing matched, but forcing (<see cref="TranscodeTrigger.Forced"/>) would pick at least one file.
+/// </summary>
+public sealed record TranscodeScanResult(int Checked, int Matched, int Queued, IReadOnlyList<TranscodeMatch> Matches, string? Reason, bool CanForce = false);
 
 /// <summary>
 /// Looks for library files the rules match, either to list them (preview) or to queue them. Reads the library in slim
@@ -58,7 +61,7 @@ public sealed class TranscodeScanner(
             await eventHub.PublishAsync(TranscodeEvents.QueueUpdated, null, ct);
         }
 
-        return new(run.Checked, run.Matched, run.Queued, run.Matches, run.Matched == 0 ? run.Reason : null);
+        return new(run.Checked, run.Matched, run.Queued, run.Matches, run.Matched == 0 ? run.Reason : null, run.Matched == 0 && run.CanForce);
     }
 
     /// <summary>Walks the movie or episode files page by page, clearing the change tracker between pages.</summary>
@@ -90,19 +93,15 @@ public sealed class TranscodeScanner(
         if (match.Rule is not { } rule)
         {
             run.Reason ??= match.Reason;
+            // Only manual scans offer forcing (the library scan never forces), and one file that could be forced is enough.
+            if (run.Manual && !run.CanForce && match.Fallback is { } fallback && Blocker(fallback, candidate, run.Capabilities, out _) is null)
+                run.CanForce = true;
             return;
         }
 
-        var choice = EncoderSelector.Choose(rule.Action, run.Capabilities, candidate);
-        if (!choice.Possible)
+        if (Blocker(rule, candidate, run.Capabilities, out var choice) is { } blocker)
         {
-            run.Reason ??= choice.Reason;
-            return;
-        }
-
-        if (FileLinks.Count(candidate.FullPath) > 1)
-        {
-            run.Reason ??= "The file is hardlinked to a download that may still be seeding";
+            run.Reason ??= blocker;
             return;
         }
 
@@ -121,6 +120,14 @@ public sealed class TranscodeScanner(
         {
             run.Matches.Add(NewMatch(row, candidate, rule, encoder, title));
         }
+    }
+
+    /// <summary>Why <paramref name="rule"/> can't encode the file here (no working encoder, hardlinked), or null when it can.</summary>
+    private static string? Blocker(TranscodeRule rule, TranscodeCandidate candidate, TranscodeCapabilities capabilities, out EncoderChoice choice)
+    {
+        choice = EncoderSelector.Choose(rule.Action, capabilities, candidate);
+        if (!choice.Possible) return choice.Reason;
+        return FileLinks.Count(candidate.FullPath) > 1 ? "The file is hardlinked to a download that may still be seeding" : null;
     }
 
     private static TranscodeMatch NewMatch(
@@ -172,6 +179,7 @@ public sealed class TranscodeScanner(
         public long? Position { get; set; }
         public List<TranscodeMatch> Matches { get; } = [];
         public string? Reason { get; set; }
+        public bool CanForce { get; set; }
     }
 
     internal static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];

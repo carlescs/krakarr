@@ -209,6 +209,28 @@ public sealed class EncodeIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Offers_to_force_a_file_no_rule_matches()
+    {
+        if (await Missing.Value is { } why) Assert.Skip(why);
+        var ct = TestContext.Current.CancellationToken;
+        await ConfigureAsync(Rule() with { Conditions = new() { Codecs = ["MPEG-2"] } }, ct);
+        var (movieId, _) = await AddClipAsync(ct);
+
+        using var scope = _services.CreateScope();
+        var scanner = scope.ServiceProvider.GetRequiredService<TranscodeScanner>();
+        var manual = await scanner.ScanAsync(new TranscodeScope(MovieId: movieId), queue: false, TranscodeTrigger.Manual, ct: ct);
+        Assert.Equal(0, manual.Matched);
+        Assert.Contains("isn't one of MPEG-2", manual.Reason);
+        Assert.True(manual.CanForce);
+        // The library scan never forces, so it doesn't offer to.
+        Assert.False((await scanner.ScanAsync(new TranscodeScope(), queue: false, TranscodeTrigger.Scan, ct: ct)).CanForce);
+
+        var forced = await scanner.ScanAsync(new TranscodeScope(MovieId: movieId), queue: false, TranscodeTrigger.Forced, ct: ct);
+        Assert.Equal(1, forced.Matched);
+        Assert.False(forced.CanForce);
+    }
+
+    [Fact]
     public async Task Detection_finds_the_software_encoders()
     {
         if (await Missing.Value is { } why) Assert.Skip(why);

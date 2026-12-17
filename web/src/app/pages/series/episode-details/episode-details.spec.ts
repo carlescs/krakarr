@@ -127,6 +127,11 @@ describe('EpisodeDetailsDialog', () => {
     await openMenu();
     expect(interactive).toHaveBeenCalled();
     expect(button(root, 'Subtitles')).toBeTruthy();
+    const reencode = vi.fn();
+    fixture.componentInstance.reencode.subscribe(reencode);
+    button(root, 'Re-encode').click();
+    expect(reencode).toHaveBeenCalled();
+    await openMenu();
     const deleteFile = vi.fn();
     fixture.componentInstance.deleteFile.subscribe(deleteFile);
     button(root, 'Delete file').click();

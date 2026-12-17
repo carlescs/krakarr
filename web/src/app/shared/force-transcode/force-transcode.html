@@ -1,0 +1,9 @@
+<kr-modal title="Force re-encode?" (closed)="closed.emit()">
+  <p class="text-sm text-slate-300">No re-encoding rule matches {{ label() }}:</p>
+  <p class="mt-2 rounded-lg border border-surface-700 p-3 text-sm text-slate-400" data-reason>{{ reason() ?? 'No file matches a re-encoding rule.' }}</p>
+  <p class="hint mt-3">Forcing ignores the rules' conditions (bitrate, size, resolution…) and uses the first enabled rule that encodes to another codec.</p>
+  <ng-container footer>
+    <button class="btn-ghost" (click)="closed.emit()">Cancel</button>
+    <button class="btn-primary" (click)="force()" [disabled]="busy()" data-force>{{ busy() ? 'Queuing…' : 'Force re-encode' }}</button>
+  </ng-container>
+</kr-modal>
