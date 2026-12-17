@@ -132,7 +132,7 @@ public sealed class TranscodeWorker(
             var busy = _running.Keys.ToList();
             var next = await db.TranscodeJobs.AsNoTracking()
                 .Where(j => j.Status == TranscodeJobStatus.Queued && !busy.Contains(j.Id))
-                .OrderBy(j => j.Id).Select(j => (int?)j.Id).FirstOrDefaultAsync(ct);
+                .OrderBy(j => j.Position).ThenBy(j => j.Id).Select(j => (int?)j.Id).FirstOrDefaultAsync(ct);
             if (next is not { } id) break;
             var control = new TranscodeJobControl(id);
             var started = new TaskCompletionSource();

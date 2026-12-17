@@ -147,3 +147,15 @@
     .kr-results { transition: none; }
   }
 }
+
+/* CDK drag and drop (e.g. the re-encoding queue): the row being dragged floats above the page, the others slide out
+   of its way, and it settles into its new place. */
+@layer components {
+  .cdk-drag-preview { box-shadow: 0 10px 25px -5px rgb(0 0 0 / 0.4); border-radius: 0.5rem; opacity: 0.95; }
+  .cdk-drag-animating { transition: transform 200ms cubic-bezier(0, 0, 0.2, 1); }
+  .cdk-drop-list-dragging .cdk-drag:not(.cdk-drag-placeholder) { transition: transform 200ms cubic-bezier(0, 0, 0.2, 1); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cdk-drag-animating, .cdk-drop-list-dragging .cdk-drag:not(.cdk-drag-placeholder) { transition: none; }
+  }
+}

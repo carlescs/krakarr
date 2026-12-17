@@ -86,6 +86,8 @@ public static class TranscodeEndpoints
         group.MapGet("/jobs", ListJobsAsync);
         group.MapDelete("/jobs/{id:int}", DeleteJobAsync);
         group.MapPost("/jobs/{id:int}/retry", RetryJobAsync);
+        // Moves a waiting job right before or after another waiting one.
+        group.MapPost("/jobs/{id:int}/move", MoveJobAsync);
         // Removes failed and cancelled jobs from the history.
         group.MapDelete("/jobs", ClearFailedAsync);
 
@@ -166,7 +168,7 @@ public static class TranscodeEndpoints
         {
             case null or "" or "active":
                 ordered = query.Where(j => j.Status == TranscodeJobStatus.Queued || j.Status == TranscodeJobStatus.Running)
-                    .OrderByDescending(j => j.Status == TranscodeJobStatus.Running).ThenBy(j => j.Id);
+                    .OrderByDescending(j => j.Status == TranscodeJobStatus.Running).ThenBy(j => j.Position).ThenBy(j => j.Id);
                 break;
             case "history":
                 ordered = query.Where(j => j.Status != TranscodeJobStatus.Queued && j.Status != TranscodeJobStatus.Running).OrderByDescending(j => j.Id);
@@ -229,6 +231,7 @@ public static class TranscodeEndpoints
         job.Trigger = job.Trigger == TranscodeTrigger.Forced ? TranscodeTrigger.Forced : TranscodeTrigger.Manual;
         job.OwnerId = MediaSubscriptions.GetUserId(http.User);
         job.Queued = time.GetUtcNow();
+        job.Position = await TranscodeQueueOrder.LastPositionAsync(db, ct) + TranscodeQueueOrder.Gap;
         job.Started = job.Finished = null;
         job.OutputSize = null;
         job.EncodeSeconds = null;
@@ -236,6 +239,20 @@ public static class TranscodeEndpoints
         job.Message = null;
         await db.SaveChangesAsync(ct);
         worker.Wake();
+        await events.PublishAsync(TranscodeEvents.QueueUpdated, null, ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> MoveJobAsync(int id, TranscodeMoveRequest req, KrakarrDbContext db, Krakarr.Core.Events.IEventHub events, CancellationToken ct)
+    {
+        if ((req.BeforeId is null) == (req.AfterId is null))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["beforeId"] = ["Give either beforeId or afterId"] });
+        switch (await TranscodeQueueOrder.MoveAsync(db, id, req, ct))
+        {
+            case TranscodeQueueOrder.MoveResult.NotFound: return Results.NotFound();
+            case TranscodeQueueOrder.MoveResult.NotQueued: return Results.Problem("Only waiting jobs can be moved", statusCode: StatusCodes.Status409Conflict);
+        }
+
         await events.PublishAsync(TranscodeEvents.QueueUpdated, null, ct);
         return Results.NoContent();
     }

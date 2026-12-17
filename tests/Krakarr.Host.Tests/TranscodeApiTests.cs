@@ -92,6 +92,57 @@ public sealed class TranscodeApiTests(KrakarrFactory factory) : IClassFixture<Kr
     }
 
     [Fact]
+    public async Task Moves_waiting_jobs_in_the_queue()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = await factory.AdminClientAsync(ct);
+        int movieId, runningId;
+        int[] ids;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            var movie = new Movie { TmdbId = 922_003, Title = "Ordered", Path = "/data/movies/Ordered", QualityProfile = new QualityProfile { Name = "transcode-order" } };
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync(ct);
+            movieId = movie.Id;
+            var running = new TranscodeJob { Title = "Running", SourcePath = "/data/movies/Ordered/r.mkv", MovieId = movieId, Status = TranscodeJobStatus.Running };
+            // Same position: the id decides until a move numbers them again.
+            var jobs = Enumerable.Range(0, 4).Select(i => new TranscodeJob { Title = $"Job {i}", SourcePath = $"/data/movies/Ordered/{i}.mkv", MovieId = movieId }).ToList();
+            db.TranscodeJobs.Add(running);
+            db.TranscodeJobs.AddRange(jobs);
+            await db.SaveChangesAsync(ct);
+            runningId = running.Id;
+            ids = jobs.Select(j => j.Id).ToArray();
+        }
+
+        async Task<int[]> Order()
+        {
+            var page = await client.GetFromJsonAsync<JsonElement>($"/api/v1/transcoding/jobs?status=active&movieId={movieId}", ct);
+            return page.GetProperty("items").EnumerateArray().Select(j => j.GetProperty("id").GetInt32()).ToArray();
+        }
+
+        Task<HttpResponseMessage> Move(int id, object body) => client.PostAsJsonAsync($"/api/v1/transcoding/jobs/{id}/move", body, ct);
+
+        Assert.Equal([runningId, ids[0], ids[1], ids[2], ids[3]], await Order());
+
+        // Last to first, then first to last, then between two that are already ordered.
+        Assert.Equal(HttpStatusCode.NoContent, (await Move(ids[3], new { beforeId = ids[0] })).StatusCode);
+        Assert.Equal([runningId, ids[3], ids[0], ids[1], ids[2]], await Order());
+        Assert.Equal(HttpStatusCode.NoContent, (await Move(ids[3], new { afterId = ids[2] })).StatusCode);
+        Assert.Equal([runningId, ids[0], ids[1], ids[2], ids[3]], await Order());
+        Assert.Equal(HttpStatusCode.NoContent, (await Move(ids[0], new { afterId = ids[2] })).StatusCode);
+        Assert.Equal([runningId, ids[1], ids[2], ids[0], ids[3]], await Order());
+        Assert.Equal(HttpStatusCode.NoContent, (await Move(ids[3], new { beforeId = ids[2] })).StatusCode);
+        Assert.Equal([runningId, ids[1], ids[3], ids[2], ids[0]], await Order());
+
+        // Running jobs stay where they are, and a move needs exactly one neighbour.
+        Assert.Equal(HttpStatusCode.Conflict, (await Move(runningId, new { afterId = ids[0] })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Move(ids[0], new { beforeId = runningId })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Move(ids[0], new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Move(ids[0], new { beforeId = 987_654 })).StatusCode);
+    }
+
+    [Fact]
     public async Task Lists_the_progress_of_running_jobs_whoever_queued_them()
     {
         var ct = TestContext.Current.CancellationToken;

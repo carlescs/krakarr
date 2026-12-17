@@ -51,6 +51,11 @@ public class TranscodeJob
     public string? RuleName { get; set; }
     public TranscodeJobStatus Status { get; set; } = TranscodeJobStatus.Queued;
     public TranscodeTrigger Trigger { get; set; }
+    /// <summary>
+    /// Where a waiting job stands in the queue: jobs run in order of position, then id. New and retried jobs go to the
+    /// end; moving a job in the UI puts it between its new neighbours (see <c>TranscodeQueueOrder</c>).
+    /// </summary>
+    public long Position { get; set; }
     /// <summary>The user who queued it by hand (only they see it in the tasks menu; the re-encoding queue shows it to all staff), null for automatic jobs.</summary>
     public int? OwnerId { get; set; }
     public DateTimeOffset Queued { get; set; } = DateTimeOffset.UtcNow;

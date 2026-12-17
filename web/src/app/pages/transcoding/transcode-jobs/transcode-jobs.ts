@@ -1,6 +1,7 @@
 import { Component, DestroyRef, OnInit, computed, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe } from '@angular/common';
+import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDragPlaceholder, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
 import { RouterLink } from '@angular/router';
 import { debounceTime, merge } from 'rxjs';
 import { Api, errorMessage } from '../../../core/api';
@@ -20,10 +21,13 @@ const STATUS_CLASS: Record<TranscodeJobStatus, string> = {
   Cancelled: 'bg-slate-500/15 text-slate-400',
 };
 
-/** The jobs waiting and running (in the order they run), or the finished ones (newest first), one page at a time. */
+/**
+ * The jobs waiting and running (in the order they run), or the finished ones (newest first), one page at a time.
+ * Waiting jobs can be dragged (or moved with the arrow keys on their handle) to change the order they run in.
+ */
 @Component({
   selector: 'kr-transcode-jobs',
-  imports: [RouterLink, DatePipe, BytesPipe, DurationPipe],
+  imports: [RouterLink, DatePipe, BytesPipe, DurationPipe, CdkDropList, CdkDrag, CdkDragHandle, CdkDragPlaceholder],
   templateUrl: './transcode-jobs.html',
   styleUrl: './transcode-jobs.scss',
 })
@@ -68,6 +72,49 @@ export class TranscodeJobs implements OnInit {
   protected goTo(page: number) {
     this.page.set(Math.min(Math.max(1, page), this.pages()));
     void this.load();
+  }
+
+  /** Waiting jobs on this page can be reordered; running ones stay on top. */
+  protected readonly reorderable = computed(() => this.status() === 'active' && (this.result()?.items.filter(j => j.status === 'Queued').length ?? 0) > 1);
+
+  /** Keeps dragged jobs below the running ones. */
+  protected readonly canDropAt = (index: number) => {
+    const items = this.result()?.items ?? [];
+    return index >= items.filter(j => j.status !== 'Queued').length;
+  };
+
+  protected drop(event: CdkDragDrop<TranscodeJob[]>) {
+    if (event.previousIndex !== event.currentIndex) void this.moveTo(event.previousIndex, event.currentIndex);
+  }
+
+  /** Arrow keys on a job's handle move it one place up or down. */
+  protected nudge(event: Event, job: TranscodeJob, by: -1 | 1) {
+    event.preventDefault();
+    const items = this.result()?.items ?? [];
+    const from = items.indexOf(job);
+    const to = from + by;
+    if (from < 0 || to >= items.length || !this.canDropAt(to)) return;
+    void this.moveTo(from, to);
+    // The list re-renders in the new order; keep the focus on the handle that moved.
+    queueMicrotask(() => document.querySelector<HTMLElement>(`[data-move-handle="${job.id}"]`)?.focus());
+  }
+
+  /** Reorders the page at once, then asks the server to move the job next to its new neighbour. */
+  private async moveTo(from: number, to: number) {
+    const result = this.result();
+    if (!result) return;
+    const items = [...result.items];
+    const job = items[from];
+    moveItemInArray(items, from, to);
+    this.result.set({ ...result, items });
+    const previous = items[to - 1];
+    const target = previous?.status === 'Queued' ? { afterId: previous.id } : { beforeId: items[to + 1].id };
+    try {
+      await this.api.moveTranscodeJob(job.id, target);
+    } catch (e) {
+      this.toasts.error(errorMessage(e));
+      await this.load();
+    }
   }
 
   protected statusClass(status: TranscodeJobStatus) { return STATUS_CLASS[status]; }

@@ -14,9 +14,27 @@
         {{ status() === 'active' ? 'Nothing is waiting to be re-encoded.' : 'No file has been re-encoded yet.' }}
       </p>
     } @else {
-      <ul class="divide-y divide-surface-800">
+      <ul class="divide-y divide-surface-800" cdkDropList [cdkDropListData]="r.items" [cdkDropListDisabled]="!reorderable()"
+          [cdkDropListSortPredicate]="canDropAt" cdkDropListLockAxis="y" (cdkDropListDropped)="drop($event)">
         @for (job of r.items; track job.id) {
-          <li class="flex flex-wrap items-start gap-x-4 gap-y-1 px-5 py-3 text-sm">
+          <li class="flex flex-wrap items-start gap-x-4 gap-y-1 bg-surface-900 px-5 py-3 text-sm" cdkDrag [cdkDragData]="job"
+              [cdkDragDisabled]="job.status !== 'Queued'">
+            <div class="h-14 w-full rounded border border-dashed border-surface-600 bg-surface-800/50" *cdkDragPlaceholder></div>
+            @if (reorderable()) {
+              @if (job.status === 'Queued') {
+                <button type="button" cdkDragHandle [attr.data-move-handle]="job.id"
+                        class="-ml-2 mt-0.5 cursor-grab rounded p-0.5 text-slate-500 hover:text-slate-300 active:cursor-grabbing"
+                        title="Drag to change when it runs" [attr.aria-label]="'Move ' + job.title + ' (arrow keys)'"
+                        (keydown.arrowup)="nudge($event, job, -1)" (keydown.arrowdown)="nudge($event, job, 1)">
+                  <svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                    <circle cx="7" cy="5" r="1.5" /><circle cx="13" cy="5" r="1.5" /><circle cx="7" cy="10" r="1.5" />
+                    <circle cx="13" cy="10" r="1.5" /><circle cx="7" cy="15" r="1.5" /><circle cx="13" cy="15" r="1.5" />
+                  </svg>
+                </button>
+              } @else {
+                <span class="-ml-2 w-5 shrink-0" aria-hidden="true"></span>
+              }
+            }
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-2">
                 @if (link(job); as l) {

@@ -1,4 +1,6 @@
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { CdkDragDrop, CdkDropList } from '@angular/cdk/drag-drop';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Events } from '../../../core/events';
 import { TranscodeJob } from '../../../core/models';
@@ -17,6 +19,7 @@ function create(status: 'active' | 'history', items: TranscodeJob[], total = ite
       transcodeJobs: async () => ({ items, page: 1, pageSize: 50, total }),
       deleteTranscodeJob: async () => undefined,
       retryTranscodeJob: async () => undefined,
+      moveTranscodeJob: async () => undefined,
       clearFailedTranscodeJobs: async () => ({ removed: 2 }),
     }),
   });
@@ -107,5 +110,36 @@ describe('TranscodeJobs', () => {
     const { fixture, el } = create('active', []);
     await settle(fixture);
     expect(text(el)).toContain('Nothing is waiting to be re-encoded.');
+  });
+
+  it('reorders waiting jobs by dragging or with the arrow keys, keeping running ones on top', async () => {
+    const { api, fixture, el } = create('active', [job(1, { status: 'Running' }), job(2), job(3), job(4)]);
+    await settle(fixture);
+    const titles = () => [...el.querySelectorAll('li a')].map(a => a.textContent?.trim());
+    const handle = (id: number) => el.querySelector<HTMLButtonElement>(`[data-move-handle="${id}"]`);
+    expect(handle(1)).toBeNull();
+    expect(handle(2)).not.toBeNull();
+
+    // Dragged to the top of the waiting jobs: before the one that was first.
+    const list = fixture.debugElement.query(By.directive(CdkDropList)).injector.get(CdkDropList);
+    list.dropped.emit({ previousIndex: 3, currentIndex: 1 } as CdkDragDrop<unknown>);
+    await settle(fixture);
+    expect(api.moveTranscodeJob).toHaveBeenLastCalledWith(4, { beforeId: 2 });
+    expect(titles()).toEqual(['Movie 1', 'Movie 4', 'Movie 2', 'Movie 3']);
+
+    // Down with the keyboard: after its new neighbour. It can't go above the running job.
+    handle(4)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+    await settle(fixture);
+    expect(api.moveTranscodeJob).toHaveBeenLastCalledWith(4, { afterId: 2 });
+    expect(titles()).toEqual(['Movie 1', 'Movie 2', 'Movie 4', 'Movie 3']);
+    handle(2)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
+    await settle(fixture);
+    expect(api.moveTranscodeJob).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not reorder the history', async () => {
+    const { fixture, el } = create('history', [job(3, { status: 'Failed' }), job(4, { status: 'Failed' })]);
+    await settle(fixture);
+    expect(el.querySelector('[data-move-handle]')).toBeNull();
   });
 });

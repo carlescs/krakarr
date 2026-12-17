@@ -353,8 +353,8 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.Property(x => x.TargetCodec).HasMaxLength(TranscodeJob.MaxCodecLength);
             e.Property(x => x.Encoder).HasMaxLength(TranscodeJob.MaxEncoderLength);
             e.Property(x => x.Message).HasMaxLength(TranscodeJob.MaxMessageLength);
-            // The queue is read in order of status then id; history newest first.
-            e.HasIndex(x => new { x.Status, x.Id });
+            // The queue is read in order of status, position then id; history newest first.
+            e.HasIndex(x => new { x.Status, x.Position, x.Id });
             e.HasIndex(x => x.Finished);
             e.HasIndex(x => x.MovieFileId);
             e.HasIndex(x => x.EpisodeFileId);

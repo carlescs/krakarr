@@ -543,6 +543,8 @@ export class Api {
   /** Cancels a queued or running job, or removes a finished one from the history. */
   deleteTranscodeJob(id: number) { return this.delete<void>(`transcoding/jobs/${id}`); }
   retryTranscodeJob(id: number) { return this.post<void>(`transcoding/jobs/${id}/retry`); }
+  /** Moves a waiting job right before or right after another waiting one. */
+  moveTranscodeJob(id: number, to: { beforeId: number } | { afterId: number }) { return this.post<void>(`transcoding/jobs/${id}/move`, to); }
   clearFailedTranscodeJobs() { return this.delete<{ removed: number }>('transcoding/jobs'); }
   transcodeExclusion(ref: { movieId?: number; seriesId?: number }) { return this.get<TranscodeExclusion>('transcoding/exclusions', ref); }
   setTranscodeExclusion(ref: { movieId?: number; seriesId?: number }, excluded: boolean) {
