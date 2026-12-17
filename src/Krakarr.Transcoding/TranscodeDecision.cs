@@ -6,6 +6,7 @@ namespace Krakarr.Transcoding;
 /// <summary>What the rules look at for one library file.</summary>
 /// <param name="FullPath">Absolute path of the video.</param>
 /// <param name="ItemFolder">The movie or series folder, to tell which root folder it is under.</param>
+/// <param name="DateAdded">Since when the file counts as in the library, for the minimum age (see <see cref="TranscodeLibrary.WithFileAge"/>).</param>
 /// <param name="Excluded">The title is set to never be re-encoded.</param>
 /// <param name="SkippedAtSize">The size the file had when a re-encode was skipped ("not worth it"), if any.</param>
 /// <param name="Active">A job for the file is waiting or running.</param>

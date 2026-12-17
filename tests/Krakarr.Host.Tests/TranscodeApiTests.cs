@@ -133,6 +133,40 @@ public sealed class TranscodeApiTests(KrakarrFactory factory) : IClassFixture<Kr
     }
 
     [Fact]
+    public async Task A_scan_started_from_the_page_reports_to_whoever_started_it()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tasks = factory.Services.GetRequiredService<BackgroundTasks>();
+        var requests = factory.Services.GetRequiredService<TranscodeScanRequests>();
+        Assert.Null(requests.Add(4_242));
+        try
+        {
+            // Re-encoding is off by default: a scan asked for says so rather than doing nothing silently.
+            using (var scope = factory.Services.CreateScope())
+                await scope.ServiceProvider.GetRequiredService<TranscodeScanTask>().ExecuteAsync(ct);
+            var task = tasks.Find(TranscodeScanTask.TaskId);
+            Assert.NotNull(task);
+            Assert.Equal("Re-encoding is off", task.Message);
+            Assert.Single(tasks.For(new BackgroundTaskViewer(4_242, false)), t => t.Id == TranscodeScanTask.TaskId);
+            Assert.DoesNotContain(tasks.For(new BackgroundTaskViewer(1, true)), t => t.Id == TranscodeScanTask.TaskId);
+            Assert.Null(requests.Take());
+        }
+        finally
+        {
+            tasks.Dismiss(TranscodeScanTask.TaskId);
+        }
+
+        // Scheduled scans (no request) leave the tasks menu alone.
+        using (var scope = factory.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<TranscodeScanTask>().ExecuteAsync(ct);
+        Assert.Null(tasks.Find(TranscodeScanTask.TaskId));
+
+        Assert.Equal("Queued 3 of 1,200 file(s)", TranscodeScanTask.Describe(new(1200, 3, 3, [], null)));
+        Assert.Equal("Nothing to queue in 1,200 file(s): rule: in the library for less than 14 days",
+            TranscodeScanTask.Describe(new(1200, 0, 0, [], "rule: in the library for less than 14 days")));
+    }
+
+    [Fact]
     public async Task Queueing_needs_a_title_or_file()
     {
         var ct = TestContext.Current.CancellationToken;
