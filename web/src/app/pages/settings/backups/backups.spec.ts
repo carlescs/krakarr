@@ -1,3 +1,4 @@
+import { Dialogs } from '../../../core/dialogs';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BackupList } from '../../../core/models';
@@ -54,7 +55,7 @@ describe('BackupSettingsPanel', () => {
   });
 
   it('stages a stored backup for restore and can cancel it', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     let current = list();
     const api = mockApi({
       settings: async () => ({ intervalDays: 7, retentionCount: 5 }), backups: async () => current,
@@ -73,7 +74,7 @@ describe('BackupSettingsPanel', () => {
   });
 
   it('uploads a backup file to restore', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     const api = mockApi({
       settings: async () => ({ intervalDays: 7, retentionCount: 5 }), backups: async () => list(),
       uploadBackup: async () => undefined,

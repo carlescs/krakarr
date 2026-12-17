@@ -7,6 +7,7 @@ import { Libraries } from '../../../core/libraries';
 import {
   DYNAMIC_RANGES, EncodeSpeed, EncoderCapability, EncoderPreference, QualityProfile, RootFolder, SOURCE_CODECS, TargetCodec, TranscodeConditions, TranscodeRule, TranscodeScanResult,
 } from '../../../core/models';
+import { Dialogs } from '../../../core/dialogs';
 import { Toasts } from '../../../core/toast';
 
 export const MAX_RULES = 50;
@@ -43,6 +44,7 @@ export function toggle<T>(list: T[], value: T): T[] {
 export class TranscodeRules implements OnInit {
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
+  private readonly dialogs = inject(Dialogs);
   protected readonly libraries = inject(Libraries).all;
 
   protected readonly rules = signal<TranscodeRule[] | null>(null);
@@ -95,9 +97,9 @@ export class TranscodeRules implements OnInit {
     if (preset) this.add(preset);
   }
 
-  protected remove(index: number) {
+  protected async remove(index: number) {
     const rule = this.rules()?.[index];
-    if (!rule || !confirm(`Delete the rule "${rule.name}"?`)) return;
+    if (!rule || !(await this.dialogs.confirm(`Delete the rule "${rule.name}"?`, { okLabel: 'Delete', danger: true }))) return;
     this.rules.update(list => list?.filter((_, i) => i !== index) ?? null);
     this.open.set(null);
     this.dirty.set(true);

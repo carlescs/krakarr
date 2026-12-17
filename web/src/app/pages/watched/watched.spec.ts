@@ -1,3 +1,4 @@
+import { Dialogs } from '../../core/dialogs';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { UserRole, WatchedMovie, WatchedMoviePage } from '../../core/models';
@@ -20,6 +21,8 @@ async function render(role: UserRole, data: WatchedMoviePage, answer = vi.fn(asy
 }
 
 describe('WatchedPage', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   afterEach(() => vi.unstubAllGlobals());
 
   it('lets a user ask to delete, keep or be reminded', async () => {
@@ -38,11 +41,10 @@ describe('WatchedPage', () => {
   });
 
   it('shows staff the deletions to approve and confirms before deleting', async () => {
-    const confirm = vi.fn(() => true);
-    vi.stubGlobal('confirm', confirm);
     const awaiting = movie({ id: 2, status: 'AwaitingApproval', deletionRequestedBy: 'kim', deletionRequestedAt: '2026-01-02T10:00:00Z' });
     const { api, fixture, el } = await render('Admin', page([awaiting, movie({ id: 3, title: 'Heat', requestedBy: null, requestedById: null })]),
       vi.fn(async () => ({ outcome: 'Deleted' })));
+    const confirm = vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     expect(text(el)).toContain('Deletion waiting for approval');
     expect(text(el)).toContain('Deletion asked by kim');
     expect(text(el)).toContain('Not requested');

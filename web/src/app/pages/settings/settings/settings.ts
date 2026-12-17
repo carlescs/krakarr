@@ -8,6 +8,7 @@ import {
   AutomationSettings, Language, SubtitleSettings, SubtitleSyncTools, DownloadClientKind, DownloadClientSettings, DownloadClientTestResult, GeneralSettings, MediaManagementSettings, MetadataSettings, OtlpProtocol, Quality,
   CustomFormat, QualityProfile, ScheduledTaskInfo, SystemStatus, TelemetrySettings, TelemetryStatus,
 } from '../../../core/models';
+import { Dialogs } from '../../../core/dialogs';
 import { Toasts } from '../../../core/toast';
 import { Modal } from '../../../shared/modal/modal';
 import { TableSort } from '../../../core/table-sort';
@@ -101,6 +102,7 @@ type Tab = SettingsTab;
 export class SettingsPage implements OnInit {
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
+  private readonly dialogs = inject(Dialogs);
   private readonly events = inject(Events);
   private readonly destroyRef = inject(DestroyRef);
   private readonly route = inject(ActivatedRoute);
@@ -396,7 +398,7 @@ export class SettingsPage implements OnInit {
 
   // General
   async regenerate() {
-    if (!confirm('Regenerate the API key? Existing integrations will stop working.')) return;
+    if (!(await this.dialogs.confirm('Regenerate the API key? Existing integrations will stop working.', { okLabel: 'Regenerate', danger: true }))) return;
     this.general.set(await this.api.regenerateApiKey());
   }
 

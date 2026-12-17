@@ -1,5 +1,6 @@
+import { Dialogs } from '../../../core/dialogs';
 import { TestBed } from '@angular/core/testing';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { libraryIconPath } from '../../../core/libraries';
 import { RootFolder } from '../../../core/models';
 import { button, mockApi, settle, setupTest, text, type, testLibrary } from '../../../../testing/test-setup';
@@ -18,6 +19,8 @@ function cards(el: HTMLElement) {
 }
 
 describe('LibrarySettings', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it('lists the libraries with their icon, type and root folders', async () => {
     setupTest({ api: mockApi({ libraries: async () => [movies, series, anime], rootFolders: async () => folders, qualityProfiles: async () => [] }) });
     const fixture = TestBed.createComponent(LibrarySettings);
@@ -100,7 +103,7 @@ describe('LibrarySettings', () => {
   });
 
   it('reorders, deletes libraries and removes root folders', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     const api = setupTest({
       api: mockApi({
         libraries: async () => [movies, series, anime],

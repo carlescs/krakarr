@@ -1,3 +1,4 @@
+import { Dialogs } from '../../core/dialogs';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Events } from '../../core/events';
@@ -107,7 +108,7 @@ describe('ActivityPage', () => {
     await settle(fixture);
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelectorAll('button[aria-label^="Blocklist "]').length).toBe(1); // not for imports
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     button(el, 'Blocklist Alien.1979.1080p.FAKE').click();
     await settle(fixture);
     expect(api.blocklistHistory).toHaveBeenCalledWith(5);
@@ -148,7 +149,7 @@ describe('ActivityPage', () => {
     await settle(fixture);
     expect(api.deleteBlocklistEntry).toHaveBeenCalledWith(1);
 
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     button(el, 'Clear all').click();
     await settle(fixture);
     expect(api.clearBlocklist).toHaveBeenCalled();

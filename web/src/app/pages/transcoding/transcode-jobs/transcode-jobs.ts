@@ -8,6 +8,7 @@ import { Api, errorMessage } from '../../../core/api';
 import { Events } from '../../../core/events';
 import { BytesPipe, DurationPipe } from '../../../core/format';
 import { TranscodeJob, TranscodeJobPage, TranscodeJobStatus, TranscodeProgress } from '../../../core/models';
+import { Dialogs } from '../../../core/dialogs';
 import { Toasts } from '../../../core/toast';
 
 export const TRANSCODE_PAGE_SIZE = 50;
@@ -35,6 +36,7 @@ export class TranscodeJobs implements OnInit {
   private readonly api = inject(Api);
   private readonly events = inject(Events);
   private readonly toasts = inject(Toasts);
+  private readonly dialogs = inject(Dialogs);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly status = input.required<'active' | 'history'>();
@@ -145,7 +147,7 @@ export class TranscodeJobs implements OnInit {
 
   protected async remove(job: TranscodeJob) {
     const active = job.status === 'Queued' || job.status === 'Running';
-    if (job.status === 'Running' && !confirm(`Stop re-encoding ${job.title}? The original file stays as it is.`)) return;
+    if (job.status === 'Running' && !(await this.dialogs.confirm(`Stop re-encoding ${job.title}? The original file stays as it is.`, { okLabel: 'Stop', danger: true }))) return;
     await this.run(job, () => this.api.deleteTranscodeJob(job.id), active ? null : 'Removed from the history');
   }
 
@@ -154,7 +156,7 @@ export class TranscodeJobs implements OnInit {
   }
 
   protected async clearFailed() {
-    if (!confirm('Remove every failed and cancelled job from the history?')) return;
+    if (!(await this.dialogs.confirm('Remove every failed and cancelled job from the history?', { okLabel: 'Remove', danger: true }))) return;
     try {
       const { removed } = await this.api.clearFailedTranscodeJobs();
       this.toasts.show(`${removed} job(s) removed`);

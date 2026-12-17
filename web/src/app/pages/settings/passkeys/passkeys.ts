@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Api, errorMessage } from '../../../core/api';
 import { relativeTime } from '../../../core/format';
 import { Passkey, credentialToJson, passkeyErrorMessage, passkeysSupported, toCreationOptions } from '../../../core/passkeys';
+import { Dialogs } from '../../../core/dialogs';
 import { Toasts } from '../../../core/toast';
 
 /** The signed-in user's passkeys: add (after confirming the password), rename and remove. */
@@ -16,6 +17,7 @@ import { Toasts } from '../../../core/toast';
 export class PasskeySettings implements OnInit {
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
+  private readonly dialogs = inject(Dialogs);
   protected readonly supported = passkeysSupported();
   protected readonly relativeTime = relativeTime;
   protected readonly passkeys = signal<Passkey[]>([]);
@@ -53,7 +55,7 @@ export class PasskeySettings implements OnInit {
   }
 
   async rename(passkey: Passkey) {
-    const name = prompt('Passkey name', passkey.name)?.trim();
+    const name = (await this.dialogs.prompt('Passkey name', { title: 'Rename passkey', value: passkey.name, okLabel: 'Rename' }))?.trim();
     if (!name || name === passkey.name) return;
     try {
       const updated = await this.api.renamePasskey(passkey.id, name);
@@ -64,7 +66,7 @@ export class PasskeySettings implements OnInit {
   }
 
   async remove(passkey: Passkey) {
-    if (!confirm(`Remove the passkey "${passkey.name}"? You won't be able to sign in with it any more.`)) return;
+    if (!(await this.dialogs.confirm(`Remove the passkey "${passkey.name}"? You won't be able to sign in with it any more.`, { okLabel: 'Remove', danger: true }))) return;
     try {
       await this.api.deletePasskey(passkey.id);
       this.passkeys.update(list => list.filter(p => p.id !== passkey.id));

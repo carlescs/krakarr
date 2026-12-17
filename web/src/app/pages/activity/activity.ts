@@ -6,6 +6,7 @@ import { Api, errorMessage } from '../../core/api';
 import { Events } from '../../core/events';
 import { BlocklistItem, CommandInfo, HistoryEventType, HistoryItem, HistorySortKey } from '../../core/models';
 import { SEARCH_DEBOUNCE_MS } from '../../core/paged-list';
+import { Dialogs } from '../../core/dialogs';
 import { Toasts } from '../../core/toast';
 import { TableSort } from '../../core/table-sort';
 import { SortHeader } from '../../shared/sort-header/sort-header';
@@ -22,6 +23,7 @@ export class ActivityPage implements OnInit {
   private readonly events = inject(Events);
   private readonly destroyRef = inject(DestroyRef);
   private readonly toasts = inject(Toasts);
+  private readonly dialogs = inject(Dialogs);
   protected readonly tab = signal<'history' | 'blocklist'>('history');
   protected readonly history = signal<HistoryItem[]>([]);
   protected readonly historyTotal = signal(0);
@@ -102,7 +104,7 @@ export class ActivityPage implements OnInit {
   }
 
   protected async blocklistRelease(h: HistoryItem) {
-    if (!confirm(`Blocklist ${h.sourceTitle}? It will not be grabbed again, and a download of it still in progress is removed with its files.`)) return;
+    if (!(await this.dialogs.confirm(`Blocklist ${h.sourceTitle}? It will not be grabbed again, and a download of it still in progress is removed with its files.`, { okLabel: 'Blocklist', danger: true }))) return;
     await this.run(() => this.api.blocklistHistory(h.id), 'Blocklisted');
   }
 
@@ -112,7 +114,7 @@ export class ActivityPage implements OnInit {
   }
 
   protected async clearBlocklist() {
-    if (!confirm(`Remove all ${this.blocklistTotal()} releases from the blocklist? They may be grabbed again.`)) return;
+    if (!(await this.dialogs.confirm(`Remove all ${this.blocklistTotal()} releases from the blocklist? They may be grabbed again.`, { okLabel: 'Remove', danger: true }))) return;
     await this.run(() => this.api.clearBlocklist(), 'Blocklist cleared');
     this.blocklistPage.set(1);
     await this.loadBlocklist();

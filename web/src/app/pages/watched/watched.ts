@@ -6,6 +6,7 @@ import { Api, errorMessage } from '../../core/api';
 import { Auth } from '../../core/auth';
 import { Events } from '../../core/events';
 import { WatchedMovie, WatchedMovieAction, WatchedMoviePage } from '../../core/models';
+import { Dialogs } from '../../core/dialogs';
 import { Toasts } from '../../core/toast';
 import { Poster } from '../../shared/poster/poster';
 
@@ -23,6 +24,7 @@ import { Poster } from '../../shared/poster/poster';
 export class WatchedPage implements OnInit {
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
+  private readonly dialogs = inject(Dialogs);
   private readonly events = inject(Events);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly staff = inject(Auth).isStaff;
@@ -54,7 +56,7 @@ export class WatchedPage implements OnInit {
   }
 
   async answer(m: WatchedMovie, action: WatchedMovieAction) {
-    if (action === 'delete' && !this.deleteAsks() && !confirm(`Delete ${m.title} (${m.year}) and its files?`)) return;
+    if (action === 'delete' && !this.deleteAsks() && !(await this.dialogs.confirm(`Delete ${m.title} (${m.year}) and its files?`, { okLabel: 'Delete', danger: true }))) return;
     this.busy.set(m.id);
     try {
       const result = await this.api.answerWatchedMovie(m.id, action);

@@ -1,3 +1,4 @@
+import { Dialogs } from '../../../core/dialogs';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { CdkDragDrop, CdkDropList } from '@angular/cdk/drag-drop';
@@ -68,7 +69,7 @@ describe('TranscodeJobs', () => {
     await settle(fixture);
     expect(api.deleteTranscodeJob).toHaveBeenCalledWith(2);
 
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     button(el, 'Stop').click();
     await settle(fixture);
     expect(api.deleteTranscodeJob).toHaveBeenCalledWith(1);
@@ -96,7 +97,7 @@ describe('TranscodeJobs', () => {
     await settle(fixture);
     expect(api.deleteTranscodeJob).toHaveBeenCalledWith(3);
 
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     button(el, 'Clear failed').click();
     await settle(fixture);
     expect(api.clearFailedTranscodeJobs).toHaveBeenCalled();

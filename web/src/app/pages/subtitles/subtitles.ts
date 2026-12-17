@@ -8,6 +8,7 @@ import { Auth } from '../../core/auth';
 import { Events } from '../../core/events';
 import { Language, SubtitleProvider, SubtitleSettings, WantedSubtitle, WantedSubtitlePage, WantedSubtitleQuery, WantedSubtitleSortKey } from '../../core/models';
 import { PagedListCache, VirtualRowDataSource } from '../../core/paged-list';
+import { Dialogs } from '../../core/dialogs';
 import { Toasts } from '../../core/toast';
 import { observeContainerWidth, KrVirtualTable } from '../../core/virtual-scroll';
 import { MultiPicker, PickerOption } from '../../shared/multi-picker/multi-picker';
@@ -48,6 +49,7 @@ export class SubtitlesPage implements OnInit {
   private readonly auth = inject(Auth);
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
+  private readonly dialogs = inject(Dialogs);
   private readonly events = inject(Events);
   private readonly destroyRef = inject(DestroyRef);
   private readonly router = inject(Router);
@@ -182,7 +184,7 @@ export class SubtitlesPage implements OnInit {
   /** Stops the scheduled search for every movie and episode still missing subtitles, until they are retried. */
   async markAllNotFound() {
     const n = this.count('searching');
-    if (!confirm(`Mark ${n ?? 'all'} file(s) missing subtitles as not found? They won't be searched automatically until you retry them.`)) return;
+    if (!(await this.dialogs.confirm(`Mark ${n ?? 'all'} file(s) missing subtitles as not found? They won't be searched automatically until you retry them.`, { okLabel: 'Mark as not found' }))) return;
     try {
       const { count } = await this.api.markAllSubtitlesNotFound();
       this.toasts.show(`${count} file(s) marked as not found`);

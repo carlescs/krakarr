@@ -7,6 +7,7 @@ import { Library } from '../../core/library';
 import { BulkResult, MediaType, QualityProfile } from '../../core/models';
 import { SelectionModel } from '../../core/selection';
 import { Subscriptions } from '../../core/subscriptions';
+import { Dialogs } from '../../core/dialogs';
 import { Toasts } from '../../core/toast';
 import { Modal } from '../modal/modal';
 import { MoreMenu } from '../more-menu/more-menu';
@@ -39,6 +40,7 @@ export class BulkActions {
   private readonly libraries = inject(Libraries);
   private readonly subscriptions = inject(Subscriptions);
   private readonly toasts = inject(Toasts);
+  private readonly dialogs = inject(Dialogs);
 
   protected readonly busy = signal(false);
   protected readonly confirmDelete = signal(false);
@@ -72,9 +74,9 @@ export class BulkActions {
     });
   }
 
-  protected search() {
+  protected async search() {
     const n = this.count();
-    if (n > CONFIRM_SEARCH_ABOVE && !confirm(`Search indexers for ${n} ${this.noun(n)}? Each one is a separate search.`)) return;
+    if (n > CONFIRM_SEARCH_ABOVE && !(await this.dialogs.confirm(`Search indexers for ${n} ${this.noun(n)}? Each one is a separate search.`, { okLabel: 'Search' }))) return;
     return this.run(async ids => {
       const command = await this.api.bulkSearch(this.mediaType(), ids);
       this.toasts.success(`Queued: ${command.name}`);

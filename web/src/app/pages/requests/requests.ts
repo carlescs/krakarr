@@ -8,6 +8,7 @@ import { Auth } from '../../core/auth';
 import { Events } from '../../core/events';
 import { MediaRequest, QualityProfile, RequestSortKey, RequestStatus } from '../../core/models';
 import { canDeleteRequest, requestBadge, requestDownloadScope, requestKindBadge, requestRoute } from '../../core/requests';
+import { Dialogs } from '../../core/dialogs';
 import { Toasts } from '../../core/toast';
 import { AddMovieModal } from '../../shared/add-movie-modal/add-movie-modal';
 import { AddSeriesModal } from '../../shared/add-series-modal/add-series-modal';
@@ -29,6 +30,7 @@ type Filter = RequestStatus | 'All';
 export class RequestsPage implements OnInit {
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
+  private readonly dialogs = inject(Dialogs);
   private readonly events = inject(Events);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly staff = inject(Auth).isStaff;
@@ -162,7 +164,7 @@ export class RequestsPage implements OnInit {
   }
 
   async remove(r: MediaRequest) {
-    if (!confirm(this.staff() ? `Delete the request for ${r.title}?` : `Withdraw your request for ${r.title}?`)) return;
+    if (!(await this.dialogs.confirm(this.staff() ? `Delete the request for ${r.title}?` : `Withdraw your request for ${r.title}?`, { okLabel: this.staff() ? 'Delete' : 'Withdraw', danger: true }))) return;
     this.busy.set(r.id);
     try {
       await this.api.deleteRequest(r.id);
