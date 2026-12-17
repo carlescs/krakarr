@@ -22,6 +22,7 @@ function create(status: 'active' | 'history', items: TranscodeJob[], total = ite
       retryTranscodeJob: async () => undefined,
       moveTranscodeJob: async () => undefined,
       clearFailedTranscodeJobs: async () => ({ removed: 2 }),
+      deleteTranscodeJobs: async (ids: number[]) => ({ cancelled: ids.length, stopped: 0, removed: 0 }),
     }),
   });
   const fixture = TestBed.createComponent(TranscodeJobs);
@@ -142,5 +143,48 @@ describe('TranscodeJobs', () => {
     const { fixture, el } = create('history', [job(3, { status: 'Failed' }), job(4, { status: 'Failed' })]);
     await settle(fixture);
     expect(el.querySelector('[data-move-handle]')).toBeNull();
+  });
+
+  it('cancels the selected jobs together, asking first when one is running', async () => {
+    const { api, fixture, el } = create('active', [job(1, { status: 'Running' }), job(2), job(3), job(4)]);
+    await settle(fixture);
+    const box = (id: number) => el.querySelector<HTMLInputElement>(`[data-select="${id}"]`)!;
+    expect(el.querySelector('[role="toolbar"]')).toBeNull();
+
+    // A single waiting job: no question. Shift+click selects the range.
+    box(2).click();
+    await settle(fixture);
+    expect(text(el)).toContain('1 selected');
+    button(el, 'Cancel selected').click();
+    await settle(fixture);
+    expect(api.deleteTranscodeJobs).toHaveBeenLastCalledWith([2]);
+    expect(el.querySelector('[role="toolbar"]')).toBeNull();
+
+    const confirm = vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(false);
+    box(1).click();
+    box(3).dispatchEvent(new MouseEvent('click', { shiftKey: true }));
+    await settle(fixture);
+    expect(text(el)).toContain('3 selected');
+    button(el, 'Cancel selected').click();
+    await settle(fixture);
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('The running one stops'), expect.anything());
+    expect(api.deleteTranscodeJobs).toHaveBeenCalledTimes(1);
+
+    confirm.mockResolvedValue(true);
+    button(el, 'Cancel selected').click();
+    await settle(fixture);
+    expect(api.deleteTranscodeJobs).toHaveBeenLastCalledWith([1, 2, 3]);
+  });
+
+  it('removes every selected job from the history', async () => {
+    const { api, fixture, el } = create('history', [job(3, { status: 'Failed' }), job(4, { status: 'Cancelled' })]);
+    await settle(fixture);
+    vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
+    el.querySelector<HTMLInputElement>('[data-select-all]')!.click();
+    await settle(fixture);
+    expect(text(el)).toContain('2 selected');
+    button(el, 'Remove selected').click();
+    await settle(fixture);
+    expect(api.deleteTranscodeJobs).toHaveBeenCalledWith([3, 4]);
   });
 });

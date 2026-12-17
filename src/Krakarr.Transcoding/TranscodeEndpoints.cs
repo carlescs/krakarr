@@ -36,6 +36,9 @@ public sealed record TranscodeScopeRequest(
     public TranscodeScope Scope => new(MovieId, SeriesId, SeasonNumber, MovieFileId, EpisodeFileId);
 }
 
+/// <summary>What a bulk delete did: waiting jobs cancelled, running ones told to stop, finished ones removed from the history.</summary>
+public sealed record TranscodeBulkDeleteResult(int Cancelled, int Stopped, int Removed);
+
 public sealed record TranscodeExclusionDto(int? MovieId, int? SeriesId, bool Excluded);
 
 public static class TranscodeEndpoints
@@ -86,6 +89,8 @@ public static class TranscodeEndpoints
         group.MapGet("/jobs", ListJobsAsync);
         group.MapDelete("/jobs/{id:int}", DeleteJobAsync);
         group.MapPost("/jobs/{id:int}/retry", RetryJobAsync);
+        // Cancels, stops or removes several jobs at once, each as DELETE /jobs/{id} would.
+        group.MapPost("/jobs/bulk/delete", BulkDeleteJobsAsync);
         // Moves a waiting job right before or after another waiting one.
         group.MapPost("/jobs/{id:int}/move", MoveJobAsync);
         // Removes failed and cancelled jobs from the history.
@@ -213,6 +218,38 @@ public static class TranscodeEndpoints
         await events.PublishAsync(TranscodeEvents.QueueUpdated, null, ct);
         return Results.NoContent();
     }
+
+    private static async Task<IResult> BulkDeleteJobsAsync(BulkIdsRequest req, KrakarrDbContext db, TranscodeWorker worker, TimeProvider time,
+        Krakarr.Core.Events.IEventHub events, CancellationToken ct)
+    {
+        if (BulkLimits.Clean(req.Ids) is not { } ids) return Results.Problem($"Select between 1 and {BulkLimits.MaxIds} jobs.", statusCode: StatusCodes.Status400BadRequest);
+        var now = time.GetUtcNow();
+        int cancelled = 0, stopped = 0, removed = 0;
+        foreach (var chunk in ids.Chunk(BulkChunk))
+        {
+            var running = await db.TranscodeJobs.AsNoTracking().Where(j => chunk.Contains(j.Id) && j.Status == TranscodeJobStatus.Running).Select(j => j.Id).ToListAsync(ct);
+            stopped += running.Count(worker.Cancel);
+            // Finished jobs go first, so the ones cancelled next stay in the history; so do the ones just told to stop,
+            // which the worker may already have marked cancelled.
+            removed += await db.TranscodeJobs.Where(j => chunk.Contains(j.Id) && !running.Contains(j.Id)
+                                                         && j.Status != TranscodeJobStatus.Queued && j.Status != TranscodeJobStatus.Running)
+                .ExecuteDeleteAsync(ct);
+            cancelled += await db.TranscodeJobs.Where(j => chunk.Contains(j.Id) && j.Status == TranscodeJobStatus.Queued)
+                .ExecuteUpdateAsync(u => u.SetProperty(j => j.Status, TranscodeJobStatus.Cancelled).SetProperty(j => j.Finished, now)
+                    .SetProperty(j => j.Message, "Cancelled before it started"), ct);
+        }
+
+        if (cancelled > 0 || removed > 0)
+        {
+            await events.PublishAsync(TranscodeEvents.QueueUpdated, null, ct);
+            await events.PublishAsync(Krakarr.Core.Events.EventNames.NotificationsUpdated, null, ct);
+        }
+
+        return Results.Ok(new TranscodeBulkDeleteResult(cancelled, stopped, removed));
+    }
+
+    /// <summary>Job ids updated or deleted per statement of a bulk delete.</summary>
+    private const int BulkChunk = 500;
 
     /// <summary>Queues a finished job's file again, as if by hand (forced again if it was forced).</summary>
     private static async Task<IResult> RetryJobAsync(int id, HttpContext http, KrakarrDbContext db, TranscodeWorker worker, TimeProvider time, Krakarr.Core.Events.IEventHub events, CancellationToken ct)
