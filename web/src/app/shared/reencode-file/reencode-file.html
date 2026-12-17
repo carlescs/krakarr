@@ -1,6 +1,0 @@
-@if (queued()) {
-  <span class="badge bg-accent-500/15 text-accent-300" data-reencode-queued>Queued for re-encoding</span>
-} @else if (match(); as m) {
-  <button class="btn-ghost btn-sm" (click)="queue()" [disabled]="busy()" data-reencode
-          [title]="'Matches the rule “' + m.rule + '”: re-encode it with ' + m.encoder + ' now'">Re-encode</button>
-}

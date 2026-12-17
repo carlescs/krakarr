@@ -278,6 +278,36 @@ describe('SeriesDetailPage', () => {
     expect(api.series).toHaveBeenCalledWith(1);
   });
 
+  it('queues one episode file for re-encoding from its row', async () => {
+    const file = { id: 10, relativePath: 'Season 01/Show - S01E01.mkv', size: 5e9, quality: 'WEBDL-1080p', dateAdded: '2026-11-29T00:00:00Z' };
+    const api = setupTest({ api: mockApi({
+      series: async () => ({ id: 1, title: 'Show', monitored: true, seasonFolder: true, qualityProfileId: 1, seasons: [{ seasonNumber: 1, monitored: true, episodeCount: 2, episodeFileCount: 1 }] }),
+      episodes: async () => [
+        { id: 1, seasonNumber: 1, episodeNumber: 1, title: 'One', monitored: true, hasAired: true, episodeFile: file },
+        { id: 2, seasonNumber: 1, episodeNumber: 2, title: 'Two', monitored: true, hasAired: true },
+      ],
+      qualityProfiles: async () => [],
+      history: async () => ({ items: [] }),
+      subtitleFiles: async () => [],
+      libraryRequests: async () => [],
+      untrackedFiles: async () => [],
+      queueTranscode: async () => ({ checked: 1, matched: 1, queued: 1, matches: [], reason: null }),
+    }) });
+    const toasts = TestBed.inject(Toasts);
+    const show = vi.spyOn(toasts, 'show');
+    const fixture = TestBed.createComponent(SeriesDetailPage);
+    fixture.componentRef.setInput('id', 1);
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    const buttons = root.querySelectorAll<HTMLButtonElement>('[data-reencode-episode]');
+    expect(buttons.length).toBe(1); // only the episode with a file
+    buttons[0].click();
+    await settle(fixture);
+    expect(api.queueTranscode).toHaveBeenCalledWith({ episodeFileId: 10 });
+    expect(show).toHaveBeenCalledWith('S01E01 queued for re-encoding');
+  });
+
   it('lists files on disk that no episode uses, flags the episode and deletes them', async () => {
     const tracked = { id: 10, relativePath: 'Season 01/Show - S01E08 [WEBDL-2160p].mkv', size: 5e9, quality: 'WEBDL-2160p', dateAdded: '2026-11-29T00:00:00Z' };
     const copy = { relativePath: 'Season 01/Show - S01E08.mkv', size: 3e9, modified: '2026-11-20T00:00:00Z', quality: 'Unknown', episodes: 'S01E08', episodeIds: [8], problem: null };

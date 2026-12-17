@@ -181,6 +181,10 @@
                           <button class="btn-ghost btn-sm" title="Subtitles" (click)="openSubtitles(e, null)">
                             <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons.cc" /></svg>
                           </button>
+                          <button class="btn-ghost btn-sm max-sm:hidden" title="Re-encode the file now, if a rule matches it" [disabled]="reencodingEpisodeId() === e.id"
+                                  (click)="reencodeEpisode(e)" data-reencode-episode>
+                            <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons.reencode" /></svg>
+                          </button>
                           <button class="btn-ghost btn-sm text-rose-300 max-sm:hidden" title="Delete file" (click)="confirmDeleteEpisodeFile(e)" data-delete-file>
                             <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons.trash" /></svg>
                           </button>

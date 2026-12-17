@@ -53,10 +53,7 @@
 
   @if (e.episodeFile; as f) {
     <section class="mt-5 rounded-lg border border-surface-700 p-3 text-sm" data-file>
-      <div class="mb-2 flex items-center gap-2">
-        <h4 class="flex-1 text-xs font-semibold uppercase tracking-wide text-slate-400">File</h4>
-        @if (auth.isStaff()) { <kr-reencode-file [episodeFileId]="f.id" /> }
-      </div>
+      <h4 class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">File</h4>
       <div class="break-all font-mono text-xs text-slate-300">{{ f.relativePath }}</div>
       <dl class="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
         <div><dt class="text-slate-500">Quality</dt><dd class="text-slate-200">{{ f.quality }}</dd></div>
