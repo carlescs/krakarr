@@ -12,16 +12,17 @@ import { TranscodeEncoders } from './transcode-encoders/transcode-encoders';
 import { TranscodeJobs } from './transcode-jobs/transcode-jobs';
 import { TranscodeRules } from './transcode-rules/transcode-rules';
 import { TranscodeSettingsForm } from './transcode-settings/transcode-settings';
+import { TranscodeStats } from './transcode-stats/transcode-stats';
 
-export type TranscodingTab = 'queue' | 'history' | 'rules' | 'encoders' | 'settings';
+export type TranscodingTab = 'queue' | 'history' | 'stats' | 'rules' | 'encoders' | 'settings';
 
 /**
- * Re-encoding: the queue and history of jobs, the rules that pick files, which encoders work on this host and (admins)
+ * Re-encoding: the queue and history of jobs, statistics, the rules that pick files, which encoders work on this host and (admins)
  * the settings. Each tab has its own URL, /transcoding/<tab>, so the health check and notifications can link to one.
  */
 @Component({
   selector: 'kr-transcoding',
-  imports: [RouterLink, BytesPipe, TranscodeJobs, TranscodeRules, TranscodeEncoders, TranscodeSettingsForm],
+  imports: [RouterLink, BytesPipe, TranscodeJobs, TranscodeRules, TranscodeEncoders, TranscodeSettingsForm, TranscodeStats],
   templateUrl: './transcoding.html',
   styleUrl: './transcoding.scss',
 })
@@ -35,11 +36,13 @@ export class TranscodingPage implements OnInit {
 
   protected readonly tabs = computed(() => {
     const tabs: { id: TranscodingTab; label: string }[] = [
-      { id: 'queue', label: 'Queue' }, { id: 'history', label: 'History' }, { id: 'rules', label: 'Rules' }, { id: 'encoders', label: 'Encoders' },
+      { id: 'queue', label: 'Queue' }, { id: 'history', label: 'History' }, { id: 'stats', label: 'Stats' },
+      { id: 'rules', label: 'Rules' }, { id: 'encoders', label: 'Encoders' },
     ];
     if (this.auth.isAdmin()) tabs.push({ id: 'settings', label: 'Settings' });
     return tabs;
   });
+  protected readonly canConfigure = computed(() => this.tabs().some(t => t.id === 'settings'));
   protected readonly tab = signal<TranscodingTab>('queue');
   protected readonly status = signal<TranscodeStatus | null>(null);
   protected readonly busy = signal(false);

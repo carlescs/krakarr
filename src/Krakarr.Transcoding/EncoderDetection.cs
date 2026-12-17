@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using Krakarr.Core.Processes;
+using Krakarr.Core.Telemetry;
 using Microsoft.Extensions.Logging;
 
 namespace Krakarr.Transcoding;
@@ -50,8 +52,16 @@ public sealed class EncoderDetection(TimeProvider time, ILogger<EncoderDetection
         await _lock.WaitAsync(ct);
         try
         {
+            using var activity = KrakarrTelemetry.ActivitySource.StartActivity("transcode detect encoders");
             var result = await DetectCoreAsync(settings, ct);
             _cached = (Key(settings), result);
+            if (activity is not null)
+            {
+                activity.SetTag("krakarr.transcode.ffmpeg_version", result.Version);
+                activity.SetTag("krakarr.transcode.encoders.working", string.Join(",", result.Encoders.Where(e => e.Works).Select(e => e.Encoder)));
+                if (result.Error is { } error) activity.SetStatus(ActivityStatusCode.Error, error);
+            }
+
             logger.LogInformation("Encoder detection: {Working}", result.Error
                 ?? (result.AnyWorking ? string.Join(", ", result.Encoders.Where(e => e.Works).Select(e => e.Encoder)) : "no working encoder"));
             return result;

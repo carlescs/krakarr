@@ -318,6 +318,9 @@ one, to save disk space (often 40-60 % for H.264).
   subtitles need MKV. Leftover temporary files are removed on start.
 - **Re-encoding → Encoders** shows which encoders this host's ffmpeg has and which passed a short test encode;
   a health check warns when an enabled rule has no working encoder. **History** lists finished jobs and the space saved.
+- **Re-encoding → Stats:** space saved, files re-encoded (and how many on the GPU), success rate, encode time and
+  speed (× realtime) over 7, 30 or 90 days, a year or all time, with space saved per day (or month) and tables by
+  encoder, codec and rule. The same figures are exported as OpenTelemetry metrics (below).
 
 The default image's ffmpeg is too small for this. Use the re-encoding variant, which adds Ubuntu's full ffmpeg (x265,
 SVT-AV1, libaom, VA-API, Quick Sync, NVENC) and the VA-API drivers for Intel and AMD: every tag has one with a
@@ -361,7 +364,8 @@ SigNoz, Aspire Dashboard and so on. Changes apply right away, without a restart,
 `OTEL_EXPORTER_OTLP_ENDPOINT`. Headers (for example `Authorization=Bearer …`) are stored like a password.
 
 - **Traces:** API requests (tagged with the user and role), indexer searches with one span per indexer, grabs, imports,
-  movie, series and subtitle searches, scheduled tasks, queued commands (linked to the request that queued them) and
+  movie, series and subtitle searches, re-encodes (one trace per job, with spans for the checks, each ffmpeg attempt,
+  the verification and the swap), encoder detection, scheduled tasks, queued commands (linked to the request that queued them) and
   outgoing HTTP calls made by any of these. Query strings are redacted, so API keys in indexer URLs are not exported.
 - **Metrics:** HTTP server and client rates and latency, .NET runtime and EF Core, plus Krakarr's own:
 
@@ -376,6 +380,9 @@ SigNoz, Aspire Dashboard and so on. Changes apply right away, without a restart,
   | `krakarr.indexer.queries`, `.query.duration`, `.releases` | Per-indexer query count, latency, errors and results |
   | `krakarr.task.duration`, `krakarr.command.duration` | Scheduled task and command runs, by outcome |
   | `krakarr.media_requests.created`, `.pending`, `krakarr.auth.logins` | Requests and sign-ins |
+  | `krakarr.transcode.jobs`, `.duration`, `.running`, `.queue` | Re-encode jobs by outcome, encoder and codec; how long they ran; running and waiting |
+  | `krakarr.transcode.attempts`, `.speed` | ffmpeg attempts by encoder and outcome (hardware fallbacks), encode speed × realtime |
+  | `krakarr.transcode.source.size`, `.saved.size` | Bytes re-encoded and disk space saved |
 
 - **Logs:** the application log, filtered by `Logging:LogLevel` and linked to the active trace.
 

@@ -48,6 +48,10 @@ describe('TranscodingPage', () => {
     admin.params.next(convertToParamMap({ tab: 'encoders' }));
     await settle(admin.fixture);
     expect(admin.el.querySelector('kr-transcode-encoders')).not.toBeNull();
+
+    admin.params.next(convertToParamMap({ tab: 'stats' }));
+    await settle(admin.fixture);
+    expect(admin.el.querySelector('kr-transcode-stats')).not.toBeNull();
     TestBed.resetTestingModule();
 
     const manager = create('settings', 'Manager');

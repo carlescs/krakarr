@@ -1,9 +1,12 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
 using Krakarr.Core.Jobs;
 using Krakarr.Core.MediaServers;
 using Krakarr.Core.Processes;
+using Krakarr.Core.Telemetry;
 using Krakarr.Data;
 using Krakarr.Media.Files;
 using Microsoft.Data.Sqlite;
@@ -153,6 +156,7 @@ public sealed class EncodeIntegrationTests : IAsyncLifetime
         Assert.Equal("AVC", job.SourceCodec);
         Assert.Equal("HEVC", job.TargetCodec);
         Assert.True(job.OutputSize < originalSize);
+        Assert.True(job.DurationSeconds > 0);
         Assert.Null(job.TempPath);
 
         var renamed = Path.Combine(_movieFolder, "Clip (2020) [WEBDL-1080p] x265.mkv");
@@ -218,5 +222,64 @@ public sealed class EncodeIntegrationTests : IAsyncLifetime
         Assert.True(x265.Hdr);
         Assert.Same(caps, await detection.GetAsync(new TranscodeSettings(), ct));
         Assert.Contains(caps.Encoders, e => e.Encoder == "hevc_vaapi");
+    }
+
+    [Fact]
+    public async Task Records_spans_and_metrics()
+    {
+        if (await Missing.Value is { } why) Assert.Skip(why);
+        var ct = TestContext.Current.CancellationToken;
+        await ConfigureAsync(Rule(), ct);
+        var (movieId, _) = await AddClipAsync(ct);
+
+        // Other tests run in parallel: keep only this run's trace and the measurements tagged with its encoder.
+        List<Activity> spans = [];
+        using var activities = new ActivityListener
+        {
+            ShouldListenTo = s => s.Name == KrakarrTelemetry.Name,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = a => { lock (spans) spans.Add(a); },
+        };
+        ActivitySource.AddActivityListener(activities);
+        List<(string Name, double Value, Dictionary<string, object?> Tags)> measurements = [];
+        using var meters = new MeterListener();
+        meters.InstrumentPublished = (instrument, listener) =>
+        {
+            if (instrument.Meter.Name == KrakarrTelemetry.Name && instrument.Name.StartsWith("krakarr.transcode.", StringComparison.Ordinal))
+                listener.EnableMeasurementEvents(instrument);
+        };
+        void Add(Instrument i, double v, ReadOnlySpan<KeyValuePair<string, object?>> tags)
+        {
+            var copy = new Dictionary<string, object?>();
+            foreach (var t in tags) copy[t.Key] = t.Value;
+            lock (measurements) measurements.Add((i.Name, v, copy));
+        }
+        meters.SetMeasurementEventCallback<long>((i, v, tags, _) => Add(i, v, tags));
+        meters.SetMeasurementEventCallback<double>((i, v, tags, _) => Add(i, v, tags));
+        meters.Start();
+
+        var job = await QueueAndRunAsync(movieId, ct);
+        Assert.True(job.Status == TranscodeJobStatus.Succeeded, job.Message);
+
+        Activity root;
+        lock (spans) root = spans.Single(a => a.OperationName == "transcode" && Equals(a.GetTagItem("krakarr.transcode.job"), job.Id));
+        Assert.Equal("succeeded", root.GetTagItem(KrakarrTelemetry.OutcomeTag));
+        Assert.Equal("libx265", root.GetTagItem(KrakarrTelemetry.EncoderTag));
+        Assert.Equal(job.SourceSize - job.OutputSize, root.GetTagItem("krakarr.transcode.saved.size"));
+        string[] children;
+        lock (spans) children = spans.Where(a => a.TraceId == root.TraceId && a != root).Select(a => a.OperationName).ToArray();
+        Assert.Contains("transcode check", children);
+        Assert.Contains("transcode encode", children);
+        Assert.Contains("transcode verify", children);
+        Assert.Contains("transcode swap", children);
+
+        (string Name, double Value, Dictionary<string, object?> Tags)[] mine;
+        lock (measurements) mine = measurements.ToArray();
+        Assert.Contains(mine, m => m.Name == "krakarr.transcode.jobs" && Equals(m.Tags[KrakarrTelemetry.OutcomeTag], "succeeded") && Equals(m.Tags[KrakarrTelemetry.EncoderTag], "libx265"));
+        Assert.Contains(mine, m => m.Name == "krakarr.transcode.attempts" && Equals(m.Tags[KrakarrTelemetry.OutcomeTag], KrakarrTelemetry.Success));
+        Assert.Contains(mine, m => m.Name == "krakarr.transcode.speed" && m.Value > 0);
+        Assert.Contains(mine, m => m.Name == "krakarr.transcode.saved.size" && m.Value > 0);
+        Assert.Contains(mine, m => m.Name == "krakarr.transcode.running" && m.Value == 1);
+        Assert.Contains(mine, m => m.Name == "krakarr.transcode.running" && m.Value == -1);
     }
 }

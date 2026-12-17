@@ -37,7 +37,7 @@
   @if (!s.enabled) {
     <div class="card mb-6 border-amber-500/30 px-5 py-4 text-sm text-amber-200">
       Re-encoding is off: nothing is queued or encoded.
-      @if (tabs().length > 4) {
+      @if (canConfigure()) {
         Turn it on in <a routerLink="/transcoding/settings" class="underline">Settings</a>, after checking which encoders work on the
         <a routerLink="/transcoding/encoders" class="underline">Encoders</a> tab.
       } @else {
@@ -58,6 +58,7 @@
 @switch (tab()) {
   @case ('queue') { <kr-transcode-jobs status="active" /> }
   @case ('history') { <kr-transcode-jobs status="history" /> }
+  @case ('stats') { <kr-transcode-stats /> }
   @case ('rules') { <kr-transcode-rules /> }
   @case ('encoders') { <kr-transcode-encoders /> }
   @case ('settings') { <kr-transcode-settings (saved)="loadStatus()" /> }

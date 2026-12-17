@@ -39,6 +39,8 @@ public static class TranscodeEndpoints
         var group = app.MapGroup("/api/v1/transcoding").WithTags("Re-encoding");
 
         group.MapGet("/status", StatusAsync);
+        // days: 7, 30, 90, 365 or 0 (all time); offset: the browser's minutes from UTC, so days start at its midnight.
+        group.MapGet("/stats", StatisticsAsync);
         group.MapPost("/pause", (TranscodeWorker worker) => { worker.Pause(); return Results.NoContent(); });
         group.MapPost("/resume", (TranscodeWorker worker) => { worker.Resume(); return Results.NoContent(); });
 
@@ -97,6 +99,14 @@ public static class TranscodeEndpoints
         return new(s.Enabled, state.Paused, state.InWindow, state.CanPauseProcesses, s.WindowStart, s.WindowEnd,
             new(saved, Count(TranscodeJobStatus.Succeeded), Count(TranscodeJobStatus.Failed), Count(TranscodeJobStatus.Skipped),
                 Count(TranscodeJobStatus.Queued), Count(TranscodeJobStatus.Running)));
+    }
+
+    private static async Task<IResult> StatisticsAsync(TranscodeStatistics statistics, int? days, int? offset, CancellationToken ct)
+    {
+        var period = days ?? 30;
+        if (period != 0 && !TranscodeStatistics.Periods.Contains(period))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["days"] = [$"Use 0 (all time) or one of {string.Join(", ", TranscodeStatistics.Periods)}"] });
+        return Results.Ok(await statistics.GetAsync(period == 0 ? null : period, TimeSpan.FromMinutes(offset ?? 0), ct));
     }
 
     private static async Task<IResult> SaveSettingsAsync(TranscodeSettings incoming, ISettingsService settings, TranscodeWorker worker, IHealthMonitor health, CancellationToken ct)
@@ -199,6 +209,7 @@ public static class TranscodeEndpoints
         job.Started = job.Finished = null;
         job.OutputSize = null;
         job.EncodeSeconds = null;
+        job.DurationSeconds = null;
         job.Message = null;
         await db.SaveChangesAsync(ct);
         worker.Wake();
