@@ -86,6 +86,17 @@ public sealed class BackgroundTasks(IEventHub eventHub, TimeProvider time, ILogg
     /// <summary>Everything tracked, whoever started it, oldest first.</summary>
     public IReadOnlyList<BackgroundTaskInfo> Current => List(_ => true);
 
+    /// <summary>
+    /// Raised whenever a task's progress or stage goes out as <see cref="EventNames.BackgroundTaskProgress"/> (as often, and
+    /// whoever started the task), so a module can relay its own tasks' progress to everyone who follows that work (e.g. the
+    /// re-encoding queue, which staff watch whoever queued the job). Runs on the reporting thread: handlers must be quick and
+    /// must not throw.
+    /// </summary>
+    public event Action<BackgroundTaskProgress>? ProgressChanged;
+
+    /// <summary>The task <paramref name="id"/>, whoever started it; null when it isn't tracked.</summary>
+    public BackgroundTaskInfo? Find(string id) => _entries.TryGetValue(id, out var entry) ? entry.Snapshot() : null;
+
     /// <summary>What <paramref name="viewer"/> may see, oldest first.</summary>
     public IReadOnlyList<BackgroundTaskInfo> For(BackgroundTaskViewer viewer) => List(e => viewer.CanSee(e.OwnerId));
 
@@ -168,8 +179,10 @@ public sealed class BackgroundTasks(IEventHub eventHub, TimeProvider time, ILogg
         }
 
         // Waiting → running changes what the list shows (state, cancel); later stages only change the message.
+        var progress = new BackgroundTaskProgress(id, null, stage);
         if (started) Publish(entry, EventNames.BackgroundTasksUpdated, null);
-        else Publish(entry, EventNames.BackgroundTaskProgress, new BackgroundTaskProgress(id, null, stage));
+        else Publish(entry, EventNames.BackgroundTaskProgress, progress);
+        RaiseProgress(progress);
     }
 
     /// <summary>Progress of the current stage. Published when the whole percent changes, at most every <see cref="MinPublishInterval"/>.</summary>
@@ -191,6 +204,19 @@ public sealed class BackgroundTasks(IEventHub eventHub, TimeProvider time, ILogg
         }
 
         Publish(entry, EventNames.BackgroundTaskProgress, update);
+        RaiseProgress(update);
+    }
+
+    private void RaiseProgress(BackgroundTaskProgress progress)
+    {
+        try
+        {
+            ProgressChanged?.Invoke(progress);
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "A progress handler failed for {Task}", progress.Id);
+        }
     }
 
     /// <summary>

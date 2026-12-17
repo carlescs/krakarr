@@ -743,7 +743,11 @@ export interface TranscodeJob {
   id: number; title: string; movieId: number | null; seriesId: number | null; fileName: string; status: TranscodeJobStatus; trigger: TranscodeTrigger;
   ruleName: string | null; queued: string; started: string | null; finished: string | null; sourceCodec: string | null; targetCodec: string | null;
   encoder: string | null; hardware: boolean; sourceSize: number; outputSize: number | null; encodeSeconds: number | null; message: string | null;
+  /** Where a running job is; null when it isn't running (or hasn't reported yet). */
+  progress: TranscodeProgress | null;
 }
+/** A running job's stage (e.g. "Encoding to HEVC with libx265"), how far that stage got (0–100) and its estimated seconds left. */
+export interface TranscodeProgress { jobId: number; stage: string | null; percent: number | null; remainingSeconds: number | null; }
 /** Sums over finished jobs; bytes cover successes, encode/media seconds also "not worth it" encodes (their ratio is the speed). */
 export interface TranscodeTotals {
   encoded: number; skipped: number; failed: number; cancelled: number; hardwareEncodes: number; sourceBytes: number; outputBytes: number;

@@ -35,7 +35,7 @@ describe('TranscodePanel', () => {
     type(el, 'select[aria-label="Season"]', '2: 2');
     api.transcodeJobs.mockResolvedValue({ items: [{ id: 5, title: 'Show', movieId: null, seriesId: 4, fileName: 'Show.S02E01.x264.mkv', status: 'Queued',
       trigger: 'Manual', ruleName: 'Rule', queued: '', started: null, finished: null, sourceCodec: 'AVC', targetCodec: 'HEVC', encoder: null,
-      hardware: false, sourceSize: 1, outputSize: null, encodeSeconds: null, message: null }], page: 1, pageSize: 20, total: 1 });
+      hardware: false, sourceSize: 1, outputSize: null, encodeSeconds: null, message: null, progress: null }], page: 1, pageSize: 20, total: 1 });
     button(el, 'Re-encode').click();
     await settle(fixture);
     expect(api.queueTranscode).toHaveBeenCalledWith({ seriesId: 4, seasonNumber: 2 });

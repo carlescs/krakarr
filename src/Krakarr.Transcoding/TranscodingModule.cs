@@ -17,6 +17,7 @@ public static class TranscodingModule
         services.AddSingleton<TranscodeImportWatermark>();
         services.AddSingleton<TranscodeWorker>();
         services.AddHostedService(sp => sp.GetRequiredService<TranscodeWorker>());
+        services.AddHostedService<TranscodeProgressRelay>();
         services.AddScoped<TranscodeLibrary>();
         services.AddScoped<TranscodeScanner>();
         services.AddScoped<TranscodeRunner>();

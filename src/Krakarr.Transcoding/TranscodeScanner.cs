@@ -170,4 +170,10 @@ public static class TranscodeEvents
 {
     /// <summary>Jobs were queued, started, finished or removed; staff refetch the queue. No payload.</summary>
     public const string QueueUpdated = "transcodeQueueUpdated";
+
+    /// <summary>
+    /// A running job moved to a new stage or got further (<see cref="TranscodeProgressDto"/>); staff update the queue in
+    /// place. Sent to all staff, whoever queued the job, as often as the job's background task reports.
+    /// </summary>
+    public const string Progress = "transcodeProgress";
 }

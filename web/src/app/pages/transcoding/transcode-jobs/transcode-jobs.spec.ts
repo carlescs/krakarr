@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BackgroundTasks } from '../../../core/background-tasks';
+import { Events } from '../../../core/events';
 import { TranscodeJob } from '../../../core/models';
 import { button, mockApi, settle, setupTest, text } from '../../../../testing/test-setup';
 import { TranscodeJobs } from './transcode-jobs';
@@ -8,7 +8,7 @@ import { TranscodeJobs } from './transcode-jobs';
 const job = (id: number, extra: Partial<TranscodeJob> = {}): TranscodeJob => ({
   id, title: `Movie ${id}`, movieId: id, seriesId: null, fileName: `Movie ${id}.mkv`, status: 'Queued', trigger: 'Scan', ruleName: 'H.264 → HEVC',
   queued: '2026-12-01T10:00:00Z', started: null, finished: null, sourceCodec: 'AVC', targetCodec: 'HEVC', encoder: null, hardware: false,
-  sourceSize: 4_000_000_000, outputSize: null, encodeSeconds: null, message: null, ...extra,
+  sourceSize: 4_000_000_000, outputSize: null, encodeSeconds: null, message: null, progress: null, ...extra,
 });
 
 function create(status: 'active' | 'history', items: TranscodeJob[], total = items.length) {
@@ -30,15 +30,35 @@ describe('TranscodeJobs', () => {
 
   it('lists the queue with live progress and cancels jobs', async () => {
     const { api, fixture, el } = create('active', [
-      job(1, { status: 'Running', encoder: 'hevc_vaapi', hardware: true }), job(2),
+      job(1, {
+        status: 'Running', encoder: 'hevc_vaapi', hardware: true,
+        progress: { jobId: 1, stage: 'Encoding to HEVC with hevc_vaapi', percent: 42, remainingSeconds: 754 },
+      }),
+      job(2),
     ]);
-    TestBed.inject(BackgroundTasks).items.set([{ id: 'transcode.1', kind: 'transcode', title: 'Re-encoding', state: 'Running', percent: 42, message: '42 %' } as never]);
     await settle(fixture);
     expect(api.transcodeJobs).toHaveBeenCalledWith({ status: 'active', page: 1, pageSize: 50 });
     expect(text(el)).toContain('Movie 1');
     expect(text(el)).toContain('hevc_vaapi');
     expect(text(el)).toContain('HW');
     expect(el.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('42');
+    expect(text(el)).toContain('Encoding to HEVC with hevc_vaapi');
+    expect(text(el)).toContain('42 %');
+    expect(text(el)).toContain('12m 34s left');
+
+    // Live updates move the bar without refetching; ones for jobs not running here are ignored.
+    const events = TestBed.inject(Events);
+    events.transcodeProgress.next({ jobId: 1, stage: 'Encoding to HEVC with hevc_vaapi', percent: 57, remainingSeconds: 60 });
+    events.transcodeProgress.next({ jobId: 2, stage: 'Encoding', percent: 10, remainingSeconds: null });
+    await settle(fixture);
+    expect(el.querySelectorAll('[role="progressbar"]').length).toBe(1);
+    expect(el.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('57');
+    expect(text(el)).toContain('1m 0s left');
+    events.transcodeProgress.next({ jobId: 1, stage: 'Checking the result', percent: null, remainingSeconds: null });
+    await settle(fixture);
+    expect(el.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBeNull();
+    expect(text(el)).toContain('Checking the result');
+    expect(api.transcodeJobs).toHaveBeenCalledTimes(1);
     expect(el.querySelector('a[href="/movies/2"]')).not.toBeNull();
 
     button(el, 'Cancel').click();

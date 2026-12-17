@@ -49,7 +49,7 @@ public class TranscodeJob
     public string? RuleName { get; set; }
     public TranscodeJobStatus Status { get; set; } = TranscodeJobStatus.Queued;
     public TranscodeTrigger Trigger { get; set; }
-    /// <summary>The user who queued it by hand (only they see its progress), null for automatic jobs.</summary>
+    /// <summary>The user who queued it by hand (only they see it in the tasks menu; the re-encoding queue shows it to all staff), null for automatic jobs.</summary>
     public int? OwnerId { get; set; }
     public DateTimeOffset Queued { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? Started { get; set; }
