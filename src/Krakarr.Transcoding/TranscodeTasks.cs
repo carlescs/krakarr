@@ -61,9 +61,12 @@ public sealed class TranscodeScanTask(
     }
 
     /// <summary>"Queued 3 of 1,200 files" or "Nothing to queue in 1,200 files: H.264 → HEVC: in the library for less than 14 days".</summary>
-    public static string Describe(TranscodeScanResult result) => result.Queued > 0
-        ? string.Create(CultureInfo.InvariantCulture, $"Queued {result.Queued:N0} of {result.Checked:N0} file(s)")
-        : string.Create(CultureInfo.InvariantCulture, $"Nothing to queue in {result.Checked:N0} file(s)") + (result.Reason is { } reason ? $": {reason}" : "");
+    public static string Describe(TranscodeScanResult result)
+    {
+        if (result.Queued > 0) return string.Create(CultureInfo.InvariantCulture, $"Queued {result.Queued:N0} of {result.Checked:N0} file(s)");
+        var nothing = string.Create(CultureInfo.InvariantCulture, $"Nothing to queue in {result.Checked:N0} file(s)");
+        return result.Reason is { } reason ? $"{nothing}: {reason}" : nothing;
+    }
 }
 
 /// <summary>

@@ -117,11 +117,15 @@ public sealed class TranscodeScanner(
         }
         else
         {
-            run.Matches.Add(new(row.IsMovie ? row.FileId : null, row.IsMovie ? null : row.FileId, row.IsMovie ? row.ItemId : null,
-                row.IsMovie ? null : row.ItemId, title, Path.GetFileName(row.RelativePath), candidate.Info?.VideoCodec,
-                candidate.Info?.Resolution ?? 0, candidate.Info?.DynamicRange, row.Size, rule.Name, encoder.Name, encoder.Hardware));
+            run.Matches.Add(NewMatch(row, candidate, rule, encoder, title));
         }
     }
+
+    private static TranscodeMatch NewMatch(
+        LibraryFileRow row, TranscodeCandidate candidate, TranscodeRule rule, EncoderDefinition encoder, string title) => new(
+        row.IsMovie ? row.FileId : null, row.IsMovie ? null : row.FileId, row.IsMovie ? row.ItemId : null,
+        row.IsMovie ? null : row.ItemId, title, Path.GetFileName(row.RelativePath), candidate.Info?.VideoCodec,
+        candidate.Info?.Resolution ?? 0, candidate.Info?.DynamicRange, row.Size, rule.Name, encoder.Name, encoder.Hardware);
 
     private static TranscodeJob NewJob(
         ScanRun run, LibraryFileRow row, TranscodeCandidate candidate, TranscodeRule rule, EncoderDefinition encoder, string title) => new()
