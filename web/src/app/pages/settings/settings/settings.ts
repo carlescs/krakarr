@@ -22,6 +22,10 @@ import { DatabaseSettings } from '../database/database';
 import { LibrarySettings } from '../libraries/libraries';
 import { MediaServerSettings } from '../media-servers/media-servers';
 import { CustomFormats } from '../custom-formats/custom-formats';
+import { SETTINGS_SECTIONS, SettingsTab, settingsTitle } from '../../../core/settings-nav';
+import { TranscodeSettingsForm } from '../transcode-settings/transcode-settings';
+import { TranscodeRules } from '../transcode-rules/transcode-rules';
+import { TranscodeEncoders } from '../transcode-encoders/transcode-encoders';
 
 interface TokenDoc { token: string; description: string; example: string; }
 
@@ -86,11 +90,11 @@ export function buildName(format: string, values: Record<string, string>): strin
   return result.replace(/\s{2,}/g, ' ').trim();
 }
 
-type Tab = 'media' | 'libraries' | 'profiles' | 'formats' | 'downloads' | 'subtitles' | 'metadata' | 'media-servers' | 'telemetry' | 'health' | 'tasks' | 'backups' | 'database' | 'users' | 'general';
+type Tab = SettingsTab;
 
 @Component({
   selector: 'kr-settings',
-  imports: [RouterLink, LanguagePicker, FormsModule, Modal, UsersSettings, LibrarySettings, HealthSettings, BackupSettingsPanel, DatabaseSettings, MediaServerSettings, SortHeader, CustomFormats],
+  imports: [RouterLink, LanguagePicker, FormsModule, Modal, UsersSettings, LibrarySettings, HealthSettings, BackupSettingsPanel, DatabaseSettings, MediaServerSettings, SortHeader, CustomFormats, TranscodeSettingsForm, TranscodeRules, TranscodeEncoders],
   templateUrl: './settings.html',
   styleUrl: './settings.scss',
 })
@@ -102,24 +106,10 @@ export class SettingsPage implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
 
-  protected readonly tabs: { id: Tab; label: string }[] = [
-    { id: 'media', label: 'Media management' },
-    { id: 'libraries', label: 'Libraries' },
-    { id: 'profiles', label: 'Quality profiles' },
-    { id: 'formats', label: 'Custom formats' },
-    { id: 'downloads', label: 'Download client' },
-    { id: 'subtitles', label: 'Subtitles' },
-    { id: 'metadata', label: 'Metadata' },
-    { id: 'media-servers', label: 'Media servers' },
-    { id: 'telemetry', label: 'Telemetry' },
-    { id: 'health', label: 'Health' },
-    { id: 'tasks', label: 'Tasks' },
-    { id: 'backups', label: 'Backups' },
-    { id: 'database', label: 'Database' },
-    { id: 'users', label: 'Users' },
-    { id: 'general', label: 'General' },
-  ];
+  /** The sections, listed in the sidebar's settings menu (see the shell); each opens at /settings/<id>. */
+  protected readonly tabs = SETTINGS_SECTIONS;
   protected readonly tab = signal<Tab>('media');
+  protected readonly title = computed(() => settingsTitle(this.tabs.find(t => t.id === this.tab())!));
 
   protected readonly profiles = signal<QualityProfile[]>([]);
   protected readonly qualities = signal<Quality[]>([]);
@@ -191,11 +181,12 @@ export class SettingsPage implements OnInit {
   private readonly now = signal(Date.now());
 
   ngOnInit() {
-    // Each tab has its own URL, /settings/<tab>, so tabs can be linked and bookmarked; /settings opens the first one.
+    // Each tab has its own URL, /settings/<tab>, so sections can be linked and bookmarked.
     // The page stays alive while the tab changes (one route matches both), so unsaved edits on other tabs survive.
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(params => {
       const wanted = params.get('tab');
-      if (!wanted) this.tab.set('media');
+      // /settings opens the first section under its own URL, so the sidebar's settings menu marks it.
+      if (!wanted) void this.router.navigate(['/settings', 'media'], { replaceUrl: true });
       else if (this.tabs.some(t => t.id === wanted)) this.tab.set(wanted as Tab);
       else void this.router.navigate(['/settings'], { replaceUrl: true });
     });

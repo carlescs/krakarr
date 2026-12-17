@@ -38,8 +38,8 @@
     <div class="card mb-6 border-amber-500/30 px-5 py-4 text-sm text-amber-200">
       Re-encoding is off: nothing is queued or encoded.
       @if (canConfigure()) {
-        Turn it on in <a routerLink="/transcoding/settings" class="underline">Settings</a>, after checking which encoders work on the
-        <a routerLink="/transcoding/encoders" class="underline">Encoders</a> tab.
+        Turn it on in <a routerLink="/settings/reencoding" class="underline">Settings → Re-encoding</a>, after checking which
+        encoders work under <a routerLink="/settings/encoders" class="underline">Encoders</a>.
       } @else {
         An administrator can turn it on.
       }
@@ -48,7 +48,7 @@
 }
 
 <div class="-mx-4 mb-6 flex gap-1 overflow-x-auto border-b border-surface-700 px-4 [scrollbar-width:none] sm:mx-0 sm:px-0">
-  @for (t of tabs(); track t.id) {
+  @for (t of tabs; track t.id) {
     <a class="-mb-px whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition"
        [class]="tab() === t.id ? 'border-accent-400 text-white' : 'border-transparent text-slate-400 hover:text-slate-200'"
        [routerLink]="['/transcoding', t.id]" [attr.aria-current]="tab() === t.id ? 'page' : null">{{ t.label }}</a>
@@ -59,7 +59,4 @@
   @case ('queue') { <kr-transcode-jobs status="active" /> }
   @case ('history') { <kr-transcode-jobs status="history" /> }
   @case ('stats') { <kr-transcode-stats /> }
-  @case ('rules') { <kr-transcode-rules /> }
-  @case ('encoders') { <kr-transcode-encoders /> }
-  @case ('settings') { <kr-transcode-settings (saved)="loadStatus()" /> }
 }

@@ -1,11 +1,6 @@
-<h1 class="page-title mb-4 sm:mb-6">Settings</h1>
-<div class="-mx-4 mb-6 flex gap-1 overflow-x-auto border-b border-surface-700 px-4 [scrollbar-width:none] sm:mx-0 sm:px-0">
-  @for (t of tabs; track t.id) {
-    <a class="-mb-px whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition"
-       [class]="tab() === t.id ? 'border-accent-400 text-white' : 'border-transparent text-slate-400 hover:text-slate-200'"
-       [routerLink]="['/settings', t.id]" [attr.aria-current]="tab() === t.id ? 'page' : null">{{ t.label }}</a>
-  }
-</div>
+<!-- The sections are listed in the sidebar's settings menu, which replaces the main menu while a settings page is open. -->
+<p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Settings</p>
+<h1 class="page-title mb-4 sm:mb-6">{{ title() }}</h1>
 
 <!-- Media management -->
 @if (tab() === 'media') {
@@ -499,6 +494,9 @@
 @if (tab() === 'backups') { <kr-backup-settings /> }
 @if (tab() === 'database') { <kr-database-settings /> }
 @if (tab() === 'media-servers') { <kr-media-server-settings /> }
+@if (tab() === 'reencoding') { <kr-transcode-settings /> }
+@if (tab() === 'reencoding-rules') { <kr-transcode-rules /> }
+@if (tab() === 'encoders') { <kr-transcode-encoders /> }
 
 <!-- Tasks -->
 @if (tab() === 'tasks') {
@@ -610,7 +608,7 @@
       <div class="space-y-2" data-format-scores>
         <label class="label">Custom format scores</label>
         @if (customFormats().length === 0) {
-          <p class="hint">No custom formats yet. Add them in the Custom formats tab to rank releases beyond quality.</p>
+          <p class="hint">No custom formats yet. Add them under Settings → Custom formats to rank releases beyond quality.</p>
         } @else {
           <div class="grid grid-cols-1 gap-x-4 gap-y-1 rounded-lg border border-surface-700 p-2 sm:grid-cols-2">
             @for (f of customFormats(); track f.id) {

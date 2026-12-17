@@ -20,7 +20,7 @@ async function render(role: UserRole, api = mockApi({ libraries: async () => LIB
   return { fixture, events, el: fixture.nativeElement as HTMLElement };
 }
 
-const navLabels = (el: HTMLElement) => [...el.querySelectorAll('aside nav a')].map(a => text(a as HTMLElement));
+const navLabels = (el: HTMLElement) => [...el.querySelectorAll('aside nav[aria-label="Sidebar"] a')].map(a => text(a as HTMLElement));
 
 describe('Shell', () => {
   it('shows admins every section', async () => {
@@ -28,7 +28,7 @@ describe('Shell', () => {
     expect(events.start).toHaveBeenCalled();
     expect(navLabels(el)).toEqual(['Dashboard', 'Discover', 'Movies', 'Series', 'Anime', 'Calendar', 'Requests', 'Watched', 'Subtitles', 'Re-encoding', 'Search', 'Indexers', 'Downloads', 'Activity', 'Settings']);
     // Libraries link to their own list, with the icon they were given.
-    const anime = [...el.querySelectorAll<HTMLAnchorElement>('aside nav a')].find(a => text(a) === 'Anime')!;
+    const anime = [...el.querySelectorAll<HTMLAnchorElement>('aside nav[aria-label="Sidebar"] a')].find(a => text(a) === 'Anime')!;
     expect(anime.getAttribute('href')).toBe('/library/3');
     expect(anime.querySelector('path')?.getAttribute('d')).toBe(libraryIconPath('torii'));
     // The phone tab bar shows the first two libraries.
@@ -82,9 +82,32 @@ describe('Shell', () => {
     expect(navigate).toHaveBeenCalledWith('/login');
   });
 
+  it('slides the settings menu over the main menu and back', async () => {
+    const { fixture, el } = await render('Admin');
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    const main = el.querySelector('aside nav[aria-label="Sidebar"]')!;
+    const settings = el.querySelector('aside nav[aria-label="Settings"]')!;
+    expect(settings.hasAttribute('inert')).toBe(true);
+    expect(main.hasAttribute('inert')).toBe(false);
+
+    (el.querySelector('aside a[href="/settings"]') as HTMLAnchorElement).click();
+    await settle(fixture);
+    expect(navigate).toHaveBeenCalled();
+    expect(settings.hasAttribute('inert')).toBe(false);
+    expect(main.hasAttribute('inert')).toBe(true);
+    expect([...settings.querySelectorAll('a')].map(a => a.getAttribute('href'))).toEqual(expect.arrayContaining(
+      ['/settings/media', '/settings/reencoding', '/settings/reencoding-rules', '/settings/encoders', '/settings/general']));
+
+    button(settings as HTMLElement, 'Settings').click();
+    await settle(fixture);
+    expect(settings.hasAttribute('inert')).toBe(true);
+    expect(main.hasAttribute('inert')).toBe(false);
+  });
+
   it('hides Settings from non-admins', async () => {
     const { el } = await render('Manager');
     expect(el.querySelector('a[href="/settings"]')).toBeNull();
+    expect(el.querySelector('aside nav[aria-label="Settings"]')).toBeNull();
   });
 
   it('surfaces a reconnecting badge in the top bar when the live connection drops', async () => {
