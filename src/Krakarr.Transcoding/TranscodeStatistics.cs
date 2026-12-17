@@ -43,33 +43,27 @@ public sealed class TranscodeStatistics(KrakarrDbContext db, TimeProvider time)
     /// <param name="offset">The caller's offset from UTC, so days start at their midnight.</param>
     public async Task<TranscodeStatisticsDto> GetAsync(int? days, TimeSpan offset, CancellationToken ct)
     {
-        offset = offset < -MaxOffset ? -MaxOffset : offset > MaxOffset ? MaxOffset : offset;
-        var now = time.GetUtcNow().ToOffset(offset);
-        var today = DateOnly.FromDateTime(now.DateTime);
-        DateTimeOffset? since = days is { } d ? new DateTimeOffset(today.AddDays(1 - d).ToDateTime(TimeOnly.MinValue), offset) : null;
+        offset = Clamp(offset);
+        var today = DateOnly.FromDateTime(time.GetUtcNow().ToOffset(offset).DateTime);
+        var first = days is { } d ? today.AddDays(1 - d) : (DateOnly?)null;
 
         var query = db.TranscodeJobs.AsNoTracking().Where(j => Finished.Contains(j.Status) && j.Finished != null);
-        if (since is { } from) query = query.Where(j => j.Finished >= from);
+        if (first is { } day)
+        {
+            // In UTC: PostgreSQL takes no other offset, and SQLite compares the stored values as they are.
+            var since = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), offset).ToUniversalTime();
+            query = query.Where(j => j.Finished >= since);
+        }
 
-        var groups = await query
-            .GroupBy(j => new { j.Encoder, j.Hardware, j.SourceCodec, j.TargetCodec, j.RuleName, j.Status })
-            .Select(g => new Group(
-                g.Key.Encoder, g.Key.Hardware, g.Key.SourceCodec, g.Key.TargetCodec, g.Key.RuleName, g.Key.Status, g.Count(),
-                g.Sum(j => j.SourceSize),
-                g.Sum(j => j.OutputSize ?? 0),
-                g.Sum(j => j.EncodeSeconds != null && j.DurationSeconds != null ? j.EncodeSeconds.Value : 0),
-                g.Sum(j => j.EncodeSeconds != null && j.DurationSeconds != null ? j.DurationSeconds.Value : 0)))
-            .ToListAsync(ct);
-
+        var groups = await GroupsAsync(query, ct);
         var monthly = days is not { } span || span > DailyUpTo;
         var timeline = await TimelineAsync(query, monthly, offset, ct);
-        var first = since is { } start ? DateOnly.FromDateTime(start.ToOffset(offset).DateTime) : timeline.Keys.DefaultIfEmpty(today).Min();
 
         return new TranscodeStatisticsDto(
             days,
             monthly ? "month" : "day",
             Sum(groups),
-            Fill(timeline, first, today, monthly),
+            Fill(timeline, first ?? timeline.Keys.DefaultIfEmpty(today).Min(), today, monthly),
             groups.Where(g => g.Encoder is not null).GroupBy(g => (g.Encoder!, g.Hardware))
                 .Select(g => new TranscodeEncoderStatsDto(g.Key.Item1, g.Key.Hardware, Sum(g))).OrderByDescending(e => e.Totals.Encoded).ThenBy(e => e.Encoder).ToList(),
             groups.Where(g => g.Status is TranscodeJobStatus.Succeeded or TranscodeJobStatus.Skipped).GroupBy(g => (g.SourceCodec, g.TargetCodec))
@@ -77,6 +71,23 @@ public sealed class TranscodeStatistics(KrakarrDbContext db, TimeProvider time)
             groups.GroupBy(g => g.Rule)
                 .Select(g => new TranscodeRuleStatsDto(g.Key, Sum(g))).OrderByDescending(r => r.Totals.Encoded).ThenBy(r => r.Rule).ToList());
     }
+
+    private static TimeSpan Clamp(TimeSpan offset)
+    {
+        if (offset < -MaxOffset) return -MaxOffset;
+        return offset > MaxOffset ? MaxOffset : offset;
+    }
+
+    /// <summary>One row per encoder, codecs, rule and status, with the sums the breakdowns need.</summary>
+    private static Task<List<Group>> GroupsAsync(IQueryable<TranscodeJob> query, CancellationToken ct) => query
+        .GroupBy(j => new { j.Encoder, j.Hardware, j.SourceCodec, j.TargetCodec, j.RuleName, j.Status })
+        .Select(g => new Group(
+            g.Key.Encoder, g.Key.Hardware, g.Key.SourceCodec, g.Key.TargetCodec, g.Key.RuleName, g.Key.Status, g.Count(),
+            g.Sum(j => j.SourceSize),
+            g.Sum(j => j.OutputSize ?? 0),
+            g.Sum(j => j.EncodeSeconds != null && j.DurationSeconds != null ? j.EncodeSeconds.Value : 0),
+            g.Sum(j => j.EncodeSeconds != null && j.DurationSeconds != null ? j.DurationSeconds.Value : 0)))
+        .ToListAsync(ct);
 
     private sealed record Group(
         string? Encoder, bool Hardware, string? SourceCodec, string? TargetCodec, string? Rule, TranscodeJobStatus Status, int Count,
