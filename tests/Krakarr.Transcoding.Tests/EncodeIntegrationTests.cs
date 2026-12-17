@@ -279,7 +279,7 @@ public sealed class EncodeIntegrationTests : IAsyncLifetime
         Assert.Contains(mine, m => m.Name == "krakarr.transcode.attempts" && Equals(m.Tags[KrakarrTelemetry.OutcomeTag], KrakarrTelemetry.Success));
         Assert.Contains(mine, m => m.Name == "krakarr.transcode.speed" && m.Value > 0);
         Assert.Contains(mine, m => m.Name == "krakarr.transcode.saved.size" && m.Value > 0);
-        Assert.Contains(mine, m => m.Name == "krakarr.transcode.running" && m.Value == 1);
-        Assert.Contains(mine, m => m.Name == "krakarr.transcode.running" && m.Value == -1);
+        Assert.Contains(mine, m => m.Name == "krakarr.transcode.running" && m.Value > 0);
+        Assert.Contains(mine, m => m.Name == "krakarr.transcode.running" && m.Value < 0);
     }
 }

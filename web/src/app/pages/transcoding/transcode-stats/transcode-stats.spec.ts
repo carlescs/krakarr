@@ -49,13 +49,13 @@ describe('TranscodeStats', () => {
     expect(text(el)).toContain('60% of 10.0 GB');
     expect(text(el)).toContain('75% on the GPU');
     expect(el.querySelector('[data-speed]')?.textContent).toContain('2.0×');
-    expect(el.querySelectorAll('[data-timeline] > div').length).toBe(3);
+    expect(el.querySelectorAll('[data-timeline] > button').length).toBe(3);
     expect(text(el.querySelector('[data-encoders]')!)).toContain('hevc_vaapi');
     expect(text(el.querySelector('[data-encoders]')!)).toContain('6.0×');
     expect(text(el.querySelector('[data-codecs]')!)).toContain('AVC → HEVC');
     expect(text(el.querySelector('[data-rules]')!)).toContain('H.264 → HEVC');
 
-    (el.querySelectorAll('[data-timeline] > div')[2] as HTMLElement).dispatchEvent(new Event('mouseenter'));
+    (el.querySelectorAll('[data-timeline] > button')[2] as HTMLElement).dispatchEvent(new Event('mouseenter'));
     await settle(fixture);
     expect(text(el.querySelector('[data-tooltip]')!)).toContain('4.0 GB saved');
     expect(text(el.querySelector('[data-tooltip]')!)).toContain('1 not worth it');

@@ -66,8 +66,7 @@
               <div class="absolute inset-0 flex items-end gap-[2px]" data-timeline>
                 @for (b of c.bars; track b.start; let i = $index) {
                   <!-- The whole column is the hit target; the bar inside it is the mark. -->
-                  <div class="flex h-full min-w-0 flex-1 cursor-default items-end outline-none focus-visible:bg-surface-800/60"
-                       tabindex="0" role="img"
+                  <button type="button" class="flex h-full min-w-0 flex-1 cursor-default items-end p-0 outline-none focus-visible:bg-surface-800/60"
                        [attr.aria-label]="(b.start | date: (c.monthly ? 'MMMM y' : 'MMM d') : 'UTC') + ': ' + (b.savedBytes | bytes) + ' saved, ' + b.encoded + ' re-encoded' + (b.failed ? ', ' + b.failed + ' failed' : '')"
                        (mouseenter)="hovered.set(i)" (focus)="hovered.set(i)" (blur)="hovered.set(null)">
                     @if (b.height > 0) {
@@ -75,7 +74,7 @@
                            [class]="hovered() === i ? 'bg-accent-300' : 'bg-accent-500'"
                            [style.height.%]="b.height < 1.5 ? 1.5 : b.height"></div>
                     }
-                  </div>
+                  </button>
                 }
               </div>
               @if (hoveredBar(); as h) {
