@@ -10,10 +10,12 @@ export type PanelId = 'overview' | 'downloads' | 'activity' | 'transcoding' | 'u
 export const GRID = 6;
 /** Widths a panel can have, in units: 1/3, 1/2, 2/3 and full. */
 export const WIDTHS: readonly number[] = [2, 3, 4, 6];
-/** Where a panel can start: halves on the halves, thirds and two thirds on the thirds, so panels line up. */
+/**
+ * Where a panel `w` units wide can start: at the left, a third, the half or two thirds, as long as it still fits, so a
+ * third can follow a half and a half a third.
+ */
 export function startsFor(w: number): number[] {
-  const step = w === 3 ? 3 : 2;
-  return [0, 2, 3, 4].filter(s => s % step === 0 && s + w <= GRID);
+  return [0, 2, 3, 4].filter(s => s + w <= GRID);
 }
 /** The most rows one panel can span. */
 export const MAX_ROWS = 3;

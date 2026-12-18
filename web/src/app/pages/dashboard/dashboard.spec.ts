@@ -219,9 +219,11 @@ describe('DashboardPage', () => {
       expect(cell(el, 'activity')).toBe('0,0,6,3');
       for (const _ of [1, 2, 3]) await resize('ArrowLeft');
       expect(cell(el, 'activity')).toBe('0,0,2,3');
-      // A third moves third by third.
+      // A third moves through a third, the half and two thirds.
       await move('ArrowRight');
       expect(cell(el, 'activity')).toBe('2,0,2,3');
+      await move('ArrowRight');
+      expect(cell(el, 'activity')).toBe('3,0,2,3');
       await move('ArrowRight');
       await move('ArrowRight'); // already at the right edge
       expect(cell(el, 'activity')).toBe('4,0,2,3');
@@ -287,30 +289,41 @@ describe('DashboardPage', () => {
       pointer(handle, 'pointerdown', 690, 190);
       await settle(fixture);
       expect(el.querySelector('[data-drop-placeholder]')).not.toBeNull();
+      const before = order(el);
       pointer(handle, 'pointermove', 15, 5); // its corner near the grid's top-left
       await settle(fixture);
       expect(cell(el, 'activity')).toBe('0,0,2,1');
       expect(cell(el, 'overview')).toBe('0,1,6,1');
+      // The panels keep their place in the page while dragging, or the browser would drop the pointer capture.
+      expect(order(el)).toEqual(before);
       expect(panel(el, 'activity').style.transform).toBe('translate(5px, -5px)');
       pointer(handle, 'pointerup', 15, 5);
       await settle(fixture);
       expect(el.querySelector('[data-drop-placeholder]')).toBeNull();
+      expect(order(el)[0]).toBe('activity'); // in reading order again once dropped
       pointer(handle, 'pointermove', 900, 900); // no longer dragging
       await settle(fixture);
       expect(cell(el, 'activity')).toBe('0,0,2,1');
 
-      // A half dropped a little left of the middle starts at the middle.
-      await key(fixture, el, '[data-panel="activity"] [data-resize-handle]', 'ArrowRight');
-      expect(cell(el, 'activity')).toBe('0,0,3,1');
-      vi.spyOn(panel(el, 'activity'), 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 490, height: 160 } as DOMRect);
+      // A third dropped at the middle starts at the half (three units in).
+      vi.spyOn(panel(el, 'activity'), 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 320, height: 160 } as DOMRect);
       pointer(handle, 'pointerdown', 10, 10);
-      pointer(handle, 'pointermove', 380, 10); // 370px in: nearer the second third, but a half goes on a half
+      pointer(handle, 'pointermove', 520, 10); // 510px in: three units of 170
+      pointer(handle, 'pointerup', 520, 10);
+      await settle(fixture);
+      expect(cell(el, 'activity')).toBe('3,0,2,1');
+
+      // A half dropped near the first third starts there.
+      await key(fixture, el, '[data-panel="activity"] [data-resize-handle]', 'ArrowRight');
+      vi.spyOn(panel(el, 'activity'), 'getBoundingClientRect').mockReturnValue({ left: 510, top: 0, width: 490, height: 160 } as DOMRect);
+      pointer(handle, 'pointerdown', 520, 10);
+      pointer(handle, 'pointermove', 380, 10); // 370px in: nearer a third than the half
       pointer(handle, 'pointerup', 380, 10);
       await settle(fixture);
-      expect(cell(el, 'activity')).toBe('3,0,3,1');
+      expect(cell(el, 'activity')).toBe('2,0,3,1');
 
       await click(fixture, el, '[data-action="save-layout"]');
-      expect(savedLayout(api).find(p => p.id === 'activity')).toMatchObject({ x: 3, y: 0, w: 3 });
+      expect(savedLayout(api).find(p => p.id === 'activity')).toMatchObject({ x: 2, y: 0, w: 3 });
     });
 
     it('resizes a panel by dragging its corner', async () => {

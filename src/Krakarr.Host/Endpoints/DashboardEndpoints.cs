@@ -64,6 +64,8 @@ public static class DashboardEndpoints
     /// <summary>Units across the grid: a panel is a third, a half, two thirds or all of it.</summary>
     internal const int GridColumns = 6;
     private static readonly int[] PanelWidths = [2, 3, 4, 6];
+    /// <summary>Units a panel can start at: the left, a third, the half or two thirds.</summary>
+    private static readonly int[] PanelStarts = [0, 2, 3, 4];
     internal const int MaxPanelRows = 3;
     /// <summary>Lowest row a panel may start on: far below any real dashboard, it only bounds what is stored.</summary>
     internal const int MaxPanelRow = 1000;
@@ -181,8 +183,8 @@ public static class DashboardEndpoints
     {
         if (!PanelWidths.Contains(w) || h is < 1 or > MaxPanelRows)
             return $"Panel '{id}' is a third, a half, two thirds or all of the grid wide ({string.Join(", ", PanelWidths)} units) and 1 to {MaxPanelRows} rows tall.";
-        // Halves start on a half, thirds and two thirds on a third, so panels line up.
-        if (x < 0 || x % (w == 3 ? 3 : 2) != 0 || x + w > GridColumns || y is < 0 or > MaxPanelRow)
+        // Any width starts at the left, a third, the half or two thirds, and must fit.
+        if (!PanelStarts.Contains(x) || x + w > GridColumns || y is < 0 or > MaxPanelRow)
             return $"Panel '{id}' is outside the grid.";
         return null;
     }

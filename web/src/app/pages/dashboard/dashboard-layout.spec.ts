@@ -57,6 +57,17 @@ describe('place', () => {
     expect(at(layout, 'wide')).toEqual([0, 2, 6, 1]);
   });
 
+  it('puts a third and a half side by side, in either order', () => {
+    const row = (a: GridPanel, b: GridPanel) => compact([a, b]);
+    let layout = place(row(panel('half', 0, 0, 3, 1), panel('third', 0, 1, 2, 1)), 'third', { x: 3, y: 0 });
+    expect(at(layout, 'third')).toEqual([3, 0, 2, 1]);
+    expect(at(layout, 'half')).toEqual([0, 0, 3, 1]);
+    layout = place(row(panel('third', 0, 0, 2, 1), panel('half', 0, 1, 3, 1)), 'half', { x: 2, y: 0 });
+    expect(at(layout, 'half')).toEqual([2, 0, 3, 1]);
+    expect(at(layout, 'third')).toEqual([0, 0, 2, 1]);
+    expect(noOverlaps(layout)).toBe(true);
+  });
+
   it('puts two halves side by side', () => {
     let layout = place(base(), 'big', { w: 3 });
     layout = place(layout, 's1', { w: 3, x: 3, y: 1 });
@@ -84,11 +95,12 @@ describe('snapping', () => {
     expect([0, 1, 2, 2.4, 2.5, 3, 3.6, 4, 5, 7].map(snapWidth)).toEqual([2, 2, 2, 2, 3, 3, 4, 4, 6, 6]);
   });
 
-  it('snaps halves to the halves and thirds to the thirds, keeping the panel on the grid', () => {
+  it('snaps starts to the left, a third, the half or two thirds, keeping the panel on the grid', () => {
     expect(snapX(1, 2)).toBe(2); // the nearer of 0 and 2 is either: the later wins
     expect(snapX(5, 2)).toBe(4);
-    expect(snapX(3, 2)).toBe(4); // a third never starts at the half
-    expect(snapX(2, 3)).toBe(3); // nor a half at a third
+    expect(snapX(3, 2)).toBe(3); // a third after a half
+    expect(snapX(2, 3)).toBe(2); // a half after a third
+    expect(snapX(1, 3)).toBe(2);
     expect(snapX(4, 3)).toBe(3);
     expect(snapX(3, 4)).toBe(2);
     expect(snapX(4, 6)).toBe(0);
@@ -97,10 +109,10 @@ describe('snapping', () => {
   it('steps through the widths and starts', () => {
     expect([2, 3, 4, 6].map(w => stepWidth(w, 1))).toEqual([3, 4, 6, 6]);
     expect([2, 3, 4, 6].map(w => stepWidth(w, -1))).toEqual([2, 2, 3, 4]);
-    expect([0, 2, 4].map(x => stepX(x, 2, 1))).toEqual([2, 4, 4]);
+    expect([0, 2, 3, 4].map(x => stepX(x, 2, 1))).toEqual([2, 3, 4, 4]);
+    expect([0, 2, 3].map(x => stepX(x, 3, 1))).toEqual([2, 3, 3]);
     expect([stepX(0, 4, 1), stepX(2, 4, 1), stepX(2, 4, -1)]).toEqual([2, 2, 0]);
-    expect(stepX(0, 3, 1)).toBe(3);
-    expect(stepX(3, 3, 1)).toBe(3);
+    expect(stepX(3, 3, -1)).toBe(2);
     expect(stepX(0, 6, 1)).toBe(0);
   });
 });
