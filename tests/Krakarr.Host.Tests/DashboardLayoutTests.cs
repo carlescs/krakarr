@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Krakarr.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Krakarr.Host.Tests;
 
@@ -58,12 +61,18 @@ public abstract class DashboardLayoutTests(KrakarrFactory factory)
     [InlineData("""{"panels":[{"id":"a","size":"Small","hidden":false},{"id":"a","size":"Large","hidden":false}]}""")]
     [InlineData("""{"panels":[{"id":"a","size":"Huge","hidden":false}]}""")]
     [InlineData("""{"panels":null}""")]
-    [InlineData("""{"panels":[{"id":"a","x":0,"y":0,"w":1,"hidden":false}]}""")]
-    [InlineData("""{"panels":[{"id":"a","x":0,"y":0,"w":4,"h":1,"hidden":false}]}""")]
-    [InlineData("""{"panels":[{"id":"a","x":0,"y":0,"w":1,"h":0,"hidden":false}]}""")]
-    [InlineData("""{"panels":[{"id":"a","x":2,"y":0,"w":2,"h":1,"hidden":false}]}""")]
-    [InlineData("""{"panels":[{"id":"a","x":-1,"y":0,"w":1,"h":1,"hidden":false}]}""")]
-    [InlineData("""{"panels":[{"id":"a","x":0,"y":5000,"w":1,"h":1,"hidden":false}]}""")]
+    [InlineData("""{"columns":6,"panels":[{"id":"a","x":0,"y":0,"w":2,"hidden":false}]}""")]
+    [InlineData("""{"panels":[{"id":"a","x":0,"y":0,"w":2,"h":1,"hidden":false}]}""")] // places need the grid they are on
+    [InlineData("""{"columns":3,"panels":[{"id":"a","x":0,"y":0,"w":1,"h":1,"hidden":false}]}""")]
+    [InlineData("""{"columns":6,"panels":[{"id":"a","x":0,"y":0,"w":5,"h":1,"hidden":false}]}""")]
+    [InlineData("""{"columns":6,"panels":[{"id":"a","x":0,"y":0,"w":1,"h":1,"hidden":false}]}""")]
+    [InlineData("""{"columns":6,"panels":[{"id":"a","x":0,"y":0,"w":2,"h":0,"hidden":false}]}""")]
+    [InlineData("""{"columns":6,"panels":[{"id":"a","x":1,"y":0,"w":2,"h":1,"hidden":false}]}""")]
+    [InlineData("""{"columns":6,"panels":[{"id":"a","x":4,"y":0,"w":3,"h":1,"hidden":false}]}""")]
+    [InlineData("""{"columns":6,"panels":[{"id":"a","x":2,"y":0,"w":3,"h":1,"hidden":false}]}""")]
+    [InlineData("""{"columns":6,"panels":[{"id":"a","x":3,"y":0,"w":2,"h":1,"hidden":false}]}""")]
+    [InlineData("""{"columns":6,"panels":[{"id":"a","x":-1,"y":0,"w":2,"h":1,"hidden":false}]}""")]
+    [InlineData("""{"columns":6,"panels":[{"id":"a","x":0,"y":5000,"w":2,"h":1,"hidden":false}]}""")]
     public async Task Rejects_invalid_dashboard_layouts(string body)
     {
         var admin = await LoginAsync();
@@ -87,11 +96,54 @@ public abstract class DashboardLayoutTests(KrakarrFactory factory)
     }
 
     [Fact]
+    public async Task Keeps_panels_in_thirds_and_halves()
+    {
+        var admin = await LoginAsync();
+        var layout = new
+        {
+            columns = 6,
+            panels = new object[]
+            {
+                new { id = "library", x = 0, y = 0, w = 3, h = 2, hidden = false },
+                new { id = "requests", x = 3, y = 0, w = 3, h = 2, hidden = false },
+                new { id = "users", x = 4, y = 2, w = 2, h = 1, hidden = true },
+            },
+        };
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync("/api/v1/dashboard/layout", layout, Ct)).StatusCode);
+
+        var saved = await admin.GetFromJsonAsync<JsonElement>("/api/v1/dashboard/layout", Ct);
+        Assert.Equal(6, saved.GetProperty("columns").GetInt32());
+        var requests = saved.GetProperty("panels")[1];
+        Assert.Equal((3, 3), (requests.GetProperty("x").GetInt32(), requests.GetProperty("w").GetInt32()));
+        Assert.True(saved.GetProperty("panels")[2].GetProperty("hidden").GetBoolean());
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync("/api/v1/dashboard/layout", Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Still_reads_layouts_saved_on_the_three_column_grid()
+    {
+        var admin = await LoginAsync();
+        // As stored by the first free grid: a bare list of panels, places in three columns, no "columns".
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            await db.Users.Where(u => u.Username == "admin").ExecuteUpdateAsync(s => s.SetProperty(u => u.DashboardLayout,
+                """[{"id":"library","hidden":false,"x":1,"y":0,"w":2,"h":3}]"""), Ct);
+        }
+
+        var saved = await admin.GetFromJsonAsync<JsonElement>("/api/v1/dashboard/layout", Ct);
+        Assert.False(saved.TryGetProperty("columns", out var columns) && columns.ValueKind != JsonValueKind.Null);
+        var library = saved.GetProperty("panels")[0];
+        Assert.Equal(("library", 1, 2), (library.GetProperty("id").GetString(), library.GetProperty("x").GetInt32(), library.GetProperty("w").GetInt32()));
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync("/api/v1/dashboard/layout", Ct)).StatusCode);
+    }
+
+    [Fact]
     public async Task Rejects_more_panels_than_a_dashboard_can_have()
     {
         var admin = await LoginAsync();
-        var panels = Enumerable.Range(0, Endpoints.DashboardEndpoints.MaxLayoutPanels + 1).Select(i => new { id = $"p{i}", x = 0, y = i, w = 1, h = 1, hidden = false });
-        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync("/api/v1/dashboard/layout", new { panels }, Ct)).StatusCode);
+        var panels = Enumerable.Range(0, Endpoints.DashboardEndpoints.MaxLayoutPanels + 1).Select(i => new { id = $"p{i}", x = 0, y = i, w = 2, h = 1, hidden = false });
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync("/api/v1/dashboard/layout", new { columns = 6, panels }, Ct)).StatusCode);
     }
 }
 
