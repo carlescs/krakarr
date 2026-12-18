@@ -11,6 +11,7 @@ import { Poster } from '../../shared/poster/poster';
 import { Progress } from '../../shared/progress/progress';
 import { StateBadge } from '../../shared/state-badge/state-badge';
 import { Recent } from './recent/recent';
+import { DashboardTranscoding } from './transcoding/transcoding';
 import { Upcoming } from './upcoming/upcoming';
 
 /** One part of a segmented bar: its share of the whole and how it is drawn in the bar and the legend. */
@@ -34,7 +35,7 @@ export const TOP_DOWNLOADS = 5;
 
 @Component({
   selector: 'kr-dashboard',
-  imports: [NgTemplateOutlet, RouterLink, BytesPipe, SpeedPipe, DurationPipe, AgoPipe, Poster, Progress, StateBadge, Recent, Upcoming],
+  imports: [NgTemplateOutlet, RouterLink, BytesPipe, SpeedPipe, DurationPipe, AgoPipe, Poster, Progress, StateBadge, Recent, Upcoming, DashboardTranscoding],
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.scss',
 })
