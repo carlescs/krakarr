@@ -94,6 +94,19 @@ public sealed class BackgroundTasksTests
     }
 
     [Fact]
+    public void Finishing_can_point_the_task_elsewhere()
+    {
+        Queue("a");
+        _tasks.Stage("a", "Encoding");
+        _tasks.Complete("a", true, "Done", link: "/transcoding/history?job=3");
+        Assert.Equal("/transcoding/history?job=3", Assert.Single(_tasks.Current).Link);
+
+        Queue("b");
+        _tasks.Complete("b", true, "Done");
+        Assert.Equal("/movies/3", _tasks.Current.Single(t => t.Id == "b").Link);
+    }
+
+    [Fact]
     public void Queuing_a_tracked_task_again_keeps_it_as_it_is()
     {
         var token = Queue("a");

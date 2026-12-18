@@ -12,11 +12,12 @@ const status = (extra: Partial<TranscodeStatus> = {}): TranscodeStatus => ({
   stats: { savedBytes: 5 * 1024 ** 3, encoded: 12, failed: 1, skipped: 2, queued: 3, running: 1 }, ...extra,
 });
 
-function create(tab: string | null, role: 'Admin' | 'Manager' = 'Admin', api = mockApi({ transcodeStatus: async () => status() })) {
+function create(tab: string | null, role: 'Admin' | 'Manager' = 'Admin', api = mockApi({ transcodeStatus: async () => status() }), query: Record<string, string> = {}) {
   const params = new BehaviorSubject(convertToParamMap(tab ? { tab } : {}));
-  setupTest({ api, role, providers: [{ provide: ActivatedRoute, useValue: { paramMap: params, snapshot: { paramMap: params.value } } }] });
+  const queryParams = new BehaviorSubject(convertToParamMap(query));
+  setupTest({ api, role, providers: [{ provide: ActivatedRoute, useValue: { paramMap: params, queryParamMap: queryParams, snapshot: { paramMap: params.value } } }] });
   const fixture = TestBed.createComponent(TranscodingPage);
-  return { api, fixture, params, el: fixture.nativeElement as HTMLElement };
+  return { api, fixture, params, queryParams, el: fixture.nativeElement as HTMLElement };
 }
 
 describe('TranscodingPage', () => {
@@ -48,6 +49,25 @@ describe('TranscodingPage', () => {
     admin.params.next(convertToParamMap({ tab: 'stats' }));
     await settle(admin.fixture);
     expect(admin.el.querySelector('kr-transcode-stats')).not.toBeNull();
+  });
+
+  it('opens a linked job in the tab it is in, and focuses it there', async () => {
+    const api = mockApi({
+      transcodeStatus: async () => status(),
+      transcodeJobs: async () => ({ items: [], page: 1, pageSize: 50, total: 0 }),
+      transcodeJobPosition: async (id: number) => ({ id, status: 'history', index: 4 }),
+    });
+    const page = create('queue', 'Admin', api, { job: '12' });
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    await settle(page.fixture);
+    // Finished since the link was made: the history opens instead.
+    expect(api.transcodeJobPosition).toHaveBeenCalledWith(12);
+    expect(navigate).toHaveBeenCalledWith(['/transcoding', 'history'], { queryParams: { job: 12 }, replaceUrl: true });
+
+    page.params.next(convertToParamMap({ tab: 'history' }));
+    await settle(page.fixture);
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect((page.fixture.componentInstance as unknown as { focus(): unknown }).focus()).toEqual({ id: 12, index: 4 });
   });
 
   it('sends admins from the old configuration tabs to the settings', async () => {

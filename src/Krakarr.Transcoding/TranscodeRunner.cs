@@ -109,7 +109,7 @@ public sealed class TranscodeRunner(
         activity?.SetTag("krakarr.transcode.trigger", job.Trigger.ToString().ToLowerInvariant());
         activity?.SetTag(KrakarrTelemetry.MediaTypeTag, job.MovieId is not null ? "movie" : "series");
         KrakarrTelemetry.TranscodeRunning.Add(1);
-        var cancel = tasks.Queue(TaskId(job.Id), TaskKind, $"Re-encode {job.Title}", Link(job), job.OwnerId);
+        var cancel = tasks.Queue(TaskId(job.Id), TaskKind, $"Re-encode {job.Title}", QueueLink(job.Id), job.OwnerId);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, control.Token, cancel);
         var token = linked.Token;
 
@@ -134,7 +134,7 @@ public sealed class TranscodeRunner(
             activity.RecordException(ex);
             job.Status = TranscodeJobStatus.Failed;
             job.Message = TranscodeScanner.Truncate(ex.Message, TranscodeJob.MaxMessageLength);
-            tasks.Complete(TaskId(job.Id), false, ex.Message);
+            tasks.Complete(TaskId(job.Id), false, ex.Message, link: HistoryLink(job.Id));
             logger.LogWarning(ex, "Re-encode of {Title} failed", job.Title);
         }
         finally
@@ -145,18 +145,17 @@ public sealed class TranscodeRunner(
         }
     }
 
-    /// <summary>Where the job's task links to: its movie or series, else the re-encoding page.</summary>
-    private static string Link(TranscodeJob job)
-    {
-        if (job.MovieId is { } m) return $"/movies/{m}";
-        return job.SeriesId is { } s ? $"/series/{s}" : "/transcoding";
-    }
+    /// <summary>Where the job's task links to while it runs: the job in the re-encoding queue.</summary>
+    public static string QueueLink(int jobId) => $"/transcoding/queue?job={jobId}";
+
+    /// <summary>Where the job's task links to once it is finished: the job in the re-encoding history.</summary>
+    public static string HistoryLink(int jobId) => $"/transcoding/history?job={jobId}";
 
     private void Record(TranscodeJob job, Outcome outcome)
     {
         job.Status = outcome.Status;
         job.Message = TranscodeScanner.Truncate(outcome.Message, TranscodeJob.MaxMessageLength);
-        tasks.Complete(TaskId(job.Id), outcome.Status == TranscodeJobStatus.Succeeded, outcome.Message);
+        tasks.Complete(TaskId(job.Id), outcome.Status == TranscodeJobStatus.Succeeded, outcome.Message, link: HistoryLink(job.Id));
         if (outcome.Status == TranscodeJobStatus.Failed) logger.LogWarning("Re-encode of {Title} failed: {Message}", job.Title, outcome.Message);
         else logger.LogInformation("Re-encode of {Title}: {Message}", job.Title, outcome.Message);
     }
@@ -175,7 +174,7 @@ public sealed class TranscodeRunner(
         {
             job.Status = TranscodeJobStatus.Cancelled;
             job.Message = "Cancelled";
-            tasks.Complete(TaskId(job.Id), false, BackgroundTasks.CancelledMessage, cancelled: true);
+            tasks.Complete(TaskId(job.Id), false, BackgroundTasks.CancelledMessage, cancelled: true, link: HistoryLink(job.Id));
         }
     }
 

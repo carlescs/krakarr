@@ -114,6 +114,32 @@ describe('TranscodeJobs', () => {
     expect(api.transcodeJobs).toHaveBeenCalledTimes(1);
   });
 
+  it('scrolls to the focused job and highlights it', async () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView ??= () => undefined;
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { scrolled.push(this); });
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    const { fixture, el } = create('history', [job(1, { status: 'Failed' }), job(2, { status: 'Succeeded' }), job(3, { status: 'Succeeded' })]);
+    fixture.componentRef.setInput('focus', { id: 2, index: 1 });
+    await settle(fixture);
+    const focused = el.querySelectorAll('[data-focused]');
+    expect(focused.length).toBe(1);
+    expect(text(focused[0] as HTMLElement)).toContain('Movie 2');
+    // Once the virtual scroll has rendered the row.
+    await vi.waitFor(() => expect(scrolled.map(e => e.getAttribute('data-row'))).toEqual(['1']));
+  });
+
+  it('scrolls to where a focused job not loaded yet would be, so its page loads', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    const items = Array.from({ length: 50 }, (_, i) => job(i + 1, { status: 'Failed' }));
+    const { fixture } = create('history', items, 5000);
+    fixture.componentRef.setInput('focus', { id: 999, index: 1000 });
+    await settle(fixture);
+    await vi.waitFor(() => expect(scrollTo).toHaveBeenCalled());
+    const top = (scrollTo.mock.calls[0][0] as ScrollToOptions).top!;
+    expect(top).toBeGreaterThan(1000 * 80 - window.innerHeight);
+  });
+
   it('selects every job of the list, loaded or not, and removes them together', async () => {
     const items = Array.from({ length: 50 }, (_, i) => job(i + 1, { status: 'Failed' }));
     const allIds = Array.from({ length: 120 }, (_, i) => i + 1);

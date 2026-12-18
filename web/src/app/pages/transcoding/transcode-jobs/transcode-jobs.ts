@@ -89,11 +89,15 @@ export class TranscodeJobs implements OnInit {
   private readonly dialogs = inject(Dialogs);
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   readonly status = input.required<'active' | 'history'>();
   /** Only this title's jobs (detail pages). */
   readonly movieId = input<number | undefined>();
   readonly seriesId = input<number | undefined>();
+  /** A job to scroll to and highlight, with its place in the list (e.g. from a link in the tasks menu). */
+  readonly focus = input<{ id: number; index: number } | null>(null);
+  protected readonly focusId = computed(() => this.focus()?.id ?? null);
 
   /** Pages of the list, loaded as it scrolls and dropped again when far away (bounded). The query is set on init. */
   private readonly cache = new PagedListCache<TranscodeJob, JobQuery, JobPage>(
@@ -144,8 +148,9 @@ export class TranscodeJobs implements OnInit {
   private readonly live = signal<ReadonlyMap<number, TranscodeProgress>>(new Map());
 
   constructor() {
-    this.destroyRef.onDestroy(() => { this.dataSource.destroy(); this.endDrag?.(); });
+    this.destroyRef.onDestroy(() => { this.dataSource.destroy(); this.endDrag?.(); cancelAnimationFrame(this.focusFrame); });
     this.trackToolbarHeight();
+    this.scrollToFocus();
     let lastRevision = this.cache.revision();
     effect(() => {
       const revision = this.cache.revision();
@@ -187,6 +192,45 @@ export class TranscodeJobs implements OnInit {
       observer.observe(toolbar);
       this.destroyRef.onDestroy(() => observer.disconnect());
     }, { injector: this.injector });
+  }
+
+  /**
+   * Brings the focused job into view. Rows are only rendered near the window, so it scrolls to the row's estimated place
+   * (from the known row heights) until the row is rendered, then centres the row; again once its page has loaded and the
+   * heights above it are real.
+   */
+  private scrollToFocus() {
+    let done: object | null = null;
+    effect(() => {
+      const focus = this.focus();
+      const area = this.listArea();
+      if (!focus || !area || focus === done) return;
+      const index = Math.min(focus.index, this.total() - 1);
+      if (index < 0) return;
+      this.cache.version();
+      untracked(() => {
+        if (this.cache.at(index)) done = focus;
+        cancelAnimationFrame(this.focusFrame);
+        afterNextRender(() => this.revealRow(index), { injector: this.injector });
+      });
+    });
+  }
+
+  private focusFrame = 0;
+
+  /** Centres a row, or scrolls to where it would be and tries again next frame, until it is rendered (for a while). */
+  private revealRow(index: number, attempts = 30) {
+    const row = this.host.querySelector(`[data-row="${index}"]`);
+    if (row) {
+      row.scrollIntoView({ block: 'center' });
+      return;
+    }
+    const area = this.listArea()?.nativeElement;
+    if (!area) return;
+    const offsets = this.rowOffsets();
+    const middle = area.getBoundingClientRect().top + window.scrollY + (offsets[index] + offsets[index + 1]) / 2;
+    window.scrollTo({ top: Math.max(0, middle - window.innerHeight / 2) });
+    if (attempts > 1) this.focusFrame = requestAnimationFrame(() => this.revealRow(index, attempts - 1));
   }
 
   /** Reloads the loaded pages in place (after a change made here). */

@@ -231,6 +231,51 @@ public sealed class TranscodeApiTests(KrakarrFactory factory) : IClassFixture<Kr
     }
 
     [Fact]
+    public async Task Tells_where_a_job_is_listed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = await factory.AdminClientAsync(ct);
+        int[] queuedIds;
+        int doneId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            var movie = new Movie { TmdbId = 922_006, Title = "Where", Path = "/data/movies/Where", QualityProfile = new QualityProfile { Name = "transcode-where" } };
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync(ct);
+            var queued = Enumerable.Range(0, 2).Select(i => new TranscodeJob { Title = $"Where {i}", SourcePath = $"/data/movies/Where/{i}.mkv", MovieId = movie.Id }).ToList();
+            var done = new TranscodeJob { Title = "Where done", SourcePath = "/data/movies/Where/d.mkv", MovieId = movie.Id, Status = TranscodeJobStatus.Succeeded };
+            db.TranscodeJobs.AddRange(queued);
+            db.TranscodeJobs.Add(done);
+            await db.SaveChangesAsync(ct);
+            queuedIds = queued.Select(j => j.Id).ToArray();
+            doneId = done.Id;
+        }
+
+        try
+        {
+            async Task<int> IndexIn(string status, int id)
+            {
+                var all = await client.GetFromJsonAsync<int[]>($"/api/v1/transcoding/jobs/ids?status={status}", ct);
+                return Array.IndexOf(all!, id);
+            }
+
+            foreach (var (id, status) in new[] { (queuedIds[0], "active"), (queuedIds[1], "active"), (doneId, "history") })
+            {
+                var position = await client.GetFromJsonAsync<JsonElement>($"/api/v1/transcoding/jobs/{id}/position", ct);
+                Assert.Equal(status, position.GetProperty("status").GetString());
+                Assert.Equal(await IndexIn(status, id), position.GetProperty("index").GetInt32());
+            }
+
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/v1/transcoding/jobs/987654/position", ct)).StatusCode);
+        }
+        finally
+        {
+            (await client.PostAsJsonAsync("/api/v1/transcoding/jobs/bulk/delete", new { ids = queuedIds }, ct)).EnsureSuccessStatusCode();
+        }
+    }
+
+    [Fact]
     public async Task Lists_the_progress_of_running_jobs_whoever_queued_them()
     {
         var ct = TestContext.Current.CancellationToken;
