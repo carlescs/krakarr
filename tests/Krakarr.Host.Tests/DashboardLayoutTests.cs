@@ -22,10 +22,11 @@ public abstract class DashboardLayoutTests(KrakarrFactory factory)
     public async Task Keeps_a_dashboard_layout_per_user()
     {
         var admin = await LoginAsync();
+        var secret = Guid.NewGuid().ToString("N"); // throwaway accounts: no fixed password in the source
         foreach (var (name, role) in new[] { ("layout-a", "Manager"), ("layout-b", "Manager"), ("layout-c", "User") })
-            Assert.Equal(HttpStatusCode.Created, (await admin.PostAsJsonAsync("/api/v1/users", new { username = name, password = "password-123", role }, Ct)).StatusCode);
-        var a = await LoginAsync("layout-a", "password-123");
-        var b = await LoginAsync("layout-b", "password-123");
+            Assert.Equal(HttpStatusCode.Created, (await admin.PostAsJsonAsync("/api/v1/users", new { username = name, password = secret, role }, Ct)).StatusCode);
+        var a = await LoginAsync("layout-a", secret);
+        var b = await LoginAsync("layout-b", secret);
 
         // Nothing saved: the default layout.
         Assert.Equal(0, (await a.GetFromJsonAsync<JsonElement>("/api/v1/dashboard/layout", Ct)).GetProperty("panels").GetArrayLength());
@@ -46,7 +47,7 @@ public abstract class DashboardLayoutTests(KrakarrFactory factory)
         Assert.Equal(0, (await a.GetFromJsonAsync<JsonElement>("/api/v1/dashboard/layout", Ct)).GetProperty("panels").GetArrayLength());
 
         // The dashboard is for staff only.
-        var c = await LoginAsync("layout-c", "password-123");
+        var c = await LoginAsync("layout-c", secret);
         Assert.Equal(HttpStatusCode.Forbidden, (await c.GetAsync("/api/v1/dashboard/layout", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await c.PutAsJsonAsync("/api/v1/dashboard/layout", layout, Ct)).StatusCode);
     }
