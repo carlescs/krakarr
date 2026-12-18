@@ -1,7 +1,5 @@
 import { Dialogs } from '../../../core/dialogs';
 import { TestBed } from '@angular/core/testing';
-import { By } from '@angular/platform-browser';
-import { CdkDragDrop, CdkDropList } from '@angular/cdk/drag-drop';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Events } from '../../../core/events';
 import { TranscodeJob } from '../../../core/models';
@@ -151,6 +149,14 @@ describe('TranscodeJobs', () => {
     expect(text(el)).toContain('Nothing is waiting to be re-encoded.');
   });
 
+  /** A pointer event at a height of the window (`PointerEvent` where the test DOM has it). */
+  function pointer(target: EventTarget, type: string, clientY: number) {
+    const init = { bubbles: true, cancelable: true, clientX: 40, clientY, button: 0 };
+    const event = typeof PointerEvent === 'function' ? new PointerEvent(type, { ...init, pointerId: 1 }) : new MouseEvent(type, init);
+    if (!('pointerId' in event)) Object.defineProperty(event, 'pointerId', { value: 1 });
+    target.dispatchEvent(event);
+  }
+
   it('reorders waiting jobs by dragging or with the arrow keys, keeping running ones on top', async () => {
     const { api, fixture, el } = create('active', [job(1, { status: 'Running' }), job(2), job(3), job(4)]);
     await settle(fixture);
@@ -159,9 +165,27 @@ describe('TranscodeJobs', () => {
     expect(handle(1)).toBeNull();
     expect(handle(2)).not.toBeNull();
 
-    // Dragged to the top of the waiting jobs: before the one that was first.
-    const list = fixture.debugElement.query(By.directive(CdkDropList)).injector.get(CdkDropList);
-    list.dropped.emit({ previousIndex: 3, currentIndex: 1 } as CdkDragDrop<unknown>);
+    // Rows are laid out from the known heights (jsdom lays nothing out, so the list starts at 0): the running job is
+    // 114px high, waiting ones 80px. A press without moving is no drag; Escape cancels one.
+    pointer(handle(4)!, 'pointerdown', 300);
+    pointer(document, 'pointerup', 300);
+    pointer(handle(4)!, 'pointerdown', 300);
+    pointer(document, 'pointermove', 120);
+    await settle(fixture);
+    expect(el.querySelector('[data-drop-line]')).not.toBeNull();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await settle(fixture);
+    expect(el.querySelector('[data-drop-line]')).toBeNull();
+    pointer(document, 'pointerup', 120);
+    expect(api.moveTranscodeJob).not.toHaveBeenCalled();
+
+    // Dragged above the running job: it lands at the top of the waiting jobs, before the one that was first.
+    pointer(handle(4)!, 'pointerdown', 300);
+    pointer(document, 'pointermove', 120);
+    pointer(document, 'pointermove', 10);
+    await settle(fixture);
+    expect(el.querySelector<HTMLElement>('[data-drop-line]')!.style.top).toBe('114px');
+    pointer(document, 'pointerup', 10);
     await settle(fixture);
     expect(api.moveTranscodeJob).toHaveBeenLastCalledWith(4, { beforeId: 2 });
     expect(titles()).toEqual(['Movie 1', 'Movie 4', 'Movie 2', 'Movie 3']);
