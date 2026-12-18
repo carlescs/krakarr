@@ -143,6 +143,53 @@ public sealed class TranscodeApiTests(KrakarrFactory factory) : IClassFixture<Kr
     }
 
     [Fact]
+    public async Task Cancels_and_removes_several_jobs_at_once()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = await factory.AdminClientAsync(ct);
+        int movieId, failedId, doneId, keptId;
+        int[] queuedIds;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            var movie = new Movie { TmdbId = 922_004, Title = "Bulk", Path = "/data/movies/Bulk", QualityProfile = new QualityProfile { Name = "transcode-bulk" } };
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync(ct);
+            movieId = movie.Id;
+            var queued = Enumerable.Range(0, 3).Select(i => new TranscodeJob { Title = $"Bulk {i}", SourcePath = $"/data/movies/Bulk/{i}.mkv", MovieId = movieId }).ToList();
+            var failed = new TranscodeJob { Title = "Failed", SourcePath = "/data/movies/Bulk/f.mkv", MovieId = movieId, Status = TranscodeJobStatus.Failed };
+            var done = new TranscodeJob { Title = "Done", SourcePath = "/data/movies/Bulk/d.mkv", MovieId = movieId, Status = TranscodeJobStatus.Succeeded };
+            db.TranscodeJobs.AddRange(queued);
+            db.TranscodeJobs.AddRange(failed, done);
+            await db.SaveChangesAsync(ct);
+            queuedIds = queued.Select(j => j.Id).ToArray();
+            (failedId, doneId, keptId) = (failed.Id, done.Id, queued[2].Id);
+        }
+
+        async Task<int[]> Ids(string status)
+        {
+            var page = await client.GetFromJsonAsync<JsonElement>($"/api/v1/transcoding/jobs?status={status}&movieId={movieId}", ct);
+            return page.GetProperty("items").EnumerateArray().Select(j => j.GetProperty("id").GetInt32()).ToArray();
+        }
+
+        // Two waiting jobs are cancelled (and stay in the history); a finished one is removed; unknown ids are ignored.
+        var response = await client.PostAsJsonAsync("/api/v1/transcoding/jobs/bulk/delete", new { ids = new[] { queuedIds[0], queuedIds[1], failedId, 987_654 } }, ct);
+        response.EnsureSuccessStatusCode();
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+        Assert.Equal(2, result.GetProperty("cancelled").GetInt32());
+        Assert.Equal(1, result.GetProperty("removed").GetInt32());
+        Assert.Equal(0, result.GetProperty("stopped").GetInt32());
+        Assert.Equal([keptId], await Ids("active"));
+        Assert.Equal([doneId, queuedIds[1], queuedIds[0]], await Ids("history"));
+
+        // Cancels the last one too, so no job of this test stays waiting.
+        (await client.PostAsJsonAsync("/api/v1/transcoding/jobs/bulk/delete", new { ids = new[] { keptId } }, ct)).EnsureSuccessStatusCode();
+        Assert.Empty(await Ids("active"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/v1/transcoding/jobs/bulk/delete", new { ids = Array.Empty<int>() }, ct)).StatusCode);
+    }
+
+    [Fact]
     public async Task Lists_the_progress_of_running_jobs_whoever_queued_them()
     {
         var ct = TestContext.Current.CancellationToken;

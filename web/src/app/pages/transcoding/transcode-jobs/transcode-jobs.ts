@@ -9,6 +9,7 @@ import { Events } from '../../../core/events';
 import { BytesPipe, DurationPipe } from '../../../core/format';
 import { TranscodeJob, TranscodeJobPage, TranscodeJobStatus, TranscodeProgress } from '../../../core/models';
 import { Dialogs } from '../../../core/dialogs';
+import { Selection } from '../../../core/selection';
 import { Toasts } from '../../../core/toast';
 
 export const TRANSCODE_PAGE_SIZE = 50;
@@ -25,6 +26,7 @@ const STATUS_CLASS: Record<TranscodeJobStatus, string> = {
 /**
  * The jobs waiting and running (in the order they run), or the finished ones (newest first), one page at a time.
  * Waiting jobs can be dragged (or moved with the arrow keys on their handle) to change the order they run in.
+ * Jobs on the page can be selected (Shift+click for a range) to cancel or remove them together.
  */
 @Component({
   selector: 'kr-transcode-jobs',
@@ -48,6 +50,10 @@ export class TranscodeJobs implements OnInit {
   protected readonly page = signal(1);
   protected readonly pages = computed(() => Math.max(1, Math.ceil((this.result()?.total ?? 0) / TRANSCODE_PAGE_SIZE)));
   protected readonly busy = signal<ReadonlySet<number>>(new Set());
+  private readonly items = computed(() => this.result()?.items ?? []);
+  /** Jobs ticked on this page; ones that leave it (finished, other page) drop out of the selection. */
+  protected readonly selection = new Selection<TranscodeJob>(this.items);
+  protected readonly bulkBusy = signal(false);
   /** Live progress of the running jobs listed, by job id: from the list, then from `transcodeProgress` events. */
   private readonly live = signal<ReadonlyMap<number, TranscodeProgress>>(new Map());
 
@@ -72,6 +78,7 @@ export class TranscodeJobs implements OnInit {
   }
 
   protected goTo(page: number) {
+    this.selection.clear();
     this.page.set(Math.min(Math.max(1, page), this.pages()));
     void this.load();
   }
@@ -153,6 +160,36 @@ export class TranscodeJobs implements OnInit {
 
   protected retry(job: TranscodeJob) {
     return this.run(job, () => this.api.retryTranscodeJob(job.id), `${job.title} queued again`);
+  }
+
+  /**
+   * Cancels the selected waiting jobs and stops the running ones (queue), or removes the selected jobs from the history.
+   * Stopping a running job or removing several asks first.
+   */
+  protected async removeSelected() {
+    const ids = this.selection.selected();
+    if (ids.length === 0) return;
+    const active = this.status() === 'active';
+    const running = this.items().filter(j => j.status === 'Running' && this.selection.has(j.id)).length;
+    const n = ids.length;
+    const question = !active
+      ? (n > 1 ? `Remove ${n} jobs from the history?` : null)
+      : running > 0
+        ? `Cancel ${n} job(s)? ${running === 1 ? 'The running one stops' : `The ${running} running ones stop`}; original files stay as they are.`
+        : (n > 1 ? `Cancel ${n} waiting jobs?` : null);
+    if (question && !(await this.dialogs.confirm(question, { okLabel: active ? 'Cancel jobs' : 'Remove', cancelLabel: 'Keep', danger: true }))) return;
+    this.bulkBusy.set(true);
+    try {
+      const r = await this.api.deleteTranscodeJobs(ids);
+      const parts = [r.cancelled && `${r.cancelled} cancelled`, r.stopped && `${r.stopped} stopping`, r.removed && `${r.removed} removed`].filter(Boolean);
+      this.toasts.show(parts.length ? parts.join(', ') : 'Nothing to change');
+      this.selection.clear();
+      await this.load();
+    } catch (e) {
+      this.toasts.error(errorMessage(e));
+    } finally {
+      this.bulkBusy.set(false);
+    }
   }
 
   protected async clearFailed() {

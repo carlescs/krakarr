@@ -761,6 +761,8 @@ export interface TranscodeStatistics {
   rules: { rule: string | null; totals: TranscodeTotals }[];
 }
 export interface TranscodeJobPage { items: TranscodeJob[]; page: number; pageSize: number; total: number; }
+/** What a bulk delete did: waiting jobs cancelled, running ones told to stop, finished ones removed. */
+export interface TranscodeBulkDeleteResult { cancelled: number; stopped: number; removed: number; }
 export interface TranscodeMatch {
   movieFileId: number | null; episodeFileId: number | null; movieId: number | null; seriesId: number | null; title: string; fileName: string;
   codec: string | null; resolution: number; dynamicRange: string | null; size: number; rule: string; encoder: string; hardware: boolean;
