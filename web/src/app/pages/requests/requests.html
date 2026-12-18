@@ -13,7 +13,7 @@
 
 @if (error()) {
   <p class="text-rose-300">{{ error() }}</p>
-} @else if (page() === null) {
+} @else if (loaded() === null) {
   <p class="text-slate-500">Loading…</p>
 } @else if (items().length === 0) {
   <div class="card px-5 py-10 text-center text-sm text-slate-500">
@@ -64,12 +64,8 @@
     }
   </ul>
 
-  @if ((page()?.totalPages ?? 1) > 1) {
-    <div class="mt-4 flex items-center justify-center gap-3 text-sm text-slate-400">
-      <button class="btn-ghost btn-sm" [disabled]="pageNumber() <= 1" (click)="go(pageNumber() - 1)">‹ Previous</button>
-      <span>Page {{ pageNumber() }} of {{ page()?.totalPages }}</span>
-      <button class="btn-ghost btn-sm" [disabled]="pageNumber() >= (page()?.totalPages ?? 1)" (click)="go(pageNumber() + 1)">Next ›</button>
-    </div>
+  @if (hasMore()) {
+    <div class="mt-4 text-center text-sm text-slate-500" [krScrollEndKey]="items().length" (krScrollEnd)="loadMore()">{{ loadingMore() ? 'Loading…' : '' }}&nbsp;</div>
   }
 }
 

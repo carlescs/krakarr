@@ -9,6 +9,7 @@ import { Events } from '../../core/events';
 import { MediaRequest, QualityProfile, RequestSortKey, RequestStatus } from '../../core/models';
 import { canDeleteRequest, requestBadge, requestDownloadScope, requestKindBadge, requestRoute } from '../../core/requests';
 import { Dialogs } from '../../core/dialogs';
+import { KrScrollEnd } from '../../core/infinite-scroll';
 import { Toasts } from '../../core/toast';
 import { AddMovieModal } from '../../shared/add-movie-modal/add-movie-modal';
 import { AddSeriesModal } from '../../shared/add-series-modal/add-series-modal';
@@ -23,7 +24,7 @@ type Filter = RequestStatus | 'All';
  */
 @Component({
   selector: 'kr-requests',
-  imports: [DatePipe, FormsModule, RouterLink, Poster, Modal, AddMovieModal, AddSeriesModal],
+  imports: [DatePipe, FormsModule, RouterLink, KrScrollEnd, Poster, Modal, AddMovieModal, AddSeriesModal],
   templateUrl: './requests.html',
   styleUrl: './requests.scss',
 })
@@ -46,9 +47,16 @@ export class RequestsPage implements OnInit {
   ];
   /** Sorted on the server, so the order holds across pages. */
   protected readonly sortId = signal('newest');
-  protected readonly pageNumber = signal(1);
-  protected readonly page = signal<{ results: MediaRequest[]; totalPages: number } | null>(null);
-  protected readonly items = computed(() => this.page()?.results ?? []);
+  /** Requests of the pages loaded so far (more load as the list scrolls); null until the first page arrives. */
+  protected readonly loaded = signal<MediaRequest[] | null>(null);
+  protected readonly items = computed(() => this.loaded() ?? []);
+  /** Pages loaded so far, and how many there are. */
+  private readonly pages = signal(0);
+  private readonly totalPages = signal(1);
+  protected readonly loadingMore = signal(false);
+  protected readonly hasMore = computed(() => this.pages() > 0 && this.pages() < this.totalPages());
+  /** Bumped when the filter or sort changes; responses for an older one are dropped. */
+  private generation = 0;
   protected readonly profiles = signal<QualityProfile[]>([]);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal<number | null>(null);
@@ -87,35 +95,68 @@ export class RequestsPage implements OnInit {
 
   protected setFilter(f: Filter) {
     this.filter.set(f);
-    this.pageNumber.set(1);
-    this.page.set(null);
-    this.load();
+    this.restart(true);
   }
 
   protected setSort(id: string) {
     this.sortId.set(id);
-    this.pageNumber.set(1);
+    this.restart(false);
+  }
+
+  /** Starts again from the first page; `clear` drops the current list meanwhile (a filter shows other requests). */
+  private restart(clear: boolean) {
+    this.generation++;
+    this.pages.set(0);
+    this.totalPages.set(1);
+    this.loadingMore.set(false);
+    if (clear) this.loaded.set(null);
+    if (typeof window !== 'undefined' && window.scrollY > 0) window.scrollTo({ top: 0 });
     this.load();
   }
 
-  protected go(page: number) {
-    this.pageNumber.set(page);
-    this.load();
-  }
-
+  /**
+   * Reloads every page shown so far (after an approval, a decline or a live update): requests leave or join the
+   * filter, so the pages shift and reloading only one would skip or repeat some.
+   */
   async load() {
-    const filter = this.filter(), page = this.pageNumber(), sortId = this.sortId();
-    const sort = this.sorts.find(s => s.id === sortId) ?? this.sorts[0];
+    const generation = this.generation;
+    const count = Math.max(1, this.pages());
     try {
-      const result = await this.api.requests(filter === 'All' ? undefined : filter, page,
-        sort.id === 'newest' ? {} : { sort: sort.sort, desc: sort.desc });
-      if (this.filter() !== filter || this.pageNumber() !== page || this.sortId() !== sortId) return;
-      this.page.set(result);
-      this.pageNumber.set(result.page);
+      const results = await Promise.all(Array.from({ length: count }, (_, i) => this.fetch(i + 1)));
+      if (generation !== this.generation) return;
+      const last = results[results.length - 1];
+      this.loaded.set(dedupe(results.flatMap(r => r.results)));
+      this.totalPages.set(last.totalPages);
+      this.pages.set(Math.min(count, last.totalPages));
       this.error.set(null);
     } catch (e) {
-      this.error.set(errorMessage(e));
+      if (generation === this.generation) this.error.set(errorMessage(e));
     }
+  }
+
+  /** Appends the next page when the end of the list scrolls into view. */
+  protected async loadMore() {
+    if (!this.hasMore() || this.loadingMore() || this.error()) return;
+    const generation = this.generation;
+    const page = this.pages() + 1;
+    this.loadingMore.set(true);
+    try {
+      const result = await this.fetch(page);
+      if (generation !== this.generation) return;
+      this.loaded.update(list => dedupe([...(list ?? []), ...result.results]));
+      this.totalPages.set(result.totalPages);
+      this.pages.set(Math.min(page, result.totalPages));
+    } catch (e) {
+      if (generation === this.generation) this.toasts.error(errorMessage(e));
+    } finally {
+      if (generation === this.generation) this.loadingMore.set(false);
+    }
+  }
+
+  private fetch(page: number) {
+    const filter = this.filter();
+    const sort = this.sorts.find(s => s.id === this.sortId()) ?? this.sorts[0];
+    return this.api.requests(filter === 'All' ? undefined : filter, page, sort.id === 'newest' ? {} : { sort: sort.sort, desc: sort.desc });
   }
 
   protected startApprove(r: MediaRequest) {
@@ -175,4 +216,10 @@ export class RequestsPage implements OnInit {
       this.busy.set(null);
     }
   }
+}
+
+/** Pages can overlap while requests are added or handled meanwhile; keeps the first occurrence. */
+function dedupe(requests: MediaRequest[]): MediaRequest[] {
+  const seen = new Set<number>();
+  return requests.filter(r => !seen.has(r.id) && !!seen.add(r.id));
 }
