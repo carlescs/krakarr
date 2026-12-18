@@ -28,95 +28,103 @@
       {{ status() === 'active' ? 'Nothing is waiting to be re-encoded.' : 'No file has been re-encoded yet.' }}
     </p>
   } @else {
-    <cdk-virtual-scroll-viewport class="[&_.cdk-virtual-scroll-content-wrapper]:w-full" scrollWindow [krRowHeights]="heights()" [minBufferPx]="600" [maxBufferPx]="1200">
-      <ul class="divide-y divide-surface-800" cdkDropList [cdkDropListDisabled]="!reorderable()"
-          [cdkDropListSortPredicate]="canDropAt" cdkDropListLockAxis="y" (cdkDropListDropped)="drop($event)">
-        <li *cdkVirtualFor="let index of dataSource; trackBy: trackRow" class="box-border overflow-hidden"
-            [style.height.px]="heights()[index]" cdkDrag [cdkDragData]="index" [cdkDragDisabled]="jobAt(index)?.status !== 'Queued'">
-          <div class="h-14 w-full rounded border border-dashed border-surface-600 bg-surface-800/50" *cdkDragPlaceholder></div>
-          @if (jobAt(index); as job) {
-            @let checked = selection.has(job.id);
-            <div class="flex h-full items-start gap-x-4 px-5 py-3 text-sm" [class]="checked ? 'bg-accent-500/10' : 'bg-surface-900'">
-              <input type="checkbox" class="mt-1 size-4 shrink-0 accent-accent-500" [checked]="checked" [attr.data-select]="job.id"
-                     [attr.aria-label]="'Select ' + job.title + ' (' + job.fileName + ')'" (click)="selection.toggle(job.id, $event.shiftKey)" />
-              @if (reorderable()) {
-                @if (job.status === 'Queued') {
-                  <button type="button" cdkDragHandle [attr.data-move-handle]="job.id"
-                          class="-ml-2 mt-0.5 cursor-grab rounded p-0.5 text-slate-500 hover:text-slate-300 active:cursor-grabbing"
-                          title="Drag to change when it runs" [attr.aria-label]="'Move ' + job.title + ' (arrow keys)'"
-                          (keydown.arrowup)="nudge($event, job, index, -1)" (keydown.arrowdown)="nudge($event, job, index, 1)">
-                    <svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                      <circle cx="7" cy="5" r="1.5" /><circle cx="13" cy="5" r="1.5" /><circle cx="7" cy="10" r="1.5" />
-                      <circle cx="13" cy="10" r="1.5" /><circle cx="7" cy="15" r="1.5" /><circle cx="13" cy="15" r="1.5" />
-                    </svg>
-                  </button>
-                } @else {
-                  <span class="-ml-2 w-5 shrink-0" aria-hidden="true"></span>
-                }
-              }
-              <div class="min-w-0 flex-1">
-                <div class="flex min-w-0 items-center gap-2">
-                  @if (link(job); as l) {
-                    <a [routerLink]="l" class="truncate font-medium text-white hover:underline" [title]="job.title">{{ job.title }}</a>
+    <div class="relative">
+      <cdk-virtual-scroll-viewport class="[&_.cdk-virtual-scroll-content-wrapper]:w-full" scrollWindow [krRowHeights]="heights()" [minBufferPx]="600" [maxBufferPx]="1200">
+        <ul class="divide-y divide-surface-800">
+          <li *cdkVirtualFor="let index of dataSource; trackBy: trackRow" class="box-border overflow-hidden"
+              [style.height.px]="heights()[index]" [class.opacity-40]="dragging()?.from === index">
+            @if (jobAt(index); as job) {
+              @let checked = selection.has(job.id);
+              <div class="flex h-full items-start gap-x-4 px-5 py-3 text-sm" [class]="checked ? 'bg-accent-500/10' : 'bg-surface-900'">
+                <input type="checkbox" class="mt-1 size-4 shrink-0 accent-accent-500" [checked]="checked" [attr.data-select]="job.id"
+                       [attr.aria-label]="'Select ' + job.title + ' (' + job.fileName + ')'" (click)="selection.toggle(job.id, $event.shiftKey)" />
+                @if (reorderable()) {
+                  @if (job.status === 'Queued') {
+                    <button type="button" [attr.data-move-handle]="job.id" (pointerdown)="startDrag($event, job, index)"
+                            class="-ml-2 mt-0.5 cursor-grab touch-none rounded p-0.5 text-slate-500 hover:text-slate-300 active:cursor-grabbing"
+                            title="Drag to change when it runs" [attr.aria-label]="'Move ' + job.title + ' (arrow keys)'"
+                            (keydown.arrowup)="nudge($event, job, index, -1)" (keydown.arrowdown)="nudge($event, job, index, 1)">
+                      <svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                        <circle cx="7" cy="5" r="1.5" /><circle cx="13" cy="5" r="1.5" /><circle cx="7" cy="10" r="1.5" />
+                        <circle cx="13" cy="10" r="1.5" /><circle cx="7" cy="15" r="1.5" /><circle cx="13" cy="15" r="1.5" />
+                      </svg>
+                    </button>
                   } @else {
-                    <span class="truncate font-medium text-white" [title]="job.title">{{ job.title }}</span>
+                    <span class="-ml-2 w-5 shrink-0" aria-hidden="true"></span>
                   }
-                  <span class="badge shrink-0" [class]="statusClass(job.status)">{{ statusLabel(job) }}</span>
-                  @if (job.hardware) { <span class="badge shrink-0 bg-sky-500/15 text-sky-300" title="Hardware encoder">HW</span> }
-                </div>
-                <div class="truncate text-xs text-slate-500" [title]="job.fileName">{{ job.fileName }}</div>
-                <div class="mt-0.5 truncate text-xs text-slate-400">
-                  {{ job.sourceCodec ?? '?' }} → {{ job.targetCodec ?? '?' }}
-                  @if (job.encoder) { · {{ job.encoder }} }
-                  @if (job.ruleName) { · {{ job.ruleName }} }
-                  · {{ job.sourceSize | bytes }}
-                  @if (job.outputSize != null) {
-                    → {{ job.outputSize | bytes }}
-                    @if (saved(job); as pct) { <span [class]="pct > 0 ? 'text-emerald-300' : 'text-amber-300'">({{ pct > 0 ? '−' : '+' }}{{ pct > 0 ? pct : -pct }} %)</span> }
-                  }
-                  @if (job.encodeSeconds != null) { · {{ job.encodeSeconds | duration }} }
-                </div>
-                @if (job.status === 'Running') {
-                  @let p = progress(job);
-                  <div class="mt-2">
-                    <div class="h-1.5 overflow-hidden rounded bg-surface-700" role="progressbar" aria-valuemin="0" aria-valuemax="100"
-                         [attr.aria-valuenow]="p?.percent ?? null" [attr.aria-valuetext]="p?.stage ?? 'Starting'">
-                      @if (p?.percent != null) {
-                        <div class="h-full bg-accent-500 transition-all" [style.width.%]="p!.percent"></div>
-                      } @else {
-                        <div class="h-full w-1/3 animate-pulse bg-accent-500/60"></div>
-                      }
-                    </div>
-                    <div class="mt-1 flex items-center gap-x-2 overflow-hidden whitespace-nowrap text-xs text-slate-400">
-                      <span class="min-w-0 truncate" [title]="p?.stage ?? ''">{{ p?.stage ?? 'Starting…' }}</span>
-                      @if (p?.percent != null) { <span class="tabular-nums text-slate-300">{{ p!.percent }} %</span> }
-                      @if (p?.remainingSeconds != null) { <span class="tabular-nums">· {{ p!.remainingSeconds | duration }} left</span> }
-                    </div>
+                }
+                <div class="min-w-0 flex-1">
+                  <div class="flex min-w-0 items-center gap-2">
+                    @if (link(job); as l) {
+                      <a [routerLink]="l" class="truncate font-medium text-white hover:underline" [title]="job.title">{{ job.title }}</a>
+                    } @else {
+                      <span class="truncate font-medium text-white" [title]="job.title">{{ job.title }}</span>
+                    }
+                    <span class="badge shrink-0" [class]="statusClass(job.status)">{{ statusLabel(job) }}</span>
+                    @if (job.hardware) { <span class="badge shrink-0 bg-sky-500/15 text-sky-300" title="Hardware encoder">HW</span> }
                   </div>
-                }
-                @if (job.message) {
-                  <div class="mt-0.5 truncate text-xs" [class]="job.status === 'Failed' ? 'text-rose-300' : 'text-slate-400'" [title]="job.message">{{ job.message }}</div>
-                }
-              </div>
-              <div class="flex shrink-0 items-center gap-2 text-xs text-slate-500">
-                <span class="max-sm:hidden" [title]="(job.finished ?? job.queued) | date: 'medium'">{{ (job.finished ?? job.queued) | date: 'short' }}</span>
-                @if (status() === 'active') {
-                  <button class="btn-ghost btn-sm" (click)="remove(job)" [disabled]="busy().has(job.id)">{{ job.status === 'Running' ? 'Stop' : 'Cancel' }}</button>
-                } @else {
-                  @if (job.status !== 'Succeeded') {
-                    <button class="btn-ghost btn-sm" (click)="retry(job)" [disabled]="busy().has(job.id)"
-                            [title]="job.status === 'Skipped' ? 'Re-encode it anyway' : 'Queue it again'">Retry</button>
+                  <div class="truncate text-xs text-slate-500" [title]="job.fileName">{{ job.fileName }}</div>
+                  <div class="mt-0.5 truncate text-xs text-slate-400">
+                    {{ job.sourceCodec ?? '?' }} → {{ job.targetCodec ?? '?' }}
+                    @if (job.encoder) { · {{ job.encoder }} }
+                    @if (job.ruleName) { · {{ job.ruleName }} }
+                    · {{ job.sourceSize | bytes }}
+                    @if (job.outputSize != null) {
+                      → {{ job.outputSize | bytes }}
+                      @if (saved(job); as pct) { <span [class]="pct > 0 ? 'text-emerald-300' : 'text-amber-300'">({{ pct > 0 ? '−' : '+' }}{{ pct > 0 ? pct : -pct }} %)</span> }
+                    }
+                    @if (job.encodeSeconds != null) { · {{ job.encodeSeconds | duration }} }
+                  </div>
+                  @if (job.status === 'Running') {
+                    @let p = progress(job);
+                    <div class="mt-2">
+                      <div class="h-1.5 overflow-hidden rounded bg-surface-700" role="progressbar" aria-valuemin="0" aria-valuemax="100"
+                           [attr.aria-valuenow]="p?.percent ?? null" [attr.aria-valuetext]="p?.stage ?? 'Starting'">
+                        @if (p?.percent != null) {
+                          <div class="h-full bg-accent-500 transition-all" [style.width.%]="p!.percent"></div>
+                        } @else {
+                          <div class="h-full w-1/3 animate-pulse bg-accent-500/60"></div>
+                        }
+                      </div>
+                      <div class="mt-1 flex items-center gap-x-2 overflow-hidden whitespace-nowrap text-xs text-slate-400">
+                        <span class="min-w-0 truncate" [title]="p?.stage ?? ''">{{ p?.stage ?? 'Starting…' }}</span>
+                        @if (p?.percent != null) { <span class="tabular-nums text-slate-300">{{ p!.percent }} %</span> }
+                        @if (p?.remainingSeconds != null) { <span class="tabular-nums">· {{ p!.remainingSeconds | duration }} left</span> }
+                      </div>
+                    </div>
                   }
-                  <button class="btn-ghost btn-sm" (click)="remove(job)" [disabled]="busy().has(job.id)"
-                          [title]="job.status === 'Skipped' ? 'Remove; scans may then pick the file again' : 'Remove from the history'">Remove</button>
-                }
+                  @if (job.message) {
+                    <div class="mt-0.5 truncate text-xs" [class]="job.status === 'Failed' ? 'text-rose-300' : 'text-slate-400'" [title]="job.message">{{ job.message }}</div>
+                  }
+                </div>
+                <div class="flex shrink-0 items-center gap-2 text-xs text-slate-500">
+                  <span class="max-sm:hidden" [title]="(job.finished ?? job.queued) | date: 'medium'">{{ (job.finished ?? job.queued) | date: 'short' }}</span>
+                  @if (status() === 'active') {
+                    <button class="btn-ghost btn-sm" (click)="remove(job)" [disabled]="busy().has(job.id)">{{ job.status === 'Running' ? 'Stop' : 'Cancel' }}</button>
+                  } @else {
+                    @if (job.status !== 'Succeeded') {
+                      <button class="btn-ghost btn-sm" (click)="retry(job)" [disabled]="busy().has(job.id)"
+                              [title]="job.status === 'Skipped' ? 'Re-encode it anyway' : 'Queue it again'">Retry</button>
+                    }
+                    <button class="btn-ghost btn-sm" (click)="remove(job)" [disabled]="busy().has(job.id)"
+                            [title]="job.status === 'Skipped' ? 'Remove; scans may then pick the file again' : 'Remove from the history'">Remove</button>
+                  }
+                </div>
               </div>
-            </div>
-          } @else {
-            <div class="flex h-full items-center bg-surface-900 px-5"><div class="h-4 w-48 animate-pulse rounded bg-surface-800"></div></div>
-          }
-        </li>
-      </ul>
-    </cdk-virtual-scroll-viewport>
+            } @else {
+              <div class="flex h-full items-center bg-surface-900 px-5"><div class="h-4 w-48 animate-pulse rounded bg-surface-800"></div></div>
+            }
+          </li>
+        </ul>
+      </cdk-virtual-scroll-viewport>
+      @if (dragging(); as d) {
+        <div class="pointer-events-none absolute inset-x-3 z-10 h-0.5 -translate-y-1/2 rounded bg-accent-400" data-drop-indicator
+             [style.top.px]="offsets()[d.gap]"></div>
+      }
+    </div>
+    @if (dragging(); as d) {
+      <div class="pointer-events-none fixed z-50 max-w-72 truncate rounded-md border border-surface-600 bg-surface-800 px-3 py-1.5 text-sm text-white shadow-lg"
+           [style.left.px]="d.x + 12" [style.top.px]="d.y - 16">{{ d.job.title }}</div>
+    }
   }
 </section>
