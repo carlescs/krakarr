@@ -8,6 +8,7 @@ import { Events } from '../../core/events';
 import { BytesPipe } from '../../core/format';
 import { TranscodeStatus } from '../../core/models';
 import { Toasts } from '../../core/toast';
+import { transcodeState } from '../../core/transcoding';
 import { TranscodeJobs } from './transcode-jobs/transcode-jobs';
 import { TranscodeStats } from './transcode-stats/transcode-stats';
 
@@ -47,12 +48,7 @@ export class TranscodingPage implements OnInit {
   /** One line on what the worker is doing, or why it isn't. */
   protected readonly state = computed(() => {
     const s = this.status();
-    if (!s) return null;
-    if (!s.enabled) return { text: 'Disabled', tone: 'text-slate-400' };
-    if (s.paused) return { text: 'Paused', tone: 'text-amber-300' };
-    if (!s.inWindow) return { text: `Waiting for the window (${s.windowStart}–${s.windowEnd})`, tone: 'text-slate-400' };
-    if (s.stats.running > 0) return { text: `Encoding ${s.stats.running} file(s)`, tone: 'text-emerald-300' };
-    return { text: s.stats.queued > 0 ? 'Starting…' : 'Idle', tone: 'text-slate-300' };
+    return s ? transcodeState(s) : null;
   });
 
   ngOnInit() {

@@ -1,0 +1,75 @@
+@if (!hidden() && status(); as s) {
+  <section class="card overflow-hidden" data-section="transcoding">
+    <div class="flex items-center justify-between border-b border-surface-700 px-4 py-3 sm:px-5">
+      <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-400">Re-encoding</h2>
+      <a routerLink="/transcoding/queue" class="text-xs text-accent-300 hover:text-accent-200">View queue</a>
+    </div>
+    <div class="space-y-4 px-4 py-4 sm:px-5">
+      <dl class="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <div>
+          <dt class="text-xs text-slate-500">Status</dt>
+          <dd class="mt-1 text-sm font-medium" [class]="state()?.tone" data-stat="transcode-state">{{ state()?.text }}</dd>
+        </div>
+        <div>
+          <dt class="text-xs text-slate-500">Queue</dt>
+          <dd class="text-xl font-semibold text-white tabular-nums" data-stat="transcode-queue">{{ queueSize() }}</dd>
+        </div>
+        <div>
+          <dt class="text-xs text-slate-500">Re-encoded</dt>
+          <dd class="text-xl font-semibold text-white tabular-nums">{{ s.stats.encoded }}</dd>
+        </div>
+        <div>
+          <dt class="text-xs text-slate-500">Space saved</dt>
+          <dd class="text-xl font-semibold text-emerald-300 tabular-nums" data-stat="transcode-saved">{{ s.stats.savedBytes | bytes }}</dd>
+        </div>
+      </dl>
+
+      @if (s.stats.failed > 0) {
+        <a routerLink="/transcoding/history" class="badge bg-rose-500/15 text-rose-300">⚠ {{ s.stats.failed }} {{ s.stats.failed === 1 ? 're-encode' : 're-encodes' }} failed</a>
+      }
+
+      @if (jobs().length === 0) {
+        <p class="text-sm text-slate-500">Nothing to re-encode.</p>
+      } @else {
+        <ul class="divide-y divide-surface-800" data-list="transcode-jobs">
+          @for (job of jobs(); track job.id) {
+            <li class="py-2.5">
+              <div class="flex items-center gap-2 text-sm">
+                <span class="badge" [class]="job.status === 'Running' ? 'bg-accent-500/15 text-accent-300' : 'bg-slate-500/15 text-slate-300'">
+                  {{ job.status === 'Running' ? 'Encoding' : 'Waiting' }}
+                </span>
+                @if (job.movieId) {
+                  <a [routerLink]="['/movies', job.movieId]" class="min-w-0 flex-1 truncate hover:text-accent-300" [title]="job.fileName">{{ job.title }}</a>
+                } @else if (job.seriesId) {
+                  <a [routerLink]="['/series', job.seriesId]" class="min-w-0 flex-1 truncate hover:text-accent-300" [title]="job.fileName">{{ job.title }}</a>
+                } @else {
+                  <span class="min-w-0 flex-1 truncate" [title]="job.fileName">{{ job.title }}</span>
+                }
+                <span class="shrink-0 text-xs text-slate-400 tabular-nums">{{ job.sourceSize | bytes }}</span>
+              </div>
+              @if (job.status === 'Running') {
+                @let p = progress(job);
+                <div class="mt-1.5 h-1.5 overflow-hidden rounded bg-surface-700" role="progressbar" aria-valuemin="0" aria-valuemax="100"
+                     [attr.aria-valuenow]="p?.percent ?? null" [attr.aria-valuetext]="p?.stage ?? 'Starting'">
+                  @if (p?.percent != null) {
+                    <div class="h-full bg-accent-500 transition-all" [style.width.%]="p!.percent"></div>
+                  } @else {
+                    <div class="h-full w-1/3 animate-pulse bg-accent-500/60"></div>
+                  }
+                </div>
+                <div class="mt-1 flex items-center gap-x-2 overflow-hidden whitespace-nowrap text-xs text-slate-500">
+                  <span class="min-w-0 truncate" [title]="p?.stage ?? ''">{{ p?.stage ?? 'Starting…' }}</span>
+                  @if (p?.percent != null) { <span class="tabular-nums text-slate-300">{{ p!.percent }} %</span> }
+                  @if (p?.remainingSeconds != null) { <span class="ml-auto tabular-nums">{{ p!.remainingSeconds | duration }} left</span> }
+                </div>
+              }
+            </li>
+          }
+        </ul>
+        @if (queueSize() > jobs().length) {
+          <a routerLink="/transcoding/queue" class="block text-xs text-slate-400 hover:text-white">and {{ queueSize() - jobs().length }} more…</a>
+        }
+      }
+    </div>
+  </section>
+}

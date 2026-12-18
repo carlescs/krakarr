@@ -10,6 +10,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Krakarr.Transcoding;
 
 public sealed record TranscodeStatsDto(long SavedBytes, int Encoded, int Failed, int Skipped, int Queued, int Running);
+/// <summary>Jobs waiting and running, for the sidebar badge.</summary>
+public sealed record TranscodeQueueCountDto(int Queued, int Running);
 public sealed record TranscodeStatusDto(bool Enabled, bool Paused, bool InWindow, bool CanPause, string? WindowStart, string? WindowEnd, TranscodeStatsDto Stats);
 
 public sealed record TranscodeJobDto(
@@ -50,6 +52,7 @@ public static class TranscodeEndpoints
         var group = app.MapGroup("/api/v1/transcoding").WithTags("Re-encoding");
 
         group.MapGet("/status", StatusAsync);
+        group.MapGet("/queue/count", QueueCountAsync);
         // days: 7, 30, 90, 365 or 0 (all time); offset: the browser's minutes from UTC, so days start at its midnight.
         group.MapGet("/stats", StatisticsAsync);
         group.MapPost("/pause", (TranscodeWorker worker) => { worker.Pause(); return Results.NoContent(); });
@@ -114,6 +117,15 @@ public static class TranscodeEndpoints
         return new(s.Enabled, state.Paused, state.InWindow, state.CanPauseProcesses, s.WindowStart, s.WindowEnd,
             new(saved, Count(TranscodeJobStatus.Succeeded), Count(TranscodeJobStatus.Failed), Count(TranscodeJobStatus.Skipped),
                 Count(TranscodeJobStatus.Queued), Count(TranscodeJobStatus.Running)));
+    }
+
+    private static async Task<TranscodeQueueCountDto> QueueCountAsync(KrakarrDbContext db, CancellationToken ct)
+    {
+        var counts = await db.TranscodeJobs.AsNoTracking()
+            .Where(j => j.Status == TranscodeJobStatus.Queued || j.Status == TranscodeJobStatus.Running)
+            .GroupBy(j => j.Status).Select(g => new { Status = g.Key, Count = g.Count() }).ToListAsync(ct);
+        int Count(TranscodeJobStatus status) => counts.FirstOrDefault(c => c.Status == status)?.Count ?? 0;
+        return new(Count(TranscodeJobStatus.Queued), Count(TranscodeJobStatus.Running));
     }
 
     private static async Task<IResult> StatisticsAsync(TranscodeStatistics statistics, int? days, int? offset, CancellationToken ct)
