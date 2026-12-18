@@ -71,7 +71,15 @@ export class DashboardPage implements OnInit {
   /** What is placed on the grid, in reading order (the order phones stack them in). */
   protected readonly panels = computed(() => {
     const draft = this.draft();
-    if (draft) return draft.filter(p => !p.hidden).sort(byPosition);
+    if (draft) {
+      const shown = draft.filter(p => !p.hidden);
+      // While a panel is dragged or resized, keep the order the panels had when it began: moving the element under the
+      // pointer in the page would drop its pointer capture and end the drag. The grid places them by cell anyway.
+      const start = (this.dragging() ?? this.resizing())?.start;
+      if (!start) return shown.sort(byPosition);
+      const order = new Map([...start].sort(byPosition).map((p, i) => [p.id, i]));
+      return shown.sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity));
+    }
     const layout = this.layout() ?? [];
     // Unavailable panels stay rendered (hidden), so they can say when they have something to show again.
     const unavailable = layout.filter(p => !p.hidden && this.unavailable().has(p.id));
