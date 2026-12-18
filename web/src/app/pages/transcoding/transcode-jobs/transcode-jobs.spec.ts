@@ -173,9 +173,14 @@ describe('TranscodeJobs', () => {
     pointer(document, 'pointermove', 120);
     await settle(fixture);
     expect(el.querySelector('[data-drop-line]')).not.toBeNull();
+    // The row itself follows the pointer as a raised card, without the hooks of the real one.
+    const preview = document.querySelector<HTMLElement>('body > .kr-drag-preview');
+    expect(preview?.textContent).toContain('Movie 4');
+    expect(preview?.querySelector('[data-move-handle]')).toBeNull();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await settle(fixture);
     expect(el.querySelector('[data-drop-line]')).toBeNull();
+    expect(document.querySelector('.kr-drag-preview')).toBeNull();
     pointer(document, 'pointerup', 120);
     expect(api.moveTranscodeJob).not.toHaveBeenCalled();
 

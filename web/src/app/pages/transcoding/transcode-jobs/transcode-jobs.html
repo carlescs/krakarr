@@ -124,9 +124,5 @@
         <div class="pointer-events-none absolute inset-x-3 z-[5] h-0.5 -translate-y-1/2 rounded bg-accent-400" data-drop-line [style.top.px]="top"></div>
       }
     </div>
-    @if (drag(); as d) {
-      <div class="kr-drag-preview pointer-events-none fixed left-0 top-0 z-50 max-w-xs truncate px-3 py-2 text-sm font-medium text-white"
-           aria-hidden="true" [style.transform]="'translate(' + (d.x + 14) + 'px, ' + (d.y + 8) + 'px)'">{{ d.title }}</div>
-    }
   }
 </section>
