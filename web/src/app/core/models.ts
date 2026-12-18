@@ -660,6 +660,11 @@ export interface SubscriptionState { subscribed: boolean; subscribers?: string[]
 /** A user who follows at least one title (staff calendar picker). */
 export interface Subscriber { id: number; username: string; count: number; }
 
+/** How many columns of the dashboard grid a panel spans on wide screens: 1, 2 or 3. */
+export type DashboardPanelSize = 'Small' | 'Medium' | 'Large';
+export interface DashboardPanelLayout { id: string; size: DashboardPanelSize; hidden: boolean; }
+export interface DashboardLayout { panels: DashboardPanelLayout[]; }
+
 export interface DashboardStats {
   library: {
     movies: { total: number; monitored: number; downloaded: number; missing: number; unreleased: number };

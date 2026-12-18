@@ -114,6 +114,7 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.Property(x => x.SecurityStamp).HasMaxLength(64);
             e.Property(x => x.JellyfinUserId).HasMaxLength(64);
             e.Property(x => x.EmbyUserId).HasMaxLength(64);
+            e.Property(x => x.DashboardLayout).HasMaxLength(4000);
         });
 
         b.Entity<UserPasskey>(e =>
