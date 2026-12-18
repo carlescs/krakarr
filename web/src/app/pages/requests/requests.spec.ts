@@ -96,6 +96,28 @@ describe('RequestsPage', () => {
     expect(api.requests).toHaveBeenLastCalledWith('Pending', 1, { sort: 'title', desc: false });
   });
 
+  it('loads the next page as the list scrolls, and reloads every loaded page after a change', async () => {
+    const { api, fixture, el } = await render('Admin', [], {
+      requests: async (_status: string, page: number) => ({
+        results: page === 1 ? [request({ id: 1, title: 'Arrival' })] : [request({ id: 1, title: 'Arrival' }), request({ id: 2, title: 'Dune' })],
+        page, totalPages: 2, total: 2,
+      }),
+      deleteRequest: async () => undefined,
+    });
+    // Without IntersectionObserver the end of the list counts as in view, so the second page follows.
+    expect(api.requests).toHaveBeenCalledWith('Pending', 2, {});
+    expect(text(el)).toContain('Dune');
+    expect(el.querySelectorAll('li').length).toBe(2); // the overlap shows once
+    expect(text(el)).not.toContain('Next');
+
+    vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
+    api.requests.mockClear();
+    button(el, 'Delete').click();
+    await settle(fixture);
+    expect(api.requests).toHaveBeenCalledWith('Pending', 1, {});
+    expect(api.requests).toHaveBeenCalledWith('Pending', 2, {});
+  });
+
   it('switches filters', async () => {
     const { api, fixture, el } = await render('Admin', []);
     expect(text(el)).toContain('No pending requests.');

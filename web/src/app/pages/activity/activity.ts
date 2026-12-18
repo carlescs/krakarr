@@ -1,20 +1,33 @@
-import { Component, DestroyRef, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
+import { ScrollingModule } from '@angular/cdk/scrolling';
+import { Component, DestroyRef, ElementRef, Injector, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../core/api';
 import { Events } from '../../core/events';
-import { BlocklistItem, CommandInfo, HistoryEventType, HistoryItem, HistorySortKey } from '../../core/models';
-import { SEARCH_DEBOUNCE_MS } from '../../core/paged-list';
+import { BlocklistItem, CommandInfo, HistoryEventType, HistoryItem, HistoryQuery, HistorySortKey } from '../../core/models';
+import { PagedListCache, PagedResponse, SEARCH_DEBOUNCE_MS, VirtualRowDataSource } from '../../core/paged-list';
 import { Dialogs } from '../../core/dialogs';
 import { Toasts } from '../../core/toast';
 import { TableSort } from '../../core/table-sort';
+import { KrVirtualTable, observeContainerWidth } from '../../core/virtual-scroll';
 import { SortHeader } from '../../shared/sort-header/sort-header';
-import { Pager } from '../../shared/pager/pager';
+
+type HistoryListQuery = Omit<HistoryQuery, 'movieId' | 'seriesId' | 'page' | 'pageSize'>;
+
+/**
+ * Rows are a fixed height so the tables can be virtualized: history shows the release and its message (plus date,
+ * quality and indexer on phones); the blocklist adds the title it belongs to.
+ */
+const HISTORY_ROW_HEIGHT = 60;
+const HISTORY_MOBILE_ROW_HEIGHT = 76;
+const BLOCKLIST_ROW_HEIGHT = 76;
+const BLOCKLIST_MOBILE_ROW_HEIGHT = 92;
+const SM_BREAKPOINT = 640;
 
 @Component({
   selector: 'kr-activity',
-  imports: [DatePipe, RouterLink, SortHeader, Pager],
+  imports: [DatePipe, RouterLink, ScrollingModule, KrVirtualTable, SortHeader],
   templateUrl: './activity.html',
   styleUrl: './activity.scss',
 })
@@ -25,11 +38,6 @@ export class ActivityPage implements OnInit {
   private readonly toasts = inject(Toasts);
   private readonly dialogs = inject(Dialogs);
   protected readonly tab = signal<'history' | 'blocklist'>('history');
-  protected readonly history = signal<HistoryItem[]>([]);
-  protected readonly historyTotal = signal(0);
-  protected readonly historyPage = signal(1);
-  /** False until the first page arrives, so the empty state doesn't flash. */
-  protected readonly historyLoaded = signal(false);
   protected readonly eventType = signal<HistoryEventType | ''>('');
   protected readonly eventTypes: { id: HistoryEventType | ''; label: string }[] = [
     { id: '', label: 'All events' },
@@ -44,16 +52,8 @@ export class ActivityPage implements OnInit {
   private readonly search = signal('');
   private readonly debounceMs = inject(SEARCH_DEBOUNCE_MS);
   private searchTimer?: ReturnType<typeof setTimeout>;
-  /** Responses to older requests are dropped when a newer one was sent meanwhile. */
-  private historyRequest = 0;
-  protected readonly blocklist = signal<BlocklistItem[]>([]);
-  protected readonly blocklistTotal = signal(0);
-  protected readonly blocklistPage = signal(1);
   protected readonly busy = signal(false);
-  static readonly BlocklistPageSize = 100;
-  static readonly HistoryPageSize = 100;
-  protected readonly blocklistPageSize = ActivityPage.BlocklistPageSize;
-  protected readonly historyPageSize = ActivityPage.HistoryPageSize;
+  static readonly PageSize = 100;
   protected readonly commands = signal<CommandInfo[]>([]);
   /** The server sorts and pages every history entry; newest first by default. */
   protected readonly historySort = TableSort.server<HistorySortKey>({
@@ -63,28 +63,74 @@ export class ActivityPage implements OnInit {
     indexer: {},
     date: { desc: true },
   }, { key: 'date', desc: true });
-  private readonly historyQuery = computed(() => ({ ...this.historySort.query(), eventType: this.eventType() || undefined, q: this.search() || undefined }));
+  private readonly historyQuery = computed<HistoryListQuery>(() => ({ ...this.historySort.query(), eventType: this.eventType() || undefined, q: this.search() || undefined }));
   /** True when a filter hides entries, so the empty state says so. */
   protected readonly historyFiltered = computed(() => !!this.eventType() || !!this.search());
 
+  /** Pages of history and of the blocklist, loaded as the tables scroll and dropped again when far away (bounded). */
+  private readonly historyCache = new PagedListCache<HistoryItem, HistoryListQuery>(
+    untracked(() => this.historyQuery()),
+    async (query, page, pageSize) => {
+      const res = await this.api.history({ ...query, page, pageSize });
+      return { ...res, libraryTotal: res.total };
+    },
+    e => this.toasts.error(errorMessage(e)),
+    ActivityPage.PageSize,
+  );
+  private readonly blocklistCache = new PagedListCache<BlocklistItem, Record<string, never>, PagedResponse<BlocklistItem>>(
+    {},
+    async (_, page, pageSize) => {
+      const res = await this.api.blocklist(page, pageSize);
+      return { ...res, page, pageSize, libraryTotal: res.total };
+    },
+    e => this.toasts.error(errorMessage(e)),
+    ActivityPage.PageSize,
+  );
+  /** True until the first page arrives, so the empty state doesn't flash. */
+  protected readonly historyLoading = this.historyCache.loading;
+  protected readonly historyTotal = this.historyCache.total;
+  protected readonly blocklistLoading = this.blocklistCache.loading;
+  protected readonly blocklistTotal = this.blocklistCache.total;
+
+  private readonly viewportWidth = signal(typeof window !== 'undefined' ? window.innerWidth : 1024);
+  private readonly mobile = computed(() => this.viewportWidth() < SM_BREAKPOINT);
+  protected readonly historyRowHeight = computed(() => this.mobile() ? HISTORY_MOBILE_ROW_HEIGHT : HISTORY_ROW_HEIGHT);
+  protected readonly blocklistRowHeight = computed(() => this.mobile() ? BLOCKLIST_MOBILE_ROW_HEIGHT : BLOCKLIST_ROW_HEIGHT);
+  /** One virtual row per entry: its index in the list. */
+  private readonly historyRows = computed(() => Array.from({ length: this.historyTotal() }, (_, i) => i));
+  private readonly blocklistRows = computed(() => Array.from({ length: this.blocklistTotal() }, (_, i) => i));
+  protected readonly historySource: VirtualRowDataSource<number>;
+  protected readonly blocklistSource: VirtualRowDataSource<number>;
+  private detachBlocklist?: () => void;
+
   constructor() {
-    // A new sort, filter or search starts again from the first page.
-    effect(() => {
-      this.historyQuery();
-      untracked(() => {
-        this.historyPage.set(1);
-        void this.loadHistory();
-      });
+    const host = inject(ElementRef<HTMLElement>);
+    const injector = inject(Injector);
+    this.historySource = new VirtualRowDataSource(this.historyRows, (rows, start, end) => [rows[start], rows[end]],
+      (start, end) => this.historyCache.ensureRange(start, end), injector);
+    this.blocklistSource = new VirtualRowDataSource(this.blocklistRows, (rows, start, end) => [rows[start], rows[end]],
+      (start, end) => this.blocklistCache.ensureRange(start, end), injector);
+    this.destroyRef.onDestroy(observeContainerWidth(host.nativeElement, (_, vw) => this.viewportWidth.set(vw)));
+    this.destroyRef.onDestroy(() => {
+      clearTimeout(this.searchTimer);
+      this.historySource.destroy();
+      this.blocklistSource.destroy();
+      this.detachBlocklist?.();
     });
-    this.destroyRef.onDestroy(() => clearTimeout(this.searchTimer));
+
+    // A new sort, filter or search starts again from the top.
+    effect(() => {
+      if (this.historyCache.setQuery(this.historyQuery()) && typeof window !== 'undefined' && window.scrollY > 0) window.scrollTo({ top: 0 });
+    });
   }
 
   ngOnInit() {
     this.loadCommands();
-    // Failures (and so new blocklist entries) always add a history entry.
+    this.destroyRef.onDestroy(this.historyCache.attach());
+    // Failures (and so new blocklist entries) always add a history entry. Only an attached (opened) list reloads.
     this.events.historyAdded.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
-      void this.loadHistory();
-      if (this.tab() === 'blocklist') this.loadBlocklist();
+      this.historyCache.invalidate();
+      this.blocklistCache.invalidate();
     });
     this.events.commandUpdated.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(c =>
       this.commands.update(list => {
@@ -95,8 +141,15 @@ export class ActivityPage implements OnInit {
 
   protected setTab(tab: 'history' | 'blocklist') {
     this.tab.set(tab);
-    if (tab === 'blocklist') this.loadBlocklist();
+    // Loaded the first time the tab opens, then kept fresh while the page is open.
+    if (tab === 'blocklist' && !this.detachBlocklist) this.detachBlocklist = this.blocklistCache.attach();
   }
+
+  protected historyAt(index: number): HistoryItem | undefined { return this.historyCache.at(index); }
+
+  protected blocklistAt(index: number): BlocklistItem | undefined { return this.blocklistCache.at(index); }
+
+  protected trackRow(_: number, index: number) { return index; }
 
   /** Grabs and failures of library items can be blocklisted (a download still in progress is removed). */
   protected canBlocklist(h: HistoryItem) {
@@ -110,24 +163,13 @@ export class ActivityPage implements OnInit {
 
   protected async removeEntry(b: BlocklistItem) {
     await this.run(() => this.api.deleteBlocklistEntry(b.id), 'Removed from the blocklist');
-    await this.loadBlocklist();
+    await this.blocklistCache.reload();
   }
 
   protected async clearBlocklist() {
     if (!(await this.dialogs.confirm(`Remove all ${this.blocklistTotal()} releases from the blocklist? They may be grabbed again.`, { okLabel: 'Remove', danger: true }))) return;
     await this.run(() => this.api.clearBlocklist(), 'Blocklist cleared');
-    this.blocklistPage.set(1);
-    await this.loadBlocklist();
-  }
-
-  protected async goToPage(page: number) {
-    this.blocklistPage.set(page);
-    await this.loadBlocklist();
-  }
-
-  protected async goToHistoryPage(page: number) {
-    this.historyPage.set(page);
-    await this.loadHistory();
+    await this.blocklistCache.reload();
   }
 
   protected setEventType(value: string) {
@@ -150,32 +192,6 @@ export class ActivityPage implements OnInit {
       this.toasts.error(errorMessage(e));
     } finally {
       this.busy.set(false);
-    }
-  }
-
-  private async loadBlocklist() {
-    const page = await this.api.blocklist(this.blocklistPage(), ActivityPage.BlocklistPageSize);
-    this.blocklist.set(page.items);
-    this.blocklistTotal.set(page.total);
-  }
-
-  private async loadHistory(): Promise<void> {
-    const request = ++this.historyRequest;
-    try {
-      const page = await this.api.history({ ...this.historyQuery(), page: this.historyPage(), pageSize: ActivityPage.HistoryPageSize });
-      if (request !== this.historyRequest) return;
-      // Entries removed meanwhile can leave the page past the end: show the last one instead.
-      const last = Math.max(1, Math.ceil(page.total / ActivityPage.HistoryPageSize));
-      if (page.items.length === 0 && this.historyPage() > last) {
-        this.historyPage.set(last);
-        return this.loadHistory();
-      }
-      this.history.set(page.items);
-      this.historyTotal.set(page.total);
-    } catch (e) {
-      if (request === this.historyRequest) this.toasts.error(errorMessage(e));
-    } finally {
-      if (request === this.historyRequest) this.historyLoaded.set(true);
     }
   }
 

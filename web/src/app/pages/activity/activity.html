@@ -20,10 +20,12 @@
       }
     </div>
     @if (tab() === 'blocklist') {
-      @if (blocklist().length === 0) {
+      @if (blocklistLoading()) {
+        <p class="px-5 py-8 text-sm text-slate-500">Loading…</p>
+      } @else if (blocklistTotal() === 0) {
         <p class="px-5 py-8 text-sm text-slate-500">No blocklisted releases. Releases that fail to download or import land here and are never grabbed again automatically.</p>
       } @else {
-        <div class="overflow-x-auto">
+        <cdk-virtual-scroll-viewport krVirtualTable scrollWindow [itemSize]="blocklistRowHeight()" [minBufferPx]="600" [maxBufferPx]="1200">
           <table class="table">
             <thead>
               <tr>
@@ -35,8 +37,8 @@
               </tr>
             </thead>
             <tbody>
-              @for (b of blocklist(); track b.id) {
-                <tr>
+              <tr *cdkVirtualFor="let index of blocklistSource; trackBy: trackRow" [style.height.px]="blocklistRowHeight()">
+                @if (blocklistAt(index); as b) {
                   <td class="w-full max-w-0">
                     <span class="block truncate" [title]="b.sourceTitle">{{ b.sourceTitle }}</span>
                     @if (b.movieId) {
@@ -54,19 +56,20 @@
                     <button type="button" class="btn-ghost btn-sm text-rose-300" [disabled]="busy()" (click)="removeEntry(b)"
                             title="Remove from the blocklist" [attr.aria-label]="'Remove ' + b.sourceTitle + ' from the blocklist'">✕</button>
                   </td>
-                </tr>
-              }
+                } @else {
+                  <td colspan="5"><div class="h-4 w-48 animate-pulse rounded bg-surface-800"></div></td>
+                }
+              </tr>
             </tbody>
           </table>
-        </div>
-        <kr-pager [page]="blocklistPage()" [total]="blocklistTotal()" [pageSize]="blocklistPageSize" (pageChange)="goToPage($event)" />
+        </cdk-virtual-scroll-viewport>
       }
-    } @else if (history().length === 0) {
-      @if (historyLoaded()) {
+    } @else if (historyTotal() === 0) {
+      @if (!historyLoading()) {
         <p class="px-5 py-8 text-sm text-slate-500">{{ historyFiltered() ? 'No history matches the filter.' : 'No history yet.' }}</p>
       }
     } @else {
-      <div class="overflow-x-auto">
+      <cdk-virtual-scroll-viewport krVirtualTable scrollWindow [itemSize]="historyRowHeight()" [minBufferPx]="600" [maxBufferPx]="1200">
         <table class="table">
           <thead>
             <tr>
@@ -79,8 +82,8 @@
             </tr>
           </thead>
           <tbody>
-            @for (h of history(); track h.id) {
-              <tr>
+            <tr *cdkVirtualFor="let index of historySource; trackBy: trackRow" [style.height.px]="historyRowHeight()">
+              @if (historyAt(index); as h) {
                 <td>
                   <span class="badge" [class]="h.eventType === 'Imported' ? 'bg-emerald-500/15 text-emerald-300' : h.eventType === 'Grabbed' ? 'bg-accent-500/15 text-accent-300' : h.eventType === 'SubtitleDownloaded' ? 'bg-violet-500/15 text-violet-300' : 'bg-rose-500/15 text-rose-300'">
                     {{ h.eventType === 'DownloadFailed' ? 'Failed' : h.eventType === 'SubtitleDownloaded' ? 'Subtitle' : h.eventType }}
@@ -104,12 +107,13 @@
                             title="Blocklist this release" [attr.aria-label]="'Blocklist ' + h.sourceTitle">Blocklist</button>
                   }
                 </td>
-              </tr>
-            }
+              } @else {
+                <td colspan="6"><div class="h-4 w-48 animate-pulse rounded bg-surface-800"></div></td>
+              }
+            </tr>
           </tbody>
         </table>
-      </div>
-      <kr-pager [page]="historyPage()" [total]="historyTotal()" [pageSize]="historyPageSize" (pageChange)="goToHistoryPage($event)" />
+      </cdk-virtual-scroll-viewport>
     }
   </section>
   <section class="card h-fit overflow-hidden">

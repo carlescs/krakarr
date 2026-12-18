@@ -12,19 +12,7 @@
 @if (loading() && items().length === 0) {
   <kr-poster-grid-skeleton />
 } @else if (items().length > 0) {
-  <cdk-virtual-scroll-viewport class="kr-results" scrollWindow [itemSize]="metrics().rowHeight" [minBufferPx]="600" [maxBufferPx]="1200">
-    <div *cdkVirtualFor="let row of rows(); trackBy: trackRow"
-         class="grid w-full gap-x-3 pb-4 sm:gap-x-4"
-         [style.grid-template-columns]="gridTemplate()"
-         [style.height.px]="metrics().rowHeight">
-      @for (slot of slots(row.count); track slot) {
-        @let d = items()[row.start + slot];
-        @if (d) {
-          <kr-media-card [item]="d" (add)="selected.set($event)" />
-        }
-      }
-    </div>
-  </cdk-virtual-scroll-viewport>
+  <kr-discover-grid [items]="items()" [canLoadMore]="canLoadMore()" (loadMore)="load(page() + 1)" (add)="selected.set($event)" />
 }
 
 @if (error()) {

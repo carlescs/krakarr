@@ -1,5 +1,7 @@
+import { CdkVirtualScrollViewport } from '@angular/cdk/scrolling';
 import { Dialogs } from '../../core/dialogs';
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Events } from '../../core/events';
 import { CommandInfo } from '../../core/models';
@@ -7,13 +9,16 @@ import { SEARCH_DEBOUNCE_MS } from '../../core/paged-list';
 import { button, mockApi, settle, setupTest, text } from '../../../testing/test-setup';
 import { ActivityPage } from './activity';
 
+const viewport = (fixture: ComponentFixture<unknown>) =>
+  fixture.debugElement.query(By.directive(CdkVirtualScrollViewport)).componentInstance as CdkVirtualScrollViewport;
+
 describe('ActivityPage', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('lists history and tasks and follows live updates', async () => {
     const api = setupTest({
       api: mockApi({
-        history: async () => ({ items: [
+        history: async () => ({ total: 2, items: [
           { id: 1, eventType: 'Imported', sourceTitle: 'Alien.1979.1080p', movieId: 3, quality: 'Bluray-1080p', date: '2026-01-01T00:00:00Z' },
           { id: 2, eventType: 'DownloadFailed', sourceTitle: 'Severance.S01E01', seriesId: 4, message: 'Stalled', date: '2026-01-01T00:00:00Z' },
         ] }),
@@ -48,12 +53,14 @@ describe('ActivityPage', () => {
     await settle(fixture);
     const el = fixture.nativeElement as HTMLElement;
     expect(api.history).toHaveBeenCalledTimes(1);
-    expect(text(el)).toContain('Page 1 of 3');
+    expect(text(el)).not.toContain('Page 1 of');
 
-    button(el, 'Next').click();
+    // Scrolling further down loads the next page.
+    viewport(fixture).setRenderedRange({ start: 150, end: 160 });
     await settle(fixture);
     expect(api.history).toHaveBeenLastCalledWith({ sort: 'date', desc: true, page: 2, pageSize: 100 });
-    expect(text(el)).toContain('Page 2 of 3');
+    viewport(fixture).setRenderedRange({ start: 0, end: 10 });
+    await settle(fixture);
 
     // A new sort goes back to the first page.
     button(el, 'Release').click();
@@ -86,7 +93,7 @@ describe('ActivityPage', () => {
   });
 
   it('shows empty states', async () => {
-    setupTest({ api: mockApi({ history: async () => ({ items: [] }), commands: async () => [] }) });
+    setupTest({ api: mockApi({ history: async () => ({ total: 0, items: [] }), commands: async () => [] }) });
     const fixture = TestBed.createComponent(ActivityPage);
     await settle(fixture);
     expect(text(fixture.nativeElement)).toContain('No history yet.');
@@ -96,7 +103,7 @@ describe('ActivityPage', () => {
   it('blocklists a grabbed release from history', async () => {
     const api = setupTest({
       api: mockApi({
-        history: async () => ({ items: [
+        history: async () => ({ total: 2, items: [
           { id: 5, eventType: 'Grabbed', sourceTitle: 'Alien.1979.1080p.FAKE', movieId: 3, date: '2026-01-01T00:00:00Z' },
           { id: 6, eventType: 'Imported', sourceTitle: 'Heat.1995.1080p', movieId: 4, date: '2026-01-01T00:00:00Z' },
         ] }),
@@ -114,11 +121,11 @@ describe('ActivityPage', () => {
     expect(api.blocklistHistory).toHaveBeenCalledWith(5);
   });
 
-  it('lists, pages, removes and clears blocklisted releases', async () => {
+  it('lists, scrolls, removes and clears blocklisted releases', async () => {
     const entry = (id: number) => ({ id, sourceTitle: `Release.${id}`, episodeIds: [], date: '2026-01-01T00:00:00Z' });
     const api = setupTest({
       api: mockApi({
-        history: async () => ({ items: [] }),
+        history: async () => ({ total: 0, items: [] }),
         commands: async () => [],
         blocklist: async () => ({ total: 150, items: [
           { ...entry(1), movieId: 3, mediaTitle: 'Alien', reason: 'Import failed: download contains executables', indexer: 'Tracker', quality: 'Bluray-1080p' },
@@ -139,11 +146,12 @@ describe('ActivityPage', () => {
     expect(el.querySelector('a[href="/movies/3"]')?.textContent).toContain('Alien');
     expect(el.querySelector('a[href="/series/4"]')?.textContent).toContain('Dark');
     expect(text(el)).toContain('download contains executables');
-    expect(text(el)).toContain('Page 1 of 2');
 
-    button(el, 'Next').click();
+    viewport(fixture).setRenderedRange({ start: 120, end: 130 });
     await settle(fixture);
     expect(api.blocklist).toHaveBeenLastCalledWith(2, 100);
+    viewport(fixture).setRenderedRange({ start: 0, end: 10 });
+    await settle(fixture);
 
     button(el, 'Remove Release.1 from the blocklist').click();
     await settle(fixture);
@@ -157,7 +165,7 @@ describe('ActivityPage', () => {
   });
 
   it('shows an empty blocklist', async () => {
-    setupTest({ api: mockApi({ history: async () => ({ items: [] }), commands: async () => [], blocklist: async () => ({ total: 0, items: [] }) }) });
+    setupTest({ api: mockApi({ history: async () => ({ total: 0, items: [] }), commands: async () => [], blocklist: async () => ({ total: 0, items: [] }) }) });
     const fixture = TestBed.createComponent(ActivityPage);
     await settle(fixture);
     button(fixture.nativeElement, 'Blocklist').click();
