@@ -46,7 +46,7 @@ function dragPreview(row: HTMLElement): HTMLElement {
   for (const node of [el, ...el.querySelectorAll('*')]) {
     for (const name of node.getAttributeNames()) if (name.startsWith('data-') || name === 'id') node.removeAttribute(name);
   }
-  el.classList.remove('opacity-40', 'transition-opacity');
+  el.classList.remove('invisible');
   el.classList.add('kr-drag-preview');
   el.setAttribute('aria-hidden', 'true');
   el.inert = true;
@@ -206,11 +206,30 @@ export class TranscodeJobs implements OnInit {
 
   /** The job being dragged, if any. */
   protected readonly drag = signal<DragState | null>(null);
-  /** Where the line showing the drop place goes (px from the top of the list), or null when the job would stay put. */
-  protected readonly dropLine = computed(() => {
+  /**
+   * How far each row is moved while a job is dragged: the rows between its old and new place slide out of the way to open
+   * a gap where it would land. Null when the row stays put.
+   */
+  protected shift(index: number) {
     const d = this.drag();
-    if (!d || d.gap === d.from || d.gap === d.from + 1) return null;
-    return this.rowOffsets()[d.gap];
+    if (!d) return null;
+    const offsets = this.rowOffsets();
+    const h = offsets[d.from + 1] - offsets[d.from];
+    if (index > d.from && index < d.gap) return `translateY(${-h}px)`;
+    if (index >= d.gap && index < d.from) return `translateY(${h}px)`;
+    return null;
+  }
+
+  /**
+   * The gap the rows open for the dragged job (px from the top of the list, and its height), shown as a placeholder. Drawn
+   * over the list rather than in the job's row, which the virtual scroll may unmount during a long drag.
+   */
+  protected readonly placeholder = computed(() => {
+    const d = this.drag();
+    if (!d) return null;
+    const offsets = this.rowOffsets();
+    const height = offsets[d.from + 1] - offsets[d.from];
+    return { top: offsets[d.gap] - (d.gap > d.from ? height : 0), height };
   });
   /** Top of each row, plus the list's height at the end, from the known row heights. */
   private readonly rowOffsets = computed(() => {

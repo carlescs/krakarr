@@ -172,14 +172,18 @@ describe('TranscodeJobs', () => {
     pointer(handle(4)!, 'pointerdown', 300);
     pointer(document, 'pointermove', 120);
     await settle(fixture);
-    expect(el.querySelector('[data-drop-line]')).not.toBeNull();
+    // The rows between its old and new place slide down to open a gap there, shown as a placeholder.
+    const rows = () => [...el.querySelectorAll<HTMLElement>('li')].map(li => li.style.transform);
+    expect(rows()).toEqual(['', 'translateY(80px)', 'translateY(80px)', '']);
+    expect(el.querySelector<HTMLElement>('[data-drag-placeholder]')!.style.transform).toBe('translateY(114px)');
     // The row itself follows the pointer as a raised card, without the hooks of the real one.
     const preview = document.querySelector<HTMLElement>('body > .kr-drag-preview');
     expect(preview?.textContent).toContain('Movie 4');
     expect(preview?.querySelector('[data-move-handle]')).toBeNull();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await settle(fixture);
-    expect(el.querySelector('[data-drop-line]')).toBeNull();
+    expect(el.querySelector('[data-drag-placeholder]')).toBeNull();
+    expect(rows()).toEqual(['', '', '', '']);
     expect(document.querySelector('.kr-drag-preview')).toBeNull();
     pointer(document, 'pointerup', 120);
     expect(api.moveTranscodeJob).not.toHaveBeenCalled();
@@ -189,7 +193,7 @@ describe('TranscodeJobs', () => {
     pointer(document, 'pointermove', 120);
     pointer(document, 'pointermove', 10);
     await settle(fixture);
-    expect(el.querySelector<HTMLElement>('[data-drop-line]')!.style.top).toBe('114px');
+    expect(el.querySelector<HTMLElement>('[data-drag-placeholder]')!.style.transform).toBe('translateY(114px)');
     pointer(document, 'pointerup', 10);
     await settle(fixture);
     expect(api.moveTranscodeJob).toHaveBeenLastCalledWith(4, { beforeId: 2 });
