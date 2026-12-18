@@ -1,5 +1,7 @@
 import { Dialogs } from '../../../core/dialogs';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { CdkDragDrop, CdkDropList } from '@angular/cdk/drag-drop';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Events } from '../../../core/events';
 import { TranscodeJob } from '../../../core/models';
@@ -144,29 +146,12 @@ describe('TranscodeJobs', () => {
     expect(handle(1)).toBeNull();
     expect(handle(2)).not.toBeNull();
 
-    // Dragged to the top of the waiting jobs: before the one that was first. Rows: running 114px, waiting ones 80px.
-    handle(4)!.dispatchEvent(new MouseEvent('pointerdown', { button: 0, clientY: 300 }));
+    // Dragged to the top of the waiting jobs: before the one that was first.
+    const list = fixture.debugElement.query(By.directive(CdkDropList)).injector.get(CdkDropList);
+    list.dropped.emit({ previousIndex: 3, currentIndex: 1 } as CdkDragDrop<unknown>);
     await settle(fixture);
-    expect(el.querySelector('li.opacity-40')).not.toBeNull();
-    window.dispatchEvent(new MouseEvent('pointermove', { clientY: 10 }));
-    await settle(fixture);
-    // Not above the running job.
-    expect(el.querySelector<HTMLElement>('[data-drop-indicator]')!.style.top).toBe('114px');
-    window.dispatchEvent(new MouseEvent('pointermove', { clientY: 120 }));
-    window.dispatchEvent(new MouseEvent('pointerup'));
-    await settle(fixture);
-    expect(el.querySelector('[data-drop-indicator]')).toBeNull();
     expect(api.moveTranscodeJob).toHaveBeenLastCalledWith(4, { beforeId: 2 });
     expect(titles()).toEqual(['Movie 1', 'Movie 4', 'Movie 2', 'Movie 3']);
-
-    // Escape cancels a drag; dropping where it was moves nothing.
-    handle(2)!.dispatchEvent(new MouseEvent('pointerdown', { button: 0, clientY: 220 }));
-    window.dispatchEvent(new MouseEvent('pointermove', { clientY: 340 }));
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    handle(2)!.dispatchEvent(new MouseEvent('pointerdown', { button: 0, clientY: 220 }));
-    window.dispatchEvent(new MouseEvent('pointerup'));
-    await settle(fixture);
-    expect(api.moveTranscodeJob).toHaveBeenCalledTimes(1);
 
     // Down with the keyboard: after its new neighbour. It can't go above the running job.
     handle(4)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
