@@ -138,9 +138,9 @@ export class DashboardPage implements OnInit {
   protected readonly errors = computed(() => this.downloads().filter(d => d.state === 'Error').length);
 
   ngOnInit() {
-    this.load();
-    this.loadLayout();
-    this.loadPlayed();
+    void this.load();
+    void this.loadLayout();
+    void this.loadPlayed();
     // Imports, grabs and request changes alter the figures; they come in bursts, so reload at most every few seconds.
     merge(this.events.historyAdded, this.events.requestsUpdated)
       .pipe(debounceTime(3000), takeUntilDestroyed(this.destroyRef))
@@ -238,7 +238,7 @@ export class DashboardPage implements OnInit {
       startX: event.clientX,
       startWidth: panel.getBoundingClientRect().width,
       gridWidth: grid.getBoundingClientRect().width,
-      gap: parseFloat(getComputedStyle(grid).columnGap) || 0,
+      gap: Number.parseFloat(getComputedStyle(grid).columnGap) || 0,
     });
   }
 
