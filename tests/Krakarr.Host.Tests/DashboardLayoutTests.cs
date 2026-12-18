@@ -69,8 +69,6 @@ public abstract class DashboardLayoutTests(KrakarrFactory factory)
     [InlineData("""{"columns":6,"panels":[{"id":"a","x":0,"y":0,"w":2,"h":0,"hidden":false}]}""")]
     [InlineData("""{"columns":6,"panels":[{"id":"a","x":1,"y":0,"w":2,"h":1,"hidden":false}]}""")]
     [InlineData("""{"columns":6,"panels":[{"id":"a","x":4,"y":0,"w":3,"h":1,"hidden":false}]}""")]
-    [InlineData("""{"columns":6,"panels":[{"id":"a","x":2,"y":0,"w":3,"h":1,"hidden":false}]}""")]
-    [InlineData("""{"columns":6,"panels":[{"id":"a","x":3,"y":0,"w":2,"h":1,"hidden":false}]}""")]
     [InlineData("""{"columns":6,"panels":[{"id":"a","x":-1,"y":0,"w":2,"h":1,"hidden":false}]}""")]
     [InlineData("""{"columns":6,"panels":[{"id":"a","x":0,"y":5000,"w":2,"h":1,"hidden":false}]}""")]
     public async Task Rejects_invalid_dashboard_layouts(string body)
@@ -107,6 +105,11 @@ public abstract class DashboardLayoutTests(KrakarrFactory factory)
                 new { id = "library", x = 0, y = 0, w = 3, h = 2, hidden = false },
                 new { id = "requests", x = 3, y = 0, w = 3, h = 2, hidden = false },
                 new { id = "users", x = 4, y = 2, w = 2, h = 1, hidden = true },
+                // A half then a third, and a third then a half.
+                new { id = "activity", x = 0, y = 3, w = 3, h = 1, hidden = false },
+                new { id = "recent", x = 3, y = 3, w = 2, h = 1, hidden = false },
+                new { id = "upcoming", x = 0, y = 4, w = 2, h = 1, hidden = false },
+                new { id = "downloads", x = 2, y = 4, w = 3, h = 1, hidden = false },
             },
         };
         Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync("/api/v1/dashboard/layout", layout, Ct)).StatusCode);
@@ -116,6 +119,7 @@ public abstract class DashboardLayoutTests(KrakarrFactory factory)
         var requests = saved.GetProperty("panels")[1];
         Assert.Equal((3, 3), (requests.GetProperty("x").GetInt32(), requests.GetProperty("w").GetInt32()));
         Assert.True(saved.GetProperty("panels")[2].GetProperty("hidden").GetBoolean());
+        Assert.Equal([0, 3, 0, 2], saved.GetProperty("panels").EnumerateArray().Skip(3).Select(p => p.GetProperty("x").GetInt32()).ToArray());
         Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync("/api/v1/dashboard/layout", Ct)).StatusCode);
     }
 
