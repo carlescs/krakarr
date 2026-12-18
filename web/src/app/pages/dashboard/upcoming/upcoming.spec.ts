@@ -58,6 +58,16 @@ describe('Upcoming', () => {
     expect(text(el, '[data-section="upcoming"]')).toContain('and 3 more on the calendar');
   });
 
+  it('lists only today when one row tall', async () => {
+    setupTest({ api: mockApi({ calendar: async () => [movie(1, day(0)), movie(2, day(0)), movie(3, day(1))] }) });
+    const fixture = TestBed.createComponent(Upcoming);
+    fixture.componentRef.setInput('rows', 1);
+    await settle(fixture);
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelectorAll('[data-day]').length).toBe(1);
+    expect(text(el, '[data-section="upcoming"]')).toContain('and 1 more on the calendar');
+  });
+
   it('says when nothing is coming up', async () => {
     setupTest({ api: mockApi({ calendar: async () => [] }) });
     const fixture = TestBed.createComponent(Upcoming);

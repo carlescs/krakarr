@@ -1,21 +1,23 @@
 import { Component, DestroyRef, ElementRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
-import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDragPlaceholder, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
 import { RouterLink } from '@angular/router';
 import { debounceTime, merge } from 'rxjs';
 import { Api, errorMessage } from '../../core/api';
 import { Dialogs } from '../../core/dialogs';
 import { Events } from '../../core/events';
 import { AgoPipe, BytesPipe, DurationPipe, SpeedPipe } from '../../core/format';
-import { DashboardPanelLayout, DashboardPanelSize, DashboardRecent, DashboardStats, DownloadState, RootFolder } from '../../core/models';
+import { DashboardRecent, DashboardStats, DownloadState, RootFolder } from '../../core/models';
 import { Poster } from '../../shared/poster/poster';
 import { Progress } from '../../shared/progress/progress';
 import { StateBadge } from '../../shared/state-badge/state-badge';
 import { Recent } from './recent/recent';
 import { DashboardTranscoding } from './transcoding/transcoding';
 import { Upcoming } from './upcoming/upcoming';
-import { SIZE_CLASS, SIZE_SPAN, defaultLayout, normalizeLayout, panelTitle, sizeForSpan, sizeTitle, spanForWidth } from './dashboard-layout';
+import {
+  COLUMNS, GridPanel, MAX_ROWS, byPosition, cellsFor, defaultLayout, hidePanel, normalizeLayout, panelTitle, place, sameLayout,
+  showPanel, sizeLabel, toSaved, visibleLayout,
+} from './dashboard-layout';
 
 /** One part of a segmented bar: its share of the whole and how it is drawn in the bar and the legend. */
 export interface Segment { label: string; value: number; color: string; }
@@ -38,7 +40,7 @@ export const TOP_DOWNLOADS = 5;
 
 @Component({
   selector: 'kr-dashboard',
-  imports: [NgTemplateOutlet, RouterLink, CdkDropList, CdkDrag, CdkDragHandle, CdkDragPlaceholder, BytesPipe, SpeedPipe, DurationPipe, AgoPipe, Poster, Progress, StateBadge, Recent, Upcoming, DashboardTranscoding],
+  imports: [NgTemplateOutlet, RouterLink, BytesPipe, SpeedPipe, DurationPipe, AgoPipe, Poster, Progress, StateBadge, Recent, Upcoming, DashboardTranscoding],
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.scss',
 })
@@ -54,22 +56,32 @@ export class DashboardPage implements OnInit {
   /** Titles played last on the media servers; null while loading or when none is set up to report play status. */
   protected readonly played = signal<DashboardRecent[] | null>(null);
 
-  // Layout: the user's own order, sizes and hidden panels, saved on the server.
-  protected readonly sizeClass = SIZE_CLASS;
-  protected readonly sizeSpan = SIZE_SPAN;
+  // Layout: where each panel sits on the user's grid, how big it is and whether it is hidden; saved on the server.
   protected readonly panelTitle = panelTitle;
-  protected readonly sizeTitle = sizeTitle;
+  protected readonly sizeLabel = sizeLabel;
   private readonly grid = viewChild<ElementRef<HTMLElement>>('grid');
-  /** The panel whose resize handle is being dragged, and the geometry measured when the drag began. */
-  protected readonly resizing = signal<{ id: string; pointerId: number; startX: number; startWidth: number; gridWidth: number; gap: number } | null>(null);
   /** The saved layout; null until it is known, so panels don't jump around once it arrives. */
-  protected readonly layout = signal<DashboardPanelLayout[] | null>(null);
+  protected readonly layout = signal<GridPanel[] | null>(null);
   /** The layout being edited; null outside edit mode. */
-  protected readonly draft = signal<DashboardPanelLayout[] | null>(null);
+  protected readonly draft = signal<GridPanel[] | null>(null);
   protected readonly editing = computed(() => this.draft() !== null);
   protected readonly saving = signal(false);
-  /** What the grid shows: every panel while editing (hidden ones dimmed), else only the visible ones. */
-  protected readonly panels = computed(() => this.draft() ?? (this.layout() ?? []).filter(p => !p.hidden));
+  /** Panels with nothing to show right now (re-encoding while it is off); outside edit mode the others close up over them. */
+  protected readonly unavailable = signal<ReadonlySet<string>>(new Set(['transcoding']));
+  /** What is placed on the grid, in reading order (the order phones stack them in). */
+  protected readonly panels = computed(() => {
+    const draft = this.draft();
+    if (draft) return draft.filter(p => !p.hidden).sort(byPosition);
+    const layout = this.layout() ?? [];
+    // Unavailable panels stay rendered (hidden), so they can say when they have something to show again.
+    const unavailable = layout.filter(p => !p.hidden && this.unavailable().has(p.id));
+    return [...visibleLayout(layout, this.unavailable()).sort(byPosition), ...unavailable];
+  });
+  protected readonly hiddenPanels = computed(() => (this.draft() ?? []).filter(p => p.hidden));
+  /** The panel being moved: where it was grabbed, the layout before the move, and where the pointer is. */
+  protected readonly dragging = signal<{ id: string; pointerId: number; start: GridPanel[]; grabX: number; grabY: number; dx: number; dy: number } | null>(null);
+  /** The panel being resized, with its size and the pointer position when the resize began. */
+  protected readonly resizing = signal<{ id: string; pointerId: number; start: GridPanel[]; startX: number; startY: number; width: number; height: number } | null>(null);
 
   // Library breakdowns as segmented bars.
   protected readonly movieSegments = computed<Segment[]>(() => {
@@ -171,6 +183,7 @@ export class DashboardPage implements OnInit {
   }
 
   protected cancelEdit() {
+    this.dragging.set(null);
     this.resizing.set(null);
     this.draft.set(null);
   }
@@ -180,7 +193,7 @@ export class DashboardPage implements OnInit {
     if (!panels || this.saving()) return;
     this.saving.set(true);
     try {
-      await this.api.saveDashboardLayout(panels);
+      await this.api.saveDashboardLayout(toSaved(panels));
       this.layout.set(panels);
       this.draft.set(null);
       this.error.set(null);
@@ -206,65 +219,145 @@ export class DashboardPage implements OnInit {
     }
   }
 
-  protected drop(event: CdkDragDrop<unknown>) {
-    this.move(event.previousIndex, event.currentIndex);
-  }
-
-  /** Moves a panel within the draft; also what the earlier/later buttons do for keyboard and touch users. */
-  protected move(from: number, to: number) {
-    const panels = this.draft();
-    if (!panels || to < 0 || to >= panels.length || from === to) return;
-    const next = [...panels];
-    moveItemInArray(next, from, to);
-    this.draft.set(next);
-  }
-
-  protected resize(id: string, size: DashboardPanelSize) {
-    this.draft.update(panels => panels?.map(p => (p.id === id ? { ...p, size } : p)) ?? null);
-  }
-
-  /** Starts dragging a panel's resize handle; widths are measured once, so the maths holds while the panel reflows. */
-  protected startResize(event: PointerEvent, id: string, panel: HTMLElement) {
-    const grid = this.grid()?.nativeElement;
-    if (!grid || !this.editing() || event.button !== 0) return;
-    event.preventDefault();
-    event.stopPropagation(); // never a move of the panel
-    const handle = event.currentTarget as HTMLElement;
-    handle.focus();
-    handle.setPointerCapture?.(event.pointerId);
-    this.resizing.set({
-      id,
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startWidth: panel.getBoundingClientRect().width,
-      gridWidth: grid.getBoundingClientRect().width,
-      gap: Number.parseFloat(getComputedStyle(grid).columnGap) || 0,
+  protected setAvailable(id: string, available: boolean) {
+    this.unavailable.update(set => {
+      if (set.has(id) !== available) return set;
+      const next = new Set(set);
+      if (available) next.delete(id);
+      else next.add(id);
+      return next;
     });
   }
 
-  /** Snaps the panel to the column count nearest to where the handle is; the grid reflows as the preview. */
+  protected hide(id: string) {
+    this.draft.update(panels => (panels ? hidePanel(panels, id) : null));
+  }
+
+  protected show(id: string) {
+    this.draft.update(panels => (panels ? showPanel(panels, id) : null));
+  }
+
+  protected cellOf(id: string): GridPanel | undefined {
+    return this.draft()?.find(p => p.id === id);
+  }
+
+  /** CSS variables that place a panel on the wide-screen grid (one based, as CSS grid lines are). */
+  protected gridArea(p: GridPanel): Record<string, string> {
+    return { 'grid-column': `${p.x + 1} / span ${p.w}`, 'grid-row': `${p.y + 1} / span ${p.h}` };
+  }
+
+  protected panelStyle(p: GridPanel): Record<string, string> {
+    const style: Record<string, string> = { '--gc': `${p.x + 1} / span ${p.w}`, '--gr': `${p.y + 1} / span ${p.h}` };
+    const d = this.dragging();
+    if (d?.id === p.id) style['transform'] = `translate(${d.dx}px, ${d.dy}px)`;
+    return style;
+  }
+
+  /** Column width, row height and gaps of the wide-screen grid, read afresh as the window may have changed. */
+  private metrics() {
+    const grid = this.grid()?.nativeElement;
+    if (!grid) return null;
+    const style = getComputedStyle(grid);
+    const rect = grid.getBoundingClientRect();
+    const gapX = Number.parseFloat(style.columnGap) || 0;
+    const gapY = Number.parseFloat(style.rowGap) || 0;
+    const rowH = Number.parseFloat(style.gridAutoRows) || 160;
+    const colW = (rect.width - gapX * (COLUMNS - 1)) / COLUMNS;
+    return { rect, gapX, gapY, colW, rowH };
+  }
+
+  /** Starts moving a panel by its handle; the panel follows the pointer and the others make room where it would land. */
+  protected startDrag(event: PointerEvent, id: string, panel: HTMLElement) {
+    const start = this.draft();
+    if (!start || event.button !== 0) return;
+    event.preventDefault();
+    const handle = event.currentTarget as HTMLElement;
+    handle.focus();
+    handle.setPointerCapture?.(event.pointerId);
+    const rect = panel.getBoundingClientRect();
+    this.dragging.set({ id, pointerId: event.pointerId, start, grabX: event.clientX - rect.left, grabY: event.clientY - rect.top, dx: 0, dy: 0 });
+  }
+
+  protected dragMove(event: PointerEvent) {
+    const d = this.dragging();
+    const m = this.metrics();
+    if (!d || d.pointerId !== event.pointerId || !m) return;
+    // Where the panel's top-left corner would be, as a cell of the grid.
+    const left = event.clientX - d.grabX - m.rect.left;
+    const top = event.clientY - d.grabY - m.rect.top;
+    const x = Math.round(left / (m.colW + m.gapX));
+    const y = Math.max(0, Math.round(top / (m.rowH + m.gapY)));
+    const current = this.cellOf(d.id);
+    let draft = this.draft();
+    if (current && (current.x !== x || current.y !== y)) {
+      draft = place(d.start, d.id, { x, y });
+      if (!sameLayout(draft, this.draft() ?? [])) this.draft.set(draft);
+    }
+    // The panel is drawn in its new cell; offset it so it stays under the pointer.
+    const cell = draft?.find(p => p.id === d.id);
+    if (!cell) return;
+    const cellLeft = cell.x * (m.colW + m.gapX);
+    const cellTop = cell.y * (m.rowH + m.gapY);
+    this.dragging.set({ ...d, dx: left - cellLeft, dy: top - cellTop });
+    this.autoScroll(event.clientY);
+  }
+
+  protected endDrag(event: PointerEvent) {
+    if (this.dragging()?.pointerId === event.pointerId) this.dragging.set(null);
+  }
+
+  /** Scrolls the page while a panel is dragged near the top or bottom of the window. */
+  private autoScroll(clientY: number) {
+    const edge = 60;
+    if (clientY < edge) window.scrollBy?.({ top: -20 });
+    else if (clientY > window.innerHeight - edge) window.scrollBy?.({ top: 20 });
+  }
+
+  /** Arrow keys on the move handle move the panel one cell. */
+  protected moveKey(event: KeyboardEvent, id: string) {
+    const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+    const p = this.cellOf(id);
+    const draft = this.draft();
+    if (!step || !p || !draft) return;
+    event.preventDefault();
+    this.draft.set(place(draft, id, { x: p.x + step[0], y: Math.max(0, p.y + step[1]) }));
+  }
+
+  /** Starts resizing a panel from its corner; the size snaps to whole columns and rows. */
+  protected startResize(event: PointerEvent, id: string, panel: HTMLElement) {
+    const start = this.draft();
+    if (!start || event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const handle = event.currentTarget as HTMLElement;
+    handle.focus();
+    handle.setPointerCapture?.(event.pointerId);
+    const rect = panel.getBoundingClientRect();
+    this.resizing.set({ id, pointerId: event.pointerId, start, startX: event.clientX, startY: event.clientY, width: rect.width, height: rect.height });
+  }
+
   protected resizeMove(event: PointerEvent) {
     const r = this.resizing();
-    if (!r || r.pointerId !== event.pointerId) return;
-    const size = sizeForSpan(spanForWidth(r.startWidth + event.clientX - r.startX, r.gridWidth, r.gap));
-    if (this.draft()?.find(p => p.id === r.id)?.size !== size) this.resize(r.id, size);
+    const m = this.metrics();
+    if (!r || r.pointerId !== event.pointerId || !m) return;
+    const w = cellsFor(r.width + event.clientX - r.startX, m.colW, m.gapX, COLUMNS);
+    const h = cellsFor(r.height + event.clientY - r.startY, m.rowH, m.gapY, MAX_ROWS);
+    const current = this.cellOf(r.id);
+    if (current && (current.w !== w || current.h !== h)) this.draft.set(place(r.start, r.id, { w, h }));
   }
 
   protected endResize(event: PointerEvent) {
     if (this.resizing()?.pointerId === event.pointerId) this.resizing.set(null);
   }
 
-  /** Keyboard resizing on the handle: arrows by one column, Home/End to the narrowest/widest. */
-  protected resizeKey(event: KeyboardEvent, id: string, size: DashboardPanelSize) {
-    const span = SIZE_SPAN[size];
-    const next = { ArrowRight: span + 1, ArrowUp: span + 1, ArrowLeft: span - 1, ArrowDown: span - 1, Home: 1, End: 3 }[event.key];
-    if (next === undefined) return;
+  /** Keyboard resizing on the corner handle: left/right change the width, up/down the height. */
+  protected resizeKey(event: KeyboardEvent, id: string) {
+    const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+    const p = this.cellOf(id);
+    const draft = this.draft();
+    if (!step || !p || !draft) return;
     event.preventDefault();
-    this.resize(id, sizeForSpan(Math.min(3, Math.max(1, next))));
-  }
-
-  protected toggleHidden(id: string) {
-    this.draft.update(panels => panels?.map(p => (p.id === id ? { ...p, hidden: !p.hidden } : p)) ?? null);
+    this.draft.set(place(draft, id, { w: p.w + step[0], h: p.h + step[1] }));
   }
 
   /** Asked once, apart from the overview: media servers can be slow, and plays don't raise events here. */
