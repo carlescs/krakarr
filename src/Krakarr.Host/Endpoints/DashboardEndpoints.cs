@@ -135,9 +135,10 @@ public static class DashboardEndpoints
         if (string.IsNullOrEmpty(json)) return new([]);
         try
         {
-            return json.TrimStart().StartsWith('[')
-                ? new(JsonSerializer.Deserialize<List<DashboardPanel>>(json, LayoutJson) ?? [])
-                : JsonSerializer.Deserialize<DashboardLayoutDto>(json, LayoutJson) is { Panels: not null } layout ? layout : new([]);
+            if (json.TrimStart().StartsWith('['))
+                return new(JsonSerializer.Deserialize<List<DashboardPanel>>(json, LayoutJson) ?? []);
+            var layout = JsonSerializer.Deserialize<DashboardLayoutDto>(json, LayoutJson);
+            return layout?.Panels is null ? new([]) : layout;
         }
         catch (JsonException)
         {
