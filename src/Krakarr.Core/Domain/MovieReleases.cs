@@ -69,8 +69,7 @@ public static class MovieReleases
         movie.InCinemas = Earliest(movie.ReleaseDates, ReleaseDateType.Theatrical)?.Date;
         movie.DigitalRelease = Earliest(movie.ReleaseDates, ReleaseDateType.Digital)?.Date;
         movie.PhysicalRelease = Earliest(movie.ReleaseDates, ReleaseDateType.Physical)?.Date;
-        movie.Status = fallbackStatus;
-        movie.Status = CurrentStatus(movie, today);
+        movie.Status = StatusOn(movie, fallbackStatus, today);
     }
 
     /// <summary>
@@ -78,7 +77,10 @@ public static class MovieReleases
     /// (or <see cref="AssumedReleaseAfterCinemaDays"/> after the cinema date when neither is known), in cinemas from the
     /// cinema date. Without any dates the stored status (from the metadata source) is used.
     /// </summary>
-    public static MovieStatus CurrentStatus(Movie movie, DateOnly today)
+    public static MovieStatus CurrentStatus(Movie movie, DateOnly today) => StatusOn(movie, movie.Status, today);
+
+    /// <summary><see cref="CurrentStatus"/> with <paramref name="fallback"/> used when the movie has no release dates.</summary>
+    private static MovieStatus StatusOn(Movie movie, MovieStatus fallback, DateOnly today)
     {
         if (movie.DigitalRelease <= today || movie.PhysicalRelease <= today) return MovieStatus.Released;
         if (movie.InCinemas is { } cinema)
@@ -92,7 +94,7 @@ public static class MovieReleases
         }
 
         return movie.InCinemas is null && movie.DigitalRelease is null && movie.PhysicalRelease is null
-            ? movie.Status
+            ? fallback
             : MovieStatus.Announced;
     }
 

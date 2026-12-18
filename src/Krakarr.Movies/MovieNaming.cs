@@ -17,12 +17,12 @@ public static class MovieNaming
         ["ImdbId"] = movie.ImdbId,
     };
 
-    public static string BuildFolderName(Movie movie, string format) => FileNameBuilder.Build(format, Tokens(movie));
+    public static string BuildFolderName(Movie movie, string template) => FileNameBuilder.Build(template, Tokens(movie));
 
-    public static string BuildFileName(Movie movie, string format, Quality quality, string? releaseGroup, string extension, MediaInfoSummary? mediaInfo = null)
+    public static string BuildFileName(Movie movie, string template, Quality quality, string? releaseGroup, string extension, MediaInfoSummary? mediaInfo = null)
     {
         var tokens = Tokens(movie, quality, releaseGroup);
         MediaInfoChecks.AddTokens(tokens, mediaInfo);
-        return FileNameBuilder.Build(format, tokens) + extension.ToLowerInvariant();
+        return FileNameBuilder.Build(template, tokens) + extension.ToLowerInvariant();
     }
 }
