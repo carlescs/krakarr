@@ -540,6 +540,10 @@ export class Api {
   transcodeJobs(query: { status: 'active' | 'history'; page: number; pageSize: number; movieId?: number; seriesId?: number }) {
     return this.get<TranscodeJobPage>('transcoding/jobs', query);
   }
+  /** Every job id of a list in its order (capped like bulk requests), for "Select all" across pages. */
+  transcodeJobIds(query: { status: 'active' | 'history'; movieId?: number; seriesId?: number }) {
+    return this.get<number[]>('transcoding/jobs/ids', query);
+  }
   /** Cancels a queued or running job, or removes a finished one from the history. */
   deleteTranscodeJob(id: number) { return this.delete<void>(`transcoding/jobs/${id}`); }
   /** Cancels waiting jobs, stops running ones and removes finished ones from the history. */

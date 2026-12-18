@@ -87,6 +87,8 @@ public static class TranscodeEndpoints
 
         // status: active (queued and running, in order) or history (finished, newest first).
         group.MapGet("/jobs", ListJobsAsync);
+        // Every job id of a list in its order (capped like bulk requests), for "Select all" across pages.
+        group.MapGet("/jobs/ids", ListJobIdsAsync);
         group.MapDelete("/jobs/{id:int}", DeleteJobAsync);
         group.MapPost("/jobs/{id:int}/retry", RetryJobAsync);
         // Cancels, stops or removes several jobs at once, each as DELETE /jobs/{id} would.
@@ -165,22 +167,7 @@ public static class TranscodeEndpoints
     {
         var size = Math.Clamp(pageSize ?? 50, 1, MaxPageSize);
         var number = Math.Max(1, page ?? 1);
-        var query = db.TranscodeJobs.AsNoTracking();
-        if (movieId is { } m) query = query.Where(j => j.MovieId == m);
-        if (seriesId is { } s) query = query.Where(j => j.SeriesId == s);
-        IQueryable<TranscodeJob> ordered;
-        switch (status)
-        {
-            case null or "" or "active":
-                ordered = query.Where(j => j.Status == TranscodeJobStatus.Queued || j.Status == TranscodeJobStatus.Running)
-                    .OrderByDescending(j => j.Status == TranscodeJobStatus.Running).ThenBy(j => j.Position).ThenBy(j => j.Id);
-                break;
-            case "history":
-                ordered = query.Where(j => j.Status != TranscodeJobStatus.Queued && j.Status != TranscodeJobStatus.Running).OrderByDescending(j => j.Id);
-                break;
-            default:
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["status"] = ["Use active or history"] });
-        }
+        if (OrderedJobs(db, status, movieId, seriesId) is not { } ordered) return InvalidStatus();
 
         var total = await ordered.CountAsync(ct);
         var items = await ordered.Skip((number - 1) * size).Take(size).Select(j => new TranscodeJobDto(
@@ -192,6 +179,33 @@ public static class TranscodeEndpoints
             Progress = i.Status == TranscodeJobStatus.Running ? TranscodeProgressRelay.Progress(tasks, i.Id) : null,
         }).ToList(), number, size, total));
     }
+
+    private static async Task<IResult> ListJobIdsAsync(KrakarrDbContext db, string? status, int? movieId, int? seriesId, CancellationToken ct)
+    {
+        if (OrderedJobs(db, status, movieId, seriesId) is not { } ordered) return InvalidStatus();
+        return Results.Ok(await ordered.Select(j => j.Id).Take(BulkLimits.MaxIds).ToListAsync(ct));
+    }
+
+    /// <summary>
+    /// The jobs of a list in the order it shows them: waiting and running ones (running first, then in the order they run),
+    /// or finished ones (newest first). Null for an unknown status.
+    /// </summary>
+    private static IQueryable<TranscodeJob>? OrderedJobs(KrakarrDbContext db, string? status, int? movieId, int? seriesId)
+    {
+        var query = db.TranscodeJobs.AsNoTracking();
+        if (movieId is { } m) query = query.Where(j => j.MovieId == m);
+        if (seriesId is { } s) query = query.Where(j => j.SeriesId == s);
+        return status switch
+        {
+            null or "" or "active" => query.Where(j => j.Status == TranscodeJobStatus.Queued || j.Status == TranscodeJobStatus.Running)
+                .OrderByDescending(j => j.Status == TranscodeJobStatus.Running).ThenBy(j => j.Position).ThenBy(j => j.Id),
+            "history" => query.Where(j => j.Status != TranscodeJobStatus.Queued && j.Status != TranscodeJobStatus.Running).OrderByDescending(j => j.Id),
+            _ => null,
+        };
+    }
+
+    private static IResult InvalidStatus() =>
+        Results.ValidationProblem(new Dictionary<string, string[]> { ["status"] = ["Use active or history"] });
 
     /// <summary>Cancels a queued or running job; a finished one is removed from the history (which clears a "not worth it" mark).</summary>
     private static async Task<IResult> DeleteJobAsync(int id, KrakarrDbContext db, TranscodeWorker worker, TimeProvider time, Krakarr.Core.Events.IEventHub events, CancellationToken ct)

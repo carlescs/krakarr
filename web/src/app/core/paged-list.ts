@@ -268,6 +268,40 @@ export class PagedListCache<T extends { id: number }, Q extends object, P extend
     return result;
   }
 
+  /**
+   * Moves the item at 0-based index `from` to `to` in the cached pages (an optimistic reorder before the server confirms).
+   * Returns false, changing nothing, when a page between the two is not loaded.
+   */
+  moveItem(from: number, to: number): boolean {
+    if (from === to) return true;
+    const lo = Math.min(from, to);
+    const hi = Math.max(from, to);
+    const firstPage = Math.floor(lo / this.pageSize) + 1;
+    const lastPage = Math.floor(hi / this.pageSize) + 1;
+    const pages = new Map<number, T[]>();
+    for (let p = firstPage; p <= lastPage; p++) {
+      const items = this.pages.get(p);
+      if (!items) return false;
+      pages.set(p, [...items]);
+    }
+    const slot = (i: number) => ({ items: pages.get(Math.floor(i / this.pageSize) + 1)!, at: i % this.pageSize });
+    const moving = slot(from);
+    const item = moving.items[moving.at];
+    if (!item) return false;
+    const step = from < to ? 1 : -1;
+    for (let i = from; i !== to; i += step) {
+      const next = slot(i + step);
+      const cur = slot(i);
+      if (next.items[next.at] === undefined) return false;
+      cur.items[cur.at] = next.items[next.at];
+    }
+    const target = slot(to);
+    target.items[target.at] = item;
+    for (const [p, items] of pages) this.pages.set(p, items);
+    this.version.update(v => v + 1);
+    return true;
+  }
+
   /** Ensures every page overlapping 0-based item indices `[startIndex, endIndex]` is loaded or in flight. */
   ensureRange(startIndex: number, endIndex: number) {
     if (endIndex < startIndex) return;

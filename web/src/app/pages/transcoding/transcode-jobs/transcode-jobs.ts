@@ -1,19 +1,32 @@
-import { Component, DestroyRef, OnInit, computed, inject, input, signal } from '@angular/core';
+import { Component, DestroyRef, Injector, OnInit, afterNextRender, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe } from '@angular/common';
-import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDragPlaceholder, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
+import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDragPlaceholder, CdkDropList } from '@angular/cdk/drag-drop';
+import { CdkVirtualScrollViewport, ScrollingModule } from '@angular/cdk/scrolling';
 import { RouterLink } from '@angular/router';
-import { debounceTime, merge } from 'rxjs';
+import { merge } from 'rxjs';
 import { Api, errorMessage } from '../../../core/api';
 import { Events } from '../../../core/events';
 import { BytesPipe, DurationPipe } from '../../../core/format';
 import { TranscodeJob, TranscodeJobPage, TranscodeJobStatus, TranscodeProgress } from '../../../core/models';
 import { Dialogs } from '../../../core/dialogs';
-import { Selection } from '../../../core/selection';
+import { PagedListCache, PagedResponse, VirtualRowDataSource } from '../../../core/paged-list';
+import { PagedSelection } from '../../../core/selection';
 import { Toasts } from '../../../core/toast';
+import { KrRowHeights } from '../../../core/virtual-scroll';
 
 export const TRANSCODE_PAGE_SIZE = 50;
 
+/**
+ * Rows are a known height so the list can be virtualized: three lines (title, file, codecs and sizes), plus the
+ * progress bar of a running job and a line for a job's message. Lines that don't fit are cut short.
+ */
+export const JOB_ROW_HEIGHT = 80;
+const PROGRESS_HEIGHT = 34;
+const MESSAGE_HEIGHT = 18;
+
+type JobQuery = { status: 'active' | 'history'; movieId?: number; seriesId?: number };
+type JobPage = TranscodeJobPage & PagedResponse<TranscodeJob>;
 const STATUS_CLASS: Record<TranscodeJobStatus, string> = {
   Queued: 'bg-slate-500/15 text-slate-300',
   Running: 'bg-accent-500/15 text-accent-300',
@@ -24,13 +37,14 @@ const STATUS_CLASS: Record<TranscodeJobStatus, string> = {
 };
 
 /**
- * The jobs waiting and running (in the order they run), or the finished ones (newest first), one page at a time.
- * Waiting jobs can be dragged (or moved with the arrow keys on their handle) to change the order they run in.
- * Jobs on the page can be selected (Shift+click for a range) to cancel or remove them together.
+ * The jobs waiting and running (in the order they run), or the finished ones (newest first), loaded page by page as the
+ * list scrolls (virtualized, so long histories stay light). Waiting jobs can be dragged (or moved with the arrow keys on
+ * their handle) to change the order they run in. Jobs can be selected (Shift+click for a range, "Select all" for every
+ * job in the list, loaded or not) to cancel or remove them together.
  */
 @Component({
   selector: 'kr-transcode-jobs',
-  imports: [RouterLink, DatePipe, BytesPipe, DurationPipe, CdkDropList, CdkDrag, CdkDragHandle, CdkDragPlaceholder],
+  imports: [RouterLink, DatePipe, BytesPipe, DurationPipe, ScrollingModule, KrRowHeights, CdkDropList, CdkDrag, CdkDragHandle, CdkDragPlaceholder],
   templateUrl: './transcode-jobs.html',
   styleUrl: './transcode-jobs.scss',
 })
@@ -40,84 +54,132 @@ export class TranscodeJobs implements OnInit {
   private readonly toasts = inject(Toasts);
   private readonly dialogs = inject(Dialogs);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
 
   readonly status = input.required<'active' | 'history'>();
   /** Only this title's jobs (detail pages). */
   readonly movieId = input<number | undefined>();
   readonly seriesId = input<number | undefined>();
 
-  protected readonly result = signal<TranscodeJobPage | null>(null);
-  protected readonly page = signal(1);
-  protected readonly pages = computed(() => Math.max(1, Math.ceil((this.result()?.total ?? 0) / TRANSCODE_PAGE_SIZE)));
+  /** Pages of the list, loaded as it scrolls and dropped again when far away (bounded). The query is set on init. */
+  private readonly cache = new PagedListCache<TranscodeJob, JobQuery, JobPage>(
+    { status: 'active' },
+    async (query, page, pageSize) => {
+      const res = await this.api.transcodeJobs({ ...query, page, pageSize });
+      return { ...res, libraryTotal: res.total };
+    },
+    e => this.toasts.error(errorMessage(e)),
+    TRANSCODE_PAGE_SIZE,
+    300, // a scan queues many jobs at once: refresh once things settle
+  );
+  protected readonly loading = this.cache.loading;
+  protected readonly total = this.cache.total;
+  /** One virtual row per job: its index in the list. */
+  private readonly rows = computed(() => Array.from({ length: this.total() }, (_, i) => i));
+  protected readonly dataSource = new VirtualRowDataSource(this.rows, (rows, start, end) => [rows[start], rows[end]],
+    (start, end) => this.cache.ensureRange(start, end), this.injector);
+  /** Row heights by index; rows not loaded yet take the plain height. */
+  protected readonly heights = computed(() => {
+    this.cache.version();
+    return this.rows().map(i => this.rowHeight(this.cache.at(i)));
+  });
+  private readonly viewport = viewChild(CdkVirtualScrollViewport);
+
+  /** The running jobs: always first in the queue, so on its first page (which every reload fetches). */
+  private readonly running = computed(() => {
+    if (this.status() !== 'active') return [];
+    const jobs: TranscodeJob[] = [];
+    for (let i = 0; this.cache.at(i)?.status === 'Running'; i++) jobs.push(this.cache.at(i)!);
+    return jobs;
+  });
+
   protected readonly busy = signal<ReadonlySet<number>>(new Set());
-  private readonly items = computed(() => this.result()?.items ?? []);
-  /** Jobs ticked on this page; ones that leave it (finished, other page) drop out of the selection. */
-  protected readonly selection = new Selection<TranscodeJob>(this.items);
+  /** Jobs ticked anywhere in the list; ones that leave it (finished, removed) drop out of the selection on the next reload. */
+  protected readonly selection = new PagedSelection(
+    this.total,
+    () => this.cache.loadedIds(),
+    () => this.cache.allLoaded(),
+    (a, b) => this.cache.idsBetween(a, b),
+    () => this.api.transcodeJobIds(this.cache.currentQuery()),
+    e => this.toasts.error(errorMessage(e)),
+    (selected, total) => this.toasts.show(`Selected the first ${selected} of ${total} jobs (bulk actions are limited to ${selected}).`, 'info', 7000),
+  );
   protected readonly bulkBusy = signal(false);
-  /** Live progress of the running jobs listed, by job id: from the list, then from `transcodeProgress` events. */
+  /** Live progress of running jobs, by job id, from `transcodeProgress` events; cleared on every reload (the list carries it then). */
   private readonly live = signal<ReadonlyMap<number, TranscodeProgress>>(new Map());
 
+  constructor() {
+    this.destroyRef.onDestroy(() => this.dataSource.destroy());
+    let lastRevision = this.cache.revision();
+    effect(() => {
+      const revision = this.cache.revision();
+      if (revision === lastRevision) return;
+      lastRevision = revision;
+      untracked(() => {
+        this.live.set(new Map());
+        // Jobs that finished or were removed meanwhile must not stay in a bulk action.
+        if (this.selection.count() > 0) void this.selection.reconcile();
+      });
+    });
+  }
+
   ngOnInit() {
-    merge(this.events.transcodeQueueUpdated, this.events.resynced).pipe(debounceTime(300), takeUntilDestroyed(this.destroyRef))
-      .subscribe(() => void this.load());
+    this.cache.setQuery({
+      status: this.status(),
+      ...(this.movieId() != null ? { movieId: this.movieId() } : {}), ...(this.seriesId() != null ? { seriesId: this.seriesId() } : {}),
+    });
+    this.destroyRef.onDestroy(this.cache.attach());
+    merge(this.events.transcodeQueueUpdated, this.events.resynced).pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.cache.invalidate());
     if (this.status() === 'active') {
       this.events.transcodeProgress.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(p => this.applyProgress(p));
     }
-    void this.load();
   }
 
-  protected async load() {
-    try {
-      const result = await this.api.transcodeJobs({
-        status: this.status(), page: this.page(), pageSize: TRANSCODE_PAGE_SIZE,
-        ...(this.movieId() != null ? { movieId: this.movieId() } : {}), ...(this.seriesId() != null ? { seriesId: this.seriesId() } : {}),
-      });
-      this.result.set(result);
-      this.live.set(new Map(result.items.flatMap(j => j.status === 'Running' && j.progress ? [[j.id, j.progress] as const] : [])));
-    } catch (e) { this.toasts.error(errorMessage(e)); }
+  /** Reloads the loaded pages in place (after a change made here). */
+  protected load() { return this.cache.reload(); }
+
+  protected jobAt(index: number): TranscodeJob | undefined { return this.cache.at(index); }
+
+  protected trackRow(_: number, index: number) { return index; }
+
+  private rowHeight(job: TranscodeJob | undefined) {
+    if (!job) return JOB_ROW_HEIGHT;
+    return JOB_ROW_HEIGHT + (job.status === 'Running' ? PROGRESS_HEIGHT : 0) + (job.message ? MESSAGE_HEIGHT : 0);
   }
 
-  protected goTo(page: number) {
-    this.selection.clear();
-    this.page.set(Math.min(Math.max(1, page), this.pages()));
-    void this.load();
-  }
+  /** Waiting jobs can be reordered; running ones stay on top. */
+  protected readonly reorderable = computed(() => this.status() === 'active' && this.total() - this.running().length > 1);
 
-  /** Waiting jobs on this page can be reordered; running ones stay on top. */
-  protected readonly reorderable = computed(() => this.status() === 'active' && (this.result()?.items.filter(j => j.status === 'Queued').length ?? 0) > 1);
+  /** Index in the list of the first row the virtual scroll renders: drag-and-drop indices count from it. */
+  private renderedStart() { return this.viewport()?.getRenderedRange().start ?? 0; }
 
   /** Keeps dragged jobs below the running ones. */
-  protected readonly canDropAt = (index: number) => {
-    const items = this.result()?.items ?? [];
-    return index >= items.filter(j => j.status !== 'Queued').length;
-  };
+  protected readonly canDropAt = (index: number) => this.renderedStart() + index >= this.running().length;
 
-  protected drop(event: CdkDragDrop<TranscodeJob[]>) {
-    if (event.previousIndex !== event.currentIndex) void this.moveTo(event.previousIndex, event.currentIndex);
+  protected drop(event: CdkDragDrop<unknown>) {
+    const offset = this.renderedStart();
+    if (event.previousIndex !== event.currentIndex) void this.moveTo(offset + event.previousIndex, offset + event.currentIndex);
   }
 
   /** Arrow keys on a job's handle move it one place up or down. */
-  protected nudge(event: Event, job: TranscodeJob, by: -1 | 1) {
+  protected nudge(event: Event, job: TranscodeJob, index: number, by: -1 | 1) {
     event.preventDefault();
-    const items = this.result()?.items ?? [];
-    const from = items.indexOf(job);
-    const to = from + by;
-    if (from < 0 || to >= items.length || !this.canDropAt(to)) return;
-    void this.moveTo(from, to);
+    const to = index + by;
+    if (to < this.running().length || to >= this.total() || !this.cache.at(to)) return;
+    void this.moveTo(index, to);
     // The list re-renders in the new order; keep the focus on the handle that moved.
-    queueMicrotask(() => document.querySelector<HTMLElement>(`[data-move-handle="${job.id}"]`)?.focus());
+    afterNextRender(() => document.querySelector<HTMLElement>(`[data-move-handle="${job.id}"]`)?.focus(), { injector: this.injector });
   }
 
-  /** Reorders the page at once, then asks the server to move the job next to its new neighbour. */
+  /** Reorders the list at once, then asks the server to move the job next to its new neighbour. */
   private async moveTo(from: number, to: number) {
-    const result = this.result();
-    if (!result) return;
-    const items = [...result.items];
-    const job = items[from];
-    moveItemInArray(items, from, to);
-    this.result.set({ ...result, items });
-    const previous = items[to - 1];
-    const target = previous?.status === 'Queued' ? { afterId: previous.id } : { beforeId: items[to + 1].id };
+    const job = this.cache.at(from);
+    if (!job || !this.cache.moveItem(from, to)) return;
+    const previous = this.cache.at(to - 1);
+    const next = this.cache.at(to + 1);
+    const target = previous?.status === 'Queued' ? { afterId: previous.id } : next ? { beforeId: next.id } : null;
+    if (!target) { await this.load(); return; }
     try {
       await this.api.moveTranscodeJob(job.id, target);
     } catch (e) {
@@ -138,12 +200,12 @@ export class TranscodeJobs implements OnInit {
 
   /** Live progress of a running job. */
   protected progress(job: TranscodeJob) {
-    return this.live().get(job.id) ?? null;
+    return this.live().get(job.id) ?? job.progress ?? null;
   }
 
-  /** Applies an update to a running job on this page; others (other pages, just started) come with the next refetch. */
+  /** Applies an update to a running job listed; others (just started) come with the next reload. */
   private applyProgress(update: TranscodeProgress) {
-    if (!this.result()?.items.some(j => j.id === update.jobId && j.status === 'Running')) return;
+    if (!this.running().some(j => j.id === update.jobId)) return;
     this.live.update(live => new Map(live).set(update.jobId, update));
   }
 
@@ -170,7 +232,7 @@ export class TranscodeJobs implements OnInit {
     const ids = this.selection.selected();
     if (ids.length === 0) return;
     const active = this.status() === 'active';
-    const running = this.items().filter(j => j.status === 'Running' && this.selection.has(j.id)).length;
+    const running = this.running().filter(j => this.selection.has(j.id)).length;
     const n = ids.length;
     const question = !active
       ? (n > 1 ? `Remove ${n} jobs from the history?` : null)
