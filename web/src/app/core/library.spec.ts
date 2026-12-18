@@ -108,6 +108,24 @@ describe('PagedListCache', () => {
     expect(fetch).toHaveBeenCalledTimes(3);
   });
 
+  it('moves an item across loaded pages, and not over a page that is not loaded', async () => {
+    const { list } = makeCache();
+    list.attach();
+    await vi.runAllTimersAsync();
+    list.ensureRange(0, 3);
+    await vi.runAllTimersAsync();
+    const ids = () => [0, 1, 2, 3].map(i => list.at(i)?.id);
+    const version = list.version();
+    expect(list.moveItem(3, 0)).toBe(true);
+    expect(ids()).toEqual([4, 1, 2, 3]);
+    expect(list.version()).toBe(version + 1);
+    expect(list.moveItem(0, 2)).toBe(true);
+    expect(ids()).toEqual([1, 2, 4, 3]);
+    // Page 3 (items 5 and 6) was never loaded.
+    expect(list.moveItem(1, 5)).toBe(false);
+    expect(ids()).toEqual([1, 2, 4, 3]);
+  });
+
   it('keeps pages that scrolling loaded while a reload was in flight', async () => {
     let calls = 0;
     let resolveReload: (() => void) | undefined;

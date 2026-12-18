@@ -181,6 +181,10 @@ public sealed class TranscodeApiTests(KrakarrFactory factory) : IClassFixture<Kr
         Assert.Equal(0, result.GetProperty("stopped").GetInt32());
         Assert.Equal([keptId], await Ids("active"));
         Assert.Equal([doneId, queuedIds[1], queuedIds[0]], await Ids("history"));
+        // The ids endpoint lists every job of a list in the same order, for "Select all" across pages.
+        Assert.Equal([keptId], await client.GetFromJsonAsync<int[]>($"/api/v1/transcoding/jobs/ids?status=active&movieId={movieId}", ct));
+        Assert.Equal([doneId, queuedIds[1], queuedIds[0]], await client.GetFromJsonAsync<int[]>($"/api/v1/transcoding/jobs/ids?status=history&movieId={movieId}", ct));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/v1/transcoding/jobs/ids?status=other", ct)).StatusCode);
 
         // Cancels the last one too, so no job of this test stays waiting.
         (await client.PostAsJsonAsync("/api/v1/transcoding/jobs/bulk/delete", new { ids = new[] { keptId } }, ct)).EnsureSuccessStatusCode();

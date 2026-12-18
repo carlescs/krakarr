@@ -14,10 +14,11 @@ const job = (id: number, extra: Partial<TranscodeJob> = {}): TranscodeJob => ({
   sourceSize: 4_000_000_000, outputSize: null, encodeSeconds: null, message: null, progress: null, ...extra,
 });
 
-function create(status: 'active' | 'history', items: TranscodeJob[], total = items.length) {
+function create(status: 'active' | 'history', items: TranscodeJob[], total = items.length, allIds = items.map(j => j.id)) {
   const api = setupTest({
     api: mockApi({
-      transcodeJobs: async () => ({ items, page: 1, pageSize: 50, total }),
+      transcodeJobs: async ({ page }: { page: number }) => ({ items: page === 1 ? items : [], page, pageSize: 50, total }),
+      transcodeJobIds: async () => allIds,
       deleteTranscodeJob: async () => undefined,
       retryTranscodeJob: async () => undefined,
       moveTranscodeJob: async () => undefined,
@@ -86,7 +87,7 @@ describe('TranscodeJobs', () => {
     expect(text(el)).toContain('−75 %');
     expect(text(el)).toContain('ffmpeg failed');
     expect(text(el)).toContain('Not worth it');
-    expect(text(el)).toContain('Page 1 of 3');
+    expect(text(el, 'h2')).toContain('120');
     // A finished encode can't be retried.
     expect(el.querySelectorAll('button[title="Queue it again"]').length).toBe(1);
 
@@ -102,10 +103,33 @@ describe('TranscodeJobs', () => {
     button(el, 'Clear failed').click();
     await settle(fixture);
     expect(api.clearFailedTranscodeJobs).toHaveBeenCalled();
+  });
 
-    button(el, 'Next').click();
+  it('scrolls through a long list without loading pages far below', async () => {
+    const items = Array.from({ length: 50 }, (_, i) => job(i + 1, { status: 'Failed' }));
+    const { api, fixture, el } = create('history', items, 5000);
     await settle(fixture);
-    expect(api.transcodeJobs).toHaveBeenLastCalledWith({ status: 'history', page: 2, pageSize: 50 });
+    // Only the rows near the top are rendered, and only the first page is fetched.
+    const rendered = el.querySelectorAll('li').length;
+    expect(rendered).toBeGreaterThan(0);
+    expect(rendered).toBeLessThan(50);
+    expect(api.transcodeJobs).toHaveBeenCalledTimes(1);
+  });
+
+  it('selects every job of the list, loaded or not, and removes them together', async () => {
+    const items = Array.from({ length: 50 }, (_, i) => job(i + 1, { status: 'Failed' }));
+    const allIds = Array.from({ length: 120 }, (_, i) => i + 1);
+    const { api, fixture, el } = create('history', items, 120, allIds);
+    await settle(fixture);
+    vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
+    el.querySelector<HTMLInputElement>('[data-select-all]')!.click();
+    await settle(fixture);
+    expect(api.transcodeJobIds).toHaveBeenCalledWith({ status: 'history' });
+    expect(text(el)).toContain('120 selected');
+    expect(el.querySelector<HTMLInputElement>('[data-select-all]')!.checked).toBe(true);
+    button(el, 'Remove selected').click();
+    await settle(fixture);
+    expect(api.deleteTranscodeJobs).toHaveBeenCalledWith(allIds);
   });
 
   it('says when the queue is empty', async () => {
