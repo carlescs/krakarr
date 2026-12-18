@@ -1,8 +1,7 @@
 import { Component, DestroyRef, ElementRef, Injector, OnInit, afterNextRender, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe } from '@angular/common';
-import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDragPlaceholder, CdkDropList } from '@angular/cdk/drag-drop';
-import { CdkVirtualScrollViewport, ScrollingModule } from '@angular/cdk/scrolling';
+import { ScrollingModule } from '@angular/cdk/scrolling';
 import { RouterLink } from '@angular/router';
 import { merge } from 'rxjs';
 import { Api, errorMessage } from '../../../core/api';
@@ -24,6 +23,14 @@ export const TRANSCODE_PAGE_SIZE = 50;
 export const JOB_ROW_HEIGHT = 80;
 const PROGRESS_HEIGHT = 34;
 const MESSAGE_HEIGHT = 18;
+/** How far the pointer moves before a press on a handle becomes a drag. */
+const DRAG_THRESHOLD = 4;
+/** Pointer this close to the top (below the toolbar) or bottom of the window scrolls it while dragging. */
+const AUTO_SCROLL_EDGE = 72;
+const AUTO_SCROLL_MAX_STEP = 24;
+
+/** A waiting job being dragged: where it was, the gap it would drop into (0 = above the first row), and the pointer. */
+interface DragState { id: number; title: string; from: number; gap: number; x: number; y: number }
 
 type JobQuery = { status: 'active' | 'history'; movieId?: number; seriesId?: number };
 type JobPage = TranscodeJobPage & PagedResponse<TranscodeJob>;
@@ -38,13 +45,13 @@ const STATUS_CLASS: Record<TranscodeJobStatus, string> = {
 
 /**
  * The jobs waiting and running (in the order they run), or the finished ones (newest first), loaded page by page as the
- * list scrolls (virtualized, so long histories stay light). Waiting jobs can be dragged (or moved with the arrow keys on
- * their handle) to change the order they run in. Jobs can be selected (Shift+click for a range, "Select all" for every
+ * list scrolls (virtualized, so long histories stay light). Waiting jobs can be dragged by their handle (or moved with the
+ * arrow keys on it) to change the order they run in, scrolling the list while dragging. Jobs can be selected (Shift+click for a range, "Select all" for every
  * job in the list, loaded or not) to cancel or remove them together.
  */
 @Component({
   selector: 'kr-transcode-jobs',
-  imports: [RouterLink, DatePipe, BytesPipe, DurationPipe, ScrollingModule, KrRowHeights, CdkDropList, CdkDrag, CdkDragHandle, CdkDragPlaceholder],
+  imports: [RouterLink, DatePipe, BytesPipe, DurationPipe, ScrollingModule, KrRowHeights],
   templateUrl: './transcode-jobs.html',
   styleUrl: './transcode-jobs.scss',
 })
@@ -83,8 +90,8 @@ export class TranscodeJobs implements OnInit {
     this.cache.version();
     return this.rows().map(i => this.rowHeight(this.cache.at(i)));
   });
-  private readonly viewport = viewChild(CdkVirtualScrollViewport);
   private readonly toolbar = viewChild.required<ElementRef<HTMLElement>>('toolbar');
+  private readonly listArea = viewChild<ElementRef<HTMLElement>>('listArea');
 
   /** The running jobs: always first in the queue, so on its first page (which every reload fetches). */
   private readonly running = computed(() => {
@@ -110,7 +117,7 @@ export class TranscodeJobs implements OnInit {
   private readonly live = signal<ReadonlyMap<number, TranscodeProgress>>(new Map());
 
   constructor() {
-    this.destroyRef.onDestroy(() => this.dataSource.destroy());
+    this.destroyRef.onDestroy(() => { this.dataSource.destroy(); this.endDrag?.(); });
     this.trackToolbarHeight();
     let lastRevision = this.cache.revision();
     effect(() => {
@@ -170,15 +177,110 @@ export class TranscodeJobs implements OnInit {
   /** Waiting jobs can be reordered; running ones stay on top. */
   protected readonly reorderable = computed(() => this.status() === 'active' && this.total() - this.running().length > 1);
 
-  /** Index in the list of the first row the virtual scroll renders: drag-and-drop indices count from it. */
-  private renderedStart() { return this.viewport()?.getRenderedRange().start ?? 0; }
+  /** The job being dragged, if any. */
+  protected readonly drag = signal<DragState | null>(null);
+  /** Where the line showing the drop place goes (px from the top of the list), or null when the job would stay put. */
+  protected readonly dropLine = computed(() => {
+    const d = this.drag();
+    if (!d || d.gap === d.from || d.gap === d.from + 1) return null;
+    return this.rowOffsets()[d.gap];
+  });
+  /** Top of each row, plus the list's height at the end, from the known row heights. */
+  private readonly rowOffsets = computed(() => {
+    const heights = this.heights();
+    const offsets = new Array<number>(heights.length + 1);
+    offsets[0] = 0;
+    for (let i = 0; i < heights.length; i++) offsets[i + 1] = offsets[i] + heights[i];
+    return offsets;
+  });
+  private endDrag: (() => void) | null = null;
 
-  /** Keeps dragged jobs below the running ones. */
-  protected readonly canDropAt = (index: number) => this.renderedStart() + index >= this.running().length;
+  /**
+   * Drags a waiting job by its handle. The drop place comes from the pointer and the known row heights rather than from
+   * the rows on screen, so the list can scroll (the window scrolls by itself near its edges) and rows come and go
+   * while the job is dragged. Escape cancels.
+   */
+  protected startDrag(event: PointerEvent, job: TranscodeJob, index: number) {
+    if (event.button !== 0 || !this.reorderable() || job.status !== 'Queued') return;
+    event.preventDefault(); // no text selection, no touch scrolling
+    this.endDrag?.();
+    const pointerId = event.pointerId;
+    const startY = event.clientY;
+    let x = event.clientX;
+    let y = event.clientY;
+    let frame = 0;
 
-  protected drop(event: CdkDragDrop<unknown>) {
-    const offset = this.renderedStart();
-    if (event.previousIndex !== event.currentIndex) void this.moveTo(offset + event.previousIndex, offset + event.currentIndex);
+    const update = () => {
+      const area = this.listArea()?.nativeElement;
+      if (!area) return;
+      const listY = y - area.getBoundingClientRect().top;
+      this.drag.set({ id: job.id, title: job.title, from: index, gap: this.gapAt(listY), x, y });
+    };
+    const autoScroll = () => {
+      frame = 0;
+      const step = this.autoScrollStep(y);
+      if (step === 0 || !this.drag()) return;
+      window.scrollBy(0, step);
+      update();
+      frame = requestAnimationFrame(autoScroll);
+    };
+    const move = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
+      x = e.clientX;
+      y = e.clientY;
+      if (!this.drag() && Math.abs(y - startY) < DRAG_THRESHOLD) return;
+      e.preventDefault();
+      update();
+      if (!frame) frame = requestAnimationFrame(autoScroll);
+    };
+    const up = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
+      const state = this.drag();
+      cleanup();
+      if (!state) return;
+      const to = state.gap > state.from ? state.gap - 1 : state.gap;
+      if (to !== state.from) void this.moveTo(state.from, to, job);
+    };
+    const cancel = (e: PointerEvent) => { if (e.pointerId === pointerId) cleanup(); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); cleanup(); } };
+    const cleanup = () => {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
+      document.removeEventListener('pointercancel', cancel);
+      document.removeEventListener('keydown', key, true);
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      this.drag.set(null);
+      this.endDrag = null;
+    };
+    document.addEventListener('pointermove', move, { passive: false });
+    document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', cancel);
+    document.addEventListener('keydown', key, true);
+    this.endDrag = cleanup;
+  }
+
+  /** The gap between rows nearest to a point of the list, never above the running jobs. */
+  private gapAt(listY: number) {
+    const offsets = this.rowOffsets();
+    // First row whose middle is below the point: the job goes before it.
+    let lo = 0;
+    let hi = offsets.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if ((offsets[mid] + offsets[mid + 1]) / 2 > listY) hi = mid; else lo = mid + 1;
+    }
+    return Math.min(Math.max(lo, this.running().length), this.total());
+  }
+
+  /** How far to scroll the window this frame: towards the edge the pointer is near, faster the closer it is. */
+  private autoScrollStep(clientY: number) {
+    const top = this.toolbar().nativeElement.getBoundingClientRect().bottom;
+    const bottom = window.innerHeight;
+    const speed = (distance: number) => Math.ceil(AUTO_SCROLL_MAX_STEP * Math.min(1, (AUTO_SCROLL_EDGE - distance) / AUTO_SCROLL_EDGE));
+    if (clientY < top + AUTO_SCROLL_EDGE) return -speed(Math.max(0, clientY - top));
+    if (clientY > bottom - AUTO_SCROLL_EDGE) return speed(Math.max(0, bottom - clientY));
+    return 0;
   }
 
   /** Arrow keys on a job's handle move it one place up or down. */
@@ -191,16 +293,18 @@ export class TranscodeJobs implements OnInit {
     afterNextRender(() => document.querySelector<HTMLElement>(`[data-move-handle="${job.id}"]`)?.focus(), { injector: this.injector });
   }
 
-  /** Reorders the list at once, then asks the server to move the job next to its new neighbour. */
-  private async moveTo(from: number, to: number) {
-    const job = this.cache.at(from);
-    if (!job || !this.cache.moveItem(from, to)) return;
-    const previous = this.cache.at(to - 1);
-    const next = this.cache.at(to + 1);
-    const target = previous?.status === 'Queued' ? { afterId: previous.id } : next ? { beforeId: next.id } : null;
-    if (!target) { await this.load(); return; }
+  /**
+   * Asks the server to put the job next to the one now at its new place (after it when moving down, before it when
+   * moving up), reordering the list at once when the rows in between are loaded and reloading it otherwise.
+   */
+  private async moveTo(from: number, to: number, job = this.cache.at(from)) {
+    const anchor = this.cache.at(to);
+    if (!job || !anchor || anchor.id === job.id || anchor.status !== 'Queued') return;
+    const target = from < to ? { afterId: anchor.id } : { beforeId: anchor.id };
+    const reordered = this.cache.at(from)?.id === job.id && this.cache.moveItem(from, to);
     try {
       await this.api.moveTranscodeJob(job.id, target);
+      if (!reordered) await this.load();
     } catch (e) {
       this.toasts.error(errorMessage(e));
       await this.load();

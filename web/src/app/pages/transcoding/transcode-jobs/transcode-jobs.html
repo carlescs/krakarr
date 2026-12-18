@@ -30,21 +30,21 @@
       {{ status() === 'active' ? 'Nothing is waiting to be re-encoded.' : 'No file has been re-encoded yet.' }}
     </p>
   } @else {
+    <div #listArea class="relative">
     <cdk-virtual-scroll-viewport class="overflow-hidden rounded-b-xl [&_.cdk-virtual-scroll-content-wrapper]:w-full" scrollWindow [krRowHeights]="heights()" [minBufferPx]="600" [maxBufferPx]="1200">
-      <ul class="divide-y divide-surface-800" cdkDropList [cdkDropListDisabled]="!reorderable()"
-          [cdkDropListSortPredicate]="canDropAt" cdkDropListLockAxis="y" (cdkDropListDropped)="drop($event)">
+      <ul class="divide-y divide-surface-800">
         <li *cdkVirtualFor="let index of dataSource; trackBy: trackRow" class="box-border overflow-hidden scroll-mt-[calc(3.5rem+1px+env(safe-area-inset-top)+var(--kr-toolbar-height,0px))] max-lg:scroll-mb-[calc(4rem+env(safe-area-inset-bottom))]"
-            [style.height.px]="heights()[index]" cdkDrag [cdkDragData]="index" [cdkDragDisabled]="jobAt(index)?.status !== 'Queued'">
-          <div class="h-14 w-full rounded border border-dashed border-surface-600 bg-surface-800/50" *cdkDragPlaceholder></div>
+            [style.height.px]="heights()[index]">
           @if (jobAt(index); as job) {
             @let checked = selection.has(job.id);
-            <div class="flex h-full items-start gap-x-4 px-5 py-3 text-sm" [class]="checked ? 'bg-accent-500/10' : 'bg-surface-900'">
+            <div class="flex h-full items-start gap-x-4 px-5 py-3 text-sm transition-opacity" [class]="checked ? 'bg-accent-500/10' : 'bg-surface-900'"
+                 [class.opacity-40]="drag()?.id === job.id">
               <input type="checkbox" class="mt-1 size-4 shrink-0 accent-accent-500" [checked]="checked" [attr.data-select]="job.id"
                      [attr.aria-label]="'Select ' + job.title + ' (' + job.fileName + ')'" (click)="selection.toggle(job.id, $event.shiftKey)" />
               @if (reorderable()) {
                 @if (job.status === 'Queued') {
-                  <button type="button" cdkDragHandle [attr.data-move-handle]="job.id"
-                          class="-ml-2 mt-0.5 cursor-grab rounded p-0.5 text-slate-500 hover:text-slate-300 active:cursor-grabbing"
+                  <button type="button" [attr.data-move-handle]="job.id" (pointerdown)="startDrag($event, job, index)"
+                          class="-ml-2 mt-0.5 cursor-grab touch-none rounded p-0.5 text-slate-500 hover:text-slate-300 active:cursor-grabbing"
                           title="Drag to change when it runs" [attr.aria-label]="'Move ' + job.title + ' (arrow keys)'"
                           (keydown.arrowup)="nudge($event, job, index, -1)" (keydown.arrowdown)="nudge($event, job, index, 1)">
                     <svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
@@ -120,5 +120,13 @@
         </li>
       </ul>
     </cdk-virtual-scroll-viewport>
+      @if (dropLine(); as top) {
+        <div class="pointer-events-none absolute inset-x-3 z-[5] h-0.5 -translate-y-1/2 rounded bg-accent-400" data-drop-line [style.top.px]="top"></div>
+      }
+    </div>
+    @if (drag(); as d) {
+      <div class="kr-drag-preview pointer-events-none fixed left-0 top-0 z-50 max-w-xs truncate px-3 py-2 text-sm font-medium text-white"
+           aria-hidden="true" [style.transform]="'translate(' + (d.x + 14) + 'px, ' + (d.y + 8) + 'px)'">{{ d.title }}</div>
+    }
   }
 </section>
