@@ -143,14 +143,19 @@ public static class DashboardEndpoints
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var panel in layout.Panels)
         {
-            if (panel is null || string.IsNullOrEmpty(panel.Id) || panel.Id.Length > MaxPanelIdLength
-                || !panel.Id.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-'))
-                return $"Panel ids are 1 to {MaxPanelIdLength} lowercase letters, digits or dashes.";
-            if (panel.Size is { } size && !Enum.IsDefined(size)) return $"Panel '{panel.Id}' has an unknown size.";
-            if (ValidatePlace(panel) is { } placeError) return placeError;
-            if (!ids.Add(panel.Id)) return $"Panel '{panel.Id}' is listed twice.";
+            if (ValidatePanel(panel) is { } error) return error;
+            if (!ids.Add(panel!.Id)) return $"Panel '{panel.Id}' is listed twice.";
         }
         return null;
+    }
+
+    private static string? ValidatePanel(DashboardPanel? panel)
+    {
+        if (panel is null || string.IsNullOrEmpty(panel.Id) || panel.Id.Length > MaxPanelIdLength
+            || !panel.Id.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-'))
+            return $"Panel ids are 1 to {MaxPanelIdLength} lowercase letters, digits or dashes.";
+        if (panel.Size is { } size && !Enum.IsDefined(size)) return $"Panel '{panel.Id}' has an unknown size.";
+        return ValidatePlace(panel);
     }
 
     private static string? ValidatePlace(DashboardPanel panel)
