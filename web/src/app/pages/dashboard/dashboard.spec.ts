@@ -155,7 +155,9 @@ describe('DashboardPage', () => {
       await click(fixture, el, '[data-action="customize"]');
       expect(el.querySelectorAll('[data-panel-toolbar]').length).toBe(PANELS.length);
 
-      await click(fixture, el, '[data-panel="activity"] [data-set-size="Large"]');
+      const handle = el.querySelector<HTMLElement>('[data-panel="activity"] [data-resize-handle]')!;
+      handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+      await settle(fixture);
       await click(fixture, el, '[data-panel="users"] [data-action="toggle-hidden"]');
       await click(fixture, el, '[data-panel="overview"] [data-action="move-later"]');
       // Hidden panels stay in place while editing, so they can be shown again.
@@ -197,6 +199,67 @@ describe('DashboardPage', () => {
     it('falls back to the default layout when it cannot be read', async () => {
       const { el } = await render([], { dashboardLayout: async () => { throw new Error('nope'); } });
       expect(order(el)).toEqual(PANELS.map(p => p.id));
+    });
+
+    it('resizes a panel with the keyboard on its resize handle', async () => {
+      const { fixture, el } = await render([]);
+      expect(el.querySelector('[data-resize-handle]')).toBeNull(); // only while editing
+      await click(fixture, el, '[data-action="customize"]');
+      expect(el.querySelector('[data-set-size]')).toBeNull();
+
+      const handle = () => el.querySelector<HTMLElement>('[data-panel="activity"] [data-resize-handle]')!;
+      const key = async (k: string) => {
+        handle().dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+        await settle(fixture);
+      };
+      expect(handle().getAttribute('aria-valuenow')).toBe('1');
+      await key('ArrowRight');
+      expect(panel(el, 'activity').dataset['size']).toBe('Medium');
+      await key('ArrowRight');
+      await key('ArrowRight'); // already the widest
+      expect(panel(el, 'activity').dataset['size']).toBe('Large');
+      expect(handle().getAttribute('aria-valuetext')).toBe('Full width');
+      await key('Home');
+      expect(panel(el, 'activity').dataset['size']).toBe('Small');
+
+      // Hidden panels have no handle.
+      await click(fixture, el, '[data-panel="activity"] [data-action="toggle-hidden"]');
+      expect(handle()).toBeNull();
+    });
+
+    it('resizes a panel by dragging its resize handle', async () => {
+      const { api, fixture, el } = await render([], { saveDashboardLayout: async (panels: never) => ({ panels }) });
+      await click(fixture, el, '[data-action="customize"]');
+      // jsdom has no layout: a 1000px grid with 20px gaps, so one column is 320px wide.
+      const grid = el.querySelector<HTMLElement>('[data-list="panels"]')!;
+      grid.style.columnGap = '20px';
+      vi.spyOn(grid, 'getBoundingClientRect').mockReturnValue({ width: 1000 } as DOMRect);
+      vi.spyOn(panel(el, 'activity'), 'getBoundingClientRect').mockReturnValue({ width: 320 } as DOMRect);
+
+      const handle = el.querySelector<HTMLElement>('[data-panel="activity"] [data-resize-handle]')!;
+      const pointer = (type: string, clientX: number) =>
+        handle.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, clientX, button: 0 }), { pointerId: 1 }));
+
+      pointer('pointerdown', 500);
+      await settle(fixture);
+      expect(el.querySelector('[data-resize-badge]')).not.toBeNull();
+      pointer('pointermove', 600); // 420px: still one column
+      await settle(fixture);
+      expect(panel(el, 'activity').dataset['size']).toBe('Small');
+      pointer('pointermove', 850); // 670px: two columns
+      await settle(fixture);
+      expect(panel(el, 'activity').dataset['size']).toBe('Medium');
+      expect(text(el, '[data-resize-badge]')).toBe('Two columns');
+      pointer('pointerup', 850);
+      await settle(fixture);
+      expect(el.querySelector('[data-resize-badge]')).toBeNull();
+      pointer('pointermove', 1300); // no longer resizing
+      await settle(fixture);
+      expect(panel(el, 'activity').dataset['size']).toBe('Medium');
+
+      await click(fixture, el, '[data-action="save-layout"]');
+      const saved = (api.saveDashboardLayout as unknown as { mock: { calls: DashboardPanelLayout[][][] } }).mock.calls[0][0];
+      expect(saved.find(p => p.id === 'activity')!.size).toBe('Medium');
     });
   });
 });

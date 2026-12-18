@@ -17,10 +17,10 @@ export const PANELS: readonly PanelDefinition[] = [
   { id: 'recent', title: 'Recently', size: 'Small' },
 ];
 
-export const SIZES: readonly { size: DashboardPanelSize; label: string; title: string }[] = [
-  { size: 'Small', label: 'S', title: 'One column' },
-  { size: 'Medium', label: 'M', title: 'Two columns' },
-  { size: 'Large', label: 'L', title: 'Full width' },
+export const SIZES: readonly { size: DashboardPanelSize; title: string }[] = [
+  { size: 'Small', title: 'One column' },
+  { size: 'Medium', title: 'Two columns' },
+  { size: 'Large', title: 'Full width' },
 ];
 
 /** Grid columns a panel spans on wide screens; narrower screens show one panel per row. */
@@ -29,6 +29,27 @@ export const SIZE_CLASS: Record<DashboardPanelSize, string> = {
   Medium: 'xl:col-span-2',
   Large: 'xl:col-span-3',
 };
+
+/** Grid columns each size spans on wide screens. */
+export const SIZE_SPAN: Record<DashboardPanelSize, number> = { Small: 1, Medium: 2, Large: 3 };
+
+export function sizeForSpan(span: number): DashboardPanelSize {
+  return span <= 1 ? 'Small' : span === 2 ? 'Medium' : 'Large';
+}
+
+export function sizeTitle(size: DashboardPanelSize): string {
+  return SIZES.find(s => s.size === size)!.title;
+}
+
+/**
+ * Columns a panel being resized to `width` pixels should span in a grid `gridWidth`
+ * wide with `gap` pixels between columns: the nearest whole number of columns, from 1 to all of them.
+ */
+export function spanForWidth(width: number, gridWidth: number, gap: number, columns = 3): number {
+  const column = (gridWidth - gap * (columns - 1)) / columns;
+  if (!(column > 0)) return 1;
+  return Math.min(columns, Math.max(1, Math.round((width + gap) / (column + gap))));
+}
 
 const TITLES = new Map(PANELS.map(p => [p.id as string, p.title]));
 

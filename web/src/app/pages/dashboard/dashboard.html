@@ -35,7 +35,7 @@
 }
 
 @if (editing()) {
-  <p class="mb-4 text-sm text-slate-400">Drag a panel by its handle (or use the arrows) to move it, choose its width, or hide it. Widths apply on wide screens.</p>
+  <p class="mb-4 text-sm text-slate-400">Drag a panel by ⠿ (or use the arrows) to move it, drag the bar on its right edge to change its width, or hide it. Widths apply on wide screens.</p>
 }
 
 @if (stats(); as s) {
@@ -43,23 +43,18 @@
     @if (panels().length === 0) {
       <p class="text-sm text-slate-500">Every panel is hidden. Use Customize to show some.</p>
     }
-    <div class="grid grid-cols-1 gap-6 xl:grid-cols-3" cdkDropList cdkDropListOrientation="mixed" [cdkDropListDisabled]="!editing()"
+    <div #grid class="grid grid-cols-1 gap-6 xl:grid-cols-3" cdkDropList cdkDropListOrientation="mixed" [cdkDropListDisabled]="!editing()"
          (cdkDropListDropped)="drop($event)" data-list="panels">
       @for (p of panels(); track p.id; let i = $index, first = $first, last = $last) {
-        <div cdkDrag class="@container min-w-0" [class]="sizeClass[p.size]" [attr.data-panel]="p.id" [attr.data-size]="p.size">
+        <div #panel cdkDrag class="@container relative min-w-0 rounded-xl" [class]="sizeClass[p.size]" [class.ring-2]="resizing()?.id === p.id"
+             [class.ring-accent-500]="resizing()?.id === p.id" [attr.data-panel]="p.id" [attr.data-size]="p.size">
           <div *cdkDragPlaceholder class="min-h-24 rounded-xl border-2 border-dashed border-accent-500/50 bg-accent-500/5" [class]="sizeClass[p.size]"></div>
           @if (editing()) {
             <div class="mb-2 flex select-none items-center gap-1.5 rounded-lg border border-dashed border-accent-500/50 bg-surface-900 px-2 py-1" data-panel-toolbar>
               <button type="button" cdkDragHandle class="btn-ghost btn-sm cursor-grab touch-none active:cursor-grabbing" title="Drag to move"
                       [attr.aria-label]="'Drag ' + panelTitle(p.id)">⠿</button>
               <span class="min-w-0 flex-1 truncate text-xs font-semibold uppercase tracking-wide" [class]="p.hidden ? 'text-slate-500' : 'text-slate-300'">{{ panelTitle(p.id) }}</span>
-              <div class="inline-flex shrink-0 rounded-lg border border-surface-700 bg-surface-950 p-0.5" role="group" [attr.aria-label]="panelTitle(p.id) + ' width'">
-                @for (z of sizes; track z.size) {
-                  <button type="button" class="rounded-md px-2 py-0.5 text-xs font-medium transition pointer-coarse:min-h-8"
-                          [class]="p.size === z.size ? 'bg-surface-700 text-white' : 'text-slate-400 hover:text-slate-200'"
-                          [attr.aria-pressed]="p.size === z.size" [title]="z.title" [attr.data-set-size]="z.size" (click)="resize(p.id, z.size)">{{ z.label }}</button>
-                }
-              </div>
+              <span class="hidden shrink-0 text-xs text-slate-500 tabular-nums xl:inline" data-width-label>{{ sizeTitle(p.size) }}</span>
               <button type="button" class="btn-ghost btn-sm" [disabled]="first" (click)="move(i, i - 1)" title="Move earlier" aria-label="Move earlier" data-action="move-earlier">←</button>
               <button type="button" class="btn-ghost btn-sm" [disabled]="last" (click)="move(i, i + 1)" title="Move later" aria-label="Move later" data-action="move-later">→</button>
               <button type="button" class="btn-ghost btn-sm" (click)="toggleHidden(p.id)" [attr.aria-pressed]="p.hidden" data-action="toggle-hidden">{{ p.hidden ? 'Show' : 'Hide' }}</button>
@@ -326,6 +321,19 @@
                   <!-- Recently imported, added or played (when a media server reports play status), one tab each -->
                   <kr-recent [imported]="s.recentlyImported" [added]="s.recentlyAdded" [played]="played()" />
                 }
+              }
+            </div>
+          }
+          @if (editing() && !p.hidden) {
+            <!-- Resize: drag sideways to snap to one, two or three columns; arrow keys do the same. Widths only apply on wide screens. -->
+            <div class="absolute top-1/2 -right-[1.0625rem] z-10 hidden h-16 w-2.5 -translate-y-1/2 cursor-ew-resize touch-none rounded-full bg-accent-500/60 transition-colors hover:bg-accent-400 focus-visible:bg-accent-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-400 xl:block"
+                 [class.bg-accent-400]="resizing()?.id === p.id"
+                 role="slider" tabindex="0" aria-orientation="horizontal" [attr.aria-label]="panelTitle(p.id) + ' width'" aria-valuemin="1" aria-valuemax="3"
+                 [attr.aria-valuenow]="sizeSpan[p.size]" [attr.aria-valuetext]="sizeTitle(p.size)" title="Drag to resize"
+                 (pointerdown)="startResize($event, p.id, panel)" (pointermove)="resizeMove($event)" (pointerup)="endResize($event)"
+                 (pointercancel)="endResize($event)" (lostpointercapture)="endResize($event)" (keydown)="resizeKey($event, p.id, p.size)" data-resize-handle>
+              @if (resizing()?.id === p.id) {
+                <span class="absolute top-1/2 left-4 -translate-y-1/2 whitespace-nowrap rounded-md bg-accent-500 px-2 py-1 text-xs font-medium text-slate-950 shadow-lg" data-resize-badge>{{ sizeTitle(p.size) }}</span>
               }
             </div>
           }

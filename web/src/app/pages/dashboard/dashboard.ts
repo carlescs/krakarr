@@ -1,4 +1,4 @@
-import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDragPlaceholder, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
@@ -14,7 +14,7 @@ import { Progress } from '../../shared/progress/progress';
 import { StateBadge } from '../../shared/state-badge/state-badge';
 import { Recent } from './recent/recent';
 import { Upcoming } from './upcoming/upcoming';
-import { SIZES, SIZE_CLASS, defaultLayout, normalizeLayout, panelTitle } from './dashboard-layout';
+import { SIZE_CLASS, SIZE_SPAN, defaultLayout, normalizeLayout, panelTitle, sizeForSpan, sizeTitle, spanForWidth } from './dashboard-layout';
 
 /** One part of a segmented bar: its share of the whole and how it is drawn in the bar and the legend. */
 export interface Segment { label: string; value: number; color: string; }
@@ -54,9 +54,13 @@ export class DashboardPage implements OnInit {
   protected readonly played = signal<DashboardRecent[] | null>(null);
 
   // Layout: the user's own order, sizes and hidden panels, saved on the server.
-  protected readonly sizes = SIZES;
   protected readonly sizeClass = SIZE_CLASS;
+  protected readonly sizeSpan = SIZE_SPAN;
   protected readonly panelTitle = panelTitle;
+  protected readonly sizeTitle = sizeTitle;
+  private readonly grid = viewChild<ElementRef<HTMLElement>>('grid');
+  /** The panel whose resize handle is being dragged, and the geometry measured when the drag began. */
+  protected readonly resizing = signal<{ id: string; pointerId: number; startX: number; startWidth: number; gridWidth: number; gap: number } | null>(null);
   /** The saved layout; null until it is known, so panels don't jump around once it arrives. */
   protected readonly layout = signal<DashboardPanelLayout[] | null>(null);
   /** The layout being edited; null outside edit mode. */
@@ -166,6 +170,7 @@ export class DashboardPage implements OnInit {
   }
 
   protected cancelEdit() {
+    this.resizing.set(null);
     this.draft.set(null);
   }
 
@@ -215,6 +220,46 @@ export class DashboardPage implements OnInit {
 
   protected resize(id: string, size: DashboardPanelSize) {
     this.draft.update(panels => panels?.map(p => (p.id === id ? { ...p, size } : p)) ?? null);
+  }
+
+  /** Starts dragging a panel's resize handle; widths are measured once, so the maths holds while the panel reflows. */
+  protected startResize(event: PointerEvent, id: string, panel: HTMLElement) {
+    const grid = this.grid()?.nativeElement;
+    if (!grid || !this.editing() || event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation(); // never a move of the panel
+    const handle = event.currentTarget as HTMLElement;
+    handle.focus();
+    handle.setPointerCapture?.(event.pointerId);
+    this.resizing.set({
+      id,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startWidth: panel.getBoundingClientRect().width,
+      gridWidth: grid.getBoundingClientRect().width,
+      gap: parseFloat(getComputedStyle(grid).columnGap) || 0,
+    });
+  }
+
+  /** Snaps the panel to the column count nearest to where the handle is; the grid reflows as the preview. */
+  protected resizeMove(event: PointerEvent) {
+    const r = this.resizing();
+    if (!r || r.pointerId !== event.pointerId) return;
+    const size = sizeForSpan(spanForWidth(r.startWidth + event.clientX - r.startX, r.gridWidth, r.gap));
+    if (this.draft()?.find(p => p.id === r.id)?.size !== size) this.resize(r.id, size);
+  }
+
+  protected endResize(event: PointerEvent) {
+    if (this.resizing()?.pointerId === event.pointerId) this.resizing.set(null);
+  }
+
+  /** Keyboard resizing on the handle: arrows by one column, Home/End to the narrowest/widest. */
+  protected resizeKey(event: KeyboardEvent, id: string, size: DashboardPanelSize) {
+    const span = SIZE_SPAN[size];
+    const next = { ArrowRight: span + 1, ArrowUp: span + 1, ArrowLeft: span - 1, ArrowDown: span - 1, Home: 1, End: 3 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    this.resize(id, sizeForSpan(Math.min(3, Math.max(1, next))));
   }
 
   protected toggleHidden(id: string) {
