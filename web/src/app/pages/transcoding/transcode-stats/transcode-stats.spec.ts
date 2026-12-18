@@ -61,6 +61,27 @@ describe('TranscodeStats', () => {
     expect(text(el.querySelector('[data-tooltip]')!)).toContain('1 not worth it');
   });
 
+  it('labels each bucket with its own day or month, whatever the time zone', async () => {
+    const monthly = stats({
+      days: 365, bucket: 'month',
+      timeline: [
+        { start: '2026-11-01', encoded: 0, skipped: 0, failed: 0, savedBytes: 0 },
+        { start: '2026-12-01', encoded: 3, skipped: 0, failed: 0, savedBytes: 4 * GB },
+      ],
+    });
+    setupTest({ api: mockApi({ transcodeStatistics: async () => monthly }) });
+    const fixture = TestBed.createComponent(TranscodeStats);
+    await settle(fixture);
+    const el = fixture.nativeElement as HTMLElement;
+    const bars = el.querySelectorAll('[data-timeline] > button');
+    expect(bars[0].getAttribute('aria-label')).toMatch(/^November 2026:/);
+    expect(bars[1].getAttribute('aria-label')).toMatch(/^December 2026:/);
+
+    bars[1].dispatchEvent(new Event('mouseenter'));
+    await settle(fixture);
+    expect(text(el.querySelector('[data-tooltip]')!)).toContain('December 2026');
+  });
+
   it('changes the period and says when nothing finished', async () => {
     const api = setupTest({ api: mockApi({ transcodeStatistics: async () => stats() }) });
     const fixture = TestBed.createComponent(TranscodeStats);
