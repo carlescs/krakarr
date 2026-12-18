@@ -132,6 +132,19 @@ describe('TranscodeJobs', () => {
     expect(api.deleteTranscodeJobs).toHaveBeenCalledWith(allIds);
   });
 
+  it('keeps the toolbar under the top bar and leaves room for it (and the tab bar) when a row comes into view', async () => {
+    const { fixture, el } = create('active', [job(1), job(2)]);
+    await settle(fixture);
+    const toolbar = el.querySelector<HTMLElement>('[data-select-all]')!.parentElement!;
+    expect(toolbar.classList).toContain('sticky');
+    expect(toolbar.querySelector('h2')).not.toBeNull();
+    // The toolbar's height is published for the rows' scroll margins (0 here: jsdom lays nothing out).
+    expect(el.style.getPropertyValue('--kr-toolbar-height')).toBe('0px');
+    const row = el.querySelector('li')!;
+    expect(row.className).toContain('var(--kr-toolbar-height');
+    expect(row.className).toContain('max-lg:scroll-mb-');
+  });
+
   it('says when the queue is empty', async () => {
     const { fixture, el } = create('active', []);
     await settle(fixture);

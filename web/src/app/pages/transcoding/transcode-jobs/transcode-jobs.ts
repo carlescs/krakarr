@@ -1,4 +1,4 @@
-import { Component, DestroyRef, Injector, OnInit, afterNextRender, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, Injector, OnInit, afterNextRender, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe } from '@angular/common';
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDragPlaceholder, CdkDropList } from '@angular/cdk/drag-drop';
@@ -84,6 +84,7 @@ export class TranscodeJobs implements OnInit {
     return this.rows().map(i => this.rowHeight(this.cache.at(i)));
   });
   private readonly viewport = viewChild(CdkVirtualScrollViewport);
+  private readonly toolbar = viewChild.required<ElementRef<HTMLElement>>('toolbar');
 
   /** The running jobs: always first in the queue, so on its first page (which every reload fetches). */
   private readonly running = computed(() => {
@@ -110,6 +111,7 @@ export class TranscodeJobs implements OnInit {
 
   constructor() {
     this.destroyRef.onDestroy(() => this.dataSource.destroy());
+    this.trackToolbarHeight();
     let lastRevision = this.cache.revision();
     effect(() => {
       const revision = this.cache.revision();
@@ -134,6 +136,23 @@ export class TranscodeJobs implements OnInit {
     if (this.status() === 'active') {
       this.events.transcodeProgress.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(p => this.applyProgress(p));
     }
+  }
+
+  /**
+   * Publishes the sticky toolbar's height (it wraps on phones) as `--kr-toolbar-height`, so a row brought into view
+   * (focus after an arrow-key move) stops below the top bar and the toolbar rather than underneath them.
+   */
+  private trackToolbarHeight() {
+    const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    afterNextRender(() => {
+      const toolbar = this.toolbar().nativeElement;
+      const apply = () => host.style.setProperty('--kr-toolbar-height', `${toolbar.offsetHeight}px`);
+      apply();
+      if (typeof ResizeObserver === 'undefined') return;
+      const observer = new ResizeObserver(apply);
+      observer.observe(toolbar);
+      this.destroyRef.onDestroy(() => observer.disconnect());
+    }, { injector: this.injector });
   }
 
   /** Reloads the loaded pages in place (after a change made here). */

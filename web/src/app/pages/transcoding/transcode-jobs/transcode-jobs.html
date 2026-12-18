@@ -1,5 +1,7 @@
 <section class="card">
-  <div class="flex flex-wrap items-center gap-3 border-b border-surface-700 px-5 py-3">
+  <!-- Stays under the top bar while the list scrolls, so "Select all" and the bulk actions are always at hand. On phones the
+       bulk actions take a line of their own below the title, keeping the toolbar to two lines. -->
+  <div #toolbar class="sticky top-[calc(3.5rem+1px+env(safe-area-inset-top))] z-10 flex flex-wrap items-center gap-3 rounded-t-xl border-b border-surface-700 bg-surface-900 px-5 py-3">
     @if (total() > 0) {
       <input type="checkbox" class="size-4 accent-accent-500" data-select-all aria-label="Select all jobs"
              [checked]="selection.all()" [indeterminate]="selection.count() > 0 && !selection.all()" (change)="selection.toggleAll()" />
@@ -9,7 +11,7 @@
       @if (!loading()) { <span class="ml-1 font-normal normal-case text-slate-500">{{ total() }}</span> }
     </h2>
     @if (selection.count() > 0) {
-      <div class="flex items-center gap-2" role="toolbar" aria-label="Bulk actions">
+      <div class="flex items-center gap-2 max-sm:order-last max-sm:w-full" role="toolbar" aria-label="Bulk actions">
         <span class="text-sm font-medium text-white" aria-live="polite">{{ selection.count() }} selected</span>
         <button type="button" class="btn-ghost btn-sm" (click)="selection.clear()" [disabled]="bulkBusy()">Clear</button>
         <button type="button" class="btn-danger btn-sm" (click)="removeSelected()" [disabled]="bulkBusy()">
@@ -31,7 +33,7 @@
     <cdk-virtual-scroll-viewport class="[&_.cdk-virtual-scroll-content-wrapper]:w-full" scrollWindow [krRowHeights]="heights()" [minBufferPx]="600" [maxBufferPx]="1200">
       <ul class="divide-y divide-surface-800" cdkDropList [cdkDropListDisabled]="!reorderable()"
           [cdkDropListSortPredicate]="canDropAt" cdkDropListLockAxis="y" (cdkDropListDropped)="drop($event)">
-        <li *cdkVirtualFor="let index of dataSource; trackBy: trackRow" class="box-border overflow-hidden"
+        <li *cdkVirtualFor="let index of dataSource; trackBy: trackRow" class="box-border overflow-hidden scroll-mt-[calc(3.5rem+1px+env(safe-area-inset-top)+var(--kr-toolbar-height,0px))] max-lg:scroll-mb-[calc(4rem+env(safe-area-inset-bottom))]"
             [style.height.px]="heights()[index]" cdkDrag [cdkDragData]="index" [cdkDragDisabled]="jobAt(index)?.status !== 'Queued'">
           <div class="h-14 w-full rounded border border-dashed border-surface-600 bg-surface-800/50" *cdkDragPlaceholder></div>
           @if (jobAt(index); as job) {
