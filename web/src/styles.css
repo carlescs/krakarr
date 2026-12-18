@@ -106,15 +106,21 @@
    The top bar and tab bar get their own names: view transition layers paint above the live page, so without them the
    page snapshot (which runs under both bars) would slide over the bars, and the bars' translucent backdrop would show
    nothing behind it. Named, they are layered above the page (in paint order) and simply swap without moving.
+   The sidebar (the phone's drawer) and the drawer's dimmed backdrop are named for the same reason: on a phone the drawer
+   can stay open across a navigation (the Settings entry keeps it open to show the settings menu), and left in the root
+   snapshot it would flash under the page and both bars until the transition ends. Named, they keep their place on top,
+   and the new layer is live, so the drawer's own slide (into the settings menu, or closing) plays undisturbed.
    The names only apply while a transition runs: a view-transition-name makes its element a stacking context, which
    would otherwise trap the page's modals (z-50) under the top bar and tab bar. */
 @layer base {
   :root:active-view-transition .page-transition { view-transition-name: page; }
   :root:active-view-transition .topbar-transition { view-transition-name: topbar; }
   :root:active-view-transition .tabbar-transition { view-transition-name: tabbar; }
-  ::view-transition-group(topbar), ::view-transition-group(tabbar) { animation: none; }
-  ::view-transition-old(topbar), ::view-transition-old(tabbar) { animation: none; opacity: 0; }
-  ::view-transition-new(topbar), ::view-transition-new(tabbar) { animation: none; }
+  :root:active-view-transition .scrim-transition { view-transition-name: scrim; }
+  :root:active-view-transition .sidebar-transition { view-transition-name: sidebar; }
+  ::view-transition-group(topbar), ::view-transition-group(tabbar), ::view-transition-group(scrim), ::view-transition-group(sidebar) { animation: none; }
+  ::view-transition-old(topbar), ::view-transition-old(tabbar), ::view-transition-old(scrim), ::view-transition-old(sidebar) { animation: none; opacity: 0; }
+  ::view-transition-new(topbar), ::view-transition-new(tabbar), ::view-transition-new(scrim), ::view-transition-new(sidebar) { animation: none; }
   ::view-transition-group(root) { animation-duration: 150ms; }
   ::view-transition-group(page) { animation: none; }
   ::view-transition-old(page) { animation: page-out 180ms cubic-bezier(0.4, 0, 1, 1) both; }

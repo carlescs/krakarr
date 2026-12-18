@@ -1,6 +1,6 @@
 <div class="flex min-h-full">
   <!-- Sidebar -->
-  <aside class="fixed inset-y-0 left-0 z-40 flex w-64 flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] lg:w-60 border-r border-surface-800 bg-surface-900/95 backdrop-blur transition-transform lg:translate-x-0"
+  <aside class="sidebar-transition fixed inset-y-0 left-0 z-40 flex w-64 flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] lg:w-60 border-r border-surface-800 bg-surface-900/95 backdrop-blur transition-transform lg:translate-x-0"
          [class.-translate-x-full]="!menuOpen()" [class.max-lg:invisible]="!menuOpen()">
     <a routerLink="/" class="flex items-center gap-2.5 px-5 py-5">
       <img src="favicon.svg" alt="" class="size-8" />
@@ -68,7 +68,7 @@
     </div>
   </aside>
   @if (menuOpen()) {
-    <button type="button" class="fixed inset-0 z-30 bg-black/50 backdrop-blur-[1px] lg:hidden" aria-label="Close menu" (click)="menuOpen.set(false)"></button>
+    <button type="button" class="scrim-transition fixed inset-0 z-30 bg-black/50 backdrop-blur-[1px] lg:hidden" aria-label="Close menu" (click)="menuOpen.set(false)"></button>
   }
 
   <!-- Main -->
