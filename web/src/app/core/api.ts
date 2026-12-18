@@ -138,7 +138,7 @@ export class Api {
   recentlyPlayed() { return this.get<RecentlyPlayed>('dashboard/recently-played'); }
   /** The signed-in user's arrangement of the dashboard; no panels = the default layout. */
   dashboardLayout() { return this.get<DashboardLayout>('dashboard/layout'); }
-  saveDashboardLayout(panels: DashboardPanelLayout[]) { return this.put<DashboardLayout>('dashboard/layout', { panels }); }
+  saveDashboardLayout(panels: DashboardPanelLayout[], columns: number) { return this.put<DashboardLayout>('dashboard/layout', { columns, panels }); }
   resetDashboardLayout() { return this.delete<void>('dashboard/layout'); }
   runTask(id: string) { return this.post<void>(`system/tasks/${encodeURIComponent(id)}/run`); }
   health() { return this.get<HealthReport>('system/health'); }
