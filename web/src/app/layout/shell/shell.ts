@@ -1,6 +1,7 @@
 import { Component, DestroyRef, ElementRef, OnDestroy, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
-import { filter, map } from 'rxjs';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { debounceTime, filter, map, merge } from 'rxjs';
+import { Api } from '../../core/api';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { Auth } from '../../core/auth';
 import { Events } from '../../core/events';
@@ -65,6 +66,9 @@ export class Shell implements OnInit, OnDestroy {
   protected readonly pendingRequests = computed(() => this.notifications.count('requests.pending'));
   /** Watched movies waiting for an answer (and, for staff, deletions to confirm), for the sidebar badge. */
   protected readonly watchedToAnswer = computed(() => this.notifications.count('watched.pending') + this.notifications.count('watched.approval'));
+  private readonly api = inject(Api);
+  /** Re-encodes waiting or running (staff), for the sidebar badge. */
+  protected readonly activeTranscodes = signal(0);
   protected readonly menuOpen = signal(false);
   protected readonly userMenuOpen = signal(false);
   private readonly userMenu = viewChild<ElementRef<HTMLElement>>('userMenu');
@@ -154,6 +158,19 @@ export class Shell implements OnInit, OnDestroy {
     this.notifications.start();
     this.backgroundTasks.start();
     this.pushNavigation.listen(this.destroyRef);
+    merge(this.events.transcodeQueueUpdated, this.events.resynced).pipe(debounceTime(1000), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => void this.loadTranscodeCount());
+    void this.loadTranscodeCount();
+  }
+
+  private async loadTranscodeCount() {
+    if (!this.auth.isStaff()) return;
+    try {
+      const count = await this.api.transcodeQueueCount();
+      this.activeTranscodes.set(count.queued + count.running);
+    } catch {
+      // Keep the last known count; the badge is not worth an error toast.
+    }
   }
   ngOnDestroy() {
     this.libraries.stop();
