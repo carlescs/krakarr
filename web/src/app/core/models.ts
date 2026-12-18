@@ -736,6 +736,8 @@ export interface TranscodeCapabilities {
   checkedAt: string; ffmpeg: string | null; ffprobe: string | null; version: string | null; devices: string[]; encoders: EncoderCapability[]; error: string | null;
 }
 export interface TranscodeStats { savedBytes: number; encoded: number; failed: number; skipped: number; queued: number; running: number; }
+/** Re-encodes waiting and running, for the sidebar badge. */
+export interface TranscodeQueueCount { queued: number; running: number; }
 export interface TranscodeStatus {
   enabled: boolean; paused: boolean; inWindow: boolean; canPause: boolean; windowStart: string | null; windowEnd: string | null; stats: TranscodeStats;
 }
