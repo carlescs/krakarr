@@ -144,7 +144,7 @@ describe('DashboardPage', () => {
       expect(shown).not.toContain('users');
       expect(shown).not.toContain('gone');
       // Panels missing from the saved layout come after it.
-      expect(shown.slice(2)).toEqual(['overview', 'activity', 'upcoming', 'requests', 'recent']);
+      expect(shown.slice(2)).toEqual(['overview', 'activity', 'transcoding', 'upcoming', 'requests', 'recent']);
       expect(panel(el, 'library').className).toContain('xl:col-span-3');
       expect(panel(el, 'downloads').className).toContain('xl:col-span-1');
       expect(el.querySelector('[data-section="users"]')).toBeNull();

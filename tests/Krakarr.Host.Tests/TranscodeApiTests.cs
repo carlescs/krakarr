@@ -92,6 +92,43 @@ public sealed class TranscodeApiTests(KrakarrFactory factory) : IClassFixture<Kr
     }
 
     [Fact]
+    public async Task Counts_waiting_and_running_jobs_for_the_menu()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = await factory.AdminClientAsync(ct);
+        var before = await client.GetFromJsonAsync<JsonElement>("/api/v1/transcoding/queue/count", ct);
+        List<TranscodeJob> jobs;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            jobs =
+            [
+                new TranscodeJob { Title = "Count running", SourcePath = "/data/movies/Count/r.mkv", Status = TranscodeJobStatus.Running },
+                new TranscodeJob { Title = "Count queued 1", SourcePath = "/data/movies/Count/1.mkv" },
+                new TranscodeJob { Title = "Count queued 2", SourcePath = "/data/movies/Count/2.mkv" },
+                new TranscodeJob { Title = "Count failed", SourcePath = "/data/movies/Count/f.mkv", Status = TranscodeJobStatus.Failed },
+            ];
+            db.TranscodeJobs.AddRange(jobs);
+            await db.SaveChangesAsync(ct);
+        }
+
+        try
+        {
+            var after = await client.GetFromJsonAsync<JsonElement>("/api/v1/transcoding/queue/count", ct);
+            Assert.Equal(before.GetProperty("queued").GetInt32() + 2, after.GetProperty("queued").GetInt32());
+            Assert.Equal(before.GetProperty("running").GetInt32() + 1, after.GetProperty("running").GetInt32());
+        }
+        finally
+        {
+            // The class shares one database, and other tests expect an empty queue.
+            using var scope = factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            db.TranscodeJobs.RemoveRange(jobs);
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public async Task Moves_waiting_jobs_in_the_queue()
     {
         var ct = TestContext.Current.CancellationToken;

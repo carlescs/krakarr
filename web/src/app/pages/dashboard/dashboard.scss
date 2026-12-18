@@ -1,0 +1,16 @@
+// The re-encoding panel hides itself while re-encoding is off and has never run: outside edit mode its grid slot goes
+// too, and while editing it says why it is empty, so it can still be moved, resized or hidden.
+[data-panel]:not([data-editing]):has(kr-dashboard-transcoding:empty) {
+  display: none;
+}
+
+[data-panel][data-editing] kr-dashboard-transcoding:empty::after {
+  content: 'Re-encoding — shown once re-encoding is turned on';
+  display: block;
+  padding: 1.5rem 1rem;
+  border: 1px solid var(--color-surface-700);
+  border-radius: var(--radius-xl);
+  text-align: center;
+  font-size: var(--text-sm);
+  color: var(--color-slate-500);
+}

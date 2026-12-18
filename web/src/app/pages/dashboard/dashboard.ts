@@ -13,6 +13,7 @@ import { Poster } from '../../shared/poster/poster';
 import { Progress } from '../../shared/progress/progress';
 import { StateBadge } from '../../shared/state-badge/state-badge';
 import { Recent } from './recent/recent';
+import { DashboardTranscoding } from './transcoding/transcoding';
 import { Upcoming } from './upcoming/upcoming';
 import { SIZE_CLASS, SIZE_SPAN, defaultLayout, normalizeLayout, panelTitle, sizeForSpan, sizeTitle, spanForWidth } from './dashboard-layout';
 
@@ -37,7 +38,7 @@ export const TOP_DOWNLOADS = 5;
 
 @Component({
   selector: 'kr-dashboard',
-  imports: [NgTemplateOutlet, RouterLink, CdkDropList, CdkDrag, CdkDragHandle, CdkDragPlaceholder, BytesPipe, SpeedPipe, DurationPipe, AgoPipe, Poster, Progress, StateBadge, Recent, Upcoming],
+  imports: [NgTemplateOutlet, RouterLink, CdkDropList, CdkDrag, CdkDragHandle, CdkDragPlaceholder, BytesPipe, SpeedPipe, DurationPipe, AgoPipe, Poster, Progress, StateBadge, Recent, Upcoming, DashboardTranscoding],
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.scss',
 })

@@ -1,7 +1,7 @@
 import { DashboardPanelLayout, DashboardPanelSize } from '../../core/models';
 
 /** Panels of the dashboard. Their ids are what the server stores for each user. */
-export type PanelId = 'overview' | 'downloads' | 'activity' | 'upcoming' | 'library' | 'users' | 'requests' | 'recent';
+export type PanelId = 'overview' | 'downloads' | 'activity' | 'transcoding' | 'upcoming' | 'library' | 'users' | 'requests' | 'recent';
 
 export interface PanelDefinition { id: PanelId; title: string; size: DashboardPanelSize; }
 
@@ -10,6 +10,7 @@ export const PANELS: readonly PanelDefinition[] = [
   { id: 'overview', title: 'Overview', size: 'Large' },
   { id: 'downloads', title: 'Downloads', size: 'Medium' },
   { id: 'activity', title: 'Last 7 days', size: 'Small' },
+  { id: 'transcoding', title: 'Re-encoding', size: 'Large' },
   { id: 'upcoming', title: 'Upcoming', size: 'Large' },
   { id: 'library', title: 'Library', size: 'Medium' },
   { id: 'users', title: 'Users', size: 'Small' },

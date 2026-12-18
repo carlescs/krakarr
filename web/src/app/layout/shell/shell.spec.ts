@@ -41,8 +41,8 @@ describe('Shell', () => {
     expect(text(el)).not.toContain('↓');
   });
 
-  it('badges active downloads and pending requests', async () => {
-    const { fixture, el, events } = await render('Manager');
+  it('badges active downloads, pending requests and re-encodes', async () => {
+    const { fixture, el, events } = await render('Manager', mockApi({ libraries: async () => LIBRARIES, transcodeQueueCount: async () => ({ queued: 3, running: 2 }) }));
     events.downloads.set([
       { state: 'Downloading', downloadRate: 1024, uploadRate: 0 },
       { state: 'Seeding', downloadRate: 0, uploadRate: 2048 },
@@ -57,6 +57,7 @@ describe('Shell', () => {
     expect(nav).toContain('Downloads1');
     expect(nav).toContain('Requests4');
     expect(nav).toContain('Watched3');
+    expect(nav).toContain('Re-encoding5');
   });
 
   for (const role of ['Admin', 'User'] as UserRole[]) {
