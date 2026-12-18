@@ -200,6 +200,40 @@ describe('TranscodeJobs', () => {
     expect(api.moveTranscodeJob).toHaveBeenCalledTimes(2);
   });
 
+  it('scrolls the window while dragging near its bottom, above the phone tab bar', async () => {
+    const { fixture, el } = create('active', [job(1, { status: 'Running' }), job(2), job(3), job(4)]);
+    await settle(fixture);
+    const scroll = vi.spyOn(window, 'scrollBy').mockImplementation(() => undefined);
+    const bottom = window.innerHeight;
+    const drag = async (y: number) => {
+      scroll.mockClear();
+      pointer(el.querySelector('[data-move-handle="2"]')!, 'pointerdown', 150);
+      pointer(document, 'pointermove', y);
+      await new Promise(resolve => setTimeout(resolve, 50)); // a few animation frames
+      pointer(document, 'pointerup', y);
+      await settle(fixture);
+    };
+
+    // Without a tab bar (wide screens) the edge is the window's bottom.
+    await drag(bottom - 100);
+    expect(scroll).not.toHaveBeenCalled();
+    await drag(bottom - 10);
+    expect(scroll).toHaveBeenCalledWith(0, expect.any(Number));
+    expect(scroll.mock.calls[0][1] as number).toBeGreaterThan(0);
+
+    // With the tab bar showing, the edge is its top: a pointer just above it scrolls.
+    const bar = document.createElement('nav');
+    bar.setAttribute('data-bottom-bar', '');
+    bar.getBoundingClientRect = () => ({ top: bottom - 64, bottom, height: 64 }) as DOMRect;
+    document.body.appendChild(bar);
+    try {
+      await drag(bottom - 100);
+      expect(scroll.mock.calls[0]?.[1] as number).toBeGreaterThan(0);
+    } finally {
+      bar.remove();
+    }
+  });
+
   it('does not reorder the history', async () => {
     const { fixture, el } = create('history', [job(3, { status: 'Failed' }), job(4, { status: 'Failed' })]);
     await settle(fixture);

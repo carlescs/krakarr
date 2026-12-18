@@ -273,14 +273,24 @@ export class TranscodeJobs implements OnInit {
     return Math.min(Math.max(lo, this.running().length), this.total());
   }
 
-  /** How far to scroll the window this frame: towards the edge the pointer is near, faster the closer it is. */
+  /**
+   * How far to scroll the window this frame: towards the edge the pointer is near, faster the closer it is. The edges are
+   * those of the list's visible area: below the sticky toolbar and, on phones, above the tab bar.
+   */
   private autoScrollStep(clientY: number) {
     const top = this.toolbar().nativeElement.getBoundingClientRect().bottom;
-    const bottom = window.innerHeight;
+    const bottom = this.visibleBottom();
     const speed = (distance: number) => Math.ceil(AUTO_SCROLL_MAX_STEP * Math.min(1, (AUTO_SCROLL_EDGE - distance) / AUTO_SCROLL_EDGE));
     if (clientY < top + AUTO_SCROLL_EDGE) return -speed(Math.max(0, clientY - top));
     if (clientY > bottom - AUTO_SCROLL_EDGE) return speed(Math.max(0, bottom - clientY));
     return 0;
+  }
+
+  /** Where the window's visible content ends: the top of the phone tab bar when it shows, else the window's bottom. */
+  private visibleBottom() {
+    const bar = document.querySelector('[data-bottom-bar]')?.getBoundingClientRect();
+    // Hidden (wide screens), it has no height.
+    return bar && bar.height > 0 ? Math.min(window.innerHeight, bar.top) : window.innerHeight;
   }
 
   /** Arrow keys on a job's handle move it one place up or down. */
