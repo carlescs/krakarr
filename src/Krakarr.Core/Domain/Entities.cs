@@ -43,6 +43,12 @@ public class User
     /// <summary>The Emby account whose watched state this user sees; null works as for <see cref="JellyfinUserId"/>.</summary>
     public string? EmbyUserId { get; set; }
 
+    /// <summary>
+    /// The user's dashboard arrangement as JSON (panel order, sizes and hidden panels); null = the default layout. Panel
+    /// ids belong to the web UI, which ignores ones it doesn't know.
+    /// </summary>
+    public string? DashboardLayout { get; set; }
+
     public static string NewSecurityStamp() => Guid.NewGuid().ToString("N");
 }
 
