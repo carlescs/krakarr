@@ -29,8 +29,35 @@ const DRAG_THRESHOLD = 4;
 const AUTO_SCROLL_EDGE = 72;
 const AUTO_SCROLL_MAX_STEP = 24;
 
-/** A waiting job being dragged: where it was, the gap it would drop into (0 = above the first row), and the pointer. */
-interface DragState { id: number; title: string; from: number; gap: number; x: number; y: number }
+/** A waiting job being dragged: where it was and the gap it would drop into (0 = above the first row). */
+interface DragState { id: number; from: number; gap: number }
+
+/**
+ * The raised card following the pointer while a job is dragged: a copy of its row, at the row's width and place across,
+ * added to the page so the list's clipping doesn't cut it. Moved up and down with `transform`.
+ */
+function dragPreview(row: HTMLElement): HTMLElement {
+  const rect = row.getBoundingClientRect();
+  const el = row.cloneNode(true) as HTMLElement;
+  // Inputs keep their attributes but not their live state when copied.
+  const from = row.querySelectorAll('input');
+  el.querySelectorAll('input').forEach((input, i) => (input.checked = from[i]?.checked ?? false));
+  // No duplicate hooks (tests, focus restore) or focusable copies.
+  for (const node of [el, ...el.querySelectorAll('*')]) {
+    for (const name of node.getAttributeNames()) if (name.startsWith('data-') || name === 'id') node.removeAttribute(name);
+  }
+  el.classList.remove('invisible');
+  el.classList.add('kr-drag-preview');
+  el.setAttribute('aria-hidden', 'true');
+  el.inert = true;
+  Object.assign(el.style, {
+    position: 'fixed', top: '0', left: `${rect.left}px`, width: `${rect.width}px`, height: `${rect.height}px`,
+    margin: '0', zIndex: '50', pointerEvents: 'none', boxSizing: 'border-box',
+    transform: `translateY(${rect.top}px)`,
+  });
+  document.body.appendChild(el);
+  return el;
+}
 
 type JobQuery = { status: 'active' | 'history'; movieId?: number; seriesId?: number };
 type JobPage = TranscodeJobPage & PagedResponse<TranscodeJob>;
@@ -179,11 +206,30 @@ export class TranscodeJobs implements OnInit {
 
   /** The job being dragged, if any. */
   protected readonly drag = signal<DragState | null>(null);
-  /** Where the line showing the drop place goes (px from the top of the list), or null when the job would stay put. */
-  protected readonly dropLine = computed(() => {
+  /**
+   * How far each row is moved while a job is dragged: the rows between its old and new place slide out of the way to open
+   * a gap where it would land. Null when the row stays put.
+   */
+  protected shift(index: number) {
     const d = this.drag();
-    if (!d || d.gap === d.from || d.gap === d.from + 1) return null;
-    return this.rowOffsets()[d.gap];
+    if (!d) return null;
+    const offsets = this.rowOffsets();
+    const h = offsets[d.from + 1] - offsets[d.from];
+    if (index > d.from && index < d.gap) return `translateY(${-h}px)`;
+    if (index >= d.gap && index < d.from) return `translateY(${h}px)`;
+    return null;
+  }
+
+  /**
+   * The gap the rows open for the dragged job (px from the top of the list, and its height), shown as a placeholder. Drawn
+   * over the list rather than in the job's row, which the virtual scroll may unmount during a long drag.
+   */
+  protected readonly placeholder = computed(() => {
+    const d = this.drag();
+    if (!d) return null;
+    const offsets = this.rowOffsets();
+    const height = offsets[d.from + 1] - offsets[d.from];
+    return { top: offsets[d.gap] - (d.gap > d.from ? height : 0), height };
   });
   /** Top of each row, plus the list's height at the end, from the known row heights. */
   private readonly rowOffsets = computed(() => {
@@ -206,15 +252,18 @@ export class TranscodeJobs implements OnInit {
     this.endDrag?.();
     const pointerId = event.pointerId;
     const startY = event.clientY;
-    let x = event.clientX;
+    const row = (event.currentTarget as HTMLElement | null)?.closest('li')?.firstElementChild as HTMLElement | null | undefined;
     let y = event.clientY;
     let frame = 0;
+    let preview: { el: HTMLElement; grabY: number } | null = null;
 
     const update = () => {
       const area = this.listArea()?.nativeElement;
       if (!area) return;
       const listY = y - area.getBoundingClientRect().top;
-      this.drag.set({ id: job.id, title: job.title, from: index, gap: this.gapAt(listY), x, y });
+      if (!preview && row) preview = { el: dragPreview(row), grabY: startY - row.getBoundingClientRect().top };
+      if (preview) preview.el.style.transform = `translateY(${y - preview.grabY}px)`;
+      this.drag.set({ id: job.id, from: index, gap: this.gapAt(listY) });
     };
     const autoScroll = () => {
       frame = 0;
@@ -226,7 +275,6 @@ export class TranscodeJobs implements OnInit {
     };
     const move = (e: PointerEvent) => {
       if (e.pointerId !== pointerId) return;
-      x = e.clientX;
       y = e.clientY;
       if (!this.drag() && Math.abs(y - startY) < DRAG_THRESHOLD) return;
       e.preventDefault();
@@ -250,6 +298,8 @@ export class TranscodeJobs implements OnInit {
       document.removeEventListener('keydown', key, true);
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
+      preview?.el.remove();
+      preview = null;
       this.drag.set(null);
       this.endDrag = null;
     };
