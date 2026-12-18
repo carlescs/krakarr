@@ -30,7 +30,7 @@
       {{ status() === 'active' ? 'Nothing is waiting to be re-encoded.' : 'No file has been re-encoded yet.' }}
     </p>
   } @else {
-    <cdk-virtual-scroll-viewport class="[&_.cdk-virtual-scroll-content-wrapper]:w-full" scrollWindow [krRowHeights]="heights()" [minBufferPx]="600" [maxBufferPx]="1200">
+    <cdk-virtual-scroll-viewport class="overflow-hidden rounded-b-xl [&_.cdk-virtual-scroll-content-wrapper]:w-full" scrollWindow [krRowHeights]="heights()" [minBufferPx]="600" [maxBufferPx]="1200">
       <ul class="divide-y divide-surface-800" cdkDropList [cdkDropListDisabled]="!reorderable()"
           [cdkDropListSortPredicate]="canDropAt" cdkDropListLockAxis="y" (cdkDropListDropped)="drop($event)">
         <li *cdkVirtualFor="let index of dataSource; trackBy: trackRow" class="box-border overflow-hidden scroll-mt-[calc(3.5rem+1px+env(safe-area-inset-top)+var(--kr-toolbar-height,0px))] max-lg:scroll-mb-[calc(4rem+env(safe-area-inset-bottom))]"
