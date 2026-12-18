@@ -5,7 +5,8 @@ import { Api, errorMessage } from '../../core/api';
 import { interleave, movieItems, seriesItems } from '../../core/discover';
 import { DiscoverItem, KeywordLookup } from '../../core/models';
 import { DiscoverAdd } from '../../shared/discover-add/discover-add';
-import { MediaCard, discoverKey } from '../../shared/media-card/media-card';
+import { DiscoverGrid } from '../../shared/discover-grid/discover-grid';
+import { discoverKey } from '../../shared/media-card/media-card';
 
 export type KeywordMedia = 'all' | 'movies' | 'series';
 
@@ -25,7 +26,7 @@ export function parseKeywordIds(value: string | null | undefined): number[] {
  */
 @Component({
   selector: 'kr-keyword-search',
-  imports: [FormsModule, RouterLink, MediaCard, DiscoverAdd],
+  imports: [FormsModule, RouterLink, DiscoverGrid, DiscoverAdd],
   templateUrl: './keyword-search.html',
   styleUrl: './keyword-search.scss',
 })
@@ -38,7 +39,6 @@ export class KeywordSearchPage {
   readonly keywords = input<string>();
   readonly media = input<string>();
 
-  protected readonly key = discoverKey;
   protected readonly maxKeywords = MAX_KEYWORDS;
   protected readonly filters: { id: KeywordMedia; label: string }[] = [
     { id: 'all', label: 'All' },
@@ -61,6 +61,8 @@ export class KeywordSearchPage {
   private readonly seriesTotal = signal(1);
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
+  /** The last page failed on both sides: scrolling stops asking until the user retries. */
+  protected readonly stalled = signal(false);
   protected readonly picked = signal<DiscoverItem | null>(null);
 
   protected readonly hasMore = computed(() => {
@@ -68,6 +70,8 @@ export class KeywordSearchPage {
     const totals = [f !== 'series' ? this.movieTotal() : 0, f !== 'movies' ? this.seriesTotal() : 0];
     return this.page() > 0 && this.page() < Math.max(...totals);
   });
+  /** The grid asks for the next page as the user scrolls near the end. */
+  protected readonly canLoadMore = computed(() => this.hasMore() && !this.loading() && !this.stalled());
 
   /** Names seen in suggestions or resolved by id, so chips show names without asking TMDB again. */
   private readonly names = new Map<number, string>();
@@ -128,13 +132,14 @@ export class KeywordSearchPage {
 
   async load(page: number) {
     const ids = this.selected().map(k => k.id);
-    if (ids.length === 0) return;
+    if (ids.length === 0 || this.loading()) return;
     const generation = this.generation;
     const f = this.filter();
     const wantMovies = f !== 'series' && page <= this.movieTotal();
     const wantSeries = f !== 'movies' && page <= this.seriesTotal();
     this.loading.set(true);
     this.error.set(null);
+    this.stalled.set(false);
     const [movies, series] = await Promise.allSettled([
       wantMovies ? this.api.moviesByKeywords(ids, page) : Promise.resolve(null),
       wantSeries ? this.api.seriesByKeywords(ids, page) : Promise.resolve(null),
@@ -147,6 +152,7 @@ export class KeywordSearchPage {
     const seriesResult = series.status === 'fulfilled' ? series.value : null;
     if (failure && !movieResult && !seriesResult) {
       this.error.set(errorMessage(failure.reason));
+      this.stalled.set(true);
       return;
     }
     if (failure) this.error.set(errorMessage(failure.reason));
@@ -179,7 +185,9 @@ export class KeywordSearchPage {
     this.movieTotal.set(1);
     this.seriesTotal.set(1);
     this.error.set(null);
+    this.stalled.set(false);
     this.loading.set(false);
+    if (typeof window !== 'undefined' && window.scrollY > 0) window.scrollTo({ top: 0 });
     this.load(1);
   }
 

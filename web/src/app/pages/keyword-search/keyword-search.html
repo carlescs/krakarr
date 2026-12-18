@@ -49,24 +49,27 @@
     </div>
   </div>
 
-  @if (error()) {
+  @if (error() && items().length === 0) {
     <div class="card mb-6 border-rose-500/30 px-5 py-4 text-sm text-rose-300">
       {{ error() }} @if (error()!.includes('TMDB')) { — <a routerLink="/settings" class="underline">open settings</a> }
     </div>
   }
 
-  <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8">
-    @for (d of items(); track key(d)) {
-      <kr-media-card [item]="d" (add)="picked.set($event)" />
-    }
-  </div>
+  @if (items().length > 0) {
+    <kr-discover-grid [items]="items()" [canLoadMore]="canLoadMore()" (loadMore)="load(page() + 1)" (add)="picked.set($event)" />
+  }
+
+  @if (error() && items().length > 0) {
+    <div class="card mt-6 flex flex-wrap items-center justify-between gap-3 border-rose-500/30 px-5 py-4 text-sm text-rose-300">
+      <span>{{ error() }} @if (error()!.includes('TMDB')) { — <a routerLink="/settings" class="underline">open settings</a> }</span>
+      @if (stalled()) { <button class="btn-secondary btn-sm" (click)="load(page() + 1)">Retry</button> }
+    </div>
+  }
 
   @if (loading()) {
     <p class="mt-6 text-center text-slate-500">Loading…</p>
   } @else if (page() > 0 && items().length === 0 && !error()) {
     <p class="mt-6 text-center text-slate-500">No titles have all of these keywords. Try removing one.</p>
-  } @else if (hasMore()) {
-    <div class="mt-8 flex justify-center"><button class="btn-secondary px-8" (click)="load(page() + 1)">Load more</button></div>
   }
 } @else if (!suggestions()?.length) {
   <p class="text-sm text-slate-500">TMDB tags movies and shows with keywords such as “heist”, “time travel” or “based on novel”. Search for one, then pick it to see every title tagged with it.</p>

@@ -105,7 +105,7 @@ describe('KeywordSearchPage', () => {
     expect(text(el)).not.toContain('Show 9');
   });
 
-  it('pages until both lists run out, skipping duplicates', async () => {
+  it('pages automatically until both lists run out, skipping duplicates', async () => {
     const api = setupTest({
       api: mockApi({
         keyword: async (id: number) => ({ id, name: 'heist' }),
@@ -113,15 +113,41 @@ describe('KeywordSearchPage', () => {
         seriesByKeywords: async () => page([show(9)], 1, 1),
       }),
     });
-    const { fixture, el } = await create({ keywords: '10051' });
-    expect(el.querySelectorAll('kr-media-card').length).toBe(3);
-
-    button(el, 'Load more').click();
-    await settle(fixture);
+    const { el } = await create({ keywords: '10051' });
+    // A short list fits on screen, so the grid asks for the next page straight away.
     expect(api.moviesByKeywords).toHaveBeenCalledWith([10051], 2);
+    expect(api.moviesByKeywords).toHaveBeenCalledTimes(2);
     expect(api.seriesByKeywords).toHaveBeenCalledTimes(1);
     expect(el.querySelectorAll('kr-media-card').length).toBe(4);
     expect(text(el)).not.toContain('Load more');
+  });
+
+  it('stops paging when a page fails on both sides, until retried', async () => {
+    let fail = true;
+    const api = setupTest({
+      api: mockApi({
+        keyword: async (id: number) => ({ id, name: 'heist' }),
+        moviesByKeywords: async (_ids: number[], p: number) => {
+          if (p === 2 && fail) throw new Error('TMDB rate limit');
+          return p === 1 ? page([movie(1)], 1, 2) : page([movie(2)], 2, 2);
+        },
+        seriesByKeywords: async (_ids: number[], p: number) => {
+          if (p === 2 && fail) throw new Error('TMDB rate limit');
+          return p === 1 ? page([show(9)], 1, 2) : page([show(8)], 2, 2);
+        },
+      }),
+    });
+    const { fixture, el } = await create({ keywords: '10051' });
+    expect(api.moviesByKeywords).toHaveBeenCalledTimes(2);
+    expect(text(el)).toContain('TMDB rate limit');
+    expect(el.querySelectorAll('kr-media-card').length).toBe(2);
+
+    fail = false;
+    button(el, 'Retry').click();
+    await settle(fixture);
+    expect(api.moviesByKeywords).toHaveBeenCalledTimes(3);
+    expect(el.querySelectorAll('kr-media-card').length).toBe(4);
+    expect(text(el)).not.toContain('TMDB rate limit');
   });
 
   it('shows errors from either list', async () => {
