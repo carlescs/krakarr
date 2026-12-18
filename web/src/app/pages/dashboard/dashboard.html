@@ -47,7 +47,7 @@
       <p class="text-sm text-slate-500">Every panel is hidden. Use Customize to show some.</p>
     }
     <!-- Three columns of fixed-height rows on wide screens; one stacked column, in reading order, on narrower ones. -->
-    <div #grid class="relative grid grid-cols-1 gap-6 xl:auto-rows-[10rem] xl:grid-cols-3" data-list="panels">
+    <div #grid class="relative grid grid-cols-1 gap-6 xl:auto-rows-[10rem] xl:grid-cols-6" data-list="panels">
       @if (dragging(); as d) {
         @let target = cellOf(d.id);
         @if (target) {
@@ -351,7 +351,7 @@
               <button type="button" class="btn-ghost btn-sm" (click)="hide(p.id)" data-action="toggle-hidden">Hide</button>
             </div>
             @if (dragging()?.id !== p.id) {
-              <!-- Resize from the bottom-right corner: snaps to one, two or three columns and rows; arrow keys do the same. -->
+              <!-- Resize from the bottom-right corner: snaps to a third, a half, two thirds or full width, and to one to three rows; arrow keys do the same. -->
               <div class="absolute -right-2 -bottom-2 z-10 hidden size-6 cursor-nwse-resize touch-none items-center justify-center rounded-md border border-accent-500/60 bg-surface-900 text-accent-300 shadow-md hover:bg-accent-500 hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-400 xl:flex"
                    [class.bg-accent-500]="resizing()?.id === p.id" [class.text-slate-950]="resizing()?.id === p.id"
                    role="button" tabindex="0" title="Drag to resize (or use the arrow keys)" [attr.aria-label]="'Resize ' + panelTitle(p.id) + ': ' + sizeLabel(p)"

@@ -43,8 +43,11 @@ public enum DashboardPanelSize { Small, Medium, Large }
 /// </summary>
 public sealed record DashboardPanel(string Id, bool Hidden, int? X = null, int? Y = null, int? W = null, int? H = null, DashboardPanelSize? Size = null);
 
-/// <summary>A user's dashboard, panels in display order; empty = the default layout.</summary>
-public sealed record DashboardLayoutDto(IReadOnlyList<DashboardPanel> Panels);
+/// <summary>
+/// A user's dashboard, panels in display order; empty = the default layout. <see cref="Columns"/> is the units across the
+/// grid that the panels' places are in; it is missing for layouts saved on the first, three-column grid.
+/// </summary>
+public sealed record DashboardLayoutDto(IReadOnlyList<DashboardPanel> Panels, int? Columns = null);
 
 public static class DashboardEndpoints
 {
@@ -58,8 +61,9 @@ public static class DashboardEndpoints
     /// <summary>Far more than the dashboard has; bounds what one user can store.</summary>
     public const int MaxLayoutPanels = 32;
     internal const int MaxPanelIdLength = 40;
-    /// <summary>Columns of the grid, and the most columns or rows one panel spans.</summary>
-    internal const int GridColumns = 3;
+    /// <summary>Units across the grid: a panel is a third, a half, two thirds or all of it.</summary>
+    internal const int GridColumns = 6;
+    private static readonly int[] PanelWidths = [2, 3, 4, 6];
     internal const int MaxPanelRows = 3;
     /// <summary>Lowest row a panel may start on: far below any real dashboard, it only bounds what is stored.</summary>
     internal const int MaxPanelRow = 1000;
@@ -102,7 +106,7 @@ public static class DashboardEndpoints
     {
         if (http.User.GetUserId() is not { } userId) return Results.Unauthorized();
         var json = await db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => u.DashboardLayout).SingleOrDefaultAsync(ct);
-        return Results.Ok(new DashboardLayoutDto(ParseLayout(json)));
+        return Results.Ok(ParseLayout(json));
     }
 
     private static async Task<IResult> SaveLayoutAsync(HttpContext http, DashboardLayoutDto layout, KrakarrDbContext db, CancellationToken ct)
@@ -110,9 +114,9 @@ public static class DashboardEndpoints
         if (http.User.GetUserId() is not { } userId) return Results.Unauthorized();
         if (ValidateLayout(layout) is { } error) return Results.Problem(error, statusCode: StatusCodes.Status400BadRequest);
 
-        var json = layout.Panels.Count == 0 ? null : JsonSerializer.Serialize(layout.Panels, LayoutJson);
+        var json = layout.Panels.Count == 0 ? null : JsonSerializer.Serialize(layout, LayoutJson);
         await db.Users.Where(u => u.Id == userId).ExecuteUpdateAsync(s => s.SetProperty(u => u.DashboardLayout, json), ct);
-        return Results.Ok(new DashboardLayoutDto(layout.Panels));
+        return Results.Ok(layout);
     }
 
     private static async Task<IResult> ResetLayoutAsync(HttpContext http, KrakarrDbContext db, CancellationToken ct)
@@ -122,17 +126,23 @@ public static class DashboardEndpoints
         return Results.NoContent();
     }
 
-    /// <summary>The stored layout, or none (the default) when it is missing or unreadable.</summary>
-    internal static IReadOnlyList<DashboardPanel> ParseLayout(string? json)
+    /// <summary>
+    /// The stored layout, or none (the default) when it is missing or unreadable. Layouts saved before the grid had units
+    /// are a bare list of panels, with no <see cref="DashboardLayoutDto.Columns"/>.
+    /// </summary>
+    internal static DashboardLayoutDto ParseLayout(string? json)
     {
-        if (string.IsNullOrEmpty(json)) return [];
+        if (string.IsNullOrEmpty(json)) return new([]);
         try
         {
-            return JsonSerializer.Deserialize<List<DashboardPanel>>(json, LayoutJson) ?? [];
+            if (json.TrimStart().StartsWith('['))
+                return new(JsonSerializer.Deserialize<List<DashboardPanel>>(json, LayoutJson) ?? []);
+            var layout = JsonSerializer.Deserialize<DashboardLayoutDto>(json, LayoutJson);
+            return layout?.Panels is null ? new([]) : layout;
         }
         catch (JsonException)
         {
-            return [];
+            return new([]);
         }
     }
 
@@ -143,30 +153,37 @@ public static class DashboardEndpoints
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var panel in layout.Panels)
         {
-            if (ValidatePanel(panel) is { } error) return error;
+            if (ValidatePanel(panel, layout.Columns) is { } error) return error;
             if (!ids.Add(panel!.Id)) return $"Panel '{panel.Id}' is listed twice.";
         }
         return null;
     }
 
-    private static string? ValidatePanel(DashboardPanel? panel)
+    private static string? ValidatePanel(DashboardPanel? panel, int? columns)
     {
         if (panel is null || string.IsNullOrEmpty(panel.Id) || panel.Id.Length > MaxPanelIdLength
             || !panel.Id.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-'))
             return $"Panel ids are 1 to {MaxPanelIdLength} lowercase letters, digits or dashes.";
         if (panel.Size is { } size && !Enum.IsDefined(size)) return $"Panel '{panel.Id}' has an unknown size.";
-        return ValidatePlace(panel);
+        return ValidatePlace(panel, columns);
     }
 
-    private static string? ValidatePlace(DashboardPanel panel)
+    private static string? ValidatePlace(DashboardPanel panel, int? columns)
     {
         int?[] place = [panel.X, panel.Y, panel.W, panel.H];
         if (place.All(v => v is null)) return null;
         if (place.Any(v => v is null)) return $"Panel '{panel.Id}' needs all of x, y, w and h, or none.";
-        if (panel.W is < 1 or > GridColumns || panel.H is < 1 or > MaxPanelRows)
-            return $"Panel '{panel.Id}' is 1 to {GridColumns} columns wide and 1 to {MaxPanelRows} rows tall.";
-        if (panel.X < 0 || panel.X + panel.W > GridColumns || panel.Y is < 0 or > MaxPanelRow)
-            return $"Panel '{panel.Id}' is outside the grid.";
+        if (columns != GridColumns) return $"Places are in {GridColumns} units across the grid (columns: {GridColumns}).";
+        return ValidateCell(panel.Id, panel.X!.Value, panel.Y!.Value, panel.W!.Value, panel.H!.Value);
+    }
+
+    private static string? ValidateCell(string id, int x, int y, int w, int h)
+    {
+        if (!PanelWidths.Contains(w) || h is < 1 or > MaxPanelRows)
+            return $"Panel '{id}' is a third, a half, two thirds or all of the grid wide ({string.Join(", ", PanelWidths)} units) and 1 to {MaxPanelRows} rows tall.";
+        // Halves start on a half, thirds and two thirds on a third, so panels line up.
+        if (x < 0 || x % (w == 3 ? 3 : 2) != 0 || x + w > GridColumns || y is < 0 or > MaxPanelRow)
+            return $"Panel '{id}' is outside the grid.";
         return null;
     }
 

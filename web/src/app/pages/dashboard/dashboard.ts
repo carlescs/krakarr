@@ -15,8 +15,8 @@ import { Recent } from './recent/recent';
 import { DashboardTranscoding } from './transcoding/transcoding';
 import { Upcoming } from './upcoming/upcoming';
 import {
-  COLUMNS, GridPanel, MAX_ROWS, byPosition, cellsFor, defaultLayout, hidePanel, normalizeLayout, panelTitle, place, sameLayout,
-  showPanel, sizeLabel, toSaved, visibleLayout,
+  GRID, GridPanel, MAX_ROWS, byPosition, cellsFor, defaultLayout, hidePanel, normalizeLayout, panelTitle, place, sameLayout,
+  showPanel, sizeLabel, snapX, stepWidth, stepX, toSaved, visibleLayout, widthFor,
 } from './dashboard-layout';
 
 /** One part of a segmented bar: its share of the whole and how it is drawn in the bar and the legend. */
@@ -172,7 +172,8 @@ export class DashboardPage implements OnInit {
 
   private async loadLayout() {
     try {
-      this.layout.set(normalizeLayout((await this.api.dashboardLayout()).panels));
+      const saved = await this.api.dashboardLayout();
+      this.layout.set(normalizeLayout(saved.panels, saved.columns));
     } catch {
       this.layout.set(defaultLayout()); // The page still works with the default.
     }
@@ -193,7 +194,7 @@ export class DashboardPage implements OnInit {
     if (!panels || this.saving()) return;
     this.saving.set(true);
     try {
-      await this.api.saveDashboardLayout(toSaved(panels));
+      await this.api.saveDashboardLayout(toSaved(panels), GRID);
       this.layout.set(panels);
       this.draft.set(null);
       this.error.set(null);
@@ -253,7 +254,7 @@ export class DashboardPage implements OnInit {
     return style;
   }
 
-  /** Column width, row height and gaps of the wide-screen grid, read afresh as the window may have changed. */
+  /** Unit column width, row height and gaps of the wide-screen grid, read afresh as the window may have changed. */
   private metrics() {
     const grid = this.grid()?.nativeElement;
     if (!grid) return null;
@@ -262,7 +263,7 @@ export class DashboardPage implements OnInit {
     const gapX = Number.parseFloat(style.columnGap) || 0;
     const gapY = Number.parseFloat(style.rowGap) || 0;
     const rowH = Number.parseFloat(style.gridAutoRows) || 160;
-    const colW = (rect.width - gapX * (COLUMNS - 1)) / COLUMNS;
+    const colW = (rect.width - gapX * (GRID - 1)) / GRID;
     return { rect, gapX, gapY, colW, rowH };
   }
 
@@ -285,7 +286,7 @@ export class DashboardPage implements OnInit {
     // Where the panel's top-left corner would be, as a cell of the grid.
     const left = event.clientX - d.grabX - m.rect.left;
     const top = event.clientY - d.grabY - m.rect.top;
-    const x = Math.round(left / (m.colW + m.gapX));
+    const x = snapX(Math.round(left / (m.colW + m.gapX)), this.cellOf(d.id)?.w ?? 2);
     const y = Math.max(0, Math.round(top / (m.rowH + m.gapY)));
     const current = this.cellOf(d.id);
     let draft = this.draft();
@@ -313,17 +314,18 @@ export class DashboardPage implements OnInit {
     else if (clientY > window.innerHeight - edge) window.scrollBy?.({ top: 20 });
   }
 
-  /** Arrow keys on the move handle move the panel one cell. */
+  /** Arrow keys on the move handle move the panel to the next start (a third or the half) or one row. */
   protected moveKey(event: KeyboardEvent, id: string) {
     const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
     const p = this.cellOf(id);
     const draft = this.draft();
     if (!step || !p || !draft) return;
     event.preventDefault();
-    this.draft.set(place(draft, id, { x: p.x + step[0], y: Math.max(0, p.y + step[1]) }));
+    const x = step[0] ? stepX(p.x, p.w, step[0] as 1 | -1) : p.x;
+    this.draft.set(place(draft, id, { x, y: Math.max(0, p.y + step[1]) }));
   }
 
-  /** Starts resizing a panel from its corner; the size snaps to whole columns and rows. */
+  /** Starts resizing a panel from its corner; the size snaps to the allowed widths and to whole rows. */
   protected startResize(event: PointerEvent, id: string, panel: HTMLElement) {
     const start = this.draft();
     if (!start || event.button !== 0) return;
@@ -340,7 +342,7 @@ export class DashboardPage implements OnInit {
     const r = this.resizing();
     const m = this.metrics();
     if (!r || r.pointerId !== event.pointerId || !m) return;
-    const w = cellsFor(r.width + event.clientX - r.startX, m.colW, m.gapX, COLUMNS);
+    const w = widthFor(r.width + event.clientX - r.startX, m.colW, m.gapX);
     const h = cellsFor(r.height + event.clientY - r.startY, m.rowH, m.gapY, MAX_ROWS);
     const current = this.cellOf(r.id);
     if (current && (current.w !== w || current.h !== h)) this.draft.set(place(r.start, r.id, { w, h }));
@@ -350,14 +352,15 @@ export class DashboardPage implements OnInit {
     if (this.resizing()?.pointerId === event.pointerId) this.resizing.set(null);
   }
 
-  /** Keyboard resizing on the corner handle: left/right change the width, up/down the height. */
+  /** Keyboard resizing on the corner handle: left/right step through the widths, up/down change the height. */
   protected resizeKey(event: KeyboardEvent, id: string) {
     const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
     const p = this.cellOf(id);
     const draft = this.draft();
     if (!step || !p || !draft) return;
     event.preventDefault();
-    this.draft.set(place(draft, id, { w: p.w + step[0], h: p.h + step[1] }));
+    const w = step[0] ? stepWidth(p.w, step[0] as 1 | -1) : p.w;
+    this.draft.set(place(draft, id, { w, h: p.h + step[1] }));
   }
 
   /** Asked once, apart from the overview: media servers can be slow, and plays don't raise events here. */

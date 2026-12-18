@@ -668,7 +668,8 @@ export type DashboardPanelSize = 'Small' | 'Medium' | 'Large';
  * Layouts saved by older versions only carry `size`.
  */
 export interface DashboardPanelLayout { id: string; x?: number; y?: number; w?: number; h?: number; hidden: boolean; size?: DashboardPanelSize; }
-export interface DashboardLayout { panels: DashboardPanelLayout[]; }
+/** `columns`: units across the grid the places are in; missing for layouts of the first, three-column grid. */
+export interface DashboardLayout { panels: DashboardPanelLayout[]; columns?: number | null; }
 
 export interface DashboardStats {
   library: {
