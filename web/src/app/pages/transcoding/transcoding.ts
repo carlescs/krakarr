@@ -1,12 +1,12 @@
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { debounceTime, merge } from 'rxjs';
+import { combineLatest, debounceTime, merge } from 'rxjs';
 import { Api, errorMessage } from '../../core/api';
 import { Auth } from '../../core/auth';
 import { Events } from '../../core/events';
 import { BytesPipe } from '../../core/format';
-import { TranscodeStatus } from '../../core/models';
+import { TranscodeJobPosition, TranscodeStatus } from '../../core/models';
 import { Toasts } from '../../core/toast';
 import { transcodeState } from '../../core/transcoding';
 import { TranscodeJobs } from './transcode-jobs/transcode-jobs';
@@ -17,9 +17,12 @@ export type TranscodingTab = 'queue' | 'history' | 'stats';
 /** Tabs this page used to have, now sections of the settings: old links and bookmarks go there. */
 const MOVED_TO_SETTINGS: Record<string, string> = { rules: 'reencoding-rules', encoders: 'encoders', settings: 'reencoding' };
 
+/** The page's tab for each of the server's job lists. */
+const TAB_OF: Record<TranscodeJobPosition['status'], TranscodingTab> = { active: 'queue', history: 'history' };
+
 /**
  * Re-encoding: the queue and history of jobs and statistics. Each tab has its own URL, /transcoding/<tab>, so notifications can
- * link to one. The rules, the encoders and the options are admin settings (Settings → Re-encoding).
+ * link to one; `?job=<id>` (the tasks menu's links) also scrolls to that job and highlights it, opening the tab it is in. The rules, the encoders and the options are admin settings (Settings → Re-encoding).
  */
 @Component({
   selector: 'kr-transcoding',
@@ -44,6 +47,8 @@ export class TranscodingPage implements OnInit {
   protected readonly tab = signal<TranscodingTab>('queue');
   protected readonly status = signal<TranscodeStatus | null>(null);
   protected readonly busy = signal(false);
+  /** The job to scroll to and highlight (`?job=`), once its place in the open tab's list is known. */
+  protected readonly focus = signal<{ id: number; index: number } | null>(null);
 
   /** One line on what the worker is doing, or why it isn't. */
   protected readonly state = computed(() => {
@@ -52,7 +57,7 @@ export class TranscodingPage implements OnInit {
   });
 
   ngOnInit() {
-    this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(params => {
+    combineLatest([this.route.paramMap, this.route.queryParamMap]).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(([params, query]) => {
       const wanted = params.get('tab');
       const moved = wanted ? MOVED_TO_SETTINGS[wanted] : undefined;
       if (moved && this.auth.isAdmin()) {
@@ -60,10 +65,38 @@ export class TranscodingPage implements OnInit {
         return;
       }
       this.tab.set(this.tabs.some(t => t.id === wanted) ? wanted as TranscodingTab : 'queue');
+      const job = Number(query.get('job'));
+      void this.locate(Number.isInteger(job) && job > 0 ? job : null);
     });
     merge(this.events.transcodeQueueUpdated, this.events.resynced).pipe(debounceTime(300), takeUntilDestroyed(this.destroyRef))
       .subscribe(() => void this.loadStatus());
     void this.loadStatus();
+  }
+
+  private locating = 0;
+
+  /**
+   * Finds where the linked job is listed: in the open tab, it is scrolled to and highlighted; in the other list (it started
+   * or finished since the link was made, or the link names no tab) that tab opens instead, keeping the link.
+   */
+  private async locate(id: number | null) {
+    const attempt = ++this.locating;
+    this.focus.set(null);
+    if (id == null) return;
+    let position: TranscodeJobPosition;
+    try {
+      position = await this.api.transcodeJobPosition(id);
+    } catch {
+      if (attempt === this.locating) this.toasts.show('That job is no longer in the queue or the history.', 'info');
+      return;
+    }
+    if (attempt !== this.locating) return;
+    const tab = TAB_OF[position.status];
+    if (tab !== this.tab()) {
+      void this.router.navigate(['/transcoding', tab], { queryParams: { job: id }, replaceUrl: true });
+      return;
+    }
+    this.focus.set({ id, index: position.index });
   }
 
   protected async loadStatus() {

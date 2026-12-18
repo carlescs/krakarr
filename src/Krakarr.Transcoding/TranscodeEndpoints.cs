@@ -22,6 +22,9 @@ public sealed record TranscodeJobDto(
 /// <summary>Where a running job is: its stage (e.g. "Encoding to HEVC with hevc_vaapi"), how far that stage got and the time it has left.</summary>
 public sealed record TranscodeProgressDto(int JobId, string? Stage, double? Percent, double? RemainingSeconds);
 
+/// <summary>Which list a job is in (<c>active</c> or <c>history</c>) and its place there (0-based), for links to it.</summary>
+public sealed record TranscodeJobPositionDto(int Id, string Status, int Index);
+
 public sealed record TranscodeJobPageDto(IReadOnlyList<TranscodeJobDto> Items, int Page, int PageSize, int Total);
 
 /// <summary>
@@ -92,6 +95,8 @@ public static class TranscodeEndpoints
         group.MapGet("/jobs", ListJobsAsync);
         // Every job id of a list in its order (capped like bulk requests), for "Select all" across pages.
         group.MapGet("/jobs/ids", ListJobIdsAsync);
+        // Where a job is in the page's lists, so a link to it (e.g. from the tasks menu) can open its tab and scroll to it.
+        group.MapGet("/jobs/{id:int}/position", JobPositionAsync);
         group.MapDelete("/jobs/{id:int}", DeleteJobAsync);
         group.MapPost("/jobs/{id:int}/retry", RetryJobAsync);
         // Cancels, stops or removes several jobs at once, each as DELETE /jobs/{id} would.
@@ -196,6 +201,25 @@ public static class TranscodeEndpoints
     {
         if (OrderedJobs(db, status, movieId, seriesId) is not { } ordered) return InvalidStatus();
         return Results.Ok(await ordered.Select(j => j.Id).Take(BulkLimits.MaxIds).ToListAsync(ct));
+    }
+
+    /// <summary>Which of the page's (unfiltered) lists holds the job, and its index there in the order of <see cref="OrderedJobs"/>.</summary>
+    private static async Task<IResult> JobPositionAsync(int id, KrakarrDbContext db, CancellationToken ct)
+    {
+        var job = await db.TranscodeJobs.AsNoTracking().Where(j => j.Id == id).Select(j => new { j.Status, j.Position }).FirstOrDefaultAsync(ct);
+        if (job is null) return Results.NotFound();
+        var jobs = db.TranscodeJobs.AsNoTracking();
+        if (job.Status is not (TranscodeJobStatus.Queued or TranscodeJobStatus.Running))
+        {
+            // Newest first.
+            var newer = await jobs.CountAsync(j => j.Status != TranscodeJobStatus.Queued && j.Status != TranscodeJobStatus.Running && j.Id > id, ct);
+            return Results.Ok(new TranscodeJobPositionDto(id, "history", newer));
+        }
+
+        // Running jobs first, then by position and id within each group.
+        var before = await jobs.CountAsync(j => j.Status == job.Status && (j.Position < job.Position || (j.Position == job.Position && j.Id < id)), ct);
+        if (job.Status == TranscodeJobStatus.Queued) before += await jobs.CountAsync(j => j.Status == TranscodeJobStatus.Running, ct);
+        return Results.Ok(new TranscodeJobPositionDto(id, "active", before));
     }
 
     /// <summary>

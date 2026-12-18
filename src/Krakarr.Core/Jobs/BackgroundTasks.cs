@@ -231,8 +231,11 @@ public sealed class BackgroundTasks(IEventHub eventHub, TimeProvider time, ILogg
         return Math.Ceiling(elapsed.TotalSeconds * (100 - percent) / percent);
     }
 
-    /// <summary>Records the outcome, which stays for <see cref="KeepFinished"/> or until dismissed.</summary>
-    public void Complete(string id, bool success, string message, bool cancelled = false)
+    /// <summary>
+    /// Records the outcome, which stays for <see cref="KeepFinished"/> or until dismissed. <paramref name="link"/>, when
+    /// given, replaces the task's link (e.g. a job's place in a history rather than in a queue).
+    /// </summary>
+    public void Complete(string id, bool success, string message, bool cancelled = false, string? link = null)
     {
         if (!_entries.TryGetValue(id, out var entry)) return;
         lock (entry.Sync)
@@ -246,6 +249,7 @@ public sealed class BackgroundTasks(IEventHub eventHub, TimeProvider time, ILogg
                 _ => BackgroundTaskState.Failed,
             };
             entry.Message = message;
+            if (link is not null) entry.Link = link;
             entry.Percent = success && !cancelled ? 100 : entry.Percent;
             entry.RemainingSeconds = null;
         }
@@ -330,6 +334,7 @@ public sealed class BackgroundTasks(IEventHub eventHub, TimeProvider time, ILogg
         public string Id => id;
         public int? OwnerId => ownerId;
         public bool Cancellable => cancellable;
+        public string? Link { get; set; } = link;
         public DateTimeOffset? Started { get; set; }
         public DateTimeOffset? Finished { get; set; }
         public BackgroundTaskState Outcome { get; set; }
@@ -367,7 +372,7 @@ public sealed class BackgroundTasks(IEventHub eventHub, TimeProvider time, ILogg
                     _ => BackgroundTaskState.Running,
                 };
                 var canCancel = cancellable && state is BackgroundTaskState.Waiting or BackgroundTaskState.Running;
-                return new BackgroundTaskInfo(id, kind, title, link, state, Message, Percent is { } p ? Math.Floor(p) : null, RemainingSeconds,
+                return new BackgroundTaskInfo(id, kind, title, Link, state, Message, Percent is { } p ? Math.Floor(p) : null, RemainingSeconds,
                     queued, Started, Finished, canCancel);
             }
         }

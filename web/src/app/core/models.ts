@@ -773,6 +773,8 @@ export interface TranscodeStatistics {
   codecs: { sourceCodec: string | null; targetCodec: string | null; totals: TranscodeTotals }[];
   rules: { rule: string | null; totals: TranscodeTotals }[];
 }
+/** Which list of the re-encoding page holds a job, and its place there (0-based). */
+export interface TranscodeJobPosition { id: number; status: 'active' | 'history'; index: number; }
 export interface TranscodeJobPage { items: TranscodeJob[]; page: number; pageSize: number; total: number; }
 /** What a bulk delete did: waiting jobs cancelled, running ones told to stop, finished ones removed. */
 export interface TranscodeBulkDeleteResult { cancelled: number; stopped: number; removed: number; }

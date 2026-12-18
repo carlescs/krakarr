@@ -56,7 +56,7 @@
 </div>
 
 @switch (tab()) {
-  @case ('queue') { <kr-transcode-jobs status="active" /> }
-  @case ('history') { <kr-transcode-jobs status="history" /> }
+  @case ('queue') { <kr-transcode-jobs status="active" [focus]="focus()" /> }
+  @case ('history') { <kr-transcode-jobs status="history" [focus]="focus()" /> }
   @case ('stats') { <kr-transcode-stats /> }
 }

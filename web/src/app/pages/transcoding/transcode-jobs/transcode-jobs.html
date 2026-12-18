@@ -36,13 +36,15 @@
         <!-- While a job is dragged, rows slide (transform) to open a gap where it would land; only then, so a drop's
              reorder doesn't animate. -->
         <li *cdkVirtualFor="let index of dataSource; trackBy: trackRow" class="box-border overflow-hidden scroll-mt-[calc(3.5rem+1px+env(safe-area-inset-top)+var(--kr-toolbar-height,0px))] max-lg:scroll-mb-[calc(4rem+env(safe-area-inset-bottom))]"
-            [style.height.px]="heights()[index]" [style.transform]="shift(index)"
+            [style.height.px]="heights()[index]" [style.transform]="shift(index)" [attr.data-row]="index"
             [class]="drag() ? 'transition-transform duration-200 ease-out motion-reduce:transition-none' : ''">
           @if (jobAt(index); as job) {
             @let checked = selection.has(job.id);
             @let dragged = drag()?.id === job.id;
+            @let focused = focusId() === job.id;
             <div class="flex h-full items-start gap-x-4 px-5 py-3 text-sm" [class]="checked ? 'bg-accent-500/10' : 'bg-surface-900'"
-                 [class.invisible]="dragged">
+                 [class.invisible]="dragged" [class.ring-2]="focused" [class.ring-inset]="focused" [class.ring-accent-400]="focused"
+                 [attr.data-focused]="focused || null">
               <input type="checkbox" class="mt-1 size-4 shrink-0 accent-accent-500" [checked]="checked" [attr.data-select]="job.id"
                      [attr.aria-label]="'Select ' + job.title + ' (' + job.fileName + ')'" (click)="selection.toggle(job.id, $event.shiftKey)" />
               @if (reorderable()) {
