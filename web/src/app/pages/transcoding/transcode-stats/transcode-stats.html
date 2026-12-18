@@ -67,7 +67,7 @@
                 @for (b of c.bars; track b.start; let i = $index) {
                   <!-- The whole column is the hit target; the bar inside it is the mark. -->
                   <button type="button" class="flex h-full min-w-0 flex-1 cursor-default items-end p-0 outline-none focus-visible:bg-surface-800/60"
-                       [attr.aria-label]="(b.start | date: (c.monthly ? 'MMMM y' : 'MMM d') : 'UTC') + ': ' + (b.savedBytes | bytes) + ' saved, ' + b.encoded + ' re-encoded' + (b.failed ? ', ' + b.failed + ' failed' : '')"
+                       [attr.aria-label]="(b.start | date: (c.monthly ? 'MMMM y' : 'MMM d')) + ': ' + (b.savedBytes | bytes) + ' saved, ' + b.encoded + ' re-encoded' + (b.failed ? ', ' + b.failed + ' failed' : '')"
                        (mouseenter)="hovered.set(i)" (focus)="hovered.set(i)" (blur)="hovered.set(null)">
                     @if (b.height > 0) {
                       <div class="w-full rounded-t transition-colors"
@@ -80,7 +80,7 @@
               @if (hoveredBar(); as h) {
                 <div class="pointer-events-none absolute bottom-full z-10 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg border border-surface-600 bg-surface-900 px-3 py-2 text-xs shadow-lg"
                      [style.left.%]="tooltipLeft(hovered()!)" data-tooltip>
-                  <div class="font-medium text-white">{{ h.start | date: (c.monthly ? 'MMMM y' : 'EEE, MMM d') : 'UTC' }}</div>
+                  <div class="font-medium text-white">{{ h.start | date: (c.monthly ? 'MMMM y' : 'EEE, MMM d') }}</div>
                   <div class="text-slate-300">{{ h.savedBytes | bytes }} saved</div>
                   <div class="text-slate-400">{{ h.encoded }} re-encoded@if (h.skipped) { · {{ h.skipped }} not worth it }@if (h.failed) { · <span class="text-rose-300">{{ h.failed }} failed</span> }</div>
                 </div>
@@ -88,8 +88,8 @@
             </div>
           </div>
           <div class="ml-16 mt-1 flex justify-between text-[11px] text-slate-500">
-            <span>{{ c.first | date: (c.monthly ? 'MMM y' : 'MMM d') : 'UTC' }}</span>
-            <span>{{ c.last | date: (c.monthly ? 'MMM y' : 'MMM d') : 'UTC' }}</span>
+            <span>{{ c.first | date: (c.monthly ? 'MMM y' : 'MMM d') }}</span>
+            <span>{{ c.last | date: (c.monthly ? 'MMM y' : 'MMM d') }}</span>
           </div>
         </div>
       </section>
