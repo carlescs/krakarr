@@ -276,7 +276,7 @@ public sealed class TelemetryTests(KrakarrFactory factory) : IClassFixture<Kraka
     public async Task Counts_history_events_and_library_changes_when_saved()
     {
         var ct = TestContext.Current.CancellationToken;
-        var seen = new List<(string Instrument, string? Event, string? MediaType)>();
+        var seen = new System.Collections.Concurrent.ConcurrentQueue<(string Instrument, string? Event, string? MediaType)>();
         using var listener = new MeterListener();
         listener.InstrumentPublished = (instrument, l) =>
         {
@@ -291,7 +291,7 @@ public sealed class TelemetryTests(KrakarrFactory factory) : IClassFixture<Kraka
                 if (t.Key == KrakarrTelemetry.MediaTypeTag) mediaType = t.Value?.ToString();
             }
 
-            lock (seen) seen.Add((instrument.Name, eventType, mediaType));
+            seen.Enqueue((instrument.Name, eventType, mediaType));
         });
         listener.Start();
 
@@ -308,11 +308,8 @@ public sealed class TelemetryTests(KrakarrFactory factory) : IClassFixture<Kraka
             await db.SaveChangesAsync(ct);
         }
 
-        lock (seen)
-        {
-            Assert.Contains(("krakarr.library.items.added", null, "movie"), seen);
-            Assert.Contains(("krakarr.history.events", "grabbed", "movie"), seen);
-            Assert.Contains(("krakarr.library.items.removed", null, "movie"), seen);
-        }
+        Assert.Contains(("krakarr.library.items.added", null, "movie"), seen);
+        Assert.Contains(("krakarr.history.events", "grabbed", "movie"), seen);
+        Assert.Contains(("krakarr.library.items.removed", null, "movie"), seen);
     }
 }

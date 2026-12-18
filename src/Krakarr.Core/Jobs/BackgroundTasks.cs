@@ -138,7 +138,7 @@ public sealed class BackgroundTasks(IEventHub eventHub, TimeProvider time, ILogg
     public bool Cancel(string id, BackgroundTaskViewer? viewer = null)
     {
         if (!_entries.TryGetValue(id, out var entry) || viewer?.CanSee(entry.OwnerId) == false) return false;
-        lock (entry)
+        lock (entry.Sync)
         {
             if (!entry.Cancellable || entry.Finished is not null || entry.CancelRequested) return false;
             entry.CancelRequested = true;
@@ -166,7 +166,7 @@ public sealed class BackgroundTasks(IEventHub eventHub, TimeProvider time, ILogg
     {
         if (!_entries.TryGetValue(id, out var entry)) return;
         bool started;
-        lock (entry)
+        lock (entry.Sync)
         {
             if (entry.Finished is not null || entry.CancelRequested) return;
             started = entry.Started is null;
@@ -191,11 +191,12 @@ public sealed class BackgroundTasks(IEventHub eventHub, TimeProvider time, ILogg
         if (!_entries.TryGetValue(id, out var entry)) return;
         percent = Math.Clamp(percent, 0, 100);
         BackgroundTaskProgress update;
-        lock (entry)
+        lock (entry.Sync)
         {
             if (entry.Started is null || entry.Finished is not null || entry.CancelRequested) return;
             var now = time.GetUtcNow();
-            var changed = entry.Percent is not { } last || Math.Floor(last) != Math.Floor(percent);
+            // Both are clamped to 0–100, so truncating to int floors them.
+            var changed = entry.Percent is not { } last || (int)last != (int)percent;
             entry.Percent = percent;
             entry.RemainingSeconds = Estimate(now - entry.StageStarted, percent);
             if (!changed || now - entry.LastPublished < MinPublishInterval) return;
@@ -234,7 +235,7 @@ public sealed class BackgroundTasks(IEventHub eventHub, TimeProvider time, ILogg
     public void Complete(string id, bool success, string message, bool cancelled = false)
     {
         if (!_entries.TryGetValue(id, out var entry)) return;
-        lock (entry)
+        lock (entry.Sync)
         {
             if (entry.Finished is not null) return;
             entry.Finished = time.GetUtcNow();
@@ -339,6 +340,9 @@ public sealed class BackgroundTasks(IEventHub eventHub, TimeProvider time, ILogg
         public DateTimeOffset StageStarted { get; set; }
         public DateTimeOffset LastPublished { get; set; }
 
+        /// <summary>Guards the mutable state above; held only for short reads and updates.</summary>
+        public Lock Sync { get; } = new();
+
         // Not disposed: without CancelAfter it holds no timer, and dropping it is enough.
         private readonly CancellationTokenSource _cancellation = new();
         public CancellationToken Token => _cancellation.Token;
@@ -346,14 +350,14 @@ public sealed class BackgroundTasks(IEventHub eventHub, TimeProvider time, ILogg
 
         public DateTimeOffset? FinishedAt
         {
-            get { lock (this) return Finished; }
+            get { lock (Sync) return Finished; }
         }
 
         public bool IsFinished => FinishedAt is not null;
 
         public BackgroundTaskInfo Snapshot()
         {
-            lock (this)
+            lock (Sync)
             {
                 var state = this switch
                 {

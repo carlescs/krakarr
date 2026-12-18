@@ -144,7 +144,7 @@ public sealed class SubtitleSyncService(
             return new(false, $"Can't sync {Path.GetExtension(path)} subtitles without alass or ffsubsync");
         var alignment = SubtitleAligner.Align(SubtitleTiming.ReadCues(reference), SubtitleTiming.ReadCues(path));
         if (alignment is null) return new(false, $"Could not line it up with {referenceName}");
-        if (Math.Abs(alignment.OffsetMs) < 1 && alignment.Ratio == 1) return new(true, $"Already in sync with {referenceName}");
+        if (Math.Abs(alignment.OffsetMs) < 1 && Math.Abs(alignment.Ratio - 1) < 1e-6) return new(true, $"Already in sync with {referenceName}");
         SubtitleTiming.Transform(path, alignment.OffsetMs, alignment.Ratio);
         return new(true, $"Shifted {alignment.Describe()} to match {referenceName}");
     }

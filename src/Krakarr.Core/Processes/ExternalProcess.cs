@@ -39,16 +39,12 @@ public static partial class ExternalProcess
             foreach (var (key, value) in environment) info.Environment[key] = value;
 
         // Tools like ffsubsync print progress bars all the time: keep a bounded tail only.
-        var tail = new Queue<string>(MaxOutputLines);
+        var tail = new OutputTail();
         void Collect(object _, DataReceivedEventArgs e)
         {
             if (string.IsNullOrWhiteSpace(e.Data)) return;
             onLine?.Invoke(e.Data);
-            lock (tail)
-            {
-                if (tail.Count == MaxOutputLines) tail.Dequeue();
-                tail.Enqueue(e.Data.Length > 500 ? e.Data[..500] : e.Data);
-            }
+            tail.Add(e.Data);
         }
 
         using var process = new Process { StartInfo = info };
@@ -83,7 +79,7 @@ public static partial class ExternalProcess
             throw new TimeoutException($"{Path.GetFileName(fileName)} took longer than {timeout.TotalSeconds:0} s and was stopped");
         }
 
-        lock (tail) return new ProcessResult(process.ExitCode, string.Join('\n', tail));
+        return new ProcessResult(process.ExitCode, tail.ToString());
     }
 
     /// <summary>
@@ -103,16 +99,11 @@ public static partial class ExternalProcess
         };
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
 
-        var errors = new Queue<string>(MaxOutputLines);
+        var errors = new OutputTail();
         using var process = new Process { StartInfo = info };
         process.ErrorDataReceived += (_, e) =>
         {
-            if (string.IsNullOrWhiteSpace(e.Data)) return;
-            lock (errors)
-            {
-                if (errors.Count == MaxOutputLines) errors.Dequeue();
-                errors.Enqueue(e.Data.Length > 500 ? e.Data[..500] : e.Data);
-            }
+            if (!string.IsNullOrWhiteSpace(e.Data)) errors.Add(e.Data);
         };
         try
         {
@@ -147,7 +138,31 @@ public static partial class ExternalProcess
             throw new TimeoutException($"{Path.GetFileName(fileName)} took longer than {timeout.TotalSeconds:0} s and was stopped");
         }
 
-        lock (errors) return (process.ExitCode, output.ToString(), string.Join('\n', errors));
+        return (process.ExitCode, output.ToString(), errors.ToString());
+    }
+
+    /// <summary>
+    /// The last <see cref="MaxOutputLines"/> lines a tool printed, each cut to 500 characters. Standard output and error
+    /// arrive on separate threads, so every access takes the lock.
+    /// </summary>
+    private sealed class OutputTail
+    {
+        private readonly Lock _sync = new();
+        private readonly Queue<string> _lines = new(MaxOutputLines);
+
+        public void Add(string line)
+        {
+            lock (_sync)
+            {
+                if (_lines.Count == MaxOutputLines) _lines.Dequeue();
+                _lines.Enqueue(line.Length > 500 ? line[..500] : line);
+            }
+        }
+
+        public override string ToString()
+        {
+            lock (_sync) return string.Join('\n', _lines);
+        }
     }
 
     /// <summary>The configured file when it exists, else the first of <paramref name="names"/> found on PATH; null when none.</summary>

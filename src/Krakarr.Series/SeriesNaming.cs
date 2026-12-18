@@ -16,13 +16,13 @@ public static partial class SeriesNaming
     public static string EpisodeCode(int season, IEnumerable<int> episodes) =>
         $"S{season:00}" + string.Concat(episodes.Order().Select(e => $"E{e:00}"));
 
-    public static string BuildSeriesFolder(Core.Domain.Series series, string format) =>
-        FileNameBuilder.Build(format, SeriesTokens(series));
+    public static string BuildSeriesFolder(Core.Domain.Series series, string template) =>
+        FileNameBuilder.Build(template, SeriesTokens(series));
 
-    public static string BuildSeasonFolder(int season, string format) =>
-        season == 0 ? "Specials" : FileNameBuilder.Build(format, new Dictionary<string, string?> { ["Season"] = Two(season) });
+    public static string BuildSeasonFolder(int season, string template) =>
+        season == 0 ? "Specials" : FileNameBuilder.Build(template, new Dictionary<string, string?> { ["Season"] = Two(season) });
 
-    public static string BuildEpisodeFileName(Core.Domain.Series series, IReadOnlyList<Episode> episodes, Quality quality, string? releaseGroup, string format, string extension,
+    public static string BuildEpisodeFileName(Core.Domain.Series series, IReadOnlyList<Episode> episodes, Quality quality, string? releaseGroup, string template, string extension,
         MediaInfoSummary? mediaInfo = null)
     {
         var ordered = episodes.OrderBy(e => e.EpisodeNumber).ToList();
@@ -33,7 +33,7 @@ public static partial class SeriesNaming
         tokens["Quality"] = quality.Name;
         tokens["Release Group"] = releaseGroup;
         MediaInfoChecks.AddTokens(tokens, mediaInfo);
-        return FileNameBuilder.Build(format, tokens) + extension.ToLowerInvariant();
+        return FileNameBuilder.Build(template, tokens) + extension.ToLowerInvariant();
     }
 
     private static Dictionary<string, string?> SeriesTokens(Core.Domain.Series s) => new()
