@@ -1,11 +1,11 @@
 @if (!hidden() && status(); as s) {
-  <section class="card overflow-hidden" data-section="transcoding">
+  <section class="card flex h-full flex-col overflow-hidden" data-section="transcoding">
     <div class="flex items-center justify-between border-b border-surface-700 px-4 py-3 sm:px-5">
       <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-400">Re-encoding</h2>
       <a routerLink="/transcoding/queue" class="text-xs text-accent-300 hover:text-accent-200">View queue</a>
     </div>
-    <div class="space-y-4 px-4 py-4 sm:px-5">
-      <dl class="grid grid-cols-2 gap-4 @md:grid-cols-4">
+    <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3 sm:px-5">
+      <dl class="grid gap-4" [class]="rows() <= 1 ? 'grid-cols-4' : 'grid-cols-2 @md:grid-cols-4'">
         <div>
           <dt class="text-xs text-slate-500">Status</dt>
           <dd class="mt-1 text-sm font-medium" [class]="state()?.tone" data-stat="transcode-state">{{ state()?.text }}</dd>
@@ -28,7 +28,9 @@
         <a routerLink="/transcoding/history" class="badge bg-rose-500/15 text-rose-300">⚠ {{ s.stats.failed }} {{ s.stats.failed === 1 ? 're-encode' : 're-encodes' }} failed</a>
       }
 
-      @if (jobs().length === 0) {
+      @if (rows() <= 1) {
+        <!-- One row tall: the figures only. -->
+      } @else if (jobs().length === 0) {
         <p class="text-sm text-slate-500">Nothing to re-encode.</p>
       } @else {
         <ul class="divide-y divide-surface-800" data-list="transcode-jobs">

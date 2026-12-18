@@ -1,4 +1,4 @@
-<section class="card overflow-hidden" data-section="recent">
+<section class="card flex h-full flex-col overflow-hidden" data-section="recent">
   <div class="flex items-center justify-between gap-3 border-b border-surface-700 px-4 py-2.5 sm:px-5">
     <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-400">Recently</h2>
     <div class="inline-flex rounded-lg border border-surface-700 bg-surface-900 p-0.5" role="tablist" aria-label="Recently">
@@ -9,9 +9,20 @@
       }
     </div>
   </div>
-  <div class="px-4 py-4 sm:px-5" role="tabpanel">
+  <div class="min-h-0 flex-1 overflow-y-auto px-4 py-3 sm:px-5" role="tabpanel">
     @if (pages().length === 0) {
       <p class="text-sm text-slate-500">{{ tab() === 'imported' ? 'Nothing imported yet.' : tab() === 'added' ? 'Nothing in the library yet.' : 'Nothing from the library played yet.' }}</p>
+    } @else if (rows() <= 1) {
+      <!-- One row tall: the latest titles as text. -->
+      <ul class="space-y-1.5" [attr.data-list]="'recently-' + tab()">
+        @for (r of items().slice(0, compactItems); track r.mediaType + r.id) {
+          <li class="flex items-baseline gap-2 text-sm">
+            <a [routerLink]="link(r.mediaType, r.id)" class="min-w-0 flex-1 truncate text-slate-200 hover:text-accent-300"
+               [title]="tab() === 'played' ? playedTitle(r) : r.title + ' (' + r.year + ')'">{{ r.title }}</a>
+            <span class="shrink-0 whitespace-nowrap text-xs text-slate-500">{{ r.date | ago }}</span>
+          </li>
+        }
+      </ul>
     } @else {
       <!-- Pages sit side by side; the track slides to the current one and follows the pointer during a swipe.
            Native drag of the links and poster images is blocked, or a mouse drag would pick up the image instead. -->

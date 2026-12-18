@@ -58,6 +58,12 @@ public abstract class DashboardLayoutTests(KrakarrFactory factory)
     [InlineData("""{"panels":[{"id":"a","size":"Small","hidden":false},{"id":"a","size":"Large","hidden":false}]}""")]
     [InlineData("""{"panels":[{"id":"a","size":"Huge","hidden":false}]}""")]
     [InlineData("""{"panels":null}""")]
+    [InlineData("""{"panels":[{"id":"a","x":0,"y":0,"w":1,"hidden":false}]}""")]
+    [InlineData("""{"panels":[{"id":"a","x":0,"y":0,"w":4,"h":1,"hidden":false}]}""")]
+    [InlineData("""{"panels":[{"id":"a","x":0,"y":0,"w":1,"h":0,"hidden":false}]}""")]
+    [InlineData("""{"panels":[{"id":"a","x":2,"y":0,"w":2,"h":1,"hidden":false}]}""")]
+    [InlineData("""{"panels":[{"id":"a","x":-1,"y":0,"w":1,"h":1,"hidden":false}]}""")]
+    [InlineData("""{"panels":[{"id":"a","x":0,"y":5000,"w":1,"h":1,"hidden":false}]}""")]
     public async Task Rejects_invalid_dashboard_layouts(string body)
     {
         var admin = await LoginAsync();
@@ -66,10 +72,25 @@ public abstract class DashboardLayoutTests(KrakarrFactory factory)
     }
 
     [Fact]
+    public async Task Still_reads_layouts_saved_with_widths_only()
+    {
+        var admin = await LoginAsync();
+        // As saved by the first version of the layout, before panels had a place and a height.
+        var old = new { panels = new object[] { new { id = "downloads", size = "Medium", hidden = false }, new { id = "users", size = "Small", hidden = true } } };
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync("/api/v1/dashboard/layout", old, Ct)).StatusCode);
+
+        var saved = (await admin.GetFromJsonAsync<JsonElement>("/api/v1/dashboard/layout", Ct)).GetProperty("panels");
+        Assert.Equal("Medium", saved[0].GetProperty("size").GetString());
+        Assert.True(saved[1].GetProperty("hidden").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, saved[0].GetProperty("x").ValueKind);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync("/api/v1/dashboard/layout", Ct)).StatusCode);
+    }
+
+    [Fact]
     public async Task Rejects_more_panels_than_a_dashboard_can_have()
     {
         var admin = await LoginAsync();
-        var panels = Enumerable.Range(0, Endpoints.DashboardEndpoints.MaxLayoutPanels + 1).Select(i => new { id = $"p{i}", size = "Small", hidden = false });
+        var panels = Enumerable.Range(0, Endpoints.DashboardEndpoints.MaxLayoutPanels + 1).Select(i => new { id = $"p{i}", x = 0, y = i, w = 1, h = 1, hidden = false });
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync("/api/v1/dashboard/layout", new { panels }, Ct)).StatusCode);
     }
 }

@@ -32,12 +32,16 @@ public sealed record DashboardRecent(MediaType MediaType, int Id, string Title, 
 public sealed record DashboardDto(DashboardLibrary Library, DashboardUsers Users, DashboardRequests Requests, DashboardActivity Activity, IReadOnlyList<DashboardRecent> RecentlyImported,
     IReadOnlyList<DashboardRecent> RecentlyAdded);
 
-/// <summary>How many columns of the dashboard grid a panel spans on wide screens (1, 2 or 3).</summary>
+/// <summary>Width of a panel in layouts saved before panels had a place and a height (1, 2 or 3 columns).</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<DashboardPanelSize>))]
 public enum DashboardPanelSize { Small, Medium, Large }
 
-/// <summary>One panel of a user's dashboard. Ids are the web UI's ("downloads", "library"...).</summary>
-public sealed record DashboardPanel(string Id, DashboardPanelSize Size, bool Hidden);
+/// <summary>
+/// One panel of a user's dashboard grid. Ids are the web UI's ("downloads", "library"...). <see cref="X"/> and
+/// <see cref="Y"/> are its column and row from 0, <see cref="W"/> and <see cref="H"/> its width and height in cells.
+/// Layouts saved before panels had a place carry only <see cref="Size"/>; the web UI lays those out itself.
+/// </summary>
+public sealed record DashboardPanel(string Id, bool Hidden, int? X = null, int? Y = null, int? W = null, int? H = null, DashboardPanelSize? Size = null);
 
 /// <summary>A user's dashboard, panels in display order; empty = the default layout.</summary>
 public sealed record DashboardLayoutDto(IReadOnlyList<DashboardPanel> Panels);
@@ -54,8 +58,16 @@ public static class DashboardEndpoints
     /// <summary>Far more than the dashboard has; bounds what one user can store.</summary>
     public const int MaxLayoutPanels = 32;
     internal const int MaxPanelIdLength = 40;
+    /// <summary>Columns of the grid, and the most columns or rows one panel spans.</summary>
+    internal const int GridColumns = 3;
+    internal const int MaxPanelRows = 3;
+    /// <summary>Lowest row a panel may start on: far below any real dashboard, it only bounds what is stored.</summary>
+    internal const int MaxPanelRow = 1000;
 
-    private static readonly JsonSerializerOptions LayoutJson = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions LayoutJson = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
 
     public static IEndpointRouteBuilder MapDashboardEndpoints(this IEndpointRouteBuilder app)
     {
@@ -131,12 +143,30 @@ public static class DashboardEndpoints
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var panel in layout.Panels)
         {
-            if (panel is null || string.IsNullOrEmpty(panel.Id) || panel.Id.Length > MaxPanelIdLength
-                || !panel.Id.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-'))
-                return $"Panel ids are 1 to {MaxPanelIdLength} lowercase letters, digits or dashes.";
-            if (!Enum.IsDefined(panel.Size)) return $"Panel '{panel.Id}' has an unknown size.";
-            if (!ids.Add(panel.Id)) return $"Panel '{panel.Id}' is listed twice.";
+            if (ValidatePanel(panel) is { } error) return error;
+            if (!ids.Add(panel!.Id)) return $"Panel '{panel.Id}' is listed twice.";
         }
+        return null;
+    }
+
+    private static string? ValidatePanel(DashboardPanel? panel)
+    {
+        if (panel is null || string.IsNullOrEmpty(panel.Id) || panel.Id.Length > MaxPanelIdLength
+            || !panel.Id.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-'))
+            return $"Panel ids are 1 to {MaxPanelIdLength} lowercase letters, digits or dashes.";
+        if (panel.Size is { } size && !Enum.IsDefined(size)) return $"Panel '{panel.Id}' has an unknown size.";
+        return ValidatePlace(panel);
+    }
+
+    private static string? ValidatePlace(DashboardPanel panel)
+    {
+        int?[] place = [panel.X, panel.Y, panel.W, panel.H];
+        if (place.All(v => v is null)) return null;
+        if (place.Any(v => v is null)) return $"Panel '{panel.Id}' needs all of x, y, w and h, or none.";
+        if (panel.W is < 1 or > GridColumns || panel.H is < 1 or > MaxPanelRows)
+            return $"Panel '{panel.Id}' is 1 to {GridColumns} columns wide and 1 to {MaxPanelRows} rows tall.";
+        if (panel.X < 0 || panel.X + panel.W > GridColumns || panel.Y is < 0 or > MaxPanelRow)
+            return $"Panel '{panel.Id}' is outside the grid.";
         return null;
     }
 

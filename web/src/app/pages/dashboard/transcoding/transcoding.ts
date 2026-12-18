@@ -1,4 +1,4 @@
-import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { debounceTime, merge } from 'rxjs';
@@ -27,9 +27,15 @@ export class DashboardTranscoding implements OnInit {
   private readonly events = inject(Events);
   private readonly destroyRef = inject(DestroyRef);
 
+  /** Height of the panel in grid rows: one shows the figures, two add the first jobs, three the whole top of the queue. */
+  readonly rows = input(3);
+  /** Whether the panel has anything to show; the dashboard leaves no room for it while it hasn't. */
+  readonly available = output<boolean>();
+
   protected readonly status = signal<TranscodeStatus | null>(null);
   /** The first jobs of the queue, running ones first. */
-  protected readonly jobs = signal<TranscodeJob[]>([]);
+  private readonly allJobs = signal<TranscodeJob[]>([]);
+  protected readonly jobs = computed(() => this.allJobs().slice(0, [0, 2, TOP_TRANSCODES][Math.min(Math.max(this.rows(), 1), 3) - 1]));
   /** Live progress of running jobs, by job id; cleared on every reload (the jobs carry it then). */
   private readonly live = signal<ReadonlyMap<number, TranscodeProgress>>(new Map());
 
@@ -46,13 +52,20 @@ export class DashboardTranscoding implements OnInit {
     return !s.enabled && t.encoded + t.failed + t.skipped + t.queued + t.running === 0;
   });
 
+  constructor() {
+    effect(() => {
+      const available = !this.hidden();
+      untracked(() => this.available.emit(available));
+    });
+  }
+
   ngOnInit() {
     void this.load();
     // Jobs start and finish in bursts (a scan queues many), so reload at most once a second.
     merge(this.events.transcodeQueueUpdated, this.events.resynced).pipe(debounceTime(1000), takeUntilDestroyed(this.destroyRef))
       .subscribe(() => void this.load());
     this.events.transcodeProgress.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(p => {
-      if (this.jobs().some(j => j.id === p.jobId)) this.live.update(live => new Map(live).set(p.jobId, p));
+      if (this.allJobs().some(j => j.id === p.jobId)) this.live.update(live => new Map(live).set(p.jobId, p));
     });
   }
 
@@ -63,7 +76,7 @@ export class DashboardTranscoding implements OnInit {
         this.api.transcodeJobs({ status: 'active', page: 1, pageSize: TOP_TRANSCODES }),
       ]);
       this.status.set(status);
-      this.jobs.set(page.items);
+      this.allJobs.set(page.items);
       this.live.set(new Map());
     } catch {
       // Keep the last known state; the rest of the dashboard matters more than an error here.

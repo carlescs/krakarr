@@ -661,8 +661,13 @@ export interface SubscriptionState { subscribed: boolean; subscribers?: string[]
 export interface Subscriber { id: number; username: string; count: number; }
 
 /** How many columns of the dashboard grid a panel spans on wide screens: 1, 2 or 3. */
+/** Width of a panel in layouts saved before panels had a position and a height. */
 export type DashboardPanelSize = 'Small' | 'Medium' | 'Large';
-export interface DashboardPanelLayout { id: string; size: DashboardPanelSize; hidden: boolean; }
+/**
+ * One panel of the dashboard grid: its column and row (from 0), width in columns and height in rows (1 to 3 each).
+ * Layouts saved by older versions only carry `size`.
+ */
+export interface DashboardPanelLayout { id: string; x?: number; y?: number; w?: number; h?: number; hidden: boolean; size?: DashboardPanelSize; }
 export interface DashboardLayout { panels: DashboardPanelLayout[]; }
 
 export interface DashboardStats {

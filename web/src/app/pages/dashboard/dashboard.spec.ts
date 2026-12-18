@@ -36,11 +36,16 @@ function torrent(id: number, overrides: Partial<TorrentStatus> = {}): TorrentSta
   };
 }
 
+/** Every panel full width and three rows tall, so it shows everything it can. */
+function tall(): DashboardPanelLayout[] {
+  return PANELS.map((p, i) => ({ id: p.id, x: 0, y: i * 3, w: 3, h: 3, hidden: false }));
+}
+
 describe('DashboardPage', () => {
   it('shows library, request, user and activity figures', async () => {
     const api = setupTest({
       api: mockApi({
-        dashboard: async () => stats(), dashboardLayout: async () => ({ panels: [] }), calendar: async () => [],
+        dashboard: async () => stats(), dashboardLayout: async () => ({ panels: tall() }), calendar: async () => [],
         recentlyPlayed: async () => ({ enabled: true, items: [{ mediaType: 'Movie', id: 4, title: 'Dune', year: 2021, date: '2026-01-03T00:00:00Z', server: 'Jellyfin', finished: true }] }),
         rootFolders: async () => [{ id: 1, path: '/media/movies', mediaType: 'Movie', accessible: true, freeSpace: 1024 ** 4 }],
       }),
@@ -69,7 +74,7 @@ describe('DashboardPage', () => {
   });
 
   it('summarises live downloads', async () => {
-    setupTest({ api: mockApi({ dashboard: async () => stats(), dashboardLayout: async () => ({ panels: [] }), rootFolders: async () => [], calendar: async () => [] }) });
+    setupTest({ api: mockApi({ dashboard: async () => stats(), dashboardLayout: async () => ({ panels: tall() }), rootFolders: async () => [], calendar: async () => [] }) });
     const fixture = TestBed.createComponent(DashboardPage);
     const events = TestBed.inject(Events);
     const active = Array.from({ length: TOP_DOWNLOADS + 2 }, (_, i) => torrent(i + 1, { downloadRate: i * 10, movieId: i + 1 }));
@@ -117,63 +122,105 @@ describe('DashboardPage', () => {
       await settle(fixture);
       return { api, fixture, el: fixture.nativeElement as HTMLElement };
     }
-    const order = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>('[data-panel]')].map(p => p.dataset['panel']);
+    /** Panels on show, in reading order. */
+    const order = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>('[data-panel]:not(.hidden)')].map(p => p.dataset['panel']);
     const panel = (el: HTMLElement, id: string) => el.querySelector<HTMLElement>(`[data-panel="${id}"]`)!;
+    const cell = (el: HTMLElement, id: string) => panel(el, id)?.dataset['cell'];
     const click = async (fixture: { nativeElement: HTMLElement }, el: HTMLElement, selector: string) => {
       el.querySelector<HTMLButtonElement>(selector)!.click();
       await settle(fixture as never);
     };
+    const key = async (fixture: { nativeElement: HTMLElement }, el: HTMLElement, selector: string, k: string) => {
+      el.querySelector<HTMLElement>(selector)!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+      await settle(fixture as never);
+    };
+    const savedLayout = (api: unknown) =>
+      (api as { saveDashboardLayout: { mock: { calls: DashboardPanelLayout[][][] } } }).saveDashboardLayout.mock.calls[0][0];
+    /** jsdom has no layout: a 1000px grid at the page's top-left, 20px gaps and 160px rows, so a column is 320px wide. */
+    function fakeGrid(el: HTMLElement) {
+      const grid = el.querySelector<HTMLElement>('[data-list="panels"]')!;
+      grid.style.columnGap = '20px';
+      grid.style.rowGap = '20px';
+      grid.style.gridAutoRows = '160px';
+      vi.spyOn(grid, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 1000 } as DOMRect);
+    }
+    const pointer = (target: HTMLElement, type: string, clientX: number, clientY: number) =>
+      target.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY, button: 0 }), { pointerId: 1 }));
 
-    it('shows every panel in the default order when nothing is saved', async () => {
+    it('places every panel in its default cell when nothing is saved', async () => {
       const { el } = await render([]);
-      expect(order(el)).toEqual(PANELS.map(p => p.id));
-      expect(panel(el, 'downloads').className).toContain('xl:col-span-2');
-      expect(panel(el, 'upcoming').className).toContain('xl:col-span-3');
+      // Re-encoding is off, so the panels under it move up into its row.
+      expect(order(el)).toEqual(PANELS.map(p => p.id).filter(id => id !== 'transcoding'));
+      expect(panel(el, 'transcoding').classList).toContain('hidden');
+      expect(cell(el, 'downloads')).toBe('0,1,2,2');
+      expect(cell(el, 'upcoming')).toBe('0,3,3,2');
+      expect(panel(el, 'downloads').style.getPropertyValue('--gc')).toBe('1 / span 2');
+      expect(panel(el, 'downloads').style.getPropertyValue('--gr')).toBe('2 / span 2');
       expect(el.querySelector('[data-panel-toolbar]')).toBeNull();
+      expect(el.querySelector('[data-resize-handle]')).toBeNull();
     });
 
-    it('applies the saved order, sizes and hidden panels', async () => {
+    it('applies the saved places, sizes and hidden panels', async () => {
       const { el } = await render([
-        { id: 'library', size: 'Large', hidden: false },
-        { id: 'gone', size: 'Small', hidden: false }, // from a later or older version: ignored
-        { id: 'downloads', size: 'Small', hidden: false },
-        { id: 'users', size: 'Medium', hidden: true },
+        { id: 'library', x: 0, y: 0, w: 3, h: 1, hidden: false },
+        { id: 'gone', x: 0, y: 1, w: 1, h: 1, hidden: false }, // from a later or older version: ignored
+        { id: 'downloads', x: 1, y: 1, w: 1, h: 3, hidden: false },
+        { id: 'users', x: 0, y: 4, w: 1, h: 1, hidden: true },
       ]);
       const shown = order(el);
       expect(shown.slice(0, 2)).toEqual(['library', 'downloads']);
       expect(shown).not.toContain('users');
       expect(shown).not.toContain('gone');
-      // Panels missing from the saved layout come after it.
-      expect(shown.slice(2)).toEqual(['overview', 'activity', 'transcoding', 'upcoming', 'requests', 'recent']);
-      expect(panel(el, 'library').className).toContain('xl:col-span-3');
-      expect(panel(el, 'downloads').className).toContain('xl:col-span-1');
+      expect(cell(el, 'library')).toBe('0,0,3,1');
+      // Panels float up: nothing is above downloads in its column.
+      expect(cell(el, 'downloads')).toBe('1,1,1,3');
       expect(el.querySelector('[data-section="users"]')).toBeNull();
+    });
+
+    it('reads layouts saved with widths only', async () => {
+      const { el } = await render([{ id: 'library', size: 'Large', hidden: false }, { id: 'activity', size: 'Medium', hidden: false }]);
+      expect(order(el).slice(0, 2)).toEqual(['library', 'activity']);
+      expect(cell(el, 'library')).toMatch(/^0,0,3,/);
+      expect(cell(el, 'activity')).toMatch(/,2,1$/);
     });
 
     it('edits and saves the layout', async () => {
       const { api, fixture, el } = await render([], { saveDashboardLayout: async (panels: never) => ({ panels }) });
       await click(fixture, el, '[data-action="customize"]');
+      // While editing every panel is placed, re-encoding included, so it can be arranged before it is turned on.
       expect(el.querySelectorAll('[data-panel-toolbar]').length).toBe(PANELS.length);
+      expect(panel(el, 'transcoding').classList).not.toContain('hidden');
+      expect(text(panel(el, 'activity'), '[data-size-label]')).toBe('One column, short');
 
-      const handle = el.querySelector<HTMLElement>('[data-panel="activity"] [data-resize-handle]')!;
-      handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
-      await settle(fixture);
+      // Activity: two rows taller, then one column to the left of where it was.
+      await key(fixture, el, '[data-panel="activity"] [data-resize-handle]', 'ArrowDown');
+      await key(fixture, el, '[data-panel="activity"] [data-resize-handle]', 'ArrowDown');
+      await key(fixture, el, '[data-panel="activity"] [data-resize-handle]', 'ArrowDown'); // already the tallest
+      expect(cell(el, 'activity')).toBe('2,1,1,3');
+      await key(fixture, el, '[data-panel="activity"] [data-move-handle]', 'ArrowUp');
+      expect(cell(el, 'activity')).toBe('2,0,1,3');
+      expect(cell(el, 'overview')).toBe('0,3,3,1'); // pushed below it
+
       await click(fixture, el, '[data-panel="users"] [data-action="toggle-hidden"]');
-      await click(fixture, el, '[data-panel="overview"] [data-action="move-later"]');
-      // Hidden panels stay in place while editing, so they can be shown again.
-      expect(text(panel(el, 'users'))).toContain('Hidden');
-      expect(order(el).slice(0, 2)).toEqual(['downloads', 'overview']);
+      expect(panel(el, 'users')).toBeNull();
+      expect(text(el, '[data-hidden-panels]')).toContain('Users');
 
       await click(fixture, el, '[data-action="save-layout"]');
-      const saved = (api.saveDashboardLayout as unknown as { mock: { calls: DashboardPanelLayout[][][] } }).mock.calls[0][0];
-      expect(saved.map(p => p.id).slice(0, 3)).toEqual(['downloads', 'overview', 'activity']);
-      expect(saved.find(p => p.id === 'activity')!.size).toBe('Large');
-      expect(saved.find(p => p.id === 'users')!.hidden).toBe(true);
+      const saved = savedLayout(api);
       expect(saved).toHaveLength(PANELS.length);
-
+      expect(saved.find(p => p.id === 'activity')).toEqual({ id: 'activity', x: 2, y: 0, w: 1, h: 3, hidden: false });
+      expect(saved.find(p => p.id === 'users')!.hidden).toBe(true);
       expect(el.querySelector('[data-panel-toolbar]')).toBeNull();
       expect(order(el)).not.toContain('users');
-      expect(panel(el, 'activity').className).toContain('xl:col-span-3');
+    });
+
+    it('shows hidden panels again from the tray', async () => {
+      const { fixture, el } = await render([{ id: 'library', x: 0, y: 0, w: 2, h: 2, hidden: true }]);
+      expect(panel(el, 'library')).toBeNull();
+      await click(fixture, el, '[data-action="customize"]');
+      await click(fixture, el, '[data-show="library"]');
+      expect(panel(el, 'library')).not.toBeNull();
+      expect(el.querySelector('[data-show="library"]')).toBeNull();
     });
 
     it('drops the changes on cancel', async () => {
@@ -181,85 +228,119 @@ describe('DashboardPage', () => {
       await click(fixture, el, '[data-action="customize"]');
       await click(fixture, el, '[data-panel="library"] [data-action="toggle-hidden"]');
       await click(fixture, el, '[data-action="cancel-layout"]');
-      expect(order(el)).toEqual(PANELS.map(p => p.id));
+      expect(order(el)).toContain('library');
       expect(api.saveDashboardLayout).not.toHaveBeenCalled();
     });
 
     it('resets to the default layout', async () => {
       vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
-      const { api, fixture, el } = await render([{ id: 'recent', size: 'Large', hidden: false }, { id: 'library', size: 'Small', hidden: true }],
+      const { api, fixture, el } = await render([{ id: 'recent', x: 0, y: 0, w: 3, h: 1, hidden: false }, { id: 'library', x: 0, y: 1, w: 1, h: 1, hidden: true }],
         { resetDashboardLayout: async () => undefined });
       expect(order(el)[0]).toBe('recent');
       await click(fixture, el, '[data-action="customize"]');
       await click(fixture, el, '[data-action="reset-layout"]');
       expect(api.resetDashboardLayout).toHaveBeenCalled();
-      expect(order(el)).toEqual(PANELS.map(p => p.id));
+      expect(order(el)[0]).toBe('overview');
+      expect(order(el)).toContain('library');
     });
 
     it('falls back to the default layout when it cannot be read', async () => {
       const { el } = await render([], { dashboardLayout: async () => { throw new Error('nope'); } });
-      expect(order(el)).toEqual(PANELS.map(p => p.id));
+      expect(order(el)[0]).toBe('overview');
+      expect(cell(el, 'downloads')).toBe('0,1,2,2');
     });
 
-    it('resizes a panel with the keyboard on its resize handle', async () => {
-      const { fixture, el } = await render([]);
-      expect(el.querySelector('[data-resize-handle]')).toBeNull(); // only while editing
-      await click(fixture, el, '[data-action="customize"]');
-      expect(el.querySelector('[data-set-size]')).toBeNull();
-
-      const handle = () => el.querySelector<HTMLElement>('[data-panel="activity"] [data-resize-handle]')!;
-      const key = async (k: string) => {
-        handle().dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
-        await settle(fixture);
-      };
-      expect(handle().getAttribute('aria-valuenow')).toBe('1');
-      await key('ArrowRight');
-      expect(panel(el, 'activity').dataset['size']).toBe('Medium');
-      await key('ArrowRight');
-      await key('ArrowRight'); // already the widest
-      expect(panel(el, 'activity').dataset['size']).toBe('Large');
-      expect(handle().getAttribute('aria-valuetext')).toBe('Full width');
-      await key('Home');
-      expect(panel(el, 'activity').dataset['size']).toBe('Small');
-
-      // Hidden panels have no handle.
-      await click(fixture, el, '[data-panel="activity"] [data-action="toggle-hidden"]');
-      expect(handle()).toBeNull();
-    });
-
-    it('resizes a panel by dragging its resize handle', async () => {
+    it('moves a panel by dragging its handle, the others making room', async () => {
       const { api, fixture, el } = await render([], { saveDashboardLayout: async (panels: never) => ({ panels }) });
       await click(fixture, el, '[data-action="customize"]');
-      // jsdom has no layout: a 1000px grid with 20px gaps, so one column is 320px wide.
-      const grid = el.querySelector<HTMLElement>('[data-list="panels"]')!;
-      grid.style.columnGap = '20px';
-      vi.spyOn(grid, 'getBoundingClientRect').mockReturnValue({ width: 1000 } as DOMRect);
-      vi.spyOn(panel(el, 'activity'), 'getBoundingClientRect').mockReturnValue({ width: 320 } as DOMRect);
+      fakeGrid(el);
+      // Activity sits in column 3, row 2.
+      vi.spyOn(panel(el, 'activity'), 'getBoundingClientRect').mockReturnValue({ left: 680, top: 180, width: 320, height: 160 } as DOMRect);
+      const handle = el.querySelector<HTMLElement>('[data-panel="activity"] [data-move-handle]')!;
 
-      const handle = el.querySelector<HTMLElement>('[data-panel="activity"] [data-resize-handle]')!;
-      const pointer = (type: string, clientX: number) =>
-        handle.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, clientX, button: 0 }), { pointerId: 1 }));
-
-      pointer('pointerdown', 500);
+      pointer(handle, 'pointerdown', 690, 190);
       await settle(fixture);
-      expect(el.querySelector('[data-resize-badge]')).not.toBeNull();
-      pointer('pointermove', 600); // 420px: still one column
+      expect(el.querySelector('[data-drop-placeholder]')).not.toBeNull();
+      pointer(handle, 'pointermove', 15, 5); // its corner near the grid's top-left
       await settle(fixture);
-      expect(panel(el, 'activity').dataset['size']).toBe('Small');
-      pointer('pointermove', 850); // 670px: two columns
+      expect(cell(el, 'activity')).toBe('0,0,1,1');
+      expect(cell(el, 'overview')).toBe('0,1,3,1');
+      expect(panel(el, 'activity').style.transform).toBe('translate(5px, -5px)');
+      pointer(handle, 'pointerup', 15, 5);
       await settle(fixture);
-      expect(panel(el, 'activity').dataset['size']).toBe('Medium');
-      expect(text(el, '[data-resize-badge]')).toBe('Two columns');
-      pointer('pointerup', 850);
+      expect(el.querySelector('[data-drop-placeholder]')).toBeNull();
+      pointer(handle, 'pointermove', 900, 900); // no longer dragging
       await settle(fixture);
-      expect(el.querySelector('[data-resize-badge]')).toBeNull();
-      pointer('pointermove', 1300); // no longer resizing
-      await settle(fixture);
-      expect(panel(el, 'activity').dataset['size']).toBe('Medium');
+      expect(cell(el, 'activity')).toBe('0,0,1,1');
 
       await click(fixture, el, '[data-action="save-layout"]');
-      const saved = (api.saveDashboardLayout as unknown as { mock: { calls: DashboardPanelLayout[][][] } }).mock.calls[0][0];
-      expect(saved.find(p => p.id === 'activity')!.size).toBe('Medium');
+      expect(savedLayout(api).find(p => p.id === 'activity')).toMatchObject({ x: 0, y: 0 });
+    });
+
+    it('resizes a panel by dragging its corner', async () => {
+      const { fixture, el } = await render([]);
+      await click(fixture, el, '[data-action="customize"]');
+      fakeGrid(el);
+      vi.spyOn(panel(el, 'activity'), 'getBoundingClientRect').mockReturnValue({ left: 680, top: 180, width: 320, height: 160 } as DOMRect);
+      const handle = el.querySelector<HTMLElement>('[data-panel="activity"] [data-resize-handle]')!;
+
+      pointer(handle, 'pointerdown', 1000, 340);
+      await settle(fixture);
+      expect(el.querySelector('[data-resize-badge]')).not.toBeNull();
+      pointer(handle, 'pointermove', 1050, 380); // a little: still one cell
+      await settle(fixture);
+      expect(cell(el, 'activity')).toBe('2,1,1,1');
+      pointer(handle, 'pointermove', 1340, 520); // 660 × 340: two columns, two rows; it moves left to stay on the grid
+      await settle(fixture);
+      expect(cell(el, 'activity')).toBe('1,1,2,2');
+      expect(text(el, '[data-resize-badge]')).toBe('Two columns, medium');
+      pointer(handle, 'pointerup', 1340, 520);
+      await settle(fixture);
+      expect(el.querySelector('[data-resize-badge]')).toBeNull();
+    });
+
+    const at = (id: string, h: number): DashboardPanelLayout[] => [{ id, x: 0, y: 0, w: 3, h, hidden: false }];
+    const busy = () => Array.from({ length: 4 }, (_, i) => torrent(i + 1));
+
+    it('shows only the download figures when the panel is one row tall', async () => {
+      const { el, fixture } = await render(at('downloads', 1));
+      TestBed.inject(Events).downloads.set(busy());
+      await settle(fixture);
+      expect(text(el, '[data-stat="active"]')).toBe('4');
+      expect(el.querySelector('[data-list="active-downloads"]')).toBeNull();
+      expect(text(el, '[data-section="downloads"]')).not.toContain('Overall');
+    });
+
+    it('lists the two fastest downloads when the panel is two rows tall', async () => {
+      const { el, fixture } = await render(at('downloads', 2));
+      TestBed.inject(Events).downloads.set(busy());
+      await settle(fixture);
+      expect(el.querySelectorAll('[data-list="active-downloads"] li').length).toBe(2);
+      expect(text(el, '[data-section="downloads"]')).toContain('and 2 more');
+    });
+
+    it('keeps the details under the overview figures, when one row tall, only if the six fit on one line', async () => {
+      let { el } = await render(at('overview', 1));
+      expect(text(el, '[data-stat="movies"]')).toContain('120');
+      expect(el.querySelector('[data-stat="movies"] [data-stat-detail]')!.classList).toContain('hidden');
+      expect(el.querySelector('[data-stat="movies"] [data-stat-detail]')!.classList).toContain('@4xl:block');
+      TestBed.resetTestingModule();
+      ({ el } = await render(at('overview', 2)));
+      expect(el.querySelector('[data-stat="movies"] [data-stat-detail]')!.classList).not.toContain('hidden');
+    });
+
+    it('adds free space and resolutions to the library as it grows', async () => {
+      const folders = { rootFolders: async () => [{ id: 1, path: '/media/movies', mediaType: 'Movie', accessible: true, freeSpace: 1024 ** 4 }] };
+      let { el } = await render(at('library', 1), folders);
+      expect(el.querySelector('[data-list="root-folders"]')).toBeNull();
+      expect(el.querySelector('[data-list="resolutions"]')).toBeNull();
+      TestBed.resetTestingModule();
+      ({ el } = await render(at('library', 2), folders));
+      expect(el.querySelector('[data-list="root-folders"]')).not.toBeNull();
+      expect(el.querySelector('[data-list="resolutions"]')).toBeNull();
+      TestBed.resetTestingModule();
+      ({ el } = await render(at('library', 3), folders));
+      expect(el.querySelector('[data-list="resolutions"]')).not.toBeNull();
     });
   });
 });
