@@ -1,18 +1,21 @@
-import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
+import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDragPlaceholder, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
 import { RouterLink } from '@angular/router';
 import { debounceTime, merge } from 'rxjs';
 import { Api, errorMessage } from '../../core/api';
+import { Dialogs } from '../../core/dialogs';
 import { Events } from '../../core/events';
 import { AgoPipe, BytesPipe, DurationPipe, SpeedPipe } from '../../core/format';
-import { DashboardRecent, DashboardStats, DownloadState, RootFolder } from '../../core/models';
+import { DashboardPanelLayout, DashboardPanelSize, DashboardRecent, DashboardStats, DownloadState, RootFolder } from '../../core/models';
 import { Poster } from '../../shared/poster/poster';
 import { Progress } from '../../shared/progress/progress';
 import { StateBadge } from '../../shared/state-badge/state-badge';
 import { Recent } from './recent/recent';
 import { DashboardTranscoding } from './transcoding/transcoding';
 import { Upcoming } from './upcoming/upcoming';
+import { SIZE_CLASS, SIZE_SPAN, defaultLayout, normalizeLayout, panelTitle, sizeForSpan, sizeTitle, spanForWidth } from './dashboard-layout';
 
 /** One part of a segmented bar: its share of the whole and how it is drawn in the bar and the legend. */
 export interface Segment { label: string; value: number; color: string; }
@@ -35,7 +38,7 @@ export const TOP_DOWNLOADS = 5;
 
 @Component({
   selector: 'kr-dashboard',
-  imports: [NgTemplateOutlet, RouterLink, BytesPipe, SpeedPipe, DurationPipe, AgoPipe, Poster, Progress, StateBadge, Recent, Upcoming, DashboardTranscoding],
+  imports: [NgTemplateOutlet, RouterLink, CdkDropList, CdkDrag, CdkDragHandle, CdkDragPlaceholder, BytesPipe, SpeedPipe, DurationPipe, AgoPipe, Poster, Progress, StateBadge, Recent, Upcoming, DashboardTranscoding],
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.scss',
 })
@@ -43,12 +46,30 @@ export class DashboardPage implements OnInit {
   private readonly api = inject(Api);
   private readonly events = inject(Events);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly dialogs = inject(Dialogs);
 
   protected readonly stats = signal<DashboardStats | null>(null);
   protected readonly rootFolders = signal<RootFolder[]>([]);
   protected readonly error = signal<string | null>(null);
   /** Titles played last on the media servers; null while loading or when none is set up to report play status. */
   protected readonly played = signal<DashboardRecent[] | null>(null);
+
+  // Layout: the user's own order, sizes and hidden panels, saved on the server.
+  protected readonly sizeClass = SIZE_CLASS;
+  protected readonly sizeSpan = SIZE_SPAN;
+  protected readonly panelTitle = panelTitle;
+  protected readonly sizeTitle = sizeTitle;
+  private readonly grid = viewChild<ElementRef<HTMLElement>>('grid');
+  /** The panel whose resize handle is being dragged, and the geometry measured when the drag began. */
+  protected readonly resizing = signal<{ id: string; pointerId: number; startX: number; startWidth: number; gridWidth: number; gap: number } | null>(null);
+  /** The saved layout; null until it is known, so panels don't jump around once it arrives. */
+  protected readonly layout = signal<DashboardPanelLayout[] | null>(null);
+  /** The layout being edited; null outside edit mode. */
+  protected readonly draft = signal<DashboardPanelLayout[] | null>(null);
+  protected readonly editing = computed(() => this.draft() !== null);
+  protected readonly saving = signal(false);
+  /** What the grid shows: every panel while editing (hidden ones dimmed), else only the visible ones. */
+  protected readonly panels = computed(() => this.draft() ?? (this.layout() ?? []).filter(p => !p.hidden));
 
   // Library breakdowns as segmented bars.
   protected readonly movieSegments = computed<Segment[]>(() => {
@@ -117,8 +138,9 @@ export class DashboardPage implements OnInit {
   protected readonly errors = computed(() => this.downloads().filter(d => d.state === 'Error').length);
 
   ngOnInit() {
-    this.load();
-    this.loadPlayed();
+    void this.load();
+    void this.loadLayout();
+    void this.loadPlayed();
     // Imports, grabs and request changes alter the figures; they come in bursts, so reload at most every few seconds.
     merge(this.events.historyAdded, this.events.requestsUpdated)
       .pipe(debounceTime(3000), takeUntilDestroyed(this.destroyRef))
@@ -134,6 +156,115 @@ export class DashboardPage implements OnInit {
     } catch (err) {
       this.error.set(errorMessage(err));
     }
+  }
+
+  private async loadLayout() {
+    try {
+      this.layout.set(normalizeLayout((await this.api.dashboardLayout()).panels));
+    } catch {
+      this.layout.set(defaultLayout()); // The page still works with the default.
+    }
+  }
+
+  protected customize() {
+    this.draft.set((this.layout() ?? defaultLayout()).map(p => ({ ...p })));
+  }
+
+  protected cancelEdit() {
+    this.resizing.set(null);
+    this.draft.set(null);
+  }
+
+  protected async saveLayout() {
+    const panels = this.draft();
+    if (!panels || this.saving()) return;
+    this.saving.set(true);
+    try {
+      await this.api.saveDashboardLayout(panels);
+      this.layout.set(panels);
+      this.draft.set(null);
+      this.error.set(null);
+    } catch (err) {
+      this.error.set(errorMessage(err));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  protected async resetLayout() {
+    if (!(await this.dialogs.confirm('Put every panel back in its default place and size?', { okLabel: 'Reset' }))) return;
+    this.saving.set(true);
+    try {
+      await this.api.resetDashboardLayout();
+      this.layout.set(defaultLayout());
+      this.draft.set(null);
+      this.error.set(null);
+    } catch (err) {
+      this.error.set(errorMessage(err));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  protected drop(event: CdkDragDrop<unknown>) {
+    this.move(event.previousIndex, event.currentIndex);
+  }
+
+  /** Moves a panel within the draft; also what the earlier/later buttons do for keyboard and touch users. */
+  protected move(from: number, to: number) {
+    const panels = this.draft();
+    if (!panels || to < 0 || to >= panels.length || from === to) return;
+    const next = [...panels];
+    moveItemInArray(next, from, to);
+    this.draft.set(next);
+  }
+
+  protected resize(id: string, size: DashboardPanelSize) {
+    this.draft.update(panels => panels?.map(p => (p.id === id ? { ...p, size } : p)) ?? null);
+  }
+
+  /** Starts dragging a panel's resize handle; widths are measured once, so the maths holds while the panel reflows. */
+  protected startResize(event: PointerEvent, id: string, panel: HTMLElement) {
+    const grid = this.grid()?.nativeElement;
+    if (!grid || !this.editing() || event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation(); // never a move of the panel
+    const handle = event.currentTarget as HTMLElement;
+    handle.focus();
+    handle.setPointerCapture?.(event.pointerId);
+    this.resizing.set({
+      id,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startWidth: panel.getBoundingClientRect().width,
+      gridWidth: grid.getBoundingClientRect().width,
+      gap: Number.parseFloat(getComputedStyle(grid).columnGap) || 0,
+    });
+  }
+
+  /** Snaps the panel to the column count nearest to where the handle is; the grid reflows as the preview. */
+  protected resizeMove(event: PointerEvent) {
+    const r = this.resizing();
+    if (!r || r.pointerId !== event.pointerId) return;
+    const size = sizeForSpan(spanForWidth(r.startWidth + event.clientX - r.startX, r.gridWidth, r.gap));
+    if (this.draft()?.find(p => p.id === r.id)?.size !== size) this.resize(r.id, size);
+  }
+
+  protected endResize(event: PointerEvent) {
+    if (this.resizing()?.pointerId === event.pointerId) this.resizing.set(null);
+  }
+
+  /** Keyboard resizing on the handle: arrows by one column, Home/End to the narrowest/widest. */
+  protected resizeKey(event: KeyboardEvent, id: string, size: DashboardPanelSize) {
+    const span = SIZE_SPAN[size];
+    const next = { ArrowRight: span + 1, ArrowUp: span + 1, ArrowLeft: span - 1, ArrowDown: span - 1, Home: 1, End: 3 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    this.resize(id, sizeForSpan(Math.min(3, Math.max(1, next))));
+  }
+
+  protected toggleHidden(id: string) {
+    this.draft.update(panels => panels?.map(p => (p.id === id ? { ...p, hidden: !p.hidden } : p)) ?? null);
   }
 
   /** Asked once, apart from the overview: media servers can be slow, and plays don't raise events here. */

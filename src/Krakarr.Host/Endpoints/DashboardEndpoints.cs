@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Krakarr.Core.Domain;
 using Krakarr.Data;
 using Krakarr.Host.Auth;
@@ -30,6 +32,16 @@ public sealed record DashboardRecent(MediaType MediaType, int Id, string Title, 
 public sealed record DashboardDto(DashboardLibrary Library, DashboardUsers Users, DashboardRequests Requests, DashboardActivity Activity, IReadOnlyList<DashboardRecent> RecentlyImported,
     IReadOnlyList<DashboardRecent> RecentlyAdded);
 
+/// <summary>How many columns of the dashboard grid a panel spans on wide screens (1, 2 or 3).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<DashboardPanelSize>))]
+public enum DashboardPanelSize { Small, Medium, Large }
+
+/// <summary>One panel of a user's dashboard. Ids are the web UI's ("downloads", "library"...).</summary>
+public sealed record DashboardPanel(string Id, DashboardPanelSize Size, bool Hidden);
+
+/// <summary>A user's dashboard, panels in display order; empty = the default layout.</summary>
+public sealed record DashboardLayoutDto(IReadOnlyList<DashboardPanel> Panels);
+
 public static class DashboardEndpoints
 {
     internal const int ActivityDays = 7;
@@ -39,6 +51,11 @@ public static class DashboardEndpoints
     internal const int RecentAdditions = 18;
     internal const int RecentPlays = 18;
     internal const int TopRequesters = 5;
+    /// <summary>Far more than the dashboard has; bounds what one user can store.</summary>
+    public const int MaxLayoutPanels = 32;
+    internal const int MaxPanelIdLength = 40;
+
+    private static readonly JsonSerializerOptions LayoutJson = new(JsonSerializerDefaults.Web);
 
     public static IEndpointRouteBuilder MapDashboardEndpoints(this IEndpointRouteBuilder app)
     {
@@ -61,7 +78,66 @@ public static class DashboardEndpoints
         app.MapGet("/api/v1/dashboard/recently-played", async (HttpContext http, Krakarr.Host.Integrations.PlayStatusService playStatus, CancellationToken ct) =>
             Results.Ok(await playStatus.RecentlyPlayedAsync(http.User.GetUserId(), RecentPlays, ct))).WithTags("Dashboard");
 
+        // Each user's own arrangement of the panels.
+        app.MapGet("/api/v1/dashboard/layout", GetLayoutAsync).WithTags("Dashboard");
+        app.MapPut("/api/v1/dashboard/layout", SaveLayoutAsync).WithTags("Dashboard");
+        app.MapDelete("/api/v1/dashboard/layout", ResetLayoutAsync).WithTags("Dashboard");
+
         return app;
+    }
+
+    private static async Task<IResult> GetLayoutAsync(HttpContext http, KrakarrDbContext db, CancellationToken ct)
+    {
+        if (http.User.GetUserId() is not { } userId) return Results.Unauthorized();
+        var json = await db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => u.DashboardLayout).SingleOrDefaultAsync(ct);
+        return Results.Ok(new DashboardLayoutDto(ParseLayout(json)));
+    }
+
+    private static async Task<IResult> SaveLayoutAsync(HttpContext http, DashboardLayoutDto layout, KrakarrDbContext db, CancellationToken ct)
+    {
+        if (http.User.GetUserId() is not { } userId) return Results.Unauthorized();
+        if (ValidateLayout(layout) is { } error) return Results.Problem(error, statusCode: StatusCodes.Status400BadRequest);
+
+        var json = layout.Panels.Count == 0 ? null : JsonSerializer.Serialize(layout.Panels, LayoutJson);
+        await db.Users.Where(u => u.Id == userId).ExecuteUpdateAsync(s => s.SetProperty(u => u.DashboardLayout, json), ct);
+        return Results.Ok(new DashboardLayoutDto(layout.Panels));
+    }
+
+    private static async Task<IResult> ResetLayoutAsync(HttpContext http, KrakarrDbContext db, CancellationToken ct)
+    {
+        if (http.User.GetUserId() is not { } userId) return Results.Unauthorized();
+        await db.Users.Where(u => u.Id == userId).ExecuteUpdateAsync(s => s.SetProperty(u => u.DashboardLayout, (string?)null), ct);
+        return Results.NoContent();
+    }
+
+    /// <summary>The stored layout, or none (the default) when it is missing or unreadable.</summary>
+    internal static IReadOnlyList<DashboardPanel> ParseLayout(string? json)
+    {
+        if (string.IsNullOrEmpty(json)) return [];
+        try
+        {
+            return JsonSerializer.Deserialize<List<DashboardPanel>>(json, LayoutJson) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    internal static string? ValidateLayout(DashboardLayoutDto? layout)
+    {
+        if (layout?.Panels is null) return "The layout needs a list of panels.";
+        if (layout.Panels.Count > MaxLayoutPanels) return $"A dashboard has at most {MaxLayoutPanels} panels.";
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var panel in layout.Panels)
+        {
+            if (panel is null || string.IsNullOrEmpty(panel.Id) || panel.Id.Length > MaxPanelIdLength
+                || !panel.Id.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-'))
+                return $"Panel ids are 1 to {MaxPanelIdLength} lowercase letters, digits or dashes.";
+            if (!Enum.IsDefined(panel.Size)) return $"Panel '{panel.Id}' has an unknown size.";
+            if (!ids.Add(panel.Id)) return $"Panel '{panel.Id}' is listed twice.";
+        }
+        return null;
     }
 
     private static async Task<DashboardLibrary> LibraryAsync(KrakarrDbContext db, DateOnly today, CancellationToken ct)
