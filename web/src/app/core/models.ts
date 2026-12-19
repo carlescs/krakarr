@@ -784,6 +784,19 @@ export interface TranscodeStatistics {
 /** Which list of the re-encoding page holds a job, and its place there (0-based). */
 export interface TranscodeJobPosition { id: number; status: 'active' | 'history'; index: number; }
 export interface TranscodeJobPage { items: TranscodeJob[]; page: number; pageSize: number; total: number; }
+/** How the history can be sorted (the server's keys); `added` (newest first) is the default. */
+export type TranscodeHistorySort = 'added' | 'finished' | 'title' | 'size' | 'saved' | 'savedPercent' | 'encodeTime' | 'speed';
+/** The history's sort and filters; the queue ignores them. `q` searches titles and file names. */
+export type TranscodeHistoryQuery = {
+  sort?: TranscodeHistorySort; desc?: boolean; outcome?: Exclude<TranscodeJobStatus, 'Queued' | 'Running'>; trigger?: TranscodeTrigger;
+  hardware?: boolean; q?: string;
+};
+/** All-time totals to set a job against: every re-encode, those with its encoder and those with its codecs (null without one). */
+export interface TranscodeComparison { all: TranscodeTotals; encoder: TranscodeTotals | null; codecs: TranscodeTotals | null; }
+/** A job for its page: its full path, the video's length, whether its file is still in the library, and comparable totals. */
+export interface TranscodeJobDetail {
+  job: TranscodeJob; sourcePath: string; durationSeconds: number | null; inLibrary: boolean; comparison: TranscodeComparison;
+}
 /** What a bulk delete did: waiting jobs cancelled, running ones told to stop, finished ones removed. */
 export interface TranscodeBulkDeleteResult { cancelled: number; stopped: number; removed: number; }
 export interface TranscodeMatch {

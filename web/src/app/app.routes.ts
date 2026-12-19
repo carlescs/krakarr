@@ -73,6 +73,7 @@ export const routes: Routes = [
       { path: 'requests', loadComponent: () => import('./pages/requests/requests').then(m => m.RequestsPage), title: 'Requests · Krakarr' },
       { matcher: calendarRouteMatcher, loadComponent: () => import('./pages/calendar/calendar').then(m => m.CalendarPage), title: 'Calendar · Krakarr' },
       { path: 'subtitles', canActivate: [roleGuard('Manager')], loadComponent: () => import('./pages/subtitles/subtitles').then(m => m.SubtitlesPage), title: 'Subtitles · Krakarr' },
+      { path: 'transcoding/jobs/:id', canActivate: [roleGuard('Manager')], loadComponent: () => import('./pages/transcoding/transcode-job/transcode-job').then(m => m.TranscodeJobPage), title: 'Re-encode · Krakarr' },
       { matcher: transcodingRouteMatcher, canActivate: [roleGuard('Manager')], loadComponent: () => import('./pages/transcoding/transcoding').then(m => m.TranscodingPage), title: 'Re-encoding · Krakarr' },
       { path: 'indexers', canActivate: [roleGuard('Admin')], loadComponent: () => import('./pages/indexers/indexers').then(m => m.IndexersPage), title: 'Indexers · Krakarr' },
       { path: 'search', canActivate: [roleGuard('Manager')], loadComponent: () => import('./pages/search/search').then(m => m.SearchPage), title: 'Search · Krakarr' },

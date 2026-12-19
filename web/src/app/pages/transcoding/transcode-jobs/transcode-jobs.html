@@ -23,11 +23,38 @@
       <button class="btn-ghost btn-sm" (click)="clearFailed()" title="Remove failed and cancelled jobs from the history">Clear failed</button>
     }
   </div>
+  @if (showFilters()) {
+    <!-- Not sticky: on phones the filters would take much of the screen while the list scrolls. -->
+    <div class="flex flex-wrap items-center gap-2 border-b border-surface-700 px-5 py-3" data-history-filters>
+      <input type="search" class="input h-8 w-full py-1 text-sm sm:w-56" placeholder="Search titles and files" aria-label="Search the history"
+             [value]="searchText()" (input)="setSearch($any($event.target).value)" data-search />
+      <select class="input h-8 w-auto py-1 text-sm" aria-label="Outcome" [value]="outcome()" (change)="setOutcome($any($event.target).value)" data-outcome>
+        @for (o of outcomes; track o.id) { <option [value]="o.id">{{ o.label }}</option> }
+      </select>
+      <select class="input h-8 w-auto py-1 text-sm" aria-label="Trigger" [value]="trigger()" (change)="setTrigger($any($event.target).value)" data-trigger>
+        @for (t of triggers; track t.id) { <option [value]="t.id">{{ t.label }}</option> }
+      </select>
+      <div class="flex items-center gap-1 sm:ml-auto">
+        <select class="input h-8 w-auto py-1 text-sm" aria-label="Sort by" [value]="sortKey()" (change)="setSort($any($event.target).value)" data-sort>
+          @for (o of sorts; track o.key) { <option [value]="o.key">{{ o.label }}</option> }
+        </select>
+        <button type="button" class="btn-ghost btn-sm" (click)="toggleDirection()" data-direction
+                [attr.aria-label]="sortDesc() ? 'Descending; sort ascending' : 'Ascending; sort descending'"
+                [title]="sortDesc() ? 'Descending' : 'Ascending'">
+          <svg class="size-4 transition-transform" [class.rotate-180]="!sortDesc()" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+            <path fill-rule="evenodd" d="M10 3a.75.75 0 0 1 .75.75v10.638l3.96-4.158a.75.75 0 1 1 1.08 1.04l-5.25 5.5a.75.75 0 0 1-1.08 0l-5.25-5.5a.75.75 0 1 1 1.08-1.04l3.96 4.158V3.75A.75.75 0 0 1 10 3Z" clip-rule="evenodd" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  }
   @if (loading()) {
     <p class="px-5 py-8 text-sm text-slate-500">Loading…</p>
   } @else if (total() === 0) {
-    <p class="px-5 py-8 text-sm text-slate-500">
-      {{ status() === 'active' ? 'Nothing is waiting to be re-encoded.' : 'No file has been re-encoded yet.' }}
+    <p class="px-5 py-8 text-sm text-slate-500" data-empty>
+      @if (status() === 'active') { Nothing is waiting to be re-encoded. }
+      @else if (filtered()) { No job matches. <button type="button" class="underline hover:text-slate-300" (click)="resetFilters()">Show every job</button> }
+      @else { No file has been re-encoded yet. }
     </p>
   } @else {
     <div #listArea class="relative">
@@ -72,7 +99,8 @@
                   <span class="badge shrink-0" [class]="statusClass(job.status)">{{ statusLabel(job) }}</span>
                   @if (job.hardware) { <span class="badge shrink-0 bg-sky-500/15 text-sky-300" title="Hardware encoder">HW</span> }
                 </div>
-                <div class="truncate text-xs text-slate-500" [title]="job.fileName">{{ job.fileName }}</div>
+                <a [routerLink]="['/transcoding/jobs', job.id]" class="block truncate text-xs text-slate-500 hover:text-slate-300 hover:underline"
+                   [title]="job.fileName + ' · details'" [attr.data-details]="job.id">{{ job.fileName }}</a>
                 <div class="mt-0.5 truncate text-xs text-slate-400">
                   {{ job.sourceCodec ?? '?' }} → {{ job.targetCodec ?? '?' }}
                   @if (job.encoder) { · {{ job.encoder }} }

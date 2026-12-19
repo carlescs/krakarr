@@ -1,6 +1,7 @@
 using Krakarr.Core.Domain;
 using Krakarr.Core.Health;
 using Krakarr.Core.Jobs;
+using Krakarr.Core.Querying;
 using Krakarr.Data;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -24,6 +25,16 @@ public sealed record TranscodeProgressDto(int JobId, string? Stage, double? Perc
 
 /// <summary>Which list a job is in (<c>active</c> or <c>history</c>) and its place there (0-based), for links to it.</summary>
 public sealed record TranscodeJobPositionDto(int Id, string Status, int Index);
+
+/// <summary>
+/// A job with what its page shows beyond the list: the whole path, the video's length, whether its file is still in the
+/// library, and the stored statistics of comparable re-encodes (same encoder, same codecs, all), to set it against.
+/// </summary>
+public sealed record TranscodeJobDetailDto(
+    TranscodeJobDto Job, string SourcePath, double? DurationSeconds, bool InLibrary, TranscodeComparisonDto Comparison);
+
+/// <summary>All-time totals of finished re-encodes: every one, those with the job's encoder and those with its codecs (null when it has none).</summary>
+public sealed record TranscodeComparisonDto(TranscodeTotalsDto All, TranscodeTotalsDto? Encoder, TranscodeTotalsDto? Codecs);
 
 public sealed record TranscodeJobPageDto(IReadOnlyList<TranscodeJobDto> Items, int Page, int PageSize, int Total);
 
@@ -49,6 +60,23 @@ public sealed record TranscodeExclusionDto(int? MovieId, int? SeriesId, bool Exc
 public static class TranscodeEndpoints
 {
     public const int MaxPageSize = 200;
+
+    /// <summary>
+    /// History sort keys: newest first by default (the order <see cref="JobPositionAsync"/> counts in). Space saved and
+    /// speed are unknown (last) for jobs that didn't finish an encode.
+    /// </summary>
+    internal static readonly SortMap<TranscodeJob> HistorySort = new SortMap<TranscodeJob>(j => j.Id, "added")
+        .Add("added", j => j.Id, defaultDesc: true)
+        .Add("finished", j => j.Finished, defaultDesc: true)
+        .Add("title", j => j.Title.ToLower())
+        .Add("size", j => j.SourceSize, defaultDesc: true)
+        .Add("saved", j => j.SourceSize - j.OutputSize, defaultDesc: true)
+        .Add("savedPercent", j => j.SourceSize > 0 && j.OutputSize != null ? (double?)(j.SourceSize - j.OutputSize.Value) / j.SourceSize : null, defaultDesc: true)
+        .Add("encodeTime", j => j.EncodeSeconds, defaultDesc: true)
+        .Add("speed", j => j.EncodeSeconds > 0 ? j.DurationSeconds / j.EncodeSeconds : null, defaultDesc: true);
+
+    /// <summary>The history's filters (<c>outcome</c>, <c>trigger</c>, <c>hardware</c>, <c>q</c>); the queue ignores them.</summary>
+    public sealed record HistoryFilter(string? Outcome, string? Trigger, bool? Hardware, string? Q);
 
     public static IEndpointRouteBuilder MapTranscodeEndpoints(this IEndpointRouteBuilder app)
     {
@@ -104,6 +132,8 @@ public static class TranscodeEndpoints
         group.MapGet("/jobs/ids", ListJobIdsAsync);
         // Where a job is in the page's lists, so a link to it (e.g. from the tasks menu) can open its tab and scroll to it.
         group.MapGet("/jobs/{id:int}/position", JobPositionAsync);
+        // One job with its full path and the statistics of comparable re-encodes, for its page.
+        group.MapGet("/jobs/{id:int}", GetJobAsync);
         group.MapDelete("/jobs/{id:int}", DeleteJobAsync);
         group.MapPost("/jobs/{id:int}/retry", RetryJobAsync);
         // Cancels, stops or removes several jobs at once, each as DELETE /jobs/{id} would.
@@ -191,11 +221,15 @@ public static class TranscodeEndpoints
         return Results.Ok(result);
     }
 
-    private static async Task<IResult> ListJobsAsync(KrakarrDbContext db, BackgroundTasks tasks, string? status, int? page, int? pageSize, int? movieId, int? seriesId, CancellationToken ct)
+    // status: active or history. History only: sort and desc (see HistorySort); outcome (Succeeded, Failed, Skipped or
+    // Cancelled), trigger (Manual, Scan, Import or Forced), hardware and q (title or file name) filter it.
+    private static async Task<IResult> ListJobsAsync(KrakarrDbContext db, BackgroundTasks tasks, string? status, int? page, int? pageSize, int? movieId, int? seriesId,
+        string? sort, bool? desc, string? outcome, string? trigger, bool? hardware, string? q, CancellationToken ct)
     {
         var size = Math.Clamp(pageSize ?? 50, 1, MaxPageSize);
         var number = Math.Max(1, page ?? 1);
-        if (OrderedJobs(db, status, movieId, seriesId) is not { } ordered) return InvalidStatus();
+        var list = OrderedJobs(db, status, movieId, seriesId, sort, desc, new(outcome, trigger, hardware, q));
+        if (list.Query is not { } ordered) return list.Problem!;
 
         var total = await ordered.CountAsync(ct);
         var items = await ordered.Skip((number - 1) * size).Take(size).Select(j => new TranscodeJobDto(
@@ -208,10 +242,33 @@ public static class TranscodeEndpoints
         }).ToList(), number, size, total));
     }
 
-    private static async Task<IResult> ListJobIdsAsync(KrakarrDbContext db, string? status, int? movieId, int? seriesId, CancellationToken ct)
+    private static async Task<IResult> ListJobIdsAsync(KrakarrDbContext db, string? status, int? movieId, int? seriesId,
+        string? sort, bool? desc, string? outcome, string? trigger, bool? hardware, string? q, CancellationToken ct)
     {
-        if (OrderedJobs(db, status, movieId, seriesId) is not { } ordered) return InvalidStatus();
+        var list = OrderedJobs(db, status, movieId, seriesId, sort, desc, new(outcome, trigger, hardware, q));
+        if (list.Query is not { } ordered) return list.Problem!;
         return Results.Ok(await ordered.Select(j => j.Id).Take(BulkLimits.MaxIds).ToListAsync(ct));
+    }
+
+    private static async Task<IResult> GetJobAsync(int id, KrakarrDbContext db, BackgroundTasks tasks, TranscodeStatistics statistics, CancellationToken ct)
+    {
+        var job = await db.TranscodeJobs.AsNoTracking().Where(j => j.Id == id).Select(j => new
+        {
+            Dto = new TranscodeJobDto(
+                j.Id, j.Title, j.MovieId, j.SeriesId, j.SourcePath, j.Status, j.Trigger, j.RuleName, j.Queued, j.Started, j.Finished,
+                j.SourceCodec, j.TargetCodec, j.Encoder, j.Hardware, j.SourceSize, j.OutputSize, j.EncodeSeconds, j.Message, null),
+            j.DurationSeconds, j.MovieFileId, j.EpisodeFileId,
+        }).FirstOrDefaultAsync(ct);
+        if (job is null) return Results.NotFound();
+        // Deleting a file clears the job's link to it.
+        var inLibrary = job.MovieFileId is not null || job.EpisodeFileId is not null;
+        var comparison = await statistics.CompareAsync(job.Dto.Encoder, job.Dto.Hardware, job.Dto.SourceCodec, job.Dto.TargetCodec, ct);
+        var dto = job.Dto with
+        {
+            FileName = Path.GetFileName(job.Dto.FileName),
+            Progress = job.Dto.Status == TranscodeJobStatus.Running ? TranscodeProgressRelay.Progress(tasks, id) : null,
+        };
+        return Results.Ok(new TranscodeJobDetailDto(dto, job.Dto.FileName, job.DurationSeconds, inLibrary, comparison));
     }
 
     /// <summary>Which of the page's (unfiltered) lists holds the job, and its index there in the order of <see cref="OrderedJobs"/>.</summary>
@@ -233,26 +290,71 @@ public static class TranscodeEndpoints
         return Results.Ok(new TranscodeJobPositionDto(id, "active", before));
     }
 
+    /// <summary>A list's jobs in order, or (<see cref="Query"/> null) the problem with the request.</summary>
+    private readonly record struct JobList(IQueryable<TranscodeJob>? Query, IResult? Problem)
+    {
+        public static JobList Invalid(string key, string message) =>
+            new(null, Results.ValidationProblem(new Dictionary<string, string[]> { [key] = [message] }));
+    }
+
     /// <summary>
     /// The jobs of a list in the order it shows them: waiting and running ones (running first, then in the order they run),
-    /// or finished ones (newest first). Null for an unknown status.
+    /// or finished ones (newest first unless <paramref name="sort"/> says otherwise, narrowed by <paramref name="filter"/>).
     /// </summary>
-    private static IQueryable<TranscodeJob>? OrderedJobs(KrakarrDbContext db, string? status, int? movieId, int? seriesId)
+    private static JobList OrderedJobs(KrakarrDbContext db, string? status, int? movieId, int? seriesId,
+        string? sort = null, bool? desc = null, HistoryFilter? filter = null)
     {
         var query = db.TranscodeJobs.AsNoTracking();
         if (movieId is { } m) query = query.Where(j => j.MovieId == m);
         if (seriesId is { } s) query = query.Where(j => j.SeriesId == s);
-        return status switch
+        switch (status)
         {
-            null or "" or "active" => query.Where(j => j.Status == TranscodeJobStatus.Queued || j.Status == TranscodeJobStatus.Running)
-                .OrderByDescending(j => j.Status == TranscodeJobStatus.Running).ThenBy(j => j.Position).ThenBy(j => j.Id),
-            "history" => query.Where(j => j.Status != TranscodeJobStatus.Queued && j.Status != TranscodeJobStatus.Running).OrderByDescending(j => j.Id),
-            _ => null,
-        };
+            case null or "" or "active":
+                return new(query.Where(j => j.Status == TranscodeJobStatus.Queued || j.Status == TranscodeJobStatus.Running)
+                    .OrderByDescending(j => j.Status == TranscodeJobStatus.Running).ThenBy(j => j.Position).ThenBy(j => j.Id), null);
+            case "history":
+                query = query.Where(j => j.Status != TranscodeJobStatus.Queued && j.Status != TranscodeJobStatus.Running);
+                if (filter is not null)
+                {
+                    var (filtered, error) = ApplyFilter(query, filter);
+                    if (error is not null) return JobList.Invalid(error.Value.Key, error.Value.Message);
+                    query = filtered;
+                }
+
+                return HistorySort.TryApply(query, sort, desc, out var ordered) ? new(ordered, null) : JobList.Invalid("sort", HistorySort.UnknownKeyMessage(sort));
+            default:
+                return JobList.Invalid("status", "Use active or history");
+        }
     }
 
-    private static IResult InvalidStatus() =>
-        Results.ValidationProblem(new Dictionary<string, string[]> { ["status"] = ["Use active or history"] });
+    /// <summary>The history narrowed by the filters, or the parameter with an unknown value.</summary>
+    private static (IQueryable<TranscodeJob> Query, (string Key, string Message)? Error) ApplyFilter(IQueryable<TranscodeJob> query, HistoryFilter filter)
+    {
+        if (!string.IsNullOrWhiteSpace(filter.Outcome))
+        {
+            if (!TryParse<TranscodeJobStatus>(filter.Outcome, out var outcome) || outcome is TranscodeJobStatus.Queued or TranscodeJobStatus.Running)
+                return (query, ("outcome", "Use Succeeded, Failed, Skipped or Cancelled"));
+            query = query.Where(j => j.Status == outcome);
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.Trigger))
+        {
+            if (!TryParse<TranscodeTrigger>(filter.Trigger, out var trigger)) return (query, ("trigger", "Use Manual, Scan, Import or Forced"));
+            query = query.Where(j => j.Trigger == trigger);
+        }
+
+        if (filter.Hardware is { } hardware) query = query.Where(j => j.Hardware == hardware);
+        if (!string.IsNullOrWhiteSpace(filter.Q))
+        {
+            var term = filter.Q.Trim().ToLowerInvariant();
+            query = query.Where(j => j.Title.ToLower().Contains(term) || j.SourcePath.ToLower().Contains(term));
+        }
+
+        return (query, null);
+    }
+
+    private static bool TryParse<TEnum>(string value, out TEnum result) where TEnum : struct, Enum =>
+        Enum.TryParse(value.Trim(), ignoreCase: true, out result) && Enum.IsDefined(result) && !int.TryParse(value, out _);
 
     /// <summary>Cancels a queued or running job; a finished one is removed from the history (which clears a "not worth it" mark).</summary>
     private static async Task<IResult> DeleteJobAsync(int id, KrakarrDbContext db, TranscodeWorker worker, TimeProvider time, Krakarr.Core.Events.IEventHub events, CancellationToken ct)

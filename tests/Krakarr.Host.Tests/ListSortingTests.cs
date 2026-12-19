@@ -136,6 +136,63 @@ public abstract class ListSortingTests(KrakarrFactory factory)
         Assert.Equal(["beta", "Gamma", "Alpha"], await Titles("sort=year&desc=false"));
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/v1/requests?sort=requestedById", Ct)).StatusCode);
     }
+
+    [Fact]
+    public async Task Transcode_history_sorts_and_filters_every_job()
+    {
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            db.TranscodeJobs.RemoveRange(db.TranscodeJobs);
+            await db.SaveChangesAsync(Ct);
+            var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            db.TranscodeJobs.AddRange(
+                // 50 % saved of 10 GB, 2× realtime, on the GPU.
+                new TranscodeJob { Title = "bravo", SourcePath = "/m/bravo/b.mkv", Status = TranscodeJobStatus.Succeeded, Trigger = TranscodeTrigger.Scan,
+                    Hardware = true, SourceSize = 10_000, OutputSize = 5_000, EncodeSeconds = 100, DurationSeconds = 200, Finished = start.AddDays(3) },
+                // 80 % saved of 2 GB, 0.5× realtime.
+                new TranscodeJob { Title = "Alpha", SourcePath = "/m/alpha/a.mkv", Status = TranscodeJobStatus.Succeeded, Trigger = TranscodeTrigger.Manual,
+                    SourceSize = 2_000, OutputSize = 400, EncodeSeconds = 400, DurationSeconds = 200, Finished = start.AddDays(1) },
+                new TranscodeJob { Title = "charlie", SourcePath = "/m/charlie/Special.mkv", Status = TranscodeJobStatus.Failed, Trigger = TranscodeTrigger.Scan,
+                    SourceSize = 5_000, Finished = start.AddDays(2) },
+                new TranscodeJob { Title = "Queued", SourcePath = "/m/q.mkv" });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var client = await AdminAsync();
+        async Task<(int Total, string[] Titles)> Jobs(string query)
+        {
+            var page = await client.GetFromJsonAsync<JsonElement>($"/api/v1/transcoding/jobs?status=history&{query}", Ct);
+            return (page.GetProperty("total").GetInt32(), page.GetProperty("items").EnumerateArray().Select(j => j.GetProperty("title").GetString()!).ToArray());
+        }
+
+        static (int, string) Joined((int Total, string[] Titles) page) => (page.Total, string.Join(",", page.Titles));
+
+        // Newest first by default; the queue's job is not in the history.
+        Assert.Equal(["charlie", "Alpha", "bravo"], (await Jobs("")).Titles);
+        Assert.Equal(["bravo", "charlie", "Alpha"], (await Jobs("sort=finished")).Titles);
+        Assert.Equal(["Alpha", "bravo", "charlie"], (await Jobs("sort=title")).Titles);
+        Assert.Equal(["bravo", "charlie", "Alpha"], (await Jobs("sort=size")).Titles);
+        // Jobs that saved nothing (failed) go last, whatever the direction.
+        Assert.Equal(["bravo", "Alpha", "charlie"], (await Jobs("sort=saved")).Titles);
+        Assert.Equal(["Alpha", "bravo", "charlie"], (await Jobs("sort=savedPercent")).Titles);
+        Assert.Equal(["bravo", "Alpha", "charlie"], (await Jobs("sort=savedPercent&desc=false")).Titles);
+        Assert.Equal(["bravo", "Alpha", "charlie"], (await Jobs("sort=speed")).Titles);
+        Assert.Equal(["Alpha", "bravo", "charlie"], (await Jobs("sort=encodeTime")).Titles);
+
+        Assert.Equal((2, "Alpha,bravo"), Joined(await Jobs("outcome=succeeded")));
+        Assert.Equal((2, "charlie,bravo"), Joined(await Jobs("trigger=Scan")));
+        Assert.Equal((1, "bravo"), Joined(await Jobs("hardware=true")));
+        // Searches titles and file names, ignoring case.
+        Assert.Equal((1, "charlie"), Joined(await Jobs("q=SPECIAL")));
+        Assert.Equal((1, "Alpha"), Joined(await Jobs("q=alp&outcome=Succeeded")));
+        // "Select all" gets the ids in the same order.
+        var ids = await client.GetFromJsonAsync<int[]>("/api/v1/transcoding/jobs/ids?status=history&sort=title&outcome=Succeeded", Ct);
+        Assert.Equal(2, ids!.Length);
+
+        foreach (var bad in new[] { "sort=sourcePath", "outcome=Queued", "outcome=2", "trigger=Robot" })
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync($"/api/v1/transcoding/jobs?status=history&{bad}", Ct)).StatusCode);
+    }
 }
 
 public sealed class ListSortingSqliteTests(KrakarrFactory factory) : ListSortingTests(factory), IClassFixture<KrakarrFactory>;

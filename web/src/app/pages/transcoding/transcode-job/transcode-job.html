@@ -1,0 +1,220 @@
+<a routerLink="/transcoding/history" class="mb-3 inline-flex items-center gap-1 text-sm text-slate-400 hover:text-slate-200" data-back>
+  <svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+    <path fill-rule="evenodd" d="M17 10a.75.75 0 0 1-.75.75H5.612l4.158 3.96a.75.75 0 1 1-1.04 1.08l-5.5-5.25a.75.75 0 0 1 0-1.08l5.5-5.25a.75.75 0 1 1 1.04 1.08L5.612 9.25H16.25A.75.75 0 0 1 17 10Z" clip-rule="evenodd" />
+  </svg>
+  Re-encoding history
+</a>
+
+@if (error(); as e) {
+  <div class="card mb-4 border-rose-500/30 px-5 py-3 text-sm text-rose-200">{{ e }}</div>
+}
+
+@if (missing()) {
+  <div class="card px-5 py-8 text-center text-sm text-slate-400" data-missing>This job is no longer in the queue or the history.</div>
+} @else if (detail(); as d) {
+  @let j = d.job;
+  @let f = figures()!;
+  <div class="mb-4 flex flex-wrap items-start gap-3 sm:mb-6">
+    <div class="mr-auto min-w-0">
+      <div class="flex flex-wrap items-center gap-2">
+        <h1 class="page-title truncate" data-title>
+          @if (link(); as l) { <a [routerLink]="l" class="hover:underline">{{ j.title }}</a> } @else { {{ j.title }} }
+        </h1>
+        <span class="badge" [class]="statusClass(j.status)" data-status>{{ statusLabel(j.status) }}</span>
+        @if (j.hardware) { <span class="badge bg-sky-500/15 text-sky-300" title="Hardware encoder">HW</span> }
+      </div>
+      <div class="mt-1 break-all text-xs text-slate-500" data-path>{{ d.sourcePath }}</div>
+    </div>
+    <div class="flex shrink-0 items-center gap-2">
+      @if (!active() && j.status !== 'Succeeded') {
+        <button class="btn-secondary" (click)="retry()" [disabled]="busy()" [title]="j.status === 'Skipped' ? 'Re-encode it anyway' : 'Queue it again'">Retry</button>
+      }
+      <button class="btn-secondary" (click)="remove()" [disabled]="busy()">{{ j.status === 'Running' ? 'Stop' : j.status === 'Queued' ? 'Cancel' : 'Remove' }}</button>
+    </div>
+  </div>
+
+  @if (j.status === 'Running') {
+    @let p = progress();
+    <section class="card mb-6 px-5 py-4" data-progress>
+      <div class="h-2 overflow-hidden rounded bg-surface-700" role="progressbar" aria-valuemin="0" aria-valuemax="100"
+           [attr.aria-valuenow]="p?.percent ?? null" [attr.aria-valuetext]="p?.stage ?? 'Starting'">
+        @if (p?.percent != null) {
+          <div class="h-full bg-accent-500 transition-all" [style.width.%]="p!.percent"></div>
+        } @else {
+          <div class="h-full w-1/3 animate-pulse bg-accent-500/60"></div>
+        }
+      </div>
+      <div class="mt-2 flex flex-wrap items-center gap-x-2 text-sm text-slate-300">
+        <span>{{ p?.stage ?? 'Starting…' }}</span>
+        @if (p?.percent != null) { <span class="tabular-nums">{{ p!.percent }} %</span> }
+        @if (p?.remainingSeconds != null) { <span class="tabular-nums text-slate-400">· {{ p!.remainingSeconds | duration }} left</span> }
+      </div>
+    </section>
+  }
+
+  @if (j.message) {
+    <div class="card mb-6 px-5 py-3 text-sm" [class]="j.status === 'Failed' ? 'border-rose-500/30 text-rose-200' : 'text-slate-300'" data-message>{{ j.message }}</div>
+  }
+
+  <div class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div class="card px-4 py-3">
+      <div class="text-xs uppercase tracking-wide text-slate-500">Space saved</div>
+      <div class="mt-1 text-lg font-semibold tabular-nums" [class]="f.saved != null && f.saved < 0 ? 'text-amber-300' : 'text-white'" data-saved>
+        @if (f.saved == null) { — } @else if (f.saved < 0) { +{{ -f.saved | bytes }} } @else { {{ f.saved | bytes }} }
+      </div>
+      @if (f.savedShare != null) {
+        <div class="text-xs text-slate-500">{{ f.savedShare < 0 ? 'grew ' + (-f.savedShare | percent: '1.0-1') : (f.savedShare | percent: '1.0-1') + ' of the original' }}</div>
+      }
+    </div>
+    <div class="card px-4 py-3">
+      <div class="text-xs uppercase tracking-wide text-slate-500">Encode time</div>
+      <div class="mt-1 text-lg font-semibold tabular-nums text-white">{{ j.encodeSeconds != null ? (j.encodeSeconds | duration) : '—' }}</div>
+      @if (d.durationSeconds) { <div class="text-xs text-slate-500">for {{ d.durationSeconds | duration }} of video</div> }
+    </div>
+    <div class="card px-4 py-3">
+      <div class="text-xs uppercase tracking-wide text-slate-500">Speed</div>
+      <div class="mt-1 text-lg font-semibold tabular-nums text-white" data-speed>{{ f.speed == null ? '—' : (f.speed | number: '1.1-1') + '×' }}</div>
+      <div class="text-xs text-slate-500">of realtime</div>
+    </div>
+    <div class="card px-4 py-3">
+      <div class="text-xs uppercase tracking-wide text-slate-500">Queue wait</div>
+      <div class="mt-1 text-lg font-semibold tabular-nums text-white" data-wait>{{ f.waitSeconds == null ? '—' : (f.waitSeconds | duration) }}</div>
+      <div class="text-xs text-slate-500">before it started</div>
+    </div>
+  </div>
+
+  <div class="mb-6 grid gap-6 lg:grid-cols-2">
+    @if (sizeChart(); as c) {
+      <!-- Sizes: one measure on one axis (bytes), the original as context and the result highlighted. -->
+      <section class="card px-5 py-4" data-size-chart>
+        <h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-400">File size</h2>
+        <div class="space-y-3" (mouseleave)="hovered.set(null)">
+          @for (bar of [{ id: 'source', label: 'Original', codec: j.sourceCodec, bytes: j.sourceSize, width: c.source, rate: f.sourceBitrate },
+                        { id: 'output', label: 'Re-encoded', codec: j.targetCodec, bytes: j.outputSize!, width: c.output, rate: f.outputBitrate }]; track bar.id) {
+            <button type="button" class="block w-full cursor-default rounded p-0 text-left outline-none focus-visible:bg-surface-800/60"
+                    [attr.aria-label]="bar.label + ': ' + (bar.bytes | bytes) + (bar.codec ? ', ' + bar.codec : '') + (bar.rate ? ', ' + (bar.rate / 1e6 | number: '1.1-1') + ' Mb/s' : '')"
+                    (mouseenter)="hovered.set('size:' + bar.id)" (focus)="hovered.set('size:' + bar.id)" (blur)="hovered.set(null)">
+              <div class="mb-1 flex items-baseline justify-between gap-2 text-xs">
+                <span class="text-slate-300">{{ bar.label }} @if (bar.codec) { <span class="text-slate-500">· {{ bar.codec }}</span> }</span>
+                <span class="tabular-nums text-slate-200">{{ bar.bytes | bytes }}
+                  @if (hovered() === 'size:' + bar.id && bar.rate) { <span class="text-slate-500">· {{ bar.rate / 1e6 | number: '1.1-1' }} Mb/s</span> }
+                </span>
+              </div>
+              <div class="h-3 rounded-r bg-surface-800">
+                <div class="h-full rounded-r transition-colors" [style.width.%]="bar.width < 1 ? 1 : bar.width"
+                     [class]="bar.id === 'output' ? (hovered() === 'size:output' ? 'bg-accent-500' : 'bg-accent-600') : (hovered() === 'size:source' ? 'bg-slate-500' : 'bg-slate-600')"></div>
+              </div>
+            </button>
+          }
+        </div>
+        <p class="mt-3 text-xs text-slate-500">
+          @if (c.grew) { The result was larger than the original. }
+          @else { {{ f.saved! | bytes }} smaller@if (f.sourceBitrate && f.outputBitrate) {, {{ f.sourceBitrate / 1e6 | number: '1.1-1' }} → {{ f.outputBitrate / 1e6 | number: '1.1-1' }} Mb/s on average}. }
+        </p>
+      </section>
+    }
+
+    @if (timeChart(); as c) {
+      <!-- Where the time went: two parts of one whole on one bar, named in the legend and labelled below. -->
+      <section class="card px-5 py-4" data-time-chart>
+        <h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-400">Timeline</h2>
+        <div class="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400" aria-hidden="true">
+          <span class="inline-flex items-center gap-1.5"><span class="size-2.5 rounded-sm bg-slate-600"></span>Waiting</span>
+          <span class="inline-flex items-center gap-1.5"><span class="size-2.5 rounded-sm bg-accent-600"></span>Running</span>
+        </div>
+        <div class="relative" (mouseleave)="hovered.set(null)">
+          <div class="flex h-6 gap-[2px]">
+            @if (c.wait > 0) {
+              <button type="button" class="h-full min-w-[4px] cursor-default rounded-l p-0 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent-400"
+                      [class]="hovered() === 'time:wait' ? 'bg-slate-500' : 'bg-slate-600'" [class.rounded-r]="c.run === 0" [style.width.%]="c.wait"
+                      [attr.aria-label]="'Waiting: ' + (f.waitSeconds | duration)"
+                      (mouseenter)="hovered.set('time:wait')" (focus)="hovered.set('time:wait')" (blur)="hovered.set(null)"></button>
+            }
+            @if (c.run > 0) {
+              <button type="button" class="h-full min-w-[4px] cursor-default rounded-r p-0 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent-400"
+                      [class]="hovered() === 'time:run' ? 'bg-accent-500' : 'bg-accent-600'" [class.rounded-l]="c.wait === 0" [style.width.%]="c.run"
+                      [attr.aria-label]="'Running: ' + (f.runSeconds | duration)"
+                      (mouseenter)="hovered.set('time:run')" (focus)="hovered.set('time:run')" (blur)="hovered.set(null)"></button>
+            }
+          </div>
+          @if (hovered() === 'time:wait' || hovered() === 'time:run') {
+            <!-- Below the bar, over its segment (kept inside the card), so it hides neither the title nor the legend. -->
+            <div class="pointer-events-none absolute top-full z-10 mt-2 -translate-x-1/2 whitespace-nowrap rounded-lg border border-surface-600 bg-surface-900 px-3 py-2 text-xs shadow-lg"
+                 [style.left.%]="tooltipLeft(c)" data-tooltip>
+              @if (hovered() === 'time:wait') {
+                <div class="font-medium text-white">Waiting in the queue</div>
+                <div class="text-slate-300">{{ f.waitSeconds | duration }} · {{ c.wait / 100 | percent }}</div>
+                <div class="text-slate-500">{{ j.queued | date: 'medium' }} → {{ j.started | date: 'medium' }}</div>
+              } @else {
+                <div class="font-medium text-white">Running</div>
+                <div class="text-slate-300">{{ f.runSeconds | duration }} · {{ c.run / 100 | percent }}</div>
+                <div class="text-slate-500">{{ j.started | date: 'medium' }} → {{ j.finished | date: 'medium' }}</div>
+              }
+            </div>
+          }
+        </div>
+        <div class="mt-2 flex justify-between gap-2 text-xs text-slate-500">
+          <span>Queued {{ j.queued | date: 'short' }}</span>
+          <span class="text-right">Finished {{ j.finished | date: 'short' }}</span>
+        </div>
+        <p class="mt-3 text-xs text-slate-500">
+          Waited {{ f.waitSeconds | duration }}, ran {{ f.runSeconds | duration }}@if (j.encodeSeconds != null && f.runSeconds != null && f.runSeconds - j.encodeSeconds > 60) { (of which {{ j.encodeSeconds | duration }} encoding)}.
+        </p>
+      </section>
+    }
+  </div>
+
+  @if (savedChart() || speedChart()) {
+    <section class="card mb-6 px-5 py-4" data-comparison>
+      <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-400">Compared with other re-encodes</h2>
+      <p class="mb-4 mt-1 text-xs text-slate-500">From the stored statistics, all time.</p>
+      <div class="grid gap-6 md:grid-cols-2">
+        @for (chart of [{ id: 'saved', title: 'Share of the size saved', rows: savedChart() }, { id: 'speed', title: 'Speed (× realtime)', rows: speedChart() }]; track chart.id) {
+          @if (chart.rows; as rows) {
+            <div [attr.data-chart]="chart.id" (mouseleave)="hovered.set(null)">
+              <h3 class="mb-2 text-xs font-medium text-slate-300">{{ chart.title }}</h3>
+              <div class="space-y-2">
+                @for (r of rows; track r.id) {
+                  @let key = chart.id + ':' + r.id;
+                  @let shown = r.value == null ? '—' : chart.id === 'saved' ? (r.value | percent: '1.0-1') : (r.value | number: '1.1-1') + '×';
+                  <button type="button" class="grid w-full cursor-default grid-cols-[7rem_minmax(0,1fr)] items-center gap-3 rounded p-0 text-left outline-none focus-visible:bg-surface-800/60 sm:grid-cols-[9rem_minmax(0,1fr)]"
+                          [attr.aria-label]="r.label + ': ' + shown + (r.count != null ? ' over ' + r.count + ' re-encodes' : '')"
+                          (mouseenter)="hovered.set(key)" (focus)="hovered.set(key)" (blur)="hovered.set(null)">
+                    <span class="truncate text-xs" [class]="r.id === 'job' ? 'font-medium text-white' : 'text-slate-400'" [title]="r.label">{{ r.label }}</span>
+                    <span class="flex min-w-0 items-center gap-2">
+                      <span class="h-3 rounded-r transition-colors" [style.width.%]="r.width * 0.8" [class.min-w-[2px]]="r.width > 0"
+                            [class]="r.id === 'job' ? (hovered() === key ? 'bg-accent-500' : 'bg-accent-600') : (hovered() === key ? 'bg-slate-500' : 'bg-slate-600')"></span>
+                      <span class="shrink-0 text-xs tabular-nums text-slate-300">{{ shown }}
+                        @if (hovered() === key && r.count != null) { <span class="text-slate-500">· {{ r.count | number }} files</span> }
+                      </span>
+                    </span>
+                  </button>
+                }
+              </div>
+            </div>
+          }
+        }
+      </div>
+    </section>
+  }
+
+  <section class="card px-5 py-4" data-details>
+    <h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-400">Details</h2>
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
+      <dt class="text-slate-500">File</dt>
+      <dd class="break-all text-slate-200">{{ d.sourcePath }} @if (!d.inLibrary) { <span class="text-xs text-amber-300">(no longer in the library)</span> }</dd>
+      <dt class="text-slate-500">Codecs</dt><dd class="text-slate-200">{{ j.sourceCodec ?? '?' }} → {{ j.targetCodec ?? '?' }}</dd>
+      <dt class="text-slate-500">Encoder</dt><dd class="text-slate-200">{{ j.encoder ?? '—' }}@if (j.encoder) { · {{ j.hardware ? 'hardware' : 'software' }} }</dd>
+      <dt class="text-slate-500">Rule</dt><dd class="text-slate-200">{{ j.ruleName ?? '—' }}</dd>
+      <dt class="text-slate-500">Queued by</dt><dd class="text-slate-200">{{ triggerLabels[j.trigger] }}</dd>
+      <dt class="text-slate-500">Original</dt><dd class="tabular-nums text-slate-200">{{ j.sourceSize | bytes }}@if (f.sourceBitrate) { · {{ f.sourceBitrate / 1e6 | number: '1.1-1' }} Mb/s }</dd>
+      <dt class="text-slate-500">Result</dt><dd class="tabular-nums text-slate-200">{{ j.outputSize != null ? (j.outputSize | bytes) : '—' }}@if (f.outputBitrate) { · {{ f.outputBitrate / 1e6 | number: '1.1-1' }} Mb/s }</dd>
+      <dt class="text-slate-500">Video length</dt><dd class="tabular-nums text-slate-200">{{ d.durationSeconds ? (d.durationSeconds | duration) : '—' }}</dd>
+      <dt class="text-slate-500">Queued</dt><dd class="text-slate-200">{{ j.queued | date: 'medium' }}</dd>
+      <dt class="text-slate-500">Started</dt><dd class="text-slate-200">{{ j.started ? (j.started | date: 'medium') : '—' }}</dd>
+      <dt class="text-slate-500">Finished</dt><dd class="text-slate-200">{{ j.finished ? (j.finished | date: 'medium') : '—' }}</dd>
+    </dl>
+  </section>
+} @else {
+  <p class="py-8 text-sm text-slate-500">Loading…</p>
+}
