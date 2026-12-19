@@ -174,6 +174,12 @@ public sealed class EncodeIntegrationTests : IAsyncLifetime
         Assert.Equal("HEVC", MediaInfoSummary.Parse(file.MediaInfo)?.VideoCodec);
         Assert.Equal(Path.ChangeExtension(renamed, ".en.srt"), (await db.SubtitleFiles.SingleAsync(ct)).Path);
 
+        // The job is counted in the stored statistics, under its movie's library.
+        var stat = await db.TranscodeStats.SingleAsync(ct);
+        Assert.Equal((TranscodeJobStatus.Succeeded, 1, "libx265"), (stat.Status, stat.Count, stat.Encoder));
+        Assert.Equal(originalSize - job.OutputSize, stat.SourceBytes - stat.OutputBytes);
+        Assert.Equal(Library.SeededMovies, stat.LibraryId);
+
         // The output keeps the audio and subtitle tracks.
         var info = await MediaInfoReader.ReadAsync(renamed, ct);
         Assert.Single(info.Audio);

@@ -527,6 +527,8 @@ export class Api {
   transcodeStatistics(days: number) {
     return this.get<TranscodeStatistics>('transcoding/stats', { days, offset: -new Date().getTimezoneOffset() });
   }
+  /** Forgets the stored re-encoding statistics (admins only); the history stays. */
+  resetTranscodeStatistics() { return this.delete<void>('transcoding/stats'); }
   pauseTranscoding() { return this.post<void>('transcoding/pause'); }
   resumeTranscoding() { return this.post<void>('transcoding/resume'); }
   /** Admins only. */

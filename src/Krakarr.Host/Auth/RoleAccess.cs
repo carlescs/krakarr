@@ -34,6 +34,7 @@ public static class RoleAccess
         "/api/v1/rootfolders",
         "/api/v1/libraries",
         "/api/v1/subtitles/providers",
+        "/api/v1/transcoding/stats", // resetting forgets figures the history no longer holds
     ];
 
     /// <summary>Open to every signed-in user, any method (sign out, own password, notifications, live events).</summary>

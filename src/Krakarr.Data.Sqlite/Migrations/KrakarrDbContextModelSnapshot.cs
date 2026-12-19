@@ -15,7 +15,7 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218152752_UserDashboardLayout";
+    public override string LastMigrationId => "20261219072328_TranscodeStatistics";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1381,6 +1381,71 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Status", "Position", "Id");
 
                 b.ToTable("TranscodeJobs");
+            });
+
+        modelBuilder.Entity("Krakarr.Core.Domain.TranscodeStat", b =>
+            {
+                b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Count")
+                    .HasColumnType("INTEGER");
+
+                b.Property<double>("EncodeSeconds")
+                    .HasColumnType("REAL");
+
+                b.Property<string>("Encoder")
+                    .HasMaxLength(32)
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("Hardware")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Hour")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("LibraryId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("MaxSavedBytes")
+                    .HasColumnType("INTEGER");
+
+                b.Property<double>("MediaSeconds")
+                    .HasColumnType("REAL");
+
+                b.Property<long>("OutputBytes")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("RuleName")
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("SourceBytes")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("SourceCodec")
+                    .HasMaxLength(24)
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Status")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("TargetCodec")
+                    .HasMaxLength(24)
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Trigger")
+                    .HasColumnType("INTEGER");
+
+                b.Property<double>("WaitSeconds")
+                    .HasColumnType("REAL");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Hour");
+
+                b.ToTable("TranscodeStats");
             });
 
         modelBuilder.Entity("Krakarr.Core.Domain.User", b =>

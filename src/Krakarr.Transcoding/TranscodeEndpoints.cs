@@ -58,6 +58,13 @@ public static class TranscodeEndpoints
         group.MapGet("/queue/count", QueueCountAsync);
         // days: 7, 30, 90, 365 or 0 (all time); offset: the browser's minutes from UTC, so days start at its midnight.
         group.MapGet("/stats", StatisticsAsync);
+        // Forgets the stored statistics; the history stays.
+        group.MapDelete("/stats", async (TranscodeStatistics statistics, Krakarr.Core.Events.IEventHub events, CancellationToken ct) =>
+        {
+            await statistics.ResetAsync(ct);
+            await events.PublishAsync(TranscodeEvents.QueueUpdated, null, ct);
+            return Results.NoContent();
+        });
         group.MapPost("/pause", (TranscodeWorker worker) => { worker.Pause(); return Results.NoContent(); });
         group.MapPost("/resume", (TranscodeWorker worker) => { worker.Resume(); return Results.NoContent(); });
 
@@ -115,13 +122,17 @@ public static class TranscodeEndpoints
     {
         var s = await settings.GetAsync<TranscodeSettings>(ct);
         var state = worker.State;
-        var counts = await db.TranscodeJobs.AsNoTracking().GroupBy(j => j.Status).Select(g => new { Status = g.Key, Count = g.Count() }).ToListAsync(ct);
-        var saved = await db.TranscodeJobs.AsNoTracking().Where(j => j.Status == TranscodeJobStatus.Succeeded && j.OutputSize != null)
-            .SumAsync(j => j.SourceSize - j.OutputSize!.Value, ct);
-        int Count(TranscodeJobStatus status) => counts.FirstOrDefault(c => c.Status == status)?.Count ?? 0;
+        // Finished jobs come from the stored statistics (they outlive the history), waiting and running ones from the queue.
+        var finished = await db.TranscodeStats.AsNoTracking().GroupBy(x => x.Status)
+            .Select(g => new { Status = g.Key, Count = g.Sum(x => x.Count), Saved = g.Sum(x => x.SourceBytes - x.OutputBytes) }).ToListAsync(ct);
+        var active = await db.TranscodeJobs.AsNoTracking().Where(j => j.Status == TranscodeJobStatus.Queued || j.Status == TranscodeJobStatus.Running)
+            .GroupBy(j => j.Status).Select(g => new { Status = g.Key, Count = g.Count() }).ToListAsync(ct);
+        int Finished(TranscodeJobStatus status) => finished.FirstOrDefault(c => c.Status == status)?.Count ?? 0;
+        int Active(TranscodeJobStatus status) => active.FirstOrDefault(c => c.Status == status)?.Count ?? 0;
+        var saved = finished.FirstOrDefault(c => c.Status == TranscodeJobStatus.Succeeded)?.Saved ?? 0;
         return new(s.Enabled, state.Paused, state.InWindow, state.CanPauseProcesses, s.WindowStart, s.WindowEnd,
-            new(saved, Count(TranscodeJobStatus.Succeeded), Count(TranscodeJobStatus.Failed), Count(TranscodeJobStatus.Skipped),
-                Count(TranscodeJobStatus.Queued), Count(TranscodeJobStatus.Running)));
+            new(saved, Finished(TranscodeJobStatus.Succeeded), Finished(TranscodeJobStatus.Failed), Finished(TranscodeJobStatus.Skipped),
+                Active(TranscodeJobStatus.Queued), Active(TranscodeJobStatus.Running)));
     }
 
     private static async Task<TranscodeQueueCountDto> QueueCountAsync(KrakarrDbContext db, CancellationToken ct)

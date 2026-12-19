@@ -92,6 +92,11 @@ public sealed class DatabaseCopyTests(Postgres.PostgresServer postgres) : IDispo
             MovieFileId = movieFile.Id, MovieId = movie.Id, Title = "Movie (2020)", SourcePath = "/movies/Movie.mkv", RuleName = "H.264 → HEVC",
             Status = TranscodeJobStatus.Succeeded, Queued = new DateTimeOffset(2026, 1, 4, 1, 0, 0, TimeSpan.Zero), SourceSize = 2000, OutputSize = 1000,
         });
+        db.TranscodeStats.Add(new TranscodeStat
+        {
+            Hour = 494_000, Status = TranscodeJobStatus.Succeeded, LibraryId = Library.SeededMovies, Encoder = "libx265", RuleName = "H.264 → HEVC",
+            Count = 3, SourceBytes = 6000, OutputBytes = 3000, EncodeSeconds = 12.5, MaxSavedBytes = 1500,
+        });
         await db.SaveChangesAsync(ct);
     }
 
@@ -108,6 +113,8 @@ public sealed class DatabaseCopyTests(Postgres.PostgresServer postgres) : IDispo
         Assert.Equal([Qualities.WebDl1080.Id, Qualities.Bluray1080.Id], (await db.QualityProfiles.SingleAsync(ct)).AllowedQualityIds);
         Assert.Equal([1, 2, 3], (await db.UserPasskeys.SingleAsync(ct)).CredentialId);
         Assert.Equal("La Película", (await db.AlternateTitles.SingleAsync(ct)).Title);
+        var stat = await db.TranscodeStats.AsNoTracking().SingleAsync(ct);
+        Assert.Equal((494_000L, 3, 3000L, 12.5, "H.264 → HEVC"), (stat.Hour, stat.Count, stat.SourceBytes - stat.OutputBytes, stat.EncodeSeconds, stat.RuleName));
         Assert.Equal([1], (await db.Blocklist.SingleAsync(ct)).EpisodeIds);
         Assert.NotNull((await db.Episodes.SingleAsync(ct)).EpisodeFileId);
 

@@ -190,8 +190,13 @@ public sealed class TranscodeRunner(
             job.EncodeSeconds = Math.Round(elapsed.TotalSeconds, 1);
         }
 
-        // Not the run's token: the outcome must be saved even while stopping.
-        await db.SaveChangesAsync(CancellationToken.None);
+        // Not the run's token: the outcome must be saved even while stopping. The statistics go in the same transaction.
+        await using (var transaction = await db.Database.BeginTransactionAsync(CancellationToken.None))
+        {
+            await TranscodeStatsRecorder.AddAsync(db, job, CancellationToken.None);
+            await db.SaveChangesAsync(CancellationToken.None);
+            await transaction.CommitAsync(CancellationToken.None);
+        }
         RecordTelemetry(job, elapsed, activity);
         await eventHub.PublishAsync(TranscodeEvents.QueueUpdated, null, CancellationToken.None);
         if (job.Status == TranscodeJobStatus.Failed) await eventHub.PublishAsync(EventNames.NotificationsUpdated, null, CancellationToken.None);

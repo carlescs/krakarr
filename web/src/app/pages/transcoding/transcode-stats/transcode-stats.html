@@ -6,6 +6,12 @@
               [attr.aria-pressed]="days() === p.days" (click)="setDays(p.days)">{{ p.label }}</button>
     }
   </div>
+  @if (stats()?.since; as since) {
+    <span class="text-xs text-slate-500" data-since>Counting since {{ since | date: 'mediumDate' }}</span>
+  }
+  @if (isAdmin()) {
+    <button type="button" class="btn-ghost text-xs" (click)="reset()" data-reset>Reset statistics</button>
+  }
 </div>
 
 @if (error(); as e) {
@@ -16,13 +22,23 @@
   @if (empty()) {
     <div class="card px-5 py-8 text-center text-sm text-slate-400" data-empty>No re-encode finished in this period.</div>
   } @else {
-    <div class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
+    <div class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
       <div class="card px-4 py-3">
         <div class="text-xs uppercase tracking-wide text-slate-500">Space saved</div>
         <div class="mt-1 text-lg font-semibold text-white" data-saved>{{ t.saved | bytes }}</div>
         @if (t.savedShare !== null) {
           <div class="text-xs text-slate-500">{{ t.savedShare | percent: '1.0-1' }} of {{ t.sourceBytes | bytes }}</div>
         }
+      </div>
+      <div class="card px-4 py-3">
+        <div class="text-xs uppercase tracking-wide text-slate-500">Saved per day</div>
+        <div class="mt-1 text-lg font-semibold tabular-nums text-white" data-per-day>{{ t.perDay === null ? '—' : (t.perDay | bytes) }}</div>
+        <div class="text-xs text-slate-500">on average{{ days() === 0 ? ', since the first' : ' over the period' }}</div>
+      </div>
+      <div class="card px-4 py-3">
+        <div class="text-xs uppercase tracking-wide text-slate-500">Per file</div>
+        <div class="mt-1 text-lg font-semibold tabular-nums text-white" data-per-file>{{ t.savedPerFile === null ? '—' : (t.savedPerFile | bytes) }}</div>
+        @if (t.maxSavedBytes > 0) { <div class="text-xs text-slate-500">at most {{ t.maxSavedBytes | bytes }}</div> }
       </div>
       <div class="card px-4 py-3">
         <div class="text-xs uppercase tracking-wide text-slate-500">Re-encoded</div>
@@ -37,6 +53,7 @@
         <div class="text-xs text-slate-500">
           @if (t.failed > 0) { <span class="text-rose-300">{{ t.failed | number }} failed</span> } @else { none failed }
           @if (t.skipped > 0) { · {{ t.skipped | number }} not worth it }
+          @if (t.cancelled > 0) { · {{ t.cancelled | number }} cancelled }
         </div>
       </div>
       <div class="card px-4 py-3">
@@ -44,10 +61,15 @@
         <div class="mt-1 text-lg font-semibold tabular-nums text-white">{{ t.encodeSeconds > 0 ? (t.encodeSeconds | duration) : '—' }}</div>
         @if (t.mediaSeconds > 0) { <div class="text-xs text-slate-500">for {{ t.mediaSeconds | duration }} of video</div> }
       </div>
-      <div class="card col-span-2 px-4 py-3 lg:col-span-1">
+      <div class="card px-4 py-3">
         <div class="text-xs uppercase tracking-wide text-slate-500">Average speed</div>
         <div class="mt-1 text-lg font-semibold tabular-nums text-white" data-speed>{{ t.speed === null ? '—' : (t.speed | number: '1.1-1') + '×' }}</div>
         <div class="text-xs text-slate-500">of realtime</div>
+      </div>
+      <div class="card px-4 py-3">
+        <div class="text-xs uppercase tracking-wide text-slate-500">Queue wait</div>
+        <div class="mt-1 text-lg font-semibold tabular-nums text-white" data-wait>{{ t.averageWait === null ? '—' : (t.averageWait | duration) }}</div>
+        <div class="text-xs text-slate-500">on average before a job starts</div>
       </div>
     </div>
 
@@ -83,6 +105,7 @@
                   <div class="font-medium text-white">{{ h.start | date: (c.monthly ? 'MMMM y' : 'EEE, MMM d') }}</div>
                   <div class="text-slate-300">{{ h.savedBytes | bytes }} saved</div>
                   <div class="text-slate-400">{{ h.encoded }} re-encoded@if (h.skipped) { · {{ h.skipped }} not worth it }@if (h.failed) { · <span class="text-rose-300">{{ h.failed }} failed</span> }</div>
+                  @if (h.encodeSeconds > 0) { <div class="text-slate-500">{{ h.encodeSeconds | duration }} encoding</div> }
                 </div>
               }
             </div>
@@ -188,10 +211,64 @@
         </table>
         </div>
       </section>
+
+      <section class="card overflow-hidden">
+        <h2 class="border-b border-surface-700 px-5 py-3 text-sm font-semibold uppercase tracking-wide text-slate-400">By library</h2>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm" data-libraries>
+          <thead class="text-left text-xs uppercase tracking-wide text-slate-500">
+            <tr>
+              <th class="px-5 py-2 font-medium">Library</th>
+              <th class="px-3 py-2 text-right font-medium">Re-encoded</th>
+              <th class="px-3 py-2 text-right font-medium">Saved</th>
+              <th class="px-5 py-2 text-right font-medium">Smaller by</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-surface-800">
+            @for (l of libraries(); track l.libraryId) {
+              <tr>
+                <td class="px-5 py-2" [class]="l.name ? 'text-slate-200' : 'italic text-slate-500'">{{ l.name ?? 'Unknown or deleted' }}</td>
+                <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap text-slate-200">{{ l.totals.encoded | number }}</td>
+                <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap text-slate-200">{{ l.view.saved | bytes }}</td>
+                <td class="px-5 py-2 text-right tabular-nums whitespace-nowrap text-slate-300">{{ l.view.savedShare === null ? '—' : (l.view.savedShare | percent: '1.0-1') }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        </div>
+      </section>
+
+      <section class="card overflow-hidden">
+        <h2 class="border-b border-surface-700 px-5 py-3 text-sm font-semibold uppercase tracking-wide text-slate-400">By trigger</h2>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm" data-triggers>
+          <thead class="text-left text-xs uppercase tracking-wide text-slate-500">
+            <tr>
+              <th class="px-5 py-2 font-medium">Queued by</th>
+              <th class="px-3 py-2 text-right font-medium">Re-encoded</th>
+              <th class="px-3 py-2 text-right font-medium">Failed</th>
+              <th class="px-3 py-2 text-right font-medium">Saved</th>
+              <th class="px-5 py-2 text-right font-medium">Wait</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-surface-800">
+            @for (r of triggers(); track r.trigger) {
+              <tr>
+                <td class="px-5 py-2 text-slate-200">{{ triggerLabels[r.trigger] }}</td>
+                <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap text-slate-200">{{ r.totals.encoded | number }}</td>
+                <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap" [class]="r.totals.failed ? 'text-rose-300' : 'text-slate-400'">{{ r.totals.failed | number }}</td>
+                <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap text-slate-200">{{ r.view.saved | bytes }}</td>
+                <td class="px-5 py-2 text-right tabular-nums whitespace-nowrap text-slate-300">{{ r.view.averageWait === null ? '—' : (r.view.averageWait | duration) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        </div>
+      </section>
     </div>
     <p class="mt-4 text-xs text-slate-500">
-      Counts jobs in the history: removing a job from it, and the clean-up of old failed and cancelled jobs, drop them from these figures.
-      Speed is the length of the video divided by the time the job took.
+      Kept apart from the history: removing jobs from it, or its clean-up of old failed and cancelled jobs, keeps them in these figures.
+      Jobs cancelled before they started are not counted. Speed is the length of the video divided by the time the job took.
     </p>
   }
 }
