@@ -49,7 +49,12 @@ public sealed record TranscodeScopeRequest(
     int? MovieId = null, int? SeriesId = null, int? SeasonNumber = null, int? MovieFileId = null, int? EpisodeFileId = null,
     List<TranscodeRule>? Rules = null, bool Force = false, TranscodeAction? Options = null)
 {
-    public TranscodeTrigger Trigger => Options is not null ? TranscodeTrigger.Custom : Force ? TranscodeTrigger.Forced : TranscodeTrigger.Manual;
+    public TranscodeTrigger Trigger => (Options, Force) switch
+    {
+        (not null, _) => TranscodeTrigger.Custom,
+        (null, true) => TranscodeTrigger.Forced,
+        _ => TranscodeTrigger.Manual,
+    };
 
     /// <summary>What's wrong with <see cref="Options"/>, as a validation problem, or null.</summary>
     public IResult? OptionsProblem() => Options is not null && CustomTranscode.Validate(Options) is { } problem

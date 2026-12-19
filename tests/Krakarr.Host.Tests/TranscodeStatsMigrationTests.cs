@@ -54,8 +54,11 @@ public sealed class TranscodeStatsMigrationTests(Postgres.PostgresServer postgre
             var sqlite = db.Database.IsSqlite();
             await db.Database.OpenConnectionAsync(ct);
             var connection = db.Database.GetDbConnection();
-            (object Value, DbType Type) When(DateTimeOffset? at) =>
-                sqlite ? (at is { } v ? binary.ConvertToProvider(v)! : DBNull.Value, DbType.Int64) : (at is { } d ? d : DBNull.Value, DbType.DateTimeOffset);
+            (object Value, DbType Type) When(DateTimeOffset? at)
+            {
+                if (at is not { } value) return (DBNull.Value, sqlite ? DbType.Int64 : DbType.DateTimeOffset);
+                return sqlite ? (binary.ConvertToProvider(value)!, DbType.Int64) : (value, DbType.DateTimeOffset);
+            }
             async Task Job(TranscodeJobStatus status, long source, long? output, DateTimeOffset? end, bool started = true)
             {
                 (object Value, DbType Type)[] values =
