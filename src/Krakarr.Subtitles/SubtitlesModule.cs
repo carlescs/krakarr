@@ -17,8 +17,12 @@ public static class SubtitlesModule
             .AddResilienceHandler("opensubtitles-backoff", (pipeline, context) => pipeline.AddOpenSubtitlesBackoff(
                 context.ServiceProvider.GetRequiredService<OpenSubtitlesBackoff>(), context.ServiceProvider.GetRequiredService<TimeProvider>()));
         services.AddHttpClient(SubdlProvider.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(30));
+        services.AddHttpClient(PodnapisiProvider.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(30));
+        services.AddHttpClient(GestdownProvider.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(30));
         services.AddScoped<ISubtitleProvider, OpenSubtitlesProvider>();
         services.AddScoped<ISubtitleProvider, SubdlProvider>();
+        services.AddScoped<ISubtitleProvider, PodnapisiProvider>();
+        services.AddScoped<ISubtitleProvider, GestdownProvider>();
         services.AddScoped<SubtitleService>();
         services.AddScoped<IHealthCheck, SubtitleHealthCheck>();
         services.AddScheduledTask<SubtitleSearchTask>();

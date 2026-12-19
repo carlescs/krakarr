@@ -27,6 +27,8 @@ public sealed record SubtitleQuery
     /// <summary>Movie IMDb id, or the series' IMDb id for episodes.</summary>
     public string? ImdbId { get; init; }
     public int? TmdbId { get; init; }
+    /// <summary>The series' TheTVDB id (episodes only).</summary>
+    public int? TvdbId { get; init; }
     public int? SeasonNumber { get; init; }
     public int? EpisodeNumber { get; init; }
     public required IReadOnlyList<string> Languages { get; init; }

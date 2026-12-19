@@ -245,6 +245,18 @@ public sealed record SubdlSettings
     public string? ApiKey { get; init; }
 }
 
+/// <summary>Podnapisi.net: movies and episodes, no account or API key needed. Off until turned on.</summary>
+public sealed record PodnapisiSettings
+{
+    public bool Enabled { get; init; }
+}
+
+/// <summary>Gestdown (an Addic7ed proxy): episodes only, no account or API key needed. Off until turned on.</summary>
+public sealed record GestdownSettings
+{
+    public bool Enabled { get; init; }
+}
+
 public sealed record SubtitleSettings : ISettingsSection
 {
     public const string PasswordMask = "********";
@@ -272,6 +284,8 @@ public sealed record SubtitleSettings : ISettingsSection
     public SubtitleSyncSettings Sync { get; init; } = new();
     public OpenSubtitlesSettings OpenSubtitles { get; init; } = new();
     public SubdlSettings Subdl { get; init; } = new();
+    public PodnapisiSettings Podnapisi { get; init; } = new();
+    public GestdownSettings Gestdown { get; init; } = new();
 }
 
 /// <summary>

@@ -33,7 +33,43 @@ public sealed class SubtitleSearchTests(KrakarrFactory factory) : IClassFixture<
         public Task<SubtitleContent> DownloadAsync(SubtitleCandidate candidate, SubtitleSettings settings, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task<string> TestAsync(SubtitleSettings settings, CancellationToken ct = default) => Task.FromResult("ok");
+        public int Tests { get; private set; }
+
+        public Task<string> TestAsync(SubtitleSettings settings, CancellationToken ct = default)
+        {
+            Tests++;
+            return Task.FromResult($"{name} ok");
+        }
+    }
+
+    [Fact]
+    public async Task Tests_one_provider_when_named()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var openSubtitles = new StubProvider("opensubtitles", "OpenSubtitles", _ => true);
+        var subdl = new StubProvider("subdl", "SubDL", _ => true);
+        using var app = factory.WithWebHostBuilder(b => b.ConfigureServices(s =>
+        {
+            s.RemoveAll<ISubtitleProvider>();
+            s.AddSingleton<ISubtitleProvider>(openSubtitles);
+            s.AddSingleton<ISubtitleProvider>(subdl);
+        }));
+
+        var client = app.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+        var status = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/status", ct);
+        var auth = status.GetProperty("setupRequired").GetBoolean() ? "/api/v1/auth/setup" : "/api/v1/auth/login";
+        (await client.PostAsJsonAsync(auth, new { username = "admin", password = "correct-horse", setupToken = KrakarrFactory.TestSetupToken }, ct)).EnsureSuccessStatusCode();
+
+        var one = await client.PostAsJsonAsync("/api/v1/subtitles/providers/test?provider=subdl", new SubtitleSettings(), ct);
+        one.EnsureSuccessStatusCode();
+        var results = (await one.Content.ReadFromJsonAsync<JsonElement>(ct)).EnumerateArray().ToList();
+        Assert.Equal(["subdl"], results.Select(r => r.GetProperty("name").GetString()));
+        Assert.Equal("subdl ok", results[0].GetProperty("message").GetString());
+        Assert.Equal((0, 1), (openSubtitles.Tests, subdl.Tests));
+
+        var all = await client.PostAsJsonAsync("/api/v1/subtitles/providers/test", new SubtitleSettings(), ct);
+        Assert.Equal(2, (await all.Content.ReadFromJsonAsync<JsonElement>(ct)).GetArrayLength());
+        Assert.Equal((1, 2), (openSubtitles.Tests, subdl.Tests));
     }
 
     [Fact]

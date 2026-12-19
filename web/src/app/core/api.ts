@@ -471,8 +471,10 @@ export class Api {
   languages() { return this.get<LanguageCatalog>('languages'); }
   subtitleLanguages() { return this.get<Language[]>('subtitles/languages'); }
   subtitleProviders() { return this.get<SubtitleProvider[]>('subtitles/providers'); }
-  testSubtitleProviders(settings: SubtitleSettings) {
-    return this.post<{ name: string; success: boolean; message: string }[]>('subtitles/providers/test', settings);
+  /** Tests the given provider with these (unsaved) settings, or every provider when none is given. */
+  testSubtitleProviders(settings: SubtitleSettings, provider?: string) {
+    const query = provider ? `?provider=${encodeURIComponent(provider)}` : '';
+    return this.post<{ name: string; success: boolean; message: string }[]>(`subtitles/providers/test${query}`, settings);
   }
   /** Subtitles (external files plus tracks inside the video) of a movie, a whole series or one video file. */
   subtitleFiles(filter: { movieId?: number; seriesId?: number; movieFileId?: number; episodeFileId?: number }) { return this.get<SubtitleFile[]>('subtitles/files', filter); }

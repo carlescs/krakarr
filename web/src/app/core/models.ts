@@ -523,7 +523,12 @@ export interface SubtitleSettings {
   sync: SubtitleSyncSettings;
   openSubtitles: { enabled: boolean; apiKey?: string; username?: string; password?: string };
   subdl: { enabled: boolean; apiKey?: string };
+  /** Podnapisi.net (movies and episodes, no key needed). */
+  podnapisi: { enabled: boolean };
+  /** Gestdown, an Addic7ed proxy (episodes only, no key needed). */
+  gestdown: { enabled: boolean };
 }
+export type SubtitleProviderName = 'opensubtitles' | 'subdl' | 'podnapisi' | 'gestdown';
 /** Resyncing subtitles with alass or ffsubsync (and ffmpeg); empty paths are looked up on PATH. */
 export interface SubtitleSyncSettings {
   automatic: boolean; belowScore: number; timeoutSeconds: number; alassPath?: string | null; ffsubsyncPath?: string | null; ffmpegPath?: string | null;
