@@ -1,3 +1,4 @@
+using System.Data;
 using Krakarr.Core.Domain;
 using Krakarr.Data;
 using Krakarr.Host.Database;
@@ -51,21 +52,35 @@ public sealed class TranscodeStatsMigrationTests(Postgres.PostgresServer postgre
             // Plain SQL with the columns of that time: the current model may have more.
             var binary = new DateTimeOffsetToBinaryConverter();
             var sqlite = db.Database.IsSqlite();
-            object? When(DateTimeOffset? at) => at is not { } value ? null : sqlite ? binary.ConvertToProvider(value) : value;
-            Task Job(TranscodeJobStatus status, long source, long? output, DateTimeOffset? end, bool started = true)
+            await db.Database.OpenConnectionAsync(ct);
+            var connection = db.Database.GetDbConnection();
+            (object Value, DbType Type) When(DateTimeOffset? at) =>
+                sqlite ? (at is { } v ? binary.ConvertToProvider(v)! : DBNull.Value, DbType.Int64) : (at is { } d ? d : DBNull.Value, DbType.DateTimeOffset);
+            async Task Job(TranscodeJobStatus status, long source, long? output, DateTimeOffset? end, bool started = true)
             {
-                object?[] values =
+                (object Value, DbType Type)[] values =
                 [
-                    "Old", "/data/movies/Old/a.mkv", (int)status, (int)TranscodeTrigger.Scan, "libx265", false, "AVC", "HEVC", "To HEVC", 0L, source,
-                    output, 100.0, 400.0, When(finished.AddHours(-2)), When(started ? finished.AddHours(-1) : null), When(end),
+                    ("Old", DbType.String), ("/data/movies/Old/a.mkv", DbType.String), ((int)status, DbType.Int32), ((int)TranscodeTrigger.Scan, DbType.Int32),
+                    ("libx265", DbType.String), (false, DbType.Boolean), ("AVC", DbType.String), ("HEVC", DbType.String), ("To HEVC", DbType.String),
+                    (0L, DbType.Int64), (source, DbType.Int64), (output is { } o ? o : DBNull.Value, DbType.Int64), (100.0, DbType.Double), (400.0, DbType.Double),
+                    When(finished.AddHours(-2)), When(started ? finished.AddHours(-1) : null), When(end),
                 ];
-                // Raw SQL can't take null parameters: missing values are written as NULL.
-                var placeholders = string.Join(", ", values.Select((v, i) => v is null ? "NULL" : $"{{{i}}}"));
-                var sql = """
+                await using var command = connection.CreateCommand();
+                command.CommandText = """
                     INSERT INTO "TranscodeJobs" ("Title", "SourcePath", "Status", "Trigger", "Encoder", "Hardware", "SourceCodec", "TargetCodec",
                         "RuleName", "Position", "SourceSize", "OutputSize", "EncodeSeconds", "DurationSeconds", "Queued", "Started", "Finished")
-                    """ + $" VALUES ({placeholders})";
-                return db.Database.ExecuteSqlRawAsync(sql, values.Select(v => v ?? 0), ct);
+                    VALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, @p16)
+                    """;
+                for (var i = 0; i < values.Length; i++)
+                {
+                    var parameter = command.CreateParameter();
+                    parameter.ParameterName = $"@p{i}";
+                    parameter.Value = values[i].Value;
+                    parameter.DbType = values[i].Type;
+                    command.Parameters.Add(parameter);
+                }
+
+                await command.ExecuteNonQueryAsync(ct);
             }
 
             await Job(TranscodeJobStatus.Succeeded, 1000, 400, finished);
