@@ -5,19 +5,23 @@ import { RouterLink } from '@angular/router';
 import { debounceTime } from 'rxjs';
 import { Api, errorMessage } from '../../core/api';
 import { Events } from '../../core/events';
-import { BytesPipe } from '../../core/format';
-import { TranscodeJob, TranscodeScanResult, TranscodeScope } from '../../core/models';
+import { AgoPipe, BytesPipe } from '../../core/format';
+import { TranscodeJob, TranscodeJobStatus, TranscodeScanResult, TranscodeScope } from '../../core/models';
 import { Toasts } from '../../core/toast';
+import { transcodeStatusClass, transcodeStatusLabel } from '../../core/transcode-status';
 import { ForceTranscodeDialog, queuedMessage } from '../force-transcode/force-transcode';
+
+/** How many finished jobs the panel lists. */
+const RECENT_JOBS = 3;
 
 /**
  * Re-encoding for one movie or series (staff): whether the rules would pick its files, queuing them by hand (a whole
- * series or one season; when no rule's conditions match, offering to force them), the jobs waiting or running for it,
- * and "never re-encode".
+ * series or one season; when no rule's conditions match, offering to force them), the jobs waiting or running for it and
+ * the last finished ones (each linking to its page), and "never re-encode".
  */
 @Component({
   selector: 'kr-transcode-panel',
-  imports: [FormsModule, RouterLink, BytesPipe, ForceTranscodeDialog],
+  imports: [FormsModule, RouterLink, AgoPipe, BytesPipe, ForceTranscodeDialog],
   templateUrl: './transcode-panel.html',
   styleUrl: './transcode-panel.scss',
 })
@@ -34,6 +38,8 @@ export class TranscodePanel implements OnInit {
 
   protected readonly excluded = signal<boolean | null>(null);
   protected readonly jobs = signal<TranscodeJob[]>([]);
+  /** The latest finished jobs (newest first), up to {@link RECENT_JOBS}. */
+  protected readonly recent = signal<TranscodeJob[]>([]);
   protected readonly preview = signal<TranscodeScanResult | null>(null);
   protected readonly busy = signal(false);
   /** The rejected re-encode the force dialog asks about, if open. */
@@ -63,11 +69,17 @@ export class TranscodePanel implements OnInit {
   }
 
   private async loadJobs() {
-    try {
-      const page = await this.api.transcodeJobs({ status: 'active', page: 1, pageSize: 20, ...this.ref() });
-      this.jobs.set(page.items);
-    } catch { /* the list just stays as it was */ }
+    const [active, history] = await Promise.allSettled([
+      this.api.transcodeJobs({ status: 'active', page: 1, pageSize: 20, ...this.ref() }),
+      this.api.transcodeJobs({ status: 'history', page: 1, pageSize: RECENT_JOBS, ...this.ref() }),
+    ]);
+    // A list that fails to load just stays as it was.
+    if (active.status === 'fulfilled') this.jobs.set(active.value.items);
+    if (history.status === 'fulfilled') this.recent.set(history.value.items);
   }
+
+  protected statusClass(status: TranscodeJobStatus) { return transcodeStatusClass(status); }
+  protected statusLabel(status: TranscodeJobStatus) { return transcodeStatusLabel(status); }
 
   protected async check() {
     this.busy.set(true);

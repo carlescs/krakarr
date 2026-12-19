@@ -10,16 +10,8 @@ import { Events } from '../../../core/events';
 import { BytesPipe, DurationPipe } from '../../../core/format';
 import { TranscodeJobDetail, TranscodeJobStatus, TranscodeProgress, TranscodeTotals } from '../../../core/models';
 import { Toasts } from '../../../core/toast';
+import { transcodeStatusClass, transcodeStatusLabel } from '../../../core/transcode-status';
 import { TRIGGER_LABELS, totalsView } from '../transcode-stats/transcode-stats';
-
-const STATUS_CLASS: Record<TranscodeJobStatus, string> = {
-  Queued: 'bg-slate-500/15 text-slate-300',
-  Running: 'bg-accent-500/15 text-accent-300',
-  Succeeded: 'bg-emerald-500/15 text-emerald-300',
-  Failed: 'bg-rose-500/15 text-rose-300',
-  Skipped: 'bg-amber-500/15 text-amber-300',
-  Cancelled: 'bg-slate-500/15 text-slate-400',
-};
 
 /** One bar of a comparison chart: this job (highlighted) or a group of stored re-encodes it is set against. */
 export interface ComparisonRow {
@@ -175,8 +167,8 @@ export class TranscodeJobPage implements OnInit {
     }
   }
 
-  protected statusClass(status: TranscodeJobStatus) { return STATUS_CLASS[status]; }
-  protected statusLabel(status: TranscodeJobStatus) { return status === 'Succeeded' ? 'Done' : status === 'Skipped' ? 'Not worth it' : status; }
+  protected statusClass(status: TranscodeJobStatus) { return transcodeStatusClass(status); }
+  protected statusLabel(status: TranscodeJobStatus) { return transcodeStatusLabel(status); }
 
   protected async retry() {
     const j = this.job();
