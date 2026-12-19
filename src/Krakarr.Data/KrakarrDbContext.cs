@@ -42,6 +42,7 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
     public DbSet<AlternateTitle> AlternateTitles => Set<AlternateTitle>();
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
     public DbSet<TranscodeJob> TranscodeJobs => Set<TranscodeJob>();
+    public DbSet<TranscodeStat> TranscodeStats => Set<TranscodeStat>();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
@@ -366,6 +367,17 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.HasOne<EpisodeFile>().WithMany().HasForeignKey(x => x.EpisodeFileId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<Movie>().WithMany().HasForeignKey(x => x.MovieId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<Series>().WithMany().HasForeignKey(x => x.SeriesId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        b.Entity<TranscodeStat>(e =>
+        {
+            e.Property(x => x.RuleName).HasMaxLength(TranscodeJob.MaxRuleLength);
+            e.Property(x => x.SourceCodec).HasMaxLength(TranscodeJob.MaxCodecLength);
+            e.Property(x => x.TargetCodec).HasMaxLength(TranscodeJob.MaxCodecLength);
+            e.Property(x => x.Encoder).HasMaxLength(TranscodeJob.MaxEncoderLength);
+            // Read by period; a finished job looks its row up by hour. No foreign key to the library: a deleted
+            // library's figures stay, under its old id.
+            e.HasIndex(x => x.Hour);
         });
     }
 
