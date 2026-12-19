@@ -80,3 +80,41 @@ public class TranscodeJob
 
     public bool IsActive => Status is TranscodeJobStatus.Queued or TranscodeJobStatus.Running;
 }
+
+/// <summary>
+/// Re-encoding statistics, kept apart from the jobs so removing them from the history (or its clean-up) keeps the
+/// figures. One row sums the jobs the runner finished in one UTC hour with the same outcome, trigger, library, encoder,
+/// codecs and rule; a finished job is added to its row (or starts one) when it ends. Rows are never unique by
+/// constraint (nullable keys), so readers always sum them.
+/// </summary>
+public class TranscodeStat
+{
+    public long Id { get; set; }
+    /// <summary>Whole hours since the Unix epoch (UTC) when the jobs finished; hours, not days, so days can start at any time zone's midnight.</summary>
+    public long Hour { get; set; }
+    /// <summary>Succeeded, Skipped, Failed or Cancelled.</summary>
+    public TranscodeJobStatus Status { get; set; }
+    public TranscodeTrigger Trigger { get; set; }
+    /// <summary>The library of the movie or series, when it was known; it may since have been deleted.</summary>
+    public int? LibraryId { get; set; }
+    public string? Encoder { get; set; }
+    public bool Hardware { get; set; }
+    public string? SourceCodec { get; set; }
+    public string? TargetCodec { get; set; }
+    public string? RuleName { get; set; }
+
+    public int Count { get; set; }
+    /// <summary>Sizes before and after, of successes only.</summary>
+    public long SourceBytes { get; set; }
+    public long OutputBytes { get; set; }
+    /// <summary>Time spent encoding and length of the video, of jobs where both are known.</summary>
+    public double EncodeSeconds { get; set; }
+    public double MediaSeconds { get; set; }
+    /// <summary>Time the jobs waited in the queue before they started.</summary>
+    public double WaitSeconds { get; set; }
+    /// <summary>The largest saving of one success, in bytes.</summary>
+    public long MaxSavedBytes { get; set; }
+
+    public static long HourOf(DateTimeOffset time) => (long)Math.Floor(time.ToUnixTimeSeconds() / 3600d);
+    public static DateTimeOffset StartOf(long hour) => DateTimeOffset.FromUnixTimeSeconds(hour * 3600);
+}

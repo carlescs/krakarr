@@ -761,17 +761,25 @@ export interface TranscodeJob {
 }
 /** A running job's stage (e.g. "Encoding to HEVC with libx265"), how far that stage got (0–100) and its estimated seconds left. */
 export interface TranscodeProgress { jobId: number; stage: string | null; percent: number | null; remainingSeconds: number | null; }
-/** Sums over finished jobs; bytes cover successes, encode/media seconds also "not worth it" encodes (their ratio is the speed). */
+/**
+ * Sums over finished re-encodes, from the stored statistics (they outlive the history). Bytes cover successes,
+ * encode/media seconds also "not worth it" encodes (their ratio is the speed); wait seconds are the time every counted
+ * job waited in the queue, and maxSavedBytes the largest saving of one file.
+ */
 export interface TranscodeTotals {
   encoded: number; skipped: number; failed: number; cancelled: number; hardwareEncodes: number; sourceBytes: number; outputBytes: number;
-  encodeSeconds: number; mediaSeconds: number;
+  encodeSeconds: number; mediaSeconds: number; waitSeconds: number; maxSavedBytes: number;
 }
-export interface TranscodeBucket { start: string; encoded: number; skipped: number; failed: number; savedBytes: number; }
+export interface TranscodeBucket { start: string; encoded: number; skipped: number; failed: number; savedBytes: number; encodeSeconds: number; }
 export interface TranscodeStatistics {
-  days: number | null; bucket: 'day' | 'month'; totals: TranscodeTotals; timeline: TranscodeBucket[];
+  /** `since`: when the oldest re-encode counted finished, or null when there is none. */
+  days: number | null; bucket: 'day' | 'month'; since: string | null; totals: TranscodeTotals; timeline: TranscodeBucket[];
   encoders: { encoder: string; hardware: boolean; totals: TranscodeTotals }[];
   codecs: { sourceCodec: string | null; targetCodec: string | null; totals: TranscodeTotals }[];
   rules: { rule: string | null; totals: TranscodeTotals }[];
+  /** `name` is null when the library is unknown or was deleted. */
+  libraries: { libraryId: number | null; name: string | null; totals: TranscodeTotals }[];
+  triggers: { trigger: TranscodeTrigger; totals: TranscodeTotals }[];
 }
 /** Which list of the re-encoding page holds a job, and its place there (0-based). */
 export interface TranscodeJobPosition { id: number; status: 'active' | 'history'; index: number; }
