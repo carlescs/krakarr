@@ -3,7 +3,8 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Events } from '../../../core/events';
 import { TranscodeJob } from '../../../core/models';
-import { button, mockApi, settle, setupTest, text } from '../../../../testing/test-setup';
+import { SEARCH_DEBOUNCE_MS } from '../../../core/paged-list';
+import { button, mockApi, settle, setupTest, text, type } from '../../../../testing/test-setup';
 import { TranscodeJobs } from './transcode-jobs';
 
 const job = (id: number, extra: Partial<TranscodeJob> = {}): TranscodeJob => ({
@@ -23,6 +24,7 @@ function create(status: 'active' | 'history', items: TranscodeJob[], total = ite
       clearFailedTranscodeJobs: async () => ({ removed: 2 }),
       deleteTranscodeJobs: async (ids: number[]) => ({ cancelled: ids.length, stopped: 0, removed: 0 }),
     }),
+    providers: [{ provide: SEARCH_DEBOUNCE_MS, useValue: 0 }],
   });
   const fixture = TestBed.createComponent(TranscodeJobs);
   fixture.componentRef.setInput('status', status);
@@ -101,6 +103,40 @@ describe('TranscodeJobs', () => {
     button(el, 'Clear failed').click();
     await settle(fixture);
     expect(api.clearFailedTranscodeJobs).toHaveBeenCalled();
+  });
+
+  it('sorts, searches and filters the history on the server, and links each job to its page', async () => {
+    const { api, fixture, el } = create('history', [job(4, { status: 'Succeeded', outputSize: 1_000_000_000 })]);
+    await settle(fixture);
+    expect(api.transcodeJobs).toHaveBeenLastCalledWith({ status: 'history', page: 1, pageSize: 50 });
+    expect(el.querySelector('a[data-details="4"]')?.getAttribute('href')).toBe('/transcoding/jobs/4');
+
+    type(el, '[data-outcome]', 'Failed');
+    type(el, '[data-trigger]', 'Manual');
+    type(el, '[data-sort]', 'saved');
+    type(el, '[data-search]', ' dune ');
+    await settle(fixture);
+    expect(api.transcodeJobs).toHaveBeenLastCalledWith({
+      status: 'history', page: 1, pageSize: 50, outcome: 'Failed', trigger: 'Manual', sort: 'saved', desc: true, q: 'dune',
+    });
+    (el.querySelector('[data-direction]') as HTMLButtonElement).click();
+    await settle(fixture);
+    expect(api.transcodeJobs).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'saved', desc: false }));
+
+    // Nothing matches: the empty state offers every job again.
+    api.transcodeJobs.mockResolvedValue({ items: [], page: 1, pageSize: 50, total: 0 });
+    type(el, '[data-search]', 'nothing');
+    await settle(fixture);
+    expect(text(el, '[data-empty]')).toContain('No job matches');
+    button(el, 'Show every job').click();
+    await settle(fixture);
+    expect(api.transcodeJobs).toHaveBeenLastCalledWith({ status: 'history', page: 1, pageSize: 50 });
+  });
+
+  it('has no filters on the queue', async () => {
+    const { fixture, el } = create('active', [job(1)]);
+    await settle(fixture);
+    expect(el.querySelector('[data-history-filters]')).toBeNull();
   });
 
   it('scrolls through a long list without loading pages far below', async () => {
@@ -186,7 +222,7 @@ describe('TranscodeJobs', () => {
   it('reorders waiting jobs by dragging or with the arrow keys, keeping running ones on top', async () => {
     const { api, fixture, el } = create('active', [job(1, { status: 'Running' }), job(2), job(3), job(4)]);
     await settle(fixture);
-    const titles = () => [...el.querySelectorAll('li a')].map(a => a.textContent?.trim());
+    const titles = () => [...el.querySelectorAll('li a:not([data-details])')].map(a => a.textContent?.trim());
     const handle = (id: number) => el.querySelector<HTMLButtonElement>(`[data-move-handle="${id}"]`);
     expect(handle(1)).toBeNull();
     expect(handle(2)).not.toBeNull();

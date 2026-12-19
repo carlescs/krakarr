@@ -8,7 +8,7 @@ import type { Passkey, PasskeyCreationOptionsJson, PasskeyCredentialJson, Passke
 import type { PushDevice, PushStatus, PushTestResult, PushTopic } from './push';
 import {
   AuthStatus, AutomationSettings, BlocklistItem, BackupInfo, BackupList, BackupSettings, CommandInfo, DirectoryListing, DownloadClientSettings, DownloadClientStatus, DownloadClientTestResult, GeneralSettings, HistoryPage, HistoryQuery, Indexer, SearchIndexer,
-  IndexerTestResult, ProwlarrImportResult, ProwlarrListResult, SearchStreamEvent, Language, LanguageCatalog, LanguageSettings, TorrentDetails, MovieImportCandidate, SeriesImportCandidate, ScoredSubtitle, BestSubtitleMatches, SubtitleCandidate, SubtitleCandidates, SubtitleFile, SubtitleFileRef, SubtitleProvider, SubtitleSettings, SubtitleSyncTools, RedundantSubtitlePage, TranscodeCapabilities, TranscodeExclusion, TranscodeBulkDeleteResult, TranscodeJobPage, TranscodeJobPosition, TranscodeRule, TranscodeScanResult, TranscodeScope, TranscodeSettings, TranscodeStatistics, TranscodeQueueCount, TranscodeStatus, WantedSubtitleLanguages, WantedSubtitlePage, WantedSubtitleQuery, Episode, EpisodeDetails, EpisodeNumbering, SeasonDetails, EpisodeRelease, MediaInfo, MediaType, MonitorMode, Series, SeriesListPage, SeriesListQuery, MediaManagementSettings, MetadataSettings, OrganizePreview, Movie, MovieCollectionDetails, MovieCollectionSummary, MovieFilter, MovieListPage, MovieListQuery, MovieLookup, Quality, QualityProfile, CustomFormat, CustomFormatApp, CustomFormatImportResult, CustomFormatSchema, CustomFormatTestResult,
+  IndexerTestResult, ProwlarrImportResult, ProwlarrListResult, SearchStreamEvent, Language, LanguageCatalog, LanguageSettings, TorrentDetails, MovieImportCandidate, SeriesImportCandidate, ScoredSubtitle, BestSubtitleMatches, SubtitleCandidate, SubtitleCandidates, SubtitleFile, SubtitleFileRef, SubtitleProvider, SubtitleSettings, SubtitleSyncTools, RedundantSubtitlePage, TranscodeCapabilities, TranscodeExclusion, TranscodeBulkDeleteResult, TranscodeHistoryQuery, TranscodeJobDetail, TranscodeJobPage, TranscodeJobPosition, TranscodeRule, TranscodeScanResult, TranscodeScope, TranscodeSettings, TranscodeStatistics, TranscodeQueueCount, TranscodeStatus, WantedSubtitleLanguages, WantedSubtitlePage, WantedSubtitleQuery, Episode, EpisodeDetails, EpisodeNumbering, SeasonDetails, EpisodeRelease, MediaInfo, MediaType, MonitorMode, Series, SeriesListPage, SeriesListQuery, MediaManagementSettings, MetadataSettings, OrganizePreview, Movie, MovieCollectionDetails, MovieCollectionSummary, MovieFilter, MovieListPage, MovieListQuery, MovieLookup, Quality, QualityProfile, CustomFormat, CustomFormatApp, CustomFormatImportResult, CustomFormatSchema, CustomFormatTestResult,
   Library, SaveLibrary, ReleaseDecision, ReleaseInfo, Credits, MovieDetails, SeriesDetails, PersonDetails, PersonLookup, KeywordLookup, CalendarEntry, MinimumAvailability, DiscoverPage, MovieDiscoverList, SeriesDiscoverList, RootFolder, ScheduledTaskInfo, SearchResult, SearchType, SeriesLookup, SystemStatus, TorrentStatus,
   DashboardLayout, DashboardPanelLayout, DashboardStats, OmdbInfo, UserAccount, UserRole, JellyfinSettings, EmbySettings, PlexSettings, MediaServerTestResult, MediaServerUser, MediaServerAccounts, PlayState, RecentlyPlayed, SeriesPlayStatus, TelemetrySettings, TelemetryStatus, MediaRequest, MediaRequestPage, RequestSortKey, RequestStatus, ApproveRequestOptions, AppNotification, BackgroundTask, Subscription, SubscriptionState, Subscriber, BulkResult, UntrackedFile, BulkDownloadAction, ImportIssue, DownloadMediaInfo, HealthReport, IndexerStatus, WatchedMovieSettings, WatchedMoviePage, WatchedMovieAction, WatchedMovieResult,
   AlternateTitle, AlternateTitleInput, DatabaseDetails, DatabaseInfo, DatabaseTargetRequest, DatabaseTestResult, DatabaseSwitchStaged
@@ -544,13 +544,15 @@ export class Api {
   /** Queues the matching files of a movie, series, season or file, ignoring the minimum age and "not worth it" marks. */
   queueTranscode(scope: TranscodeScope) { return this.post<TranscodeScanResult>('transcoding/queue', scope); }
   scanTranscode() { return this.post<void>('transcoding/scan'); }
-  transcodeJobs(query: { status: 'active' | 'history'; page: number; pageSize: number; movieId?: number; seriesId?: number }) {
+  transcodeJobs(query: { status: 'active' | 'history'; page: number; pageSize: number; movieId?: number; seriesId?: number } & TranscodeHistoryQuery) {
     return this.get<TranscodeJobPage>('transcoding/jobs', query);
   }
   /** Which list holds a job and where, for links that open it. */
+  transcodeJob(id: number) { return this.get<TranscodeJobDetail>(`transcoding/jobs/${id}`); }
+
   transcodeJobPosition(id: number) { return this.get<TranscodeJobPosition>(`transcoding/jobs/${id}/position`); }
   /** Every job id of a list in its order (capped like bulk requests), for "Select all" across pages. */
-  transcodeJobIds(query: { status: 'active' | 'history'; movieId?: number; seriesId?: number }) {
+  transcodeJobIds(query: { status: 'active' | 'history'; movieId?: number; seriesId?: number } & TranscodeHistoryQuery) {
     return this.get<number[]>('transcoding/jobs/ids', query);
   }
   /** Cancels a queued or running job, or removes a finished one from the history. */

@@ -351,6 +351,54 @@ public sealed class TranscodeApiTests(KrakarrFactory factory) : IClassFixture<Kr
     }
 
     [Fact]
+    public async Task Shows_a_job_with_comparable_statistics()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = await factory.AdminClientAsync(ct);
+        int jobId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            var job = new TranscodeJob
+            {
+                Title = "Detail", SourcePath = "/data/movies/Detail/detail.mkv", Status = TranscodeJobStatus.Succeeded, Encoder = "detail_enc", Hardware = true,
+                SourceCodec = "AVC", TargetCodec = "DetailCodec", SourceSize = 8_000, OutputSize = 2_000, EncodeSeconds = 50, DurationSeconds = 100,
+            };
+            db.TranscodeJobs.Add(job);
+            db.TranscodeStats.AddRange(
+                new TranscodeStat { Hour = 1, Status = TranscodeJobStatus.Succeeded, Encoder = "detail_enc", Hardware = true, SourceCodec = "AVC", TargetCodec = "DetailCodec",
+                    Count = 2, SourceBytes = 10_000, OutputBytes = 6_000, EncodeSeconds = 100, MediaSeconds = 100 },
+                new TranscodeStat { Hour = 1, Status = TranscodeJobStatus.Succeeded, Encoder = "other_enc", SourceCodec = "AVC", TargetCodec = "DetailCodec",
+                    Count = 1, SourceBytes = 1_000, OutputBytes = 500 });
+            await db.SaveChangesAsync(ct);
+            jobId = job.Id;
+        }
+
+        try
+        {
+            var detail = await client.GetFromJsonAsync<JsonElement>($"/api/v1/transcoding/jobs/{jobId}", ct);
+            Assert.Equal("detail.mkv", detail.GetProperty("job").GetProperty("fileName").GetString());
+            Assert.Equal("/data/movies/Detail/detail.mkv", detail.GetProperty("sourcePath").GetString());
+            Assert.Equal(100, detail.GetProperty("durationSeconds").GetDouble());
+            Assert.False(detail.GetProperty("inLibrary").GetBoolean());
+            var comparison = detail.GetProperty("comparison");
+            Assert.Equal(2, comparison.GetProperty("encoder").GetProperty("encoded").GetInt32());
+            Assert.Equal(3, comparison.GetProperty("codecs").GetProperty("encoded").GetInt32());
+            Assert.True(comparison.GetProperty("all").GetProperty("encoded").GetInt32() >= 3);
+
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/v1/transcoding/jobs/987654", ct)).StatusCode);
+        }
+        finally
+        {
+            using var scope = factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            db.TranscodeStats.RemoveRange(db.TranscodeStats.Where(s => s.TargetCodec == "DetailCodec"));
+            db.TranscodeJobs.RemoveRange(db.TranscodeJobs.Where(j => j.Id == jobId));
+            await db.SaveChangesAsync(ct);
+        }
+    }
+
+    [Fact]
     public async Task Queueing_needs_a_title_or_file()
     {
         var ct = TestContext.Current.CancellationToken;

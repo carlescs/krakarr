@@ -86,6 +86,19 @@ public sealed class TranscodeStatistics(KrakarrDbContext db, TimeProvider time)
                 .Select(g => new TranscodeTriggerStatsDto(g.Key, Sum(g))).OrderBy(t => t.Trigger).ToList());
     }
 
+    /// <summary>
+    /// All-time totals to set one job against: every re-encode, those with its encoder (same hardware or not) and those
+    /// with its codecs. A query of the bounded groups, summed here.
+    /// </summary>
+    public async Task<TranscodeComparisonDto> CompareAsync(string? encoder, bool hardware, string? sourceCodec, string? targetCodec, CancellationToken ct)
+    {
+        var groups = await GroupsAsync(db.TranscodeStats.AsNoTracking(), ct);
+        return new TranscodeComparisonDto(
+            Sum(groups),
+            encoder is null ? null : Sum(groups.Where(g => g.Encoder == encoder && g.Hardware == hardware)),
+            sourceCodec is null && targetCodec is null ? null : Sum(groups.Where(g => g.SourceCodec == sourceCodec && g.TargetCodec == targetCodec)));
+    }
+
     /// <summary>Forgets every stored figure (the history is left as it is).</summary>
     public Task<int> ResetAsync(CancellationToken ct) => db.TranscodeStats.ExecuteDeleteAsync(ct);
 

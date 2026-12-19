@@ -7,9 +7,9 @@ import { merge } from 'rxjs';
 import { Api, errorMessage } from '../../../core/api';
 import { Events } from '../../../core/events';
 import { BytesPipe, DurationPipe } from '../../../core/format';
-import { TranscodeJob, TranscodeJobPage, TranscodeJobStatus, TranscodeProgress } from '../../../core/models';
+import { TranscodeHistoryQuery, TranscodeHistorySort, TranscodeJob, TranscodeJobPage, TranscodeJobStatus, TranscodeProgress, TranscodeTrigger } from '../../../core/models';
 import { Dialogs } from '../../../core/dialogs';
-import { PagedListCache, PagedResponse, VirtualRowDataSource } from '../../../core/paged-list';
+import { PagedListCache, PagedResponse, SEARCH_DEBOUNCE_MS, VirtualRowDataSource } from '../../../core/paged-list';
 import { PagedSelection } from '../../../core/selection';
 import { Toasts } from '../../../core/toast';
 import { KrRowHeights } from '../../../core/virtual-scroll';
@@ -59,7 +59,28 @@ function dragPreview(row: HTMLElement): HTMLElement {
   return el;
 }
 
-type JobQuery = { status: 'active' | 'history'; movieId?: number; seriesId?: number };
+type JobQuery = { status: 'active' | 'history'; movieId?: number; seriesId?: number } & TranscodeHistoryQuery;
+type Outcome = NonNullable<TranscodeHistoryQuery['outcome']>;
+
+/** The history's sorts, each with the direction its first pick takes (as the server's defaults). */
+export const HISTORY_SORTS: { key: TranscodeHistorySort; label: string; desc: boolean }[] = [
+  { key: 'added', label: 'Added', desc: true },
+  { key: 'finished', label: 'Finished', desc: true },
+  { key: 'title', label: 'Title', desc: false },
+  { key: 'size', label: 'Original size', desc: true },
+  { key: 'saved', label: 'Space saved', desc: true },
+  { key: 'savedPercent', label: 'Share saved', desc: true },
+  { key: 'encodeTime', label: 'Encode time', desc: true },
+  { key: 'speed', label: 'Speed', desc: true },
+];
+const OUTCOMES: { id: Outcome | ''; label: string }[] = [
+  { id: '', label: 'All outcomes' }, { id: 'Succeeded', label: 'Done' }, { id: 'Skipped', label: 'Not worth it' },
+  { id: 'Failed', label: 'Failed' }, { id: 'Cancelled', label: 'Cancelled' },
+];
+const TRIGGERS: { id: TranscodeTrigger | ''; label: string }[] = [
+  { id: '', label: 'Any trigger' }, { id: 'Scan', label: 'Library scan' }, { id: 'Import', label: 'After import' },
+  { id: 'Manual', label: 'By hand' }, { id: 'Forced', label: 'Forced by hand' },
+];
 type JobPage = TranscodeJobPage & PagedResponse<TranscodeJob>;
 const STATUS_CLASS: Record<TranscodeJobStatus, string> = {
   Queued: 'bg-slate-500/15 text-slate-300',
@@ -74,7 +95,8 @@ const STATUS_CLASS: Record<TranscodeJobStatus, string> = {
  * The jobs waiting and running (in the order they run), or the finished ones (newest first), loaded page by page as the
  * list scrolls (virtualized, so long histories stay light). Waiting jobs can be dragged by their handle (or moved with the
  * arrow keys on it) to change the order they run in, scrolling the list while dragging. Jobs can be selected (Shift+click for a range, "Select all" for every
- * job in the list, loaded or not) to cancel or remove them together.
+ * job in the list, loaded or not) to cancel or remove them together. The history can be sorted, searched and filtered
+ * (on the server, over every job); each job opens its own page.
  */
 @Component({
   selector: 'kr-transcode-jobs',
@@ -98,6 +120,37 @@ export class TranscodeJobs implements OnInit {
   /** A job to scroll to and highlight, with its place in the list (e.g. from a link in the tasks menu). */
   readonly focus = input<{ id: number; index: number } | null>(null);
   protected readonly focusId = computed(() => this.focus()?.id ?? null);
+
+  protected readonly sorts = HISTORY_SORTS;
+  protected readonly outcomes = OUTCOMES;
+  protected readonly triggers = TRIGGERS;
+  private readonly debounceMs = inject(SEARCH_DEBOUNCE_MS);
+  private searchTimer?: ReturnType<typeof setTimeout>;
+  /** The history's search as typed, and as sent (after the debounce). */
+  protected readonly searchText = signal('');
+  private readonly search = signal('');
+  protected readonly outcome = signal<Outcome | ''>('');
+  protected readonly trigger = signal<TranscodeTrigger | ''>('');
+  protected readonly sortKey = signal<TranscodeHistorySort>('added');
+  protected readonly sortDesc = signal(true);
+  /** The whole history (not one title's) can be searched, filtered and sorted. */
+  protected readonly showFilters = computed(() => this.status() === 'history' && this.movieId() == null && this.seriesId() == null);
+  /** True when a filter hides jobs, so the empty state says so. */
+  protected readonly filtered = computed(() => !!this.search() || !!this.outcome() || !!this.trigger());
+  /** The list's query: the title (detail pages) and, in the history, its sort and filters (the defaults left out). */
+  private readonly query = computed<JobQuery>(() => {
+    const status = this.status();
+    const query: JobQuery = {
+      status,
+      ...(this.movieId() != null ? { movieId: this.movieId() } : {}), ...(this.seriesId() != null ? { seriesId: this.seriesId() } : {}),
+    };
+    if (status !== 'history') return query;
+    if (this.sortKey() !== 'added' || !this.sortDesc()) { query.sort = this.sortKey(); query.desc = this.sortDesc(); }
+    if (this.outcome()) query.outcome = this.outcome() as Outcome;
+    if (this.trigger()) query.trigger = this.trigger() as TranscodeTrigger;
+    if (this.search()) query.q = this.search();
+    return query;
+  });
 
   /** Pages of the list, loaded as it scrolls and dropped again when far away (bounded). The query is set on init. */
   private readonly cache = new PagedListCache<TranscodeJob, JobQuery, JobPage>(
@@ -148,7 +201,17 @@ export class TranscodeJobs implements OnInit {
   private readonly live = signal<ReadonlyMap<number, TranscodeProgress>>(new Map());
 
   constructor() {
-    this.destroyRef.onDestroy(() => { this.dataSource.destroy(); this.endDrag?.(); cancelAnimationFrame(this.focusFrame); });
+    this.destroyRef.onDestroy(() => { this.dataSource.destroy(); this.endDrag?.(); cancelAnimationFrame(this.focusFrame); clearTimeout(this.searchTimer); });
+    // A linked job is found in the list as it shows by default (newest first, unfiltered).
+    effect(() => { if (this.focus()) untracked(() => this.resetFilters()); });
+    // A new sort, filter or search starts again from the top. The first query is set on init, before the list attaches;
+    // setting it again changes nothing.
+    effect(() => {
+      const query = this.query();
+      untracked(() => {
+        if (this.cache.setQuery(query) && typeof window !== 'undefined' && window.scrollY > 0) window.scrollTo({ top: 0 });
+      });
+    });
     this.trackToolbarHeight();
     this.scrollToFocus();
     let lastRevision = this.cache.revision();
@@ -165,10 +228,7 @@ export class TranscodeJobs implements OnInit {
   }
 
   ngOnInit() {
-    this.cache.setQuery({
-      status: this.status(),
-      ...(this.movieId() != null ? { movieId: this.movieId() } : {}), ...(this.seriesId() != null ? { seriesId: this.seriesId() } : {}),
-    });
+    this.cache.setQuery(this.query());
     this.destroyRef.onDestroy(this.cache.attach());
     merge(this.events.transcodeQueueUpdated, this.events.resynced).pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.cache.invalidate());
@@ -231,6 +291,36 @@ export class TranscodeJobs implements OnInit {
     const middle = area.getBoundingClientRect().top + window.scrollY + (offsets[index] + offsets[index + 1]) / 2;
     window.scrollTo({ top: Math.max(0, middle - window.innerHeight / 2) });
     if (attempts > 1) this.focusFrame = requestAnimationFrame(() => this.revealRow(index, attempts - 1));
+  }
+
+  protected setSearch(value: string) {
+    this.searchText.set(value);
+    clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => this.search.set(value.trim()), this.debounceMs);
+  }
+
+  protected setOutcome(value: string) { this.outcome.set(value as Outcome | ''); }
+  protected setTrigger(value: string) { this.trigger.set(value as TranscodeTrigger | ''); }
+
+  /** Sorts by another key, in its natural direction. */
+  protected setSort(value: string) {
+    const sort = HISTORY_SORTS.find(s => s.key === value);
+    if (!sort) return;
+    this.sortKey.set(sort.key);
+    this.sortDesc.set(sort.desc);
+  }
+
+  protected toggleDirection() { this.sortDesc.update(d => !d); }
+
+  /** Back to every job, newest first. */
+  protected resetFilters() {
+    clearTimeout(this.searchTimer);
+    this.searchText.set('');
+    this.search.set('');
+    this.outcome.set('');
+    this.trigger.set('');
+    this.sortKey.set('added');
+    this.sortDesc.set(true);
   }
 
   /** Reloads the loaded pages in place (after a change made here). */
