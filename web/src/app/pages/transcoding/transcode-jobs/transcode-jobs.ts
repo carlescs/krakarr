@@ -81,6 +81,7 @@ const OUTCOMES: { id: Outcome | ''; label: string }[] = [
 const TRIGGERS: { id: TranscodeTrigger | ''; label: string }[] = [
   { id: '', label: 'Any trigger' }, { id: 'Scan', label: 'Library scan' }, { id: 'Import', label: 'After import' },
   { id: 'Manual', label: 'By hand' }, { id: 'Forced', label: 'Forced by hand' },
+  { id: 'Custom', label: 'By hand, own options' },
 ];
 type JobPage = TranscodeJobPage & PagedResponse<TranscodeJob>;
 /**

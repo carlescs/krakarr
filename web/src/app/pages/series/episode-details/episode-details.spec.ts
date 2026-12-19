@@ -132,6 +132,11 @@ describe('EpisodeDetailsDialog', () => {
     button(root, 'Re-encode').click();
     expect(reencode).toHaveBeenCalled();
     await openMenu();
+    const reencodeCustom = vi.fn();
+    fixture.componentInstance.reencodeCustom.subscribe(reencodeCustom);
+    button(root, 'Re-encode with options').click();
+    expect(reencodeCustom).toHaveBeenCalled();
+    await openMenu();
     const deleteFile = vi.fn();
     fixture.componentInstance.deleteFile.subscribe(deleteFile);
     button(root, 'Delete file').click();

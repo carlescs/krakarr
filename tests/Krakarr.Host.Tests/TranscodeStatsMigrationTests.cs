@@ -1,9 +1,11 @@
+using System.Data;
 using Krakarr.Core.Domain;
 using Krakarr.Data;
 using Krakarr.Host.Database;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace Krakarr.Host.Tests;
 
@@ -47,19 +49,48 @@ public sealed class TranscodeStatsMigrationTests(Postgres.PostgresServer postgre
             var stats = migrations.FindIndex(m => m.EndsWith("_TranscodeStatistics", StringComparison.Ordinal));
             await db.GetService<IMigrator>().MigrateAsync(migrations[stats - 1], cancellationToken: ct);
 
-            TranscodeJob Job(TranscodeJobStatus status, long source, long? output, DateTimeOffset? end, bool started = true) => new()
+            // Plain SQL with the columns of that time: the current model may have more.
+            var binary = new DateTimeOffsetToBinaryConverter();
+            var sqlite = db.Database.IsSqlite();
+            await db.Database.OpenConnectionAsync(ct);
+            var connection = db.Database.GetDbConnection();
+            (object Value, DbType Type) When(DateTimeOffset? at)
             {
-                Title = "Old", SourcePath = "/data/movies/Old/a.mkv", Status = status, Trigger = TranscodeTrigger.Scan, Encoder = "libx265",
-                SourceCodec = "AVC", TargetCodec = "HEVC", RuleName = "To HEVC", SourceSize = source, OutputSize = output,
-                EncodeSeconds = 100, DurationSeconds = 400, Queued = finished.AddHours(-2), Started = started ? finished.AddHours(-1) : null, Finished = end,
-            };
-            db.TranscodeJobs.AddRange(
-                Job(TranscodeJobStatus.Succeeded, 1000, 400, finished),
-                Job(TranscodeJobStatus.Succeeded, 2000, 1500, finished.AddMinutes(10)),
-                Job(TranscodeJobStatus.Failed, 3000, null, failed),
-                Job(TranscodeJobStatus.Cancelled, 4000, null, finished, started: false),
-                Job(TranscodeJobStatus.Queued, 5000, null, null, started: false));
-            await db.SaveChangesAsync(ct);
+                if (at is not { } value) return (DBNull.Value, sqlite ? DbType.Int64 : DbType.DateTimeOffset);
+                return sqlite ? (binary.ConvertToProvider(value)!, DbType.Int64) : (value, DbType.DateTimeOffset);
+            }
+            async Task Job(TranscodeJobStatus status, long source, long? output, DateTimeOffset? end, bool started = true)
+            {
+                (object Value, DbType Type)[] values =
+                [
+                    ("Old", DbType.String), ("/data/movies/Old/a.mkv", DbType.String), ((int)status, DbType.Int32), ((int)TranscodeTrigger.Scan, DbType.Int32),
+                    ("libx265", DbType.String), (false, DbType.Boolean), ("AVC", DbType.String), ("HEVC", DbType.String), ("To HEVC", DbType.String),
+                    (0L, DbType.Int64), (source, DbType.Int64), (output is { } o ? o : DBNull.Value, DbType.Int64), (100.0, DbType.Double), (400.0, DbType.Double),
+                    When(finished.AddHours(-2)), When(started ? finished.AddHours(-1) : null), When(end),
+                ];
+                await using var command = connection.CreateCommand();
+                command.CommandText = """
+                    INSERT INTO "TranscodeJobs" ("Title", "SourcePath", "Status", "Trigger", "Encoder", "Hardware", "SourceCodec", "TargetCodec",
+                        "RuleName", "Position", "SourceSize", "OutputSize", "EncodeSeconds", "DurationSeconds", "Queued", "Started", "Finished")
+                    VALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, @p16)
+                    """;
+                for (var i = 0; i < values.Length; i++)
+                {
+                    var parameter = command.CreateParameter();
+                    parameter.ParameterName = $"@p{i}";
+                    parameter.Value = values[i].Value;
+                    parameter.DbType = values[i].Type;
+                    command.Parameters.Add(parameter);
+                }
+
+                await command.ExecuteNonQueryAsync(ct);
+            }
+
+            await Job(TranscodeJobStatus.Succeeded, 1000, 400, finished);
+            await Job(TranscodeJobStatus.Succeeded, 2000, 1500, finished.AddMinutes(10));
+            await Job(TranscodeJobStatus.Failed, 3000, null, failed);
+            await Job(TranscodeJobStatus.Cancelled, 4000, null, finished, started: false);
+            await Job(TranscodeJobStatus.Queued, 5000, null, null, started: false);
             await db.Database.MigrateAsync(ct);
         }
 

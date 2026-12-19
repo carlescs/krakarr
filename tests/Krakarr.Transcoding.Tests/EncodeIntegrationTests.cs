@@ -119,12 +119,13 @@ public sealed class EncodeIntegrationTests : IAsyncLifetime
         await settings.SaveAsync(new TranscodeRuleSet { Rules = [rule] }, ct);
     }
 
-    private async Task<TranscodeJob> QueueAndRunAsync(int movieId, CancellationToken ct)
+    private async Task<TranscodeJob> QueueAndRunAsync(int movieId, CancellationToken ct, TranscodeAction? options = null)
     {
         int jobId;
         using (var scope = _services.CreateScope())
         {
-            var result = await scope.ServiceProvider.GetRequiredService<TranscodeScanner>().ScanAsync(new TranscodeScope(MovieId: movieId), queue: true, ct: ct);
+            var result = await scope.ServiceProvider.GetRequiredService<TranscodeScanner>()
+                .ScanAsync(new TranscodeScope(MovieId: movieId), queue: true, options: options, ct: ct);
             Assert.True(result.Queued == 1, result.Reason);
             jobId = await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().TranscodeJobs.Select(j => j.Id).SingleAsync(ct);
         }
@@ -234,6 +235,58 @@ public sealed class EncodeIntegrationTests : IAsyncLifetime
         var forced = await scanner.ScanAsync(new TranscodeScope(MovieId: movieId), queue: false, TranscodeTrigger.Forced, ct: ct);
         Assert.Equal(1, forced.Matched);
         Assert.False(forced.CanForce);
+    }
+
+    [Fact]
+    public async Task Encodes_with_options_given_for_the_run()
+    {
+        if (await Missing.Value is { } why) Assert.Skip(why);
+        var ct = TestContext.Current.CancellationToken;
+        // No rule matches the clip; the run's own options apply anyway.
+        await ConfigureAsync(Rule() with { Conditions = new() { Codecs = ["MPEG-2"] } }, ct);
+        var (movieId, video) = await AddClipAsync(ct);
+        var options = new TranscodeAction
+        {
+            Codec = TargetCodec.Hevc, Preference = EncoderPreference.SoftwareOnly, Quality = 34, Speed = EncodeSpeed.Fast, TenBit = false, MinSavingsPercent = 0,
+        };
+
+        var job = await QueueAndRunAsync(movieId, ct, options);
+
+        Assert.True(job.Status == TranscodeJobStatus.Succeeded, job.Message);
+        Assert.Equal(TranscodeTrigger.Custom, job.Trigger);
+        Assert.Equal(TranscodeRule.CustomName, job.RuleName);
+        Assert.Equal(options, CustomTranscode.Parse(job.Options));
+        Assert.False(File.Exists(video));
+
+        // Already HEVC: the rules leave it alone, but another custom run may re-encode it at another quality.
+        using var scope = _services.CreateScope();
+        var scanner = scope.ServiceProvider.GetRequiredService<TranscodeScanner>();
+        Assert.Equal(0, (await scanner.ScanAsync(new TranscodeScope(MovieId: movieId), queue: false, TranscodeTrigger.Forced, ct: ct)).Matched);
+        var again = await scanner.ScanAsync(new TranscodeScope(MovieId: movieId), queue: false, options: options with { Quality = 40 }, ct: ct);
+        Assert.Equal(1, again.Matched);
+        Assert.Equal(TranscodeRule.CustomName, again.Matches[0].Rule);
+    }
+
+    [Fact]
+    public async Task A_custom_run_not_worth_it_does_not_mark_the_file()
+    {
+        if (await Missing.Value is { } why) Assert.Skip(why);
+        var ct = TestContext.Current.CancellationToken;
+        await ConfigureAsync(Rule(), ct);
+        var (movieId, video) = await AddClipAsync(ct, crf: 40);
+        var originalSize = new FileInfo(video).Length;
+
+        var job = await QueueAndRunAsync(movieId, ct, new TranscodeAction
+        {
+            Codec = TargetCodec.Hevc, Preference = EncoderPreference.SoftwareOnly, Quality = 0, Speed = EncodeSpeed.Fast, MinSavingsPercent = 10,
+        });
+
+        Assert.True(job.Status == TranscodeJobStatus.Skipped, job.Message);
+        Assert.Contains("the run wants 10 %", job.Message);
+        Assert.Equal(originalSize, new FileInfo(video).Length);
+        // The rules may still try it: the scheduled scan picks it up.
+        using var scope = _services.CreateScope();
+        Assert.Equal(1, (await scope.ServiceProvider.GetRequiredService<TranscodeScanner>().ScanAsync(new TranscodeScope(), queue: false, TranscodeTrigger.Scan, ct: ct)).Matched);
     }
 
     [Fact]

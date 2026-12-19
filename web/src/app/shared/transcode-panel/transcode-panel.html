@@ -10,6 +10,8 @@
     <button class="btn-ghost btn-sm" (click)="check()" [disabled]="busy()" title="See whether a rule would re-encode these files, without queuing anything">Check</button>
     <button class="btn-secondary btn-sm" (click)="queue()" [disabled]="busy() || excluded() === true"
             title="Queue the files a rule matches now, even if they are newer than the rule's minimum age; offers to force them when no rule matches">Re-encode</button>
+    <button class="btn-ghost btn-sm" (click)="customAsk.set({ scope: scope(), label: label() })" [disabled]="busy() || excluded() === true"
+            title="Re-encode with options chosen for this run (codec, quality, speed…), ignoring the rules" data-reencode-custom>Options…</button>
   </div>
   @if (excluded() !== null) {
     <label class="flex items-center gap-2 text-sm">
@@ -53,6 +55,9 @@
     </div>
   }
 </section>
+@if (customAsk(); as c) {
+  <kr-custom-transcode [label]="c.label" [scope]="c.scope" (closed)="customAsk.set(null)" (queued)="customAsk.set(null); forced($event)" />
+}
 @if (forceAsk(); as f) {
   <kr-force-transcode [label]="f.label" [scope]="f.scope" [reason]="f.reason" (closed)="forceAsk.set(null)" (forced)="forced($event)" />
 }

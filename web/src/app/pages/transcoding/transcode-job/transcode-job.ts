@@ -12,6 +12,7 @@ import { TranscodeJobDetail, TranscodeJobStatus, TranscodeProgress, TranscodeTot
 import { Toasts } from '../../../core/toast';
 import { transcodeStatusClass, transcodeStatusLabel } from '../../../core/transcode-status';
 import { TRIGGER_LABELS, totalsView } from '../transcode-stats/transcode-stats';
+import { describeTranscodeAction } from '../../../core/transcoding';
 
 /** One bar of a comparison chart: this job (highlighted) or a group of stored re-encodes it is set against. */
 export interface ComparisonRow {
@@ -59,6 +60,7 @@ export class TranscodeJobPage implements OnInit {
   readonly id = input.required({ transform: numberAttribute });
 
   protected readonly triggerLabels = TRIGGER_LABELS;
+  protected readonly describe = describeTranscodeAction;
   protected readonly detail = signal<TranscodeJobDetail | null>(null);
   protected readonly missing = signal(false);
   protected readonly error = signal<string | null>(null);

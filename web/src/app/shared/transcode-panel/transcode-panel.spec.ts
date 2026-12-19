@@ -85,6 +85,33 @@ describe('TranscodePanel', () => {
     expect(text(el)).toContain('1 of 3 file(s) match');
   });
 
+  it('re-encodes a season with options chosen for the run', async () => {
+    const api = setupTest({
+      api: mockApi({
+        transcodeExclusion: async () => ({ movieId: null, seriesId: 4, excluded: false }),
+        transcodeJobs: async () => ({ items: [], page: 1, pageSize: 20, total: 0 }),
+        transcodeRules: async () => [],
+        transcodeEncoders: async () => ({ encoders: [] }),
+        queueTranscode: async () => result(1),
+      }),
+    });
+    const fixture = TestBed.createComponent(TranscodePanel);
+    fixture.componentRef.setInput('seriesId', 4);
+    fixture.componentRef.setInput('seasons', [1, 2]);
+    await settle(fixture);
+    const el = fixture.nativeElement as HTMLElement;
+
+    type(el, 'select[aria-label="Season"]', '1: 1');
+    el.querySelector<HTMLButtonElement>('[data-reencode-custom]')!.click();
+    await settle(fixture);
+    expect(text(el, 'kr-custom-transcode')).toContain('Re-encode season 1 with these options');
+    el.querySelector<HTMLButtonElement>('[data-custom-queue]')!.click();
+    await settle(fixture);
+    expect(api.queueTranscode).toHaveBeenCalledWith(expect.objectContaining({ seriesId: 4, seasonNumber: 1, options: expect.objectContaining({ codec: 'Hevc' }) }));
+    expect(el.querySelector('kr-custom-transcode')).toBeNull();
+    expect(text(el)).toContain('1 of 3 file(s) match');
+  });
+
   it('only reports a rejection forcing would not help', async () => {
     setupTest({
       api: mockApi({

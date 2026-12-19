@@ -206,6 +206,9 @@
       <dt class="text-slate-500">Codecs</dt><dd class="text-slate-200">{{ j.sourceCodec ?? '?' }} → {{ j.targetCodec ?? '?' }}</dd>
       <dt class="text-slate-500">Encoder</dt><dd class="text-slate-200">{{ j.encoder ?? '—' }}@if (j.encoder) { · {{ j.hardware ? 'hardware' : 'software' }} }</dd>
       <dt class="text-slate-500">Rule</dt><dd class="text-slate-200">{{ j.ruleName ?? '—' }}</dd>
+      @if (d.options; as o) {
+        <dt class="text-slate-500">Options</dt><dd class="text-slate-200" data-options>{{ describe(o) }}</dd>
+      }
       <dt class="text-slate-500">Queued by</dt><dd class="text-slate-200">{{ triggerLabels[j.trigger] }}</dd>
       <dt class="text-slate-500">Original</dt><dd class="tabular-nums text-slate-200">{{ j.sourceSize | bytes }}@if (f.sourceBitrate) { · {{ f.sourceBitrate / 1e6 | number: '1.1-1' }} Mb/s }</dd>
       <dt class="text-slate-500">Result</dt><dd class="tabular-nums text-slate-200">{{ j.outputSize != null ? (j.outputSize | bytes) : '—' }}@if (f.outputBitrate) { · {{ f.outputBitrate / 1e6 | number: '1.1-1' }} Mb/s }</dd>

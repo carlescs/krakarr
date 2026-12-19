@@ -62,6 +62,33 @@ public sealed class DecisionTests
         Assert.False(TranscodeDecisionEngine.Match(file, [rules[0] with { Enabled = false }], Now, force: true).Matched);
     }
 
+    [Fact]
+    public void Custom_runs_ignore_the_rules_and_the_target_codec()
+    {
+        var custom = CustomTranscode.Rule(new() { Codec = TargetCodec.Hevc, Quality = 30 });
+        // Dolby Vision, already HEVC, fresh: none of it matters for a run with its own options.
+        var file = File(codec: "HEVC", range: DynamicRange.DolbyVision, ageDays: 0);
+        Assert.Same(custom, TranscodeDecisionEngine.MatchCustom(file, custom).Rule);
+        Assert.False(TranscodeDecisionEngine.MatchCustom(file with { Excluded = true }, custom).Matched);
+        Assert.Equal("Already queued", TranscodeDecisionEngine.MatchCustom(file with { Active = true }, custom).Reason);
+        Assert.False(TranscodeDecisionEngine.MatchCustom(file with { Info = null }, custom).Matched);
+    }
+
+    [Fact]
+    public void Custom_options_are_validated_and_round_trip()
+    {
+        Assert.Null(CustomTranscode.Validate(new()));
+        Assert.Equal("quality must be between 0 and 51", CustomTranscode.Validate(new() { Quality = 60 }));
+        Assert.Equal("libx265 doesn't encode AV1", CustomTranscode.Validate(new() { Codec = TargetCodec.Av1, Encoder = "libx265" }));
+
+        var options = new TranscodeAction { Codec = TargetCodec.Av1, BitrateKbps = 2500, Speed = EncodeSpeed.Slow, ForceMkv = true };
+        var json = CustomTranscode.Serialize(options);
+        Assert.Contains("\"codec\":\"Av1\"", json);
+        Assert.Equal(options, CustomTranscode.Parse(json));
+        Assert.Null(CustomTranscode.Parse("{not json"));
+        Assert.Null(CustomTranscode.Parse(null));
+    }
+
     [Theory]
     [InlineData(1280, 720, 1080, null, "below 1080p")]
     [InlineData(3840, 2160, null, 1080, "above 1080p")]

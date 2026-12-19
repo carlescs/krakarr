@@ -715,7 +715,7 @@ export type EncoderPreference = 'Auto' | 'HardwareOnly' | 'SoftwareOnly';
 export type EncodeSpeed = 'Fast' | 'Balanced' | 'Slow';
 export type HardwareBackend = 'Software' | 'Vaapi' | 'Qsv' | 'Nvenc' | 'Rkmpp' | 'V4l2m2m';
 export type TranscodeJobStatus = 'Queued' | 'Running' | 'Succeeded' | 'Failed' | 'Skipped' | 'Cancelled';
-export type TranscodeTrigger = 'Manual' | 'Scan' | 'Import' | 'Forced';
+export type TranscodeTrigger = 'Manual' | 'Scan' | 'Import' | 'Forced' | 'Custom';
 /** Dynamic range classes a rule can be limited to; DV (Dolby Vision) loses its RPU when re-encoded. */
 export const DYNAMIC_RANGES = ['SDR', 'HDR10', 'HDR10+', 'HLG', 'DV'] as const;
 /** Video codecs as media info names them. */
@@ -796,6 +796,8 @@ export interface TranscodeComparison { all: TranscodeTotals; encoder: TranscodeT
 /** A job for its page: its full path, the video's length, whether its file is still in the library, and comparable totals. */
 export interface TranscodeJobDetail {
   job: TranscodeJob; sourcePath: string; durationSeconds: number | null; inLibrary: boolean; comparison: TranscodeComparison;
+  /** The encoding options of a run given them by hand (trigger `Custom`). */
+  options?: TranscodeAction | null;
 }
 /** What a bulk delete did: waiting jobs cancelled, running ones told to stop, finished ones removed. */
 export interface TranscodeBulkDeleteResult { cancelled: number; stopped: number; removed: number; }
@@ -808,5 +810,8 @@ export interface TranscodeMatch {
 export interface TranscodeScanResult { checked: number; matched: number; queued: number; matches: TranscodeMatch[]; reason: string | null; canForce?: boolean; }
 /** Which files to check: a movie, a series or one season of it, or a single file. */
 /** `force`: by hand, ignoring the rules' conditions (the first enabled rule to another codec is used when none matches). */
-export interface TranscodeScope { movieId?: number; seriesId?: number; seasonNumber?: number; movieFileId?: number; episodeFileId?: number; force?: boolean; }
+/** What to re-encode by hand. `force` ignores the rules' conditions; `options` encodes with these options for this run alone, instead of any rule. */
+export interface TranscodeScope {
+  movieId?: number; seriesId?: number; seasonNumber?: number; movieFileId?: number; episodeFileId?: number; force?: boolean; options?: TranscodeAction;
+}
 export interface TranscodeExclusion { movieId: number | null; seriesId: number | null; excluded: boolean; }
