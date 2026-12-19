@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Krakarr.Core.Configuration;
 
@@ -99,6 +100,8 @@ public sealed record TranscodeAction
 public sealed record TranscodeRule
 {
     public const int MaxNameLength = 100;
+    /// <summary>The rule name a run with its own options (<see cref="Krakarr.Core.Domain.TranscodeTrigger.Custom"/>) is shown under.</summary>
+    public const string CustomName = "Custom";
 
     public string Name { get; init; } = "Rule";
     public bool Enabled { get; init; } = true;
@@ -130,6 +133,43 @@ public sealed record TranscodeRule
         if (c.BitDepth is not (null or 8 or 10 or 12)) return "bit depth must be 8, 10 or 12";
         if (c.DynamicRanges.Any(r => !RangeClass.All.Contains(r))) return "unknown dynamic range";
         return c.MinResolution is { } min && c.MaxResolution is { } max && min > max ? "the minimum resolution is above the maximum" : null;
+    }
+}
+
+/// <summary>
+/// Encoding options given for one run by hand (<see cref="Krakarr.Core.Domain.TranscodeTrigger.Custom"/>): stored on the
+/// job as JSON and used, as a rule without conditions, instead of the saved rules.
+/// </summary>
+public static class CustomTranscode
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    /// <summary>The rule a custom run encodes with: no conditions, so every file with a known codec qualifies.</summary>
+    public static TranscodeRule Rule(TranscodeAction action) => new()
+    {
+        Name = TranscodeRule.CustomName,
+        Conditions = new() { DynamicRanges = [.. RangeClass.All] },
+        Action = action,
+    };
+
+    /// <summary>What's wrong with the options, or null.</summary>
+    public static string? Validate(TranscodeAction action) =>
+        Rule(action).Validate() is { } problem ? problem[(TranscodeRule.CustomName.Length + 2)..] : null;
+
+    public static string Serialize(TranscodeAction action) => JsonSerializer.Serialize(action, Json);
+
+    /// <summary>The options stored on a job, or null when they are missing or can't be read.</summary>
+    public static TranscodeAction? Parse(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<TranscodeAction>(json, Json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 }
 

@@ -295,7 +295,7 @@ public sealed class TranscodeRunner(
         {
             DeleteQuietly(work.Scratch);
             return new(TranscodeJobStatus.Skipped,
-                string.Create(CultureInfo.InvariantCulture, $"Not worth it: saved {saved:0.#} %, the rule wants {work.Rule.Action.MinSavingsPercent} %{fellBack}"));
+                string.Create(CultureInfo.InvariantCulture, $"Not worth it: saved {saved:0.#} %, {(job.Trigger == TranscodeTrigger.Custom ? "the run" : "the rule")} wants {work.Rule.Action.MinSavingsPercent} %{fellBack}"));
         }
 
         await SwapInAsync(work, outputSize, ct);
@@ -315,12 +315,9 @@ public sealed class TranscodeRunner(
         job.SourcePath = TranscodeScanner.Truncate(source, TranscodeJob.MaxPathLength);
 
         var s = await settings.GetAsync<TranscodeSettings>(ct);
-        var rules = (await settings.GetAsync<TranscodeRuleSet>(ct)).Rules;
-        var now = time.GetUtcNow();
-        var manual = job.Trigger is TranscodeTrigger.Manual or TranscodeTrigger.Forced;
         var candidate = TranscodeLibrary.Candidate(row) with { Size = size };
-        if (!manual) candidate = TranscodeLibrary.WithFileAge(candidate, rules, now);
-        var match = TranscodeDecisionEngine.Match(candidate, rules, now, manual, force: job.Trigger == TranscodeTrigger.Forced);
+        var match = await MatchAsync(job, candidate, ct);
+        if (match is null) return (null, new(TranscodeJobStatus.Failed, "The run's encoding options can't be read"));
         if (match.Rule is not { } rule) return (null, new(TranscodeJobStatus.Cancelled, $"No rule applies any more ({match.Reason})"));
         job.RuleName = rule.Name;
         job.SourceCodec = candidate.Info?.VideoCodec;
@@ -338,6 +335,24 @@ public sealed class TranscodeRunner(
             Job = job, Control = control, Row = row, Size = size, Settings = s, Rule = rule, Candidate = candidate, Choice = choice,
             Ffmpeg = ffmpeg, Ffprobe = ffprobe,
         }, null);
+    }
+
+    /// <summary>
+    /// The rule the job encodes with: its own options for a custom run (null when they can't be read), else the saved
+    /// rules as they are now.
+    /// </summary>
+    private async Task<RuleMatch?> MatchAsync(TranscodeJob job, TranscodeCandidate candidate, CancellationToken ct)
+    {
+        if (job.Trigger == TranscodeTrigger.Custom)
+            return CustomTranscode.Parse(job.Options) is { } options && CustomTranscode.Validate(options) is null
+                ? TranscodeDecisionEngine.MatchCustom(candidate, CustomTranscode.Rule(options))
+                : null;
+
+        var rules = (await settings.GetAsync<TranscodeRuleSet>(ct)).Rules;
+        var now = time.GetUtcNow();
+        var manual = job.Trigger is TranscodeTrigger.Manual or TranscodeTrigger.Forced;
+        if (!manual) candidate = TranscodeLibrary.WithFileAge(candidate, rules, now);
+        return TranscodeDecisionEngine.Match(candidate, rules, now, manual, force: job.Trigger == TranscodeTrigger.Forced);
     }
 
     /// <summary>Picks the result's name and the scratch file, and checks there is room for both; null when all is well.</summary>

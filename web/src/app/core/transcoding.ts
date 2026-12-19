@@ -1,4 +1,26 @@
-import { TranscodeStatus } from './models';
+import { TranscodeAction, TranscodeRule, TranscodeStatus } from './models';
+
+/** The server's default encoding options (a new rule's). */
+export function defaultTranscodeAction(): TranscodeAction {
+  return { codec: 'Hevc', preference: 'Auto', encoder: null, quality: 24, bitrateKbps: null, speed: 'Balanced', tenBit: true, forceMkv: false, minSavingsPercent: 10 };
+}
+
+/** A one-line description of encoding options ("HEVC, quality 24, Balanced, 10-bit"). */
+export function describeTranscodeAction(a: TranscodeAction): string {
+  const parts = [a.codec === 'Av1' ? 'AV1' : 'HEVC', a.bitrateKbps ? `${a.bitrateKbps} kb/s` : `quality ${a.quality}`, a.speed];
+  if (a.encoder) parts.push(a.encoder);
+  else if (a.preference !== 'Auto') parts.push(a.preference === 'HardwareOnly' ? 'hardware only' : 'software only');
+  if (a.tenBit) parts.push('10-bit');
+  if (a.forceMkv) parts.push('MKV');
+  parts.push(`keep if ≥ ${a.minSavingsPercent} % smaller`);
+  return parts.join(', ');
+}
+
+/** Options to start a custom run from: the first enabled rule's, else the defaults. */
+export function startingTranscodeAction(rules: TranscodeRule[]): TranscodeAction {
+  const rule = rules.find(r => r.enabled);
+  return rule ? structuredClone(rule.action) : defaultTranscodeAction();
+}
 
 /** One line on what the re-encoding worker is doing, or why it isn't, and the colour to show it in. */
 export function transcodeState(s: TranscodeStatus): { text: string; tone: string } {

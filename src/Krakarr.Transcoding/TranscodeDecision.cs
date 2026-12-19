@@ -79,6 +79,18 @@ public static class TranscodeDecisionEngine
         return force ? forced : new(null, first ?? "No enabled rule", forced.Rule);
     }
 
+    /// <summary>
+    /// A run with its own options (<see cref="CustomTranscode"/>): <paramref name="custom"/> applies to any file whose codec
+    /// is known, even one already in the target codec (re-encoding it at another quality), but never past the title's own
+    /// "never re-encode" or a job already waiting for the file.
+    /// </summary>
+    public static RuleMatch MatchCustom(TranscodeCandidate file, TranscodeRule custom)
+    {
+        if (file.Excluded) return new(null, "This title is set to never be re-encoded");
+        if (file.Active) return new(null, "Already queued");
+        return file.Info is { VideoCodec: not null } ? new(custom, null) : new(null, "The video's codec is unknown (media info not read)");
+    }
+
     /// <summary>The first enabled rule that encodes to another codec than <paramref name="codec"/>, whatever its conditions.</summary>
     private static RuleMatch Forced(IReadOnlyList<TranscodeRule> rules, string codec)
     {

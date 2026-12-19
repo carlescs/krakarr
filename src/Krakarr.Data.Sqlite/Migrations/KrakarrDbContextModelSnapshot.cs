@@ -15,7 +15,7 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219072328_TranscodeStatistics";
+    public override string LastMigrationId => "20261219091511_CustomTranscodeOptions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1312,6 +1312,10 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int?>("MovieId")
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("Options")
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
 
                 b.Property<long?>("OutputSize")
                     .HasColumnType("INTEGER");

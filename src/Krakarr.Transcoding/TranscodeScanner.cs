@@ -37,17 +37,27 @@ public sealed class TranscodeScanner(
     /// Checks the files in <paramref name="scope"/>. With <paramref name="queue"/> the matches become jobs; otherwise
     /// up to <paramref name="limit"/> of them are listed. <paramref name="rules"/> overrides the saved rules (preview of
     /// unsaved edits). Manual scans ignore the minimum age and "not worth it" marks; forced ones (<see cref="TranscodeTrigger.Forced"/>)
-    /// fall back to the first rule that encodes to another codec when none matches.
+    /// fall back to the first rule that encodes to another codec when none matches. <paramref name="options"/> (by hand
+    /// only) encodes every file in scope with those options instead of the rules (<see cref="TranscodeTrigger.Custom"/>).
     /// </summary>
     public async Task<TranscodeScanResult> ScanAsync(
         TranscodeScope scope, bool queue, TranscodeTrigger trigger = TranscodeTrigger.Manual, int? ownerId = null,
-        IReadOnlyList<TranscodeRule>? rules = null, int limit = MaxPreview, CancellationToken ct = default)
+        IReadOnlyList<TranscodeRule>? rules = null, int limit = MaxPreview, TranscodeAction? options = null, CancellationToken ct = default)
     {
+        if (options is not null)
+        {
+            trigger = TranscodeTrigger.Custom;
+            rules = [CustomTranscode.Rule(options)];
+        }
+
         using var activity = queue ? KrakarrTelemetry.ActivitySource.StartActivity("transcode scan") : null;
         activity?.SetTag("krakarr.transcode.trigger", trigger.ToString().ToLowerInvariant());
         var s = await settings.GetAsync<TranscodeSettings>(ct);
         rules ??= (await settings.GetAsync<TranscodeRuleSet>(ct)).Rules;
-        var run = new ScanRun(scope, queue, trigger, ownerId, rules, limit, await detection.GetAsync(s, ct), time.GetUtcNow());
+        var run = new ScanRun(scope, queue, trigger, ownerId, rules, limit, await detection.GetAsync(s, ct), time.GetUtcNow())
+        {
+            Options = options is null ? null : CustomTranscode.Serialize(options),
+        };
 
         if (scope.Movies) await ScanFilesAsync(run, movies: true, ct);
         if (scope.Episodes) await ScanFilesAsync(run, movies: false, ct);
@@ -89,7 +99,9 @@ public sealed class TranscodeScanner(
         run.Checked++;
         var candidate = TranscodeLibrary.Candidate(row, skippedAtSize, active);
         if (!run.Manual) candidate = TranscodeLibrary.WithFileAge(candidate, run.Rules, run.Now);
-        var match = TranscodeDecisionEngine.Match(candidate, run.Rules, run.Now, run.Manual, run.Force);
+        var match = run.Options is not null
+            ? TranscodeDecisionEngine.MatchCustom(candidate, run.Rules[0])
+            : TranscodeDecisionEngine.Match(candidate, run.Rules, run.Now, run.Manual, run.Force);
         if (match.Rule is not { } rule)
         {
             run.Reason ??= match.Reason;
@@ -147,6 +159,7 @@ public sealed class TranscodeScanner(
         SourcePath = Truncate(candidate.FullPath, TranscodeJob.MaxPathLength),
         RuleName = rule.Name,
         Trigger = run.Trigger,
+        Options = run.Options,
         OwnerId = run.OwnerId,
         Queued = run.Now,
         Position = run.Position ?? 0,
@@ -165,10 +178,12 @@ public sealed class TranscodeScanner(
         public TranscodeScope Scope { get; } = scope;
         public bool Queue { get; } = queue;
         public TranscodeTrigger Trigger { get; } = trigger;
-        public bool Manual => Trigger is TranscodeTrigger.Manual or TranscodeTrigger.Forced;
+        public bool Manual => Trigger is TranscodeTrigger.Manual or TranscodeTrigger.Forced or TranscodeTrigger.Custom;
         public bool Force => Trigger == TranscodeTrigger.Forced;
         public int? OwnerId { get; } = ownerId;
         public IReadOnlyList<TranscodeRule> Rules { get; } = rules;
+        /// <summary>A custom run's options as stored on its jobs (its one rule is <see cref="Rules"/>[0]); null otherwise.</summary>
+        public string? Options { get; init; }
         public int Limit { get; } = limit;
         public TranscodeCapabilities Capabilities { get; } = capabilities;
         public DateTimeOffset Now { get; } = now;

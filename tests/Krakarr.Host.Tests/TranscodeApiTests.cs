@@ -404,6 +404,13 @@ public sealed class TranscodeApiTests(KrakarrFactory factory) : IClassFixture<Kr
         var ct = TestContext.Current.CancellationToken;
         var client = await factory.AdminClientAsync(ct);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/v1/transcoding/queue", new { }, ct)).StatusCode);
+        // A run's own options are checked like a rule's.
+        var badOptions = await client.PostAsJsonAsync("/api/v1/transcoding/queue", new { movieId = 1, options = new { quality = 70 } }, ct);
+        Assert.Equal(HttpStatusCode.BadRequest, badOptions.StatusCode);
+        Assert.Contains("quality must be between 0 and 51", await badOptions.Content.ReadAsStringAsync(ct));
+        var badPreview = await client.PostAsJsonAsync("/api/v1/transcoding/preview", new { movieId = 1, options = new { codec = "Av1", encoder = "libx265" } }, ct);
+        Assert.Equal(HttpStatusCode.BadRequest, badPreview.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/transcoding/jobs?status=history&trigger=Custom", ct)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/v1/transcoding/jobs?status=other", ct)).StatusCode);
     }
 }

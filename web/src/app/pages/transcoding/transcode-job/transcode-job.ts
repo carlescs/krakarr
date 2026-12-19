@@ -11,6 +11,7 @@ import { BytesPipe, DurationPipe } from '../../../core/format';
 import { TranscodeJobDetail, TranscodeJobStatus, TranscodeProgress, TranscodeTotals } from '../../../core/models';
 import { Toasts } from '../../../core/toast';
 import { TRIGGER_LABELS, totalsView } from '../transcode-stats/transcode-stats';
+import { describeTranscodeAction } from '../../../core/transcoding';
 
 const STATUS_CLASS: Record<TranscodeJobStatus, string> = {
   Queued: 'bg-slate-500/15 text-slate-300',
@@ -67,6 +68,7 @@ export class TranscodeJobPage implements OnInit {
   readonly id = input.required({ transform: numberAttribute });
 
   protected readonly triggerLabels = TRIGGER_LABELS;
+  protected readonly describe = describeTranscodeAction;
   protected readonly detail = signal<TranscodeJobDetail | null>(null);
   protected readonly missing = signal(false);
   protected readonly error = signal<string | null>(null);

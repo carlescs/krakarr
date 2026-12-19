@@ -41,7 +41,7 @@ export function totalsView(t: TranscodeTotals): TotalsView {
 
 /** What queued the jobs, as the breakdown names it. */
 export const TRIGGER_LABELS: Record<TranscodeTrigger, string> = {
-  Scan: 'Library scan', Import: 'After import', Manual: 'By hand', Forced: 'Forced by hand',
+  Scan: 'Library scan', Import: 'After import', Manual: 'By hand', Forced: 'Forced by hand', Custom: 'By hand, own options',
 };
 
 const DAY_MS = 24 * 3600 * 1000;
