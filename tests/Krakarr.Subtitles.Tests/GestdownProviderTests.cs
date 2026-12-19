@@ -22,7 +22,7 @@ public class GestdownProviderTests
                  "downloadUri": "/subtitles/download/a1", "language": "English", "downloadCount": 812},
                 {"subtitleId": "a2", "version": "720p WEB-DL", "completed": false, "hearingImpaired": false, "corrected": false, "hd": true,
                  "downloadUri": "/subtitles/download/a2", "language": "English", "downloadCount": 3},
-                {"subtitleId": "a3", "version": "DIMENSION", "completed": true, "hearingImpaired": true, "corrected": false, "hd": false,
+                {"subtitleId": "a3", "version": "DIMENSION", "release": "Breaking.Bad.S02E05.720p.HDTV.x264-DIMENSION", "completed": true, "hearingImpaired": true, "corrected": false, "hd": false,
                  "downloadUri": "/subtitles/download/a3", "language": "English", "downloadCount": 40}
               ],
               "episode": {"season": 2, "number": 5, "title": "Hazard Pay", "show": "Breaking Bad"}
@@ -87,6 +87,7 @@ public class GestdownProviderTests
         Assert.Equal((2, 5), (first.SeasonNumber, first.EpisodeNumber));
         Assert.Equal(["Breaking.Bad.S02E05.AMZN-NTb"], first.ReleaseNames);
         Assert.True(results[1].HearingImpaired);
+        Assert.Equal(["Breaking.Bad.S02E05.720p.HDTV.x264-DIMENSION", "Breaking.Bad.S02E05.DIMENSION"], results[1].ReleaseNames);
     }
 
     [Fact]

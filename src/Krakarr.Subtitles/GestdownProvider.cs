@@ -126,7 +126,8 @@ public sealed class GestdownProvider(IHttpClientFactory httpClientFactory, IConf
                 Provider = ProviderName,
                 Payload = uri,
                 Language = language,
-                ReleaseNames = release is null ? [] : [release],
+                // "release", when Gestdown knows it, is the full scene name.
+                ReleaseNames = new[] { Str(item, "release"), release }.OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
                 FileName = release is null ? null : release + ".srt",
                 HearingImpaired = Bool(item, "hearingImpaired"),
                 TrustedUploader = Bool(item, "corrected"),
