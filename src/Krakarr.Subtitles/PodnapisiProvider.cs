@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Net;
 using System.Xml;
 using System.Xml.Linq;
 using Krakarr.Core.Configuration;
@@ -17,7 +16,6 @@ public sealed class PodnapisiProvider(IHttpClientFactory httpClientFactory, ICon
 {
     public const string ProviderName = "podnapisi";
     public const string HttpClientName = "podnapisi";
-    private const string UserAgent = "Krakarr v0.1.0";
     /// <summary>Pages read per language; Podnapisi lists about ten results a page, best matches first.</summary>
     private const int MaxPages = 3;
     private const long MaxSearchBytes = 2 * 1024 * 1024;
@@ -143,22 +141,7 @@ public sealed class PodnapisiProvider(IHttpClientFactory httpClientFactory, ICon
 
     public async Task<SubtitleContent> DownloadAsync(SubtitleCandidate candidate, SubtitleSettings settings, CancellationToken ct = default)
     {
-        using var request = NewRequest($"{BaseUrl}/subtitles/{Uri.EscapeDataString(candidate.Payload)}/download");
-        using var response = await SendAsync(request, ct);
-        if (!response.IsSuccessStatusCode)
-            throw new SubtitleProviderException($"Podnapisi subtitle download failed with HTTP {(int)response.StatusCode}");
-
-        byte[] bytes;
-        try
-        {
-            bytes = await response.Content.ReadAsByteArrayAsync(BoundedContent.MaxSubtitleBytes, ct);
-        }
-        catch (ResponseTooLargeException ex)
-        {
-            throw new SubtitleProviderException($"Podnapisi subtitle download failed: {ex.Message}");
-        }
-
-        return SubtitleArchive.Extract(bytes, candidate, DisplayName);
+        return await SubtitleHttp.DownloadAsync(Client, $"{BaseUrl}/subtitles/{Uri.EscapeDataString(candidate.Payload)}/download", candidate, DisplayName, ct);
     }
 
     public async Task<string> TestAsync(SubtitleSettings settings, CancellationToken ct = default)
@@ -168,32 +151,13 @@ public sealed class PodnapisiProvider(IHttpClientFactory httpClientFactory, ICon
         return candidates.Count > 0 ? "Podnapisi is reachable" : "Podnapisi is reachable, but found nothing for a test search";
     }
 
-    private static HttpRequestMessage NewRequest(string url)
-    {
-        var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.UserAgent.ParseAdd(UserAgent);
-        return request;
-    }
+    private HttpClient Client => httpClientFactory.CreateClient(HttpClientName);
 
-    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-    {
-        try
-        {
-            return await httpClientFactory.CreateClient(HttpClientName).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-        }
-        catch (HttpRequestException ex)
-        {
-            throw new SubtitleProviderException($"Cannot reach Podnapisi: {ex.Message}");
-        }
-    }
+    private static HttpRequestMessage NewRequest(string url) => SubtitleHttp.Get(url);
 
-    private static void EnsureSuccess(HttpResponseMessage response)
-    {
-        if (response.IsSuccessStatusCode) return;
-        throw response.StatusCode == HttpStatusCode.TooManyRequests
-            ? new SubtitleProviderException("Podnapisi rate limit reached")
-            : new SubtitleProviderException($"Podnapisi request failed with HTTP {(int)response.StatusCode}");
-    }
+    private Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => SubtitleHttp.SendAsync(Client, request, "Podnapisi", ct);
+
+    private static void EnsureSuccess(HttpResponseMessage response) => SubtitleHttp.EnsureSuccess(response, "Podnapisi");
 
     private static string? Text(XElement e, string name)
     {

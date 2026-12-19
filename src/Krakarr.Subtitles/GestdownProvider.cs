@@ -17,7 +17,6 @@ public sealed class GestdownProvider(IHttpClientFactory httpClientFactory, IConf
 {
     public const string ProviderName = "gestdown";
     public const string HttpClientName = "gestdown";
-    private const string UserAgent = "Krakarr v0.1.0";
     private const long MaxJsonBytes = 1024 * 1024;
 
     public string Name => ProviderName;
@@ -148,22 +147,7 @@ public sealed class GestdownProvider(IHttpClientFactory httpClientFactory, IConf
         if (!candidate.Payload.StartsWith('/'))
             throw new SubtitleProviderException("Gestdown returned an unexpected download link");
 
-        using var request = NewRequest(BaseUrl + candidate.Payload);
-        using var response = await SendAsync(request, ct);
-        if (!response.IsSuccessStatusCode)
-            throw new SubtitleProviderException($"Gestdown subtitle download failed with HTTP {(int)response.StatusCode}");
-
-        byte[] bytes;
-        try
-        {
-            bytes = await response.Content.ReadAsByteArrayAsync(BoundedContent.MaxSubtitleBytes, ct);
-        }
-        catch (ResponseTooLargeException ex)
-        {
-            throw new SubtitleProviderException($"Gestdown subtitle download failed: {ex.Message}");
-        }
-
-        return SubtitleArchive.Extract(bytes, candidate, "Gestdown");
+        return await SubtitleHttp.DownloadAsync(Client, BaseUrl + candidate.Payload, candidate, "Gestdown", ct);
     }
 
     public async Task<string> TestAsync(SubtitleSettings settings, CancellationToken ct = default)
@@ -172,33 +156,13 @@ public sealed class GestdownProvider(IHttpClientFactory httpClientFactory, IConf
         return shows.Count > 0 ? "Gestdown is reachable" : "Gestdown is reachable, but found nothing for a test search";
     }
 
-    private static HttpRequestMessage NewRequest(string url)
-    {
-        var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.UserAgent.ParseAdd(UserAgent);
-        request.Headers.Accept.ParseAdd("application/json");
-        return request;
-    }
+    private HttpClient Client => httpClientFactory.CreateClient(HttpClientName);
 
-    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-    {
-        try
-        {
-            return await httpClientFactory.CreateClient(HttpClientName).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-        }
-        catch (HttpRequestException ex)
-        {
-            throw new SubtitleProviderException($"Cannot reach Gestdown: {ex.Message}");
-        }
-    }
+    private static HttpRequestMessage NewRequest(string url) => SubtitleHttp.Get(url, json: true);
 
-    private static void EnsureSuccess(HttpResponseMessage response)
-    {
-        if (response.IsSuccessStatusCode) return;
-        throw response.StatusCode == HttpStatusCode.TooManyRequests
-            ? new SubtitleProviderException("Gestdown rate limit reached")
-            : new SubtitleProviderException($"Gestdown request failed with HTTP {(int)response.StatusCode}");
-    }
+    private Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => SubtitleHttp.SendAsync(Client, request, "Gestdown", ct);
+
+    private static void EnsureSuccess(HttpResponseMessage response) => SubtitleHttp.EnsureSuccess(response, "Gestdown");
 
     private static string? Str(JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString())
