@@ -322,11 +322,11 @@
         <div><label class="label" for="settings-opensubtitles-username">Username (optional)</label><input id="settings-opensubtitles-username" class="input" autocomplete="off" [(ngModel)]="st.openSubtitles.username" /></div>
         <div><label class="label" for="settings-opensubtitles-password">Password</label><input id="settings-opensubtitles-password" class="input" type="password" autocomplete="new-password" [(ngModel)]="st.openSubtitles.password" /></div>
         <p class="hint sm:col-span-2">Without an account, downloads are limited to a few per day; a free account raises the quota.</p>
-        @if (subtitleTest(); as t) {
+        @if (subtitleTests().opensubtitles; as t) {
           <div class="rounded-lg px-3 py-2 text-sm wrap-anywhere sm:col-span-2" [class]="t.success ? 'bg-emerald-500/10 text-emerald-300' : 'bg-rose-500/10 text-rose-300'">{{ t.message }}</div>
         }
         <div class="flex justify-end gap-2 sm:col-span-2">
-          <button class="btn-secondary" (click)="testSubtitles(st, 'opensubtitles')" [disabled]="testingSubtitles()">{{ testingSubtitles() ? 'Testing…' : 'Test' }}</button>
+          <button class="btn-secondary" (click)="testSubtitles(st, 'opensubtitles')" [disabled]="isTestingSubtitles('opensubtitles')" data-test-provider="opensubtitles">{{ isTestingSubtitles('opensubtitles') ? 'Testing…' : 'Test' }}</button>
         </div>
       </section>
       <section class="card grid grid-cols-1 gap-4 p-4 sm:p-5 sm:grid-cols-2">
@@ -339,11 +339,37 @@
           <input id="settings-subdl-api-key" class="input font-mono" type="password" autocomplete="off" [(ngModel)]="st.subdl.apiKey" />
           <p class="hint">Create an API key at subdl.com → Panel → API.</p>
         </div>
-        @if (subdlTest(); as t) {
+        @if (subtitleTests().subdl; as t) {
           <div class="rounded-lg px-3 py-2 text-sm wrap-anywhere sm:col-span-2" [class]="t.success ? 'bg-emerald-500/10 text-emerald-300' : 'bg-rose-500/10 text-rose-300'">{{ t.message }}</div>
         }
         <div class="flex justify-end gap-2 sm:col-span-2">
-          <button class="btn-secondary" (click)="testSubtitles(st, 'subdl')" [disabled]="testingSubtitles()">{{ testingSubtitles() ? 'Testing…' : 'Test' }}</button>
+          <button class="btn-secondary" (click)="testSubtitles(st, 'subdl')" [disabled]="isTestingSubtitles('subdl')" data-test-provider="subdl">{{ isTestingSubtitles('subdl') ? 'Testing…' : 'Test' }}</button>
+        </div>
+      </section>
+      <section class="card grid grid-cols-1 gap-4 p-4 sm:p-5 sm:grid-cols-2">
+        <div class="flex items-center justify-between sm:col-span-2">
+          <h2 class="font-semibold text-white">Podnapisi.net</h2>
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="st.podnapisi.enabled" /> Enabled</label>
+        </div>
+        <p class="hint sm:col-span-2">Movies and episodes. No account or API key needed.</p>
+        @if (subtitleTests().podnapisi; as t) {
+          <div class="rounded-lg px-3 py-2 text-sm wrap-anywhere sm:col-span-2" [class]="t.success ? 'bg-emerald-500/10 text-emerald-300' : 'bg-rose-500/10 text-rose-300'">{{ t.message }}</div>
+        }
+        <div class="flex justify-end gap-2 sm:col-span-2">
+          <button class="btn-secondary" (click)="testSubtitles(st, 'podnapisi')" [disabled]="isTestingSubtitles('podnapisi')" data-test-provider="podnapisi">{{ isTestingSubtitles('podnapisi') ? 'Testing…' : 'Test' }}</button>
+        </div>
+      </section>
+      <section class="card grid grid-cols-1 gap-4 p-4 sm:p-5 sm:grid-cols-2">
+        <div class="flex items-center justify-between sm:col-span-2">
+          <h2 class="font-semibold text-white">Addic7ed (via Gestdown)</h2>
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="st.gestdown.enabled" /> Enabled</label>
+        </div>
+        <p class="hint sm:col-span-2">Episodes only: Addic7ed's TV subtitles through the Gestdown API. No account or API key needed.</p>
+        @if (subtitleTests().gestdown; as t) {
+          <div class="rounded-lg px-3 py-2 text-sm wrap-anywhere sm:col-span-2" [class]="t.success ? 'bg-emerald-500/10 text-emerald-300' : 'bg-rose-500/10 text-rose-300'">{{ t.message }}</div>
+        }
+        <div class="flex justify-end gap-2 sm:col-span-2">
+          <button class="btn-secondary" (click)="testSubtitles(st, 'gestdown')" [disabled]="isTestingSubtitles('gestdown')" data-test-provider="gestdown">{{ isTestingSubtitles('gestdown') ? 'Testing…' : 'Test' }}</button>
         </div>
       </section>
     </div>

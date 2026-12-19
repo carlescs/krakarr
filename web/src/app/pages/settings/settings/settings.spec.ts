@@ -171,6 +171,44 @@ describe('SettingsPage', () => {
     expect(api.saveSettings).toHaveBeenCalledWith('subtitles', expect.objectContaining({ enabled: true, sync: expect.objectContaining({ automatic: true }) }));
   });
 
+  it('tests each subtitle provider on its own', async () => {
+    const subtitles = {
+      enabled: true, languages: ['en'], hearingImpaired: 'PreferNormal', minimumScoreMovies: 70, minimumScoreEpisodes: 80, searchIntervalHours: 24,
+      includeAiTranslated: false, useEmbeddedSubtitles: true, upgradeDays: 7, upgradeBelowScore: 90,
+      sync: { automatic: false, belowScore: 90, timeoutSeconds: 300 }, openSubtitles: { enabled: true }, subdl: { enabled: true },
+    };
+    const api = setupTest({
+      providers: routed,
+      api: mockApi({
+        settings: async (section: string) => (section === 'subtitles' ? { ...subtitles } : section === 'languages' ? { preferred: [] } : {}),
+        subtitleLanguages: async () => [{ code: 'en', name: 'English' }],
+        rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
+        subtitleSyncTools: async () => ({ alass: false, ffsubsync: false, ffmpeg: false }),
+        // OpenSubtitles never answers; the others answer at once.
+        testSubtitleProviders: (_: unknown, provider: string) => provider === 'opensubtitles'
+          ? new Promise(() => {})
+          : Promise.resolve([{ name: provider, success: true, message: `${provider} OK` }]),
+      }),
+    });
+    const { fixture, el } = await render();
+    await open(fixture, 'subtitles');
+    const testButton = (provider: string) => el.querySelector(`[data-test-provider="${provider}"]`) as HTMLButtonElement;
+
+    testButton('opensubtitles').click();
+    await settle(fixture);
+    expect(testButton('opensubtitles').disabled).toBe(true);
+    expect(testButton('opensubtitles').textContent).toContain('Testing');
+    for (const provider of ['subdl', 'podnapisi', 'gestdown']) expect(testButton(provider).disabled).toBe(false);
+
+    testButton('podnapisi').click();
+    await settle(fixture);
+    expect(api.testSubtitleProviders).toHaveBeenCalledWith(expect.anything(), 'podnapisi');
+    expect(el.textContent).toContain('podnapisi OK');
+    expect(el.textContent).not.toContain('subdl OK');
+    expect(testButton('opensubtitles').disabled).toBe(true);
+    expect(testButton('podnapisi').disabled).toBe(false);
+  });
+
   it('saves the download client and automation settings together', async () => {
     const api = setupTest({
       providers: routed,

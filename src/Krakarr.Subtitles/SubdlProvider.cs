@@ -1,11 +1,8 @@
 using System.Globalization;
-using System.IO.Compression;
 using System.Text.Json;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Http;
-using Krakarr.Media.Files;
-using Krakarr.Media.Parsing;
 using Microsoft.Extensions.Configuration;
 
 namespace Krakarr.Subtitles;
@@ -201,90 +198,8 @@ public sealed class SubdlProvider(IHttpClientFactory httpClientFactory, IConfigu
         return ExtractSubtitle(bytes, candidate);
     }
 
-    internal static SubtitleContent ExtractSubtitle(byte[] bytes, SubtitleCandidate candidate)
-    {
-        if (IsZipArchive(bytes)) return ExtractFromZip(bytes, candidate);
-
-        var candidateExt = Path.GetExtension(candidate.FileName ?? candidate.Payload).ToLowerInvariant();
-        if (!SidecarFiles.SubtitleExtensions.Contains(candidateExt, StringComparer.OrdinalIgnoreCase))
-            candidateExt = ".srt";
-        return new SubtitleContent(bytes, candidateExt);
-    }
-
-    private static SubtitleContent ExtractFromZip(byte[] bytes, SubtitleCandidate candidate)
-    {
-        try
-        {
-            using var archive = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
-            var entries = archive.Entries
-                .Where(e => e.Length > 0 && !string.IsNullOrEmpty(e.Name) && SidecarFiles.IsSubtitle(e.Name))
-                .ToList();
-            if (entries.Count == 0)
-                throw new SubtitleProviderException("SubDL archive did not contain any supported subtitle file");
-
-            var chosen = PickBestEntry(entries, candidate);
-            var ext = Path.GetExtension(chosen.Name).ToLowerInvariant();
-            return new SubtitleContent(ReadEntry(chosen), string.IsNullOrEmpty(ext) ? ".srt" : ext);
-        }
-        catch (InvalidDataException ex)
-        {
-            throw new SubtitleProviderException($"SubDL returned a corrupt zip archive: {ex.Message}");
-        }
-    }
-
-    /// <summary>Reads an archive entry, refusing one larger than a subtitle may be (whatever its header claims).</summary>
-    private static byte[] ReadEntry(ZipArchiveEntry entry)
-    {
-        if (entry.Length > BoundedContent.MaxSubtitleBytes)
-            throw new SubtitleProviderException("SubDL archive entry exceeds maximum subtitle size");
-
-        using var entryStream = entry.Open();
-        using var output = new MemoryStream((int)entry.Length);
-        var buffer = new byte[16384];
-        long total = 0;
-        int read;
-        while ((read = entryStream.Read(buffer, 0, buffer.Length)) > 0)
-        {
-            total += read;
-            if (total > BoundedContent.MaxSubtitleBytes)
-                throw new SubtitleProviderException("SubDL archive entry exceeds maximum subtitle size");
-            output.Write(buffer, 0, read);
-        }
-
-        return output.ToArray();
-    }
-
-    private static ZipArchiveEntry PickBestEntry(List<ZipArchiveEntry> entries, SubtitleCandidate candidate)
-    {
-        if (entries.Count == 1) return entries[0];
-
-        return entries
-            .OrderByDescending(e => MatchesEpisode(e.Name, candidate))
-            .ThenByDescending(e => MatchesRelease(e.Name, candidate))
-            .ThenByDescending(e => IsTextSubtitle(e.Name))
-            .ThenByDescending(e => e.Length)
-            .First();
-    }
-
-    private static bool MatchesEpisode(string entryName, SubtitleCandidate candidate)
-    {
-        if (candidate.EpisodeNumber is not { } ep) return true;
-        var parsed = ReleaseParser.Parse(Path.GetFileNameWithoutExtension(entryName));
-        if (parsed.EpisodeNumbers.Count == 0) return false;
-        return parsed.EpisodeNumbers.Contains(ep) && (candidate.SeasonNumber is null || parsed.SeasonNumber is null || parsed.SeasonNumber == candidate.SeasonNumber);
-    }
-
-    private static bool MatchesRelease(string entryName, SubtitleCandidate candidate)
-    {
-        var stem = Path.GetFileNameWithoutExtension(entryName);
-        return candidate.ReleaseNames.Any(r => string.Equals(r, stem, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static bool IsTextSubtitle(string entryName) =>
-        Path.GetExtension(entryName).ToLowerInvariant() is ".srt" or ".ass" or ".ssa" or ".vtt";
-
-    private static bool IsZipArchive(byte[] bytes) =>
-        bytes.Length >= 4 && bytes[0] == 'P' && bytes[1] == 'K' && bytes[2] == 3 && bytes[3] == 4;
+    internal static SubtitleContent ExtractSubtitle(byte[] bytes, SubtitleCandidate candidate) =>
+        SubtitleArchive.Extract(bytes, candidate, "SubDL");
 
     public async Task<string> TestAsync(SubtitleSettings settings, CancellationToken ct = default)
     {

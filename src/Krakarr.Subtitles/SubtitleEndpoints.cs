@@ -110,7 +110,8 @@ public static class SubtitleEndpoints
         return service.Providers.Select(p => new SubtitleProviderDto(p.Name, p.DisplayName, p.IsConfigured(s)));
     }
 
-    private static async Task<List<object>> TestProvidersAsync(SubtitleSettings input, SubtitleService service, ISettingsService settings, CancellationToken ct)
+    /// <summary>Tests every provider, or only <paramref name="provider"/> (its name) when given.</summary>
+    private static async Task<List<object>> TestProvidersAsync(SubtitleSettings input, string? provider, SubtitleService service, ISettingsService settings, CancellationToken ct)
     {
         if (input.OpenSubtitles.Password == SubtitleSettings.PasswordMask)
         {
@@ -119,15 +120,15 @@ public static class SubtitleEndpoints
         }
 
         var results = new List<object>();
-        foreach (var provider in service.Providers)
+        foreach (var p in service.Providers.Where(p => string.IsNullOrEmpty(provider) || p.Name == provider))
         {
             try
             {
-                results.Add(new { provider.Name, Success = true, Message = await provider.TestAsync(input, ct) });
+                results.Add(new { p.Name, Success = true, Message = await p.TestAsync(input, ct) });
             }
             catch (SubtitleProviderException ex)
             {
-                results.Add(new { provider.Name, Success = false, ex.Message });
+                results.Add(new { p.Name, Success = false, ex.Message });
             }
         }
 

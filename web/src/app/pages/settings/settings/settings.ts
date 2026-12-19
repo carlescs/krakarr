@@ -5,7 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Api, SettingsMap, errorMessage } from '../../../core/api';
 import { Events } from '../../../core/events';
 import {
-  AutomationSettings, Language, SubtitleSettings, SubtitleSyncTools, DownloadClientKind, DownloadClientSettings, DownloadClientTestResult, GeneralSettings, MediaManagementSettings, MetadataSettings, OtlpProtocol, Quality,
+  AutomationSettings, Language, SubtitleProviderName, SubtitleSettings, SubtitleSyncTools, DownloadClientKind, DownloadClientSettings, DownloadClientTestResult, GeneralSettings, MediaManagementSettings, MetadataSettings, OtlpProtocol, Quality,
   CustomFormat, QualityProfile, ScheduledTaskInfo, SystemStatus, TelemetrySettings, TelemetryStatus,
 } from '../../../core/models';
 import { Dialogs } from '../../../core/dialogs';
@@ -152,9 +152,10 @@ export class SettingsPage implements OnInit {
   protected readonly languageCatalog = inject(Languages);
   private readonly subtitleLanguages = inject(SubtitleLanguages);
   protected wantedLanguages: string[] = [];
-  protected readonly subtitleTest = signal<{ success: boolean; message: string } | null>(null);
-  protected readonly subdlTest = signal<{ success: boolean; message: string } | null>(null);
-  protected readonly testingSubtitles = signal(false);
+  /** Last test result per subtitle provider. */
+  protected readonly subtitleTests = signal<Partial<Record<SubtitleProviderName, { success: boolean; message: string }>>>({});
+  /** Subtitle providers being tested; each Test button only waits for its own provider. */
+  protected readonly testingSubtitles = signal<ReadonlySet<SubtitleProviderName>>(new Set());
   protected readonly testingClient = signal(false);
   protected readonly selectableQualities = computed(() => this.qualities().filter(q => q.id !== 0));
   protected readonly tokenDocs = NAMING_TOKENS;
@@ -222,6 +223,8 @@ export class SettingsPage implements OnInit {
     const [subs, langs] = await Promise.all([this.api.settings('subtitles'), this.api.subtitleLanguages()]);
     if (subs) {
       subs.subdl ??= { enabled: true };
+      subs.podnapisi ??= { enabled: false };
+      subs.gestdown ??= { enabled: false };
       subs.sync ??= { automatic: false, belowScore: 90, timeoutSeconds: 300 };
     }
     this.api.subtitleSyncTools().then(t => this.syncTools.set(t), () => {});
@@ -273,17 +276,19 @@ export class SettingsPage implements OnInit {
   protected addLanguage(list: string[], code: string) { return code && !list.includes(code) ? [...list, code] : list; }
   protected removeLanguage(list: string[], code: string) { return list.filter(c => c !== code); }
 
-  async testSubtitles(settings: SubtitleSettings, provider: 'opensubtitles' | 'subdl' = 'opensubtitles') {
-    this.testingSubtitles.set(true);
-    const target = provider === 'subdl' ? this.subdlTest : this.subtitleTest;
+  protected isTestingSubtitles(provider: SubtitleProviderName) { return this.testingSubtitles().has(provider); }
+
+  async testSubtitles(settings: SubtitleSettings, provider: SubtitleProviderName) {
+    this.testingSubtitles.update(s => new Set(s).add(provider));
+    const show = (result: { success: boolean; message: string }) => this.subtitleTests.update(t => ({ ...t, [provider]: result }));
     try {
-      const results = await this.api.testSubtitleProviders(settings);
-      const r = results.find(x => x.name === provider) ?? results[0];
-      target.set(r ? { success: r.success, message: r.message } : { success: false, message: 'No providers' });
+      const results = await this.api.testSubtitleProviders(settings, provider);
+      const r = results.find(x => x.name === provider);
+      show(r ? { success: r.success, message: r.message } : { success: false, message: 'Unknown provider' });
     } catch (e) {
-      target.set({ success: false, message: errorMessage(e) });
+      show({ success: false, message: errorMessage(e) });
     } finally {
-      this.testingSubtitles.set(false);
+      this.testingSubtitles.update(s => { const next = new Set(s); next.delete(provider); return next; });
     }
   }
 

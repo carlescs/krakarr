@@ -23,6 +23,8 @@ public sealed record SubtitleTarget
     public required VideoInfo Video { get; init; }
     public string? ImdbId { get; init; }
     public int? TmdbId { get; init; }
+    /// <summary>The series' TheTVDB id (episodes only).</summary>
+    public int? TvdbId { get; init; }
 }
 
 /// <param name="NotFound">When the file was marked "not found" (every provider came up empty, or by hand); automatic searches skip it.</param>
@@ -105,6 +107,7 @@ public sealed class SubtitleService(
             Label = $"{series.Title} S{seasonNumber:00}E{episodeNumber:00}",
             ImdbId = series.ImdbId,
             TmdbId = series.TmdbId,
+            TvdbId = series.TvdbId,
             Video = new VideoInfo
             {
                 MediaType = MediaType.Series,
@@ -250,6 +253,7 @@ public sealed class SubtitleService(
             Year = target.Video.Year,
             ImdbId = target.ImdbId,
             TmdbId = target.TmdbId,
+            TvdbId = target.TvdbId,
             SeasonNumber = target.Video.SeasonNumber,
             EpisodeNumber = target.Video.EpisodeNumber,
             Languages = languages,
