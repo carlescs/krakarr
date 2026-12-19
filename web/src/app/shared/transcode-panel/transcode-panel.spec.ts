@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
 import { button, mockApi, settle, setupTest, text, type } from '../../../testing/test-setup';
+import { TranscodeJob } from '../../core/models';
 import { TranscodePanel } from './transcode-panel';
 
 const result = (queued: number, reason: string | null = null) => ({
@@ -8,6 +9,13 @@ const result = (queued: number, reason: string | null = null) => ({
   matches: queued ? [{ movieFileId: null, episodeFileId: 9, movieId: null, seriesId: 4, title: 'Show', fileName: 'Show.S02E01.x264.mkv',
     codec: 'AVC', resolution: 1080, dynamicRange: 'SDR', size: 2e9, rule: 'Rule', encoder: 'libx265', hardware: false }] : [],
 });
+
+const job = (over: Partial<TranscodeJob>): TranscodeJob => ({
+  id: 1, title: 'Show', movieId: null, seriesId: 4, fileName: 'file.mkv', status: 'Queued', trigger: 'Manual', ruleName: 'Rule', queued: '',
+  started: null, finished: null, sourceCodec: 'AVC', targetCodec: 'HEVC', encoder: null, hardware: false, sourceSize: 1, outputSize: null,
+  encodeSeconds: null, message: null, progress: null, ...over,
+});
+const page = (...items: TranscodeJob[]) => ({ items, page: 1, pageSize: 20, total: items.length });
 
 describe('TranscodePanel', () => {
   it('checks, queues one season and lists its jobs', async () => {
@@ -33,15 +41,14 @@ describe('TranscodePanel', () => {
     expect(text(el)).toContain('No file matches a re-encoding rule.');
 
     type(el, 'select[aria-label="Season"]', '2: 2');
-    api.transcodeJobs.mockResolvedValue({ items: [{ id: 5, title: 'Show', movieId: null, seriesId: 4, fileName: 'Show.S02E01.x264.mkv', status: 'Queued',
-      trigger: 'Manual', ruleName: 'Rule', queued: '', started: null, finished: null, sourceCodec: 'AVC', targetCodec: 'HEVC', encoder: null,
-      hardware: false, sourceSize: 1, outputSize: null, encodeSeconds: null, message: null, progress: null }], page: 1, pageSize: 20, total: 1 });
+    api.transcodeJobs.mockImplementation(async q => (q.status === 'active' ? page(job({ id: 5, fileName: 'Show.S02E01.x264.mkv' })) : page()));
     button(el, 'Re-encode').click();
     await settle(fixture);
     expect(api.queueTranscode).toHaveBeenCalledWith({ seriesId: 4, seasonNumber: 2 });
     expect(text(el)).toContain('1 of 3 file(s) match');
-    expect(text(el)).toContain('Queued Show.S02E01.x264.mkv → HEVC');
+    expect(text(el, 'a[href="/transcoding/jobs/5"]')).toContain('Show.S02E01.x264.mkv → HEVC');
     expect(el.querySelector('a[href="/transcoding/queue"]')).not.toBeNull();
+    expect(el.querySelector('[data-transcode-recent]')).toBeNull();
   });
 
   it('offers to force a movie no rule matches, and forces it', async () => {
@@ -140,5 +147,26 @@ describe('TranscodePanel', () => {
     await settle(fixture);
     expect(api.setTranscodeExclusion).toHaveBeenCalledWith({ movieId: 3 }, true);
     expect(button(el, 'Re-encode').disabled).toBe(true);
+  });
+
+  it('links a movie\'s running and last finished jobs to their pages', async () => {
+    const api = setupTest({
+      api: mockApi({
+        transcodeExclusion: async () => ({ movieId: 3, seriesId: null, excluded: false }),
+        transcodeJobs: async (q: { status: string }) => (q.status === 'active'
+          ? page(job({ id: 8, movieId: 3, seriesId: null, fileName: 'Movie.2160p.mkv', status: 'Running' }))
+          : page(job({ id: 7, movieId: 3, seriesId: null, fileName: 'Movie.1080p.mkv', status: 'Succeeded', finished: new Date().toISOString() }),
+                 job({ id: 6, movieId: 3, seriesId: null, fileName: 'Movie.720p.mkv', status: 'Skipped' }))),
+      }),
+    });
+    const fixture = TestBed.createComponent(TranscodePanel);
+    fixture.componentRef.setInput('movieId', 3);
+    await settle(fixture);
+    const el = fixture.nativeElement as HTMLElement;
+    expect(api.transcodeJobs).toHaveBeenCalledWith({ status: 'history', page: 1, pageSize: 3, movieId: 3 });
+    expect(text(el, 'a[href="/transcoding/jobs/8"]')).toContain('Running');
+    const recent = el.querySelector('[data-transcode-recent]')!;
+    expect(text(recent as HTMLElement, 'a[href="/transcoding/jobs/7"]')).toContain('Done');
+    expect(text(recent as HTMLElement, 'a[href="/transcoding/jobs/6"]')).toContain('Not worth it');
   });
 });

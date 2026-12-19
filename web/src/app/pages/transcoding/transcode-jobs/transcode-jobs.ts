@@ -12,6 +12,7 @@ import { Dialogs } from '../../../core/dialogs';
 import { PagedListCache, PagedResponse, SEARCH_DEBOUNCE_MS, VirtualRowDataSource } from '../../../core/paged-list';
 import { PagedSelection } from '../../../core/selection';
 import { Toasts } from '../../../core/toast';
+import { transcodeStatusClass, transcodeStatusLabel } from '../../../core/transcode-status';
 import { KrRowHeights } from '../../../core/virtual-scroll';
 
 export const TRANSCODE_PAGE_SIZE = 50;
@@ -83,15 +84,6 @@ const TRIGGERS: { id: TranscodeTrigger | ''; label: string }[] = [
   { id: 'Custom', label: 'By hand, own options' },
 ];
 type JobPage = TranscodeJobPage & PagedResponse<TranscodeJob>;
-const STATUS_CLASS: Record<TranscodeJobStatus, string> = {
-  Queued: 'bg-slate-500/15 text-slate-300',
-  Running: 'bg-accent-500/15 text-accent-300',
-  Succeeded: 'bg-emerald-500/15 text-emerald-300',
-  Failed: 'bg-rose-500/15 text-rose-300',
-  Skipped: 'bg-amber-500/15 text-amber-300',
-  Cancelled: 'bg-slate-500/15 text-slate-400',
-};
-
 /**
  * The jobs waiting and running (in the order they run), or the finished ones (newest first), loaded page by page as the
  * list scrolls (virtualized, so long histories stay light). Waiting jobs can be dragged by their handle (or moved with the
@@ -506,11 +498,9 @@ export class TranscodeJobs implements OnInit {
     }
   }
 
-  protected statusClass(status: TranscodeJobStatus) { return STATUS_CLASS[status]; }
+  protected statusClass(status: TranscodeJobStatus) { return transcodeStatusClass(status); }
 
-  protected statusLabel(job: TranscodeJob) {
-    return job.status === 'Succeeded' ? 'Done' : job.status === 'Skipped' ? 'Not worth it' : job.status;
-  }
+  protected statusLabel(job: TranscodeJob) { return transcodeStatusLabel(job.status); }
 
   /** Live progress of a running job. */
   protected progress(job: TranscodeJob) {

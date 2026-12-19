@@ -18,7 +18,7 @@
     <div class="mr-auto min-w-0">
       <div class="flex flex-wrap items-center gap-2">
         <h1 class="page-title truncate" data-title>
-          @if (link(); as l) { <a [routerLink]="l" class="hover:underline">{{ j.title }}</a> } @else { {{ j.title }} }
+          @if (link(); as l) { <a [routerLink]="l" class="hover:underline" [title]="j.movieId != null ? 'Open the movie' : 'Open the series'" data-title-link>{{ j.title }}</a> } @else { {{ j.title }} }
         </h1>
         <span class="badge" [class]="statusClass(j.status)" data-status>{{ statusLabel(j.status) }}</span>
         @if (j.hardware) { <span class="badge bg-sky-500/15 text-sky-300" title="Hardware encoder">HW</span> }
