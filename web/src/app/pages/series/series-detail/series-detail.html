@@ -356,7 +356,7 @@
     <kr-episode-details [seriesId]="s.id" [episode]="e" [playStatus]="episodePlay().get(e.id) ?? []" [subtitles]="e.episodeFile ? (subtitlesByFile().get(e.episodeFile.id) ?? []) : []" [otherFiles]="untrackedByEpisode().get(e.id) ?? []"
                         [downloadRequested]="isEpisodeDownloadRequested(e)" [requestingDownload]="requestingKey() === 'ep:' + e.id"
                         (closed)="detailEpisodeId.set(null)" (searched)="searchEpisode(e)" (requestDownload)="requestEpisodeDownload(e)"
-                        (interactive)="fromDetails(e, 'interactive')" (manageSubtitles)="fromDetails(e, 'subtitles', $event)" (reencode)="detailEpisodeId.set(null); reencodeEpisode(e)" (deleteFile)="fromDetails(e, 'delete')" (deleteOtherFile)="detailEpisodeId.set(null); untrackedDeletion.set([$event])" (subtitlesChanged)="loadSubtitles()" />
+                        (interactive)="fromDetails(e, 'interactive')" (manageSubtitles)="fromDetails(e, 'subtitles', $event)" (reencode)="detailEpisodeId.set(null); reencodeEpisode(e)" (reencodeCustom)="detailEpisodeId.set(null); customReencode.set({ label: code(e), scope: { episodeFileId: e.episodeFile!.id } })" (deleteFile)="fromDetails(e, 'delete')" (deleteOtherFile)="detailEpisodeId.set(null); untrackedDeletion.set([$event])" (subtitlesChanged)="loadSubtitles()" />
   }
 
   @if (fileDeletion(); as d) {
@@ -371,6 +371,9 @@
 
   @if (forceReencode(); as f) {
     <kr-force-transcode [label]="f.label" [scope]="f.scope" [reason]="f.reason" (closed)="forceReencode.set(null)" (forced)="forcedReencode($event, f.label)" />
+  }
+  @if (customReencode(); as c) {
+    <kr-custom-transcode [label]="c.label" [scope]="c.scope" (closed)="customReencode.set(null)" (queued)="customReencode.set(null); forcedReencode($event, c.label)" />
   }
 
   @if (subtitleEpisode(); as e) {

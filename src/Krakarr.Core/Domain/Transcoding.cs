@@ -22,6 +22,8 @@ public enum TranscodeTrigger
     Import = 2,
     /// <summary>By hand, ignoring the rules' conditions: the first enabled rule that encodes to another codec is used.</summary>
     Forced = 3,
+    /// <summary>By hand with encoding options given for that run alone (<see cref="TranscodeJob.Options"/>), ignoring the rules.</summary>
+    Custom = 4,
 }
 
 /// <summary>
@@ -36,6 +38,7 @@ public class TranscodeJob
     public const int MaxCodecLength = 24;
     public const int MaxEncoderLength = 32;
     public const int MaxMessageLength = 1000;
+    public const int MaxOptionsLength = 1000;
 
     public int Id { get; set; }
     public int? MovieFileId { get; set; }
@@ -51,6 +54,11 @@ public class TranscodeJob
     public string? RuleName { get; set; }
     public TranscodeJobStatus Status { get; set; } = TranscodeJobStatus.Queued;
     public TranscodeTrigger Trigger { get; set; }
+    /// <summary>
+    /// The encoding options of a <see cref="TranscodeTrigger.Custom"/> job (a <c>TranscodeAction</c> as JSON), used instead
+    /// of any rule; null for every other job.
+    /// </summary>
+    public string? Options { get; set; }
     /// <summary>
     /// Where a waiting job stands in the queue: jobs run in order of position, then id. New and retried jobs go to the
     /// end; moving a job in the UI puts it between its new neighbours (see <c>TranscodeQueueOrder</c>).

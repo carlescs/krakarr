@@ -9,6 +9,7 @@ import {
 } from '../../../core/models';
 import { Dialogs } from '../../../core/dialogs';
 import { Toasts } from '../../../core/toast';
+import { defaultTranscodeAction } from '../../../core/transcoding';
 
 export const MAX_RULES = 50;
 
@@ -22,7 +23,7 @@ export function newRule(name: string): TranscodeRule {
       codecs: ['AVC'], excludeCodecs: [], minResolution: null, maxResolution: null, minBitrateMbps: null, minSizeMb: null,
       dynamicRanges: DYNAMIC_RANGES.filter(r => r !== 'DV'), bitDepth: null, libraryIds: [], rootFolders: [], qualityProfileIds: [], minAgeDays: 0,
     },
-    action: { codec: 'Hevc', preference: 'Auto', encoder: null, quality: 24, bitrateKbps: null, speed: 'Balanced', tenBit: true, forceMkv: false, minSavingsPercent: 10 },
+    action: defaultTranscodeAction(),
   };
 }
 

@@ -8,16 +8,18 @@ import { Events } from '../../core/events';
 import { BytesPipe } from '../../core/format';
 import { TranscodeJob, TranscodeScanResult, TranscodeScope } from '../../core/models';
 import { Toasts } from '../../core/toast';
+import { CustomTranscodeDialog } from '../custom-transcode/custom-transcode';
 import { ForceTranscodeDialog, queuedMessage } from '../force-transcode/force-transcode';
 
 /**
  * Re-encoding for one movie or series (staff): whether the rules would pick its files, queuing them by hand (a whole
- * series or one season; when no rule's conditions match, offering to force them), the jobs waiting or running for it,
+ * series or one season; when no rule's conditions match, offering to force them; or with options chosen for that run),
+ * the jobs waiting or running for it,
  * and "never re-encode".
  */
 @Component({
   selector: 'kr-transcode-panel',
-  imports: [FormsModule, RouterLink, BytesPipe, ForceTranscodeDialog],
+  imports: [FormsModule, RouterLink, BytesPipe, ForceTranscodeDialog, CustomTranscodeDialog],
   templateUrl: './transcode-panel.html',
   styleUrl: './transcode-panel.scss',
 })
@@ -38,6 +40,8 @@ export class TranscodePanel implements OnInit {
   protected readonly busy = signal(false);
   /** The rejected re-encode the force dialog asks about, if open. */
   protected readonly forceAsk = signal<{ scope: TranscodeScope; label: string; reason: string | null } | null>(null);
+  /** The scope the "re-encode with options" dialog is open for. */
+  protected readonly customAsk = signal<{ scope: TranscodeScope; label: string } | null>(null);
   /** null = the whole series. */
   protected season: number | null = null;
   private readonly ref = computed(() => (this.movieId() != null ? { movieId: this.movieId() } : { seriesId: this.seriesId() }));
@@ -48,7 +52,7 @@ export class TranscodePanel implements OnInit {
     void this.loadJobs();
   }
 
-  private scope(): TranscodeScope {
+  protected scope(): TranscodeScope {
     return {
       ...this.ref(),
       ...(this.season != null && this.seriesId() != null ? { seasonNumber: this.season } : {}),
@@ -56,7 +60,7 @@ export class TranscodePanel implements OnInit {
   }
 
   /** What the scope names, for the force dialog. */
-  private label(): string {
+  protected label(): string {
     if (this.movieId() != null) return 'this movie';
     if (this.season == null) return 'this series';
     return this.season === 0 ? 'the specials' : `season ${this.season}`;

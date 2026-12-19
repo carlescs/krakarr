@@ -49,6 +49,8 @@ export class EpisodeDetailsDialog {
   readonly manageSubtitles = output<string | null>();
   /** Asks to re-encode the episode's file now (forcing it is offered when no rule matches). */
   readonly reencode = output<void>();
+  /** Asks to re-encode the episode's file with options chosen for that run. */
+  readonly reencodeCustom = output<void>();
   /** Asks to delete the episode's file. */
   readonly deleteFile = output<void>();
   /** Asks to delete one of `otherFiles` (its path relative to the series folder). */

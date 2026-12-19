@@ -1,0 +1,59 @@
+<kr-modal title="Re-encode with options" width="max-w-2xl" (closed)="closed.emit()">
+  @let o = options();
+  <p class="text-sm text-slate-300">Re-encode {{ label() }} with these options, for this run only. The rules and their conditions are ignored.</p>
+  <div class="mt-4 grid gap-3 sm:grid-cols-3">
+    <div>
+      <label class="label" for="custom-codec">Codec</label>
+      <select id="custom-codec" class="input" [ngModel]="o.codec" (ngModelChange)="set('codec', $event)">
+        @for (t of targets; track t.id) { <option [ngValue]="t.id">{{ t.label }}</option> }
+      </select>
+    </div>
+    <div>
+      <label class="label" for="custom-pref">Encoder</label>
+      <select id="custom-pref" class="input" [ngModel]="o.preference" (ngModelChange)="set('preference', $event)">
+        @for (p of preferences; track p.id) { <option [ngValue]="p.id">{{ p.label }}</option> }
+      </select>
+    </div>
+    <div>
+      <label class="label" for="custom-encoder">Use only</label>
+      <select id="custom-encoder" class="input" [ngModel]="o.encoder" (ngModelChange)="set('encoder', $event)">
+        <option [ngValue]="null">Best available</option>
+        @for (e of available(); track e.encoder) { <option [ngValue]="e.encoder">{{ e.encoder }}</option> }
+      </select>
+    </div>
+    <div>
+      <label class="label" for="custom-quality">Quality</label>
+      <input id="custom-quality" class="input" type="number" min="0" max="51" [ngModel]="o.quality" (ngModelChange)="set('quality', +$event)" [disabled]="!!o.bitrateKbps" />
+      <p class="hint">CRF scale: lower = better and bigger.</p>
+    </div>
+    <div>
+      <label class="label" for="custom-kbps">Or a fixed bitrate (kb/s)</label>
+      <input id="custom-kbps" class="input" type="number" min="0" [ngModel]="o.bitrateKbps" placeholder="use quality" (ngModelChange)="bitrate($event)" />
+    </div>
+    <div>
+      <label class="label" for="custom-speed">Speed</label>
+      <select id="custom-speed" class="input" [ngModel]="o.speed" (ngModelChange)="set('speed', $event)">
+        @for (s of speeds; track s) { <option [ngValue]="s">{{ s }}</option> }
+      </select>
+    </div>
+    <div>
+      <label class="label" for="custom-savings">Keep only if smaller by (%)</label>
+      <input id="custom-savings" class="input" type="number" min="0" max="95" [ngModel]="o.minSavingsPercent" (ngModelChange)="set('minSavingsPercent', +$event)" />
+    </div>
+  </div>
+  <div class="mt-3 space-y-2 text-sm">
+    <label class="flex items-center gap-2"><input type="checkbox" class="accent-accent-500" [ngModel]="o.tenBit" (ngModelChange)="set('tenBit', $event)" /> Encode in 10-bit</label>
+    <label class="flex items-center gap-2"><input type="checkbox" class="accent-accent-500" [ngModel]="o.forceMkv" (ngModelChange)="set('forceMkv', $event)" /> Always write MKV</label>
+  </div>
+  <p class="hint mt-3">Files already in the chosen codec are re-encoded too. A result that doesn't save enough is dropped, without marking the file "not worth it" for the rules.</p>
+  @if (preview(); as p) {
+    <p class="mt-3 rounded-lg border border-surface-700 p-3 text-sm text-slate-400" data-custom-preview>
+      @if (p.matched > 0) { {{ p.matched }} of {{ p.checked }} file(s) would be re-encoded. } @else { {{ p.reason ?? 'No file would be re-encoded.' }} }
+    </p>
+  }
+  <ng-container footer>
+    <button class="btn-ghost" (click)="closed.emit()">Cancel</button>
+    <button class="btn-secondary" (click)="check()" [disabled]="!!busy()" data-custom-check>{{ busy() === 'check' ? 'Checking…' : 'Check' }}</button>
+    <button class="btn-primary" (click)="queue()" [disabled]="!!busy()" data-custom-queue>{{ busy() === 'queue' ? 'Queuing…' : 'Re-encode' }}</button>
+  </ng-container>
+</kr-modal>

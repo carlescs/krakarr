@@ -117,6 +117,15 @@ describe('TranscodeJobPage', () => {
     expect(navigate).toHaveBeenCalledWith(['/transcoding', 'history']);
   });
 
+  it('shows the options of a run given its own', async () => {
+    const options = { codec: 'Av1' as const, preference: 'SoftwareOnly' as const, encoder: null, quality: 30, bitrateKbps: null, speed: 'Slow' as const,
+      tenBit: true, forceMkv: false, minSavingsPercent: 5 };
+    const { fixture, el } = create(mockApi({ transcodeJob: async () => detail({ trigger: 'Custom', ruleName: 'Custom' }, { options }) }));
+    await settle(fixture);
+    expect(text(el, '[data-details]')).toContain('By hand, own options');
+    expect(text(el, '[data-options]')).toBe('AV1, quality 30, Slow, software only, 10-bit, keep if ≥ 5 % smaller');
+  });
+
   it('says when the job is gone', async () => {
     const { fixture, el } = create(mockApi({ transcodeJob: async () => { throw new HttpErrorResponse({ status: 404 }); } }));
     await settle(fixture);

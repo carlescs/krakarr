@@ -84,13 +84,14 @@ public sealed class TranscodeLibrary(KrakarrDbContext db)
     {
         var jobs = movies
             ? db.TranscodeJobs.AsNoTracking().Where(j => j.MovieFileId != null && fileIds.Contains(j.MovieFileId.Value))
-                .Select(j => new { FileId = j.MovieFileId!.Value, j.Status, j.SourceSize })
+                .Select(j => new { FileId = j.MovieFileId!.Value, j.Status, j.SourceSize, j.Trigger })
             : db.TranscodeJobs.AsNoTracking().Where(j => j.EpisodeFileId != null && fileIds.Contains(j.EpisodeFileId.Value))
-                .Select(j => new { FileId = j.EpisodeFileId!.Value, j.Status, j.SourceSize });
+                .Select(j => new { FileId = j.EpisodeFileId!.Value, j.Status, j.SourceSize, j.Trigger });
         var rows = await jobs.Where(j => j.Status == TranscodeJobStatus.Skipped || j.Status == TranscodeJobStatus.Queued || j.Status == TranscodeJobStatus.Running)
             .ToListAsync(ct);
         var skipped = new Dictionary<int, long>();
-        foreach (var r in rows.Where(r => r.Status == TranscodeJobStatus.Skipped)) skipped[r.FileId] = r.SourceSize;
+        // A run with its own options that didn't save enough says nothing about what the rules would save.
+        foreach (var r in rows.Where(r => r.Status == TranscodeJobStatus.Skipped && r.Trigger != TranscodeTrigger.Custom)) skipped[r.FileId] = r.SourceSize;
         return (skipped, rows.Where(r => r.Status != TranscodeJobStatus.Skipped).Select(r => r.FileId).ToHashSet());
     }
 

@@ -30,8 +30,9 @@ public sealed record TranscodeJobPositionDto(int Id, string Status, int Index);
 /// A job with what its page shows beyond the list: the whole path, the video's length, whether its file is still in the
 /// library, and the stored statistics of comparable re-encodes (same encoder, same codecs, all), to set it against.
 /// </summary>
+/// <paramref name="Options"/>: the encoding options of a run given them by hand (<see cref="TranscodeTrigger.Custom"/>).
 public sealed record TranscodeJobDetailDto(
-    TranscodeJobDto Job, string SourcePath, double? DurationSeconds, bool InLibrary, TranscodeComparisonDto Comparison);
+    TranscodeJobDto Job, string SourcePath, double? DurationSeconds, bool InLibrary, TranscodeComparisonDto Comparison, TranscodeAction? Options = null);
 
 /// <summary>All-time totals of finished re-encodes: every one, those with the job's encoder and those with its codecs (null when it has none).</summary>
 public sealed record TranscodeComparisonDto(TranscodeTotalsDto All, TranscodeTotalsDto? Encoder, TranscodeTotalsDto? Codecs);
@@ -41,12 +42,19 @@ public sealed record TranscodeJobPageDto(IReadOnlyList<TranscodeJobDto> Items, i
 /// <summary>
 /// Which files to check: a movie, a series (or one season of it), or one file. <paramref name="Rules"/> previews unsaved
 /// rules. <paramref name="Force"/> ignores the rules' conditions (see <see cref="TranscodeTrigger.Forced"/>).
+/// <paramref name="Options"/> encodes the files with these options for this run alone, instead of any rule (see
+/// <see cref="TranscodeTrigger.Custom"/>).
 /// </summary>
 public sealed record TranscodeScopeRequest(
     int? MovieId = null, int? SeriesId = null, int? SeasonNumber = null, int? MovieFileId = null, int? EpisodeFileId = null,
-    List<TranscodeRule>? Rules = null, bool Force = false)
+    List<TranscodeRule>? Rules = null, bool Force = false, TranscodeAction? Options = null)
 {
-    public TranscodeTrigger Trigger => Force ? TranscodeTrigger.Forced : TranscodeTrigger.Manual;
+    public TranscodeTrigger Trigger => Options is not null ? TranscodeTrigger.Custom : Force ? TranscodeTrigger.Forced : TranscodeTrigger.Manual;
+
+    /// <summary>What's wrong with <see cref="Options"/>, as a validation problem, or null.</summary>
+    public IResult? OptionsProblem() => Options is not null && CustomTranscode.Validate(Options) is { } problem
+        ? Results.ValidationProblem(new Dictionary<string, string[]> { ["options"] = [problem] })
+        : null;
 
     public bool Empty => MovieId is null && SeriesId is null && MovieFileId is null && EpisodeFileId is null;
     public TranscodeScope Scope => new(MovieId, SeriesId, SeasonNumber, MovieFileId, EpisodeFileId);
@@ -116,9 +124,7 @@ public static class TranscodeEndpoints
         // Lists the files the rules (saved, or the ones sent) would re-encode, without queuing anything. For the whole
         // library it answers as the library scan would (minimum age, "not worth it" marks); for a title or file, as
         // queuing it by hand (or forcing it) would.
-        group.MapPost("/preview", (TranscodeScopeRequest? req, TranscodeScanner scanner, CancellationToken ct) =>
-            scanner.ScanAsync(req?.Scope ?? new TranscodeScope(), queue: false,
-                req is null || (req.Empty && !req.Force) ? TranscodeTrigger.Scan : req.Trigger, rules: req?.Rules, ct: ct));
+        group.MapPost("/preview", PreviewAsync);
 
         // Queues the files of a movie, series, season or single file that a rule matches (by hand: ignores the minimum
         // age and "not worth it" marks; forced: any file not already in a rule's target codec).
@@ -213,16 +219,24 @@ public static class TranscodeEndpoints
         };
     }
 
+    private static async Task<IResult> PreviewAsync(TranscodeScopeRequest? req, TranscodeScanner scanner, CancellationToken ct)
+    {
+        if (req?.OptionsProblem() is { } problem) return problem;
+        var trigger = req is null || (req.Empty && !req.Force && req.Options is null) ? TranscodeTrigger.Scan : req.Trigger;
+        return Results.Ok(await scanner.ScanAsync(req?.Scope ?? new TranscodeScope(), queue: false, trigger, rules: req?.Rules, options: req?.Options, ct: ct));
+    }
+
     private static async Task<IResult> QueueAsync(TranscodeScopeRequest req, HttpContext http, TranscodeScanner scanner, TranscodeWorker worker, CancellationToken ct)
     {
         if (req.Empty) return Results.Problem("movieId, seriesId, movieFileId or episodeFileId is required", statusCode: StatusCodes.Status400BadRequest);
-        var result = await scanner.ScanAsync(req.Scope, queue: true, req.Trigger, MediaSubscriptions.GetUserId(http.User), ct: ct);
+        if (req.OptionsProblem() is { } problem) return problem;
+        var result = await scanner.ScanAsync(req.Scope, queue: true, req.Trigger, MediaSubscriptions.GetUserId(http.User), options: req.Options, ct: ct);
         if (result.Queued > 0) worker.Wake();
         return Results.Ok(result);
     }
 
     // status: active or history. History only: sort and desc (see HistorySort); outcome (Succeeded, Failed, Skipped or
-    // Cancelled), trigger (Manual, Scan, Import or Forced), hardware and q (title or file name) filter it.
+    // Cancelled), trigger (Manual, Scan, Import, Forced or Custom), hardware and q (title or file name) filter it.
     private static async Task<IResult> ListJobsAsync(KrakarrDbContext db, BackgroundTasks tasks, string? status, int? page, int? pageSize, int? movieId, int? seriesId,
         string? sort, bool? desc, string? outcome, string? trigger, bool? hardware, string? q, CancellationToken ct)
     {
@@ -257,7 +271,7 @@ public static class TranscodeEndpoints
             Dto = new TranscodeJobDto(
                 j.Id, j.Title, j.MovieId, j.SeriesId, j.SourcePath, j.Status, j.Trigger, j.RuleName, j.Queued, j.Started, j.Finished,
                 j.SourceCodec, j.TargetCodec, j.Encoder, j.Hardware, j.SourceSize, j.OutputSize, j.EncodeSeconds, j.Message, null),
-            j.DurationSeconds, j.MovieFileId, j.EpisodeFileId,
+            j.DurationSeconds, j.MovieFileId, j.EpisodeFileId, j.Options,
         }).FirstOrDefaultAsync(ct);
         if (job is null) return Results.NotFound();
         // Deleting a file clears the job's link to it.
@@ -268,7 +282,7 @@ public static class TranscodeEndpoints
             FileName = Path.GetFileName(job.Dto.FileName),
             Progress = job.Dto.Status == TranscodeJobStatus.Running ? TranscodeProgressRelay.Progress(tasks, id) : null,
         };
-        return Results.Ok(new TranscodeJobDetailDto(dto, job.Dto.FileName, job.DurationSeconds, inLibrary, comparison));
+        return Results.Ok(new TranscodeJobDetailDto(dto, job.Dto.FileName, job.DurationSeconds, inLibrary, comparison, CustomTranscode.Parse(job.Options)));
     }
 
     /// <summary>Which of the page's (unfiltered) lists holds the job, and its index there in the order of <see cref="OrderedJobs"/>.</summary>
@@ -339,7 +353,7 @@ public static class TranscodeEndpoints
 
         if (!string.IsNullOrWhiteSpace(filter.Trigger))
         {
-            if (!TryParse<TranscodeTrigger>(filter.Trigger, out var trigger)) return (query, ("trigger", "Use Manual, Scan, Import or Forced"));
+            if (!TryParse<TranscodeTrigger>(filter.Trigger, out var trigger)) return (query, ("trigger", "Use Manual, Scan, Import, Forced or Custom"));
             query = query.Where(j => j.Trigger == trigger);
         }
 
@@ -414,7 +428,7 @@ public static class TranscodeEndpoints
     /// <summary>Job ids updated or deleted per statement of a bulk delete.</summary>
     private const int BulkChunk = 500;
 
-    /// <summary>Queues a finished job's file again, as if by hand (forced again if it was forced).</summary>
+    /// <summary>Queues a finished job's file again, as if by hand (forced again if it was forced, with the same options if it had its own).</summary>
     private static async Task<IResult> RetryJobAsync(int id, HttpContext http, KrakarrDbContext db, TranscodeWorker worker, TimeProvider time, Krakarr.Core.Events.IEventHub events, CancellationToken ct)
     {
         var job = await db.TranscodeJobs.FirstOrDefaultAsync(j => j.Id == id, ct);
@@ -428,7 +442,7 @@ public static class TranscodeEndpoints
             return Results.Problem("The file is already queued", statusCode: StatusCodes.Status409Conflict);
 
         job.Status = TranscodeJobStatus.Queued;
-        job.Trigger = job.Trigger == TranscodeTrigger.Forced ? TranscodeTrigger.Forced : TranscodeTrigger.Manual;
+        job.Trigger = job.Trigger is TranscodeTrigger.Forced or TranscodeTrigger.Custom ? job.Trigger : TranscodeTrigger.Manual;
         job.OwnerId = MediaSubscriptions.GetUserId(http.User);
         job.Queued = time.GetUtcNow();
         job.Position = await TranscodeQueueOrder.LastPositionAsync(db, ct) + TranscodeQueueOrder.Gap;

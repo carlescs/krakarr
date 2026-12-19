@@ -4,6 +4,7 @@ using Krakarr.Host.Database;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace Krakarr.Host.Tests;
 
@@ -47,19 +48,31 @@ public sealed class TranscodeStatsMigrationTests(Postgres.PostgresServer postgre
             var stats = migrations.FindIndex(m => m.EndsWith("_TranscodeStatistics", StringComparison.Ordinal));
             await db.GetService<IMigrator>().MigrateAsync(migrations[stats - 1], cancellationToken: ct);
 
-            TranscodeJob Job(TranscodeJobStatus status, long source, long? output, DateTimeOffset? end, bool started = true) => new()
+            // Plain SQL with the columns of that time: the current model may have more.
+            var binary = new DateTimeOffsetToBinaryConverter();
+            var sqlite = db.Database.IsSqlite();
+            object? When(DateTimeOffset? at) => at is not { } value ? null : sqlite ? binary.ConvertToProvider(value) : value;
+            Task Job(TranscodeJobStatus status, long source, long? output, DateTimeOffset? end, bool started = true)
             {
-                Title = "Old", SourcePath = "/data/movies/Old/a.mkv", Status = status, Trigger = TranscodeTrigger.Scan, Encoder = "libx265",
-                SourceCodec = "AVC", TargetCodec = "HEVC", RuleName = "To HEVC", SourceSize = source, OutputSize = output,
-                EncodeSeconds = 100, DurationSeconds = 400, Queued = finished.AddHours(-2), Started = started ? finished.AddHours(-1) : null, Finished = end,
-            };
-            db.TranscodeJobs.AddRange(
-                Job(TranscodeJobStatus.Succeeded, 1000, 400, finished),
-                Job(TranscodeJobStatus.Succeeded, 2000, 1500, finished.AddMinutes(10)),
-                Job(TranscodeJobStatus.Failed, 3000, null, failed),
-                Job(TranscodeJobStatus.Cancelled, 4000, null, finished, started: false),
-                Job(TranscodeJobStatus.Queued, 5000, null, null, started: false));
-            await db.SaveChangesAsync(ct);
+                object?[] values =
+                [
+                    "Old", "/data/movies/Old/a.mkv", (int)status, (int)TranscodeTrigger.Scan, "libx265", false, "AVC", "HEVC", "To HEVC", 0L, source,
+                    output, 100.0, 400.0, When(finished.AddHours(-2)), When(started ? finished.AddHours(-1) : null), When(end),
+                ];
+                // Raw SQL can't take null parameters: missing values are written as NULL.
+                var placeholders = string.Join(", ", values.Select((v, i) => v is null ? "NULL" : $"{{{i}}}"));
+                var sql = """
+                    INSERT INTO "TranscodeJobs" ("Title", "SourcePath", "Status", "Trigger", "Encoder", "Hardware", "SourceCodec", "TargetCodec",
+                        "RuleName", "Position", "SourceSize", "OutputSize", "EncodeSeconds", "DurationSeconds", "Queued", "Started", "Finished")
+                    """ + $" VALUES ({placeholders})";
+                return db.Database.ExecuteSqlRawAsync(sql, values.Select(v => v ?? 0), ct);
+            }
+
+            await Job(TranscodeJobStatus.Succeeded, 1000, 400, finished);
+            await Job(TranscodeJobStatus.Succeeded, 2000, 1500, finished.AddMinutes(10));
+            await Job(TranscodeJobStatus.Failed, 3000, null, failed);
+            await Job(TranscodeJobStatus.Cancelled, 4000, null, finished, started: false);
+            await Job(TranscodeJobStatus.Queued, 5000, null, null, started: false);
             await db.Database.MigrateAsync(ct);
         }
 
