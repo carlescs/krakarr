@@ -97,7 +97,7 @@ const STATUS_CLASS: Record<TranscodeJobStatus, string> = {
  * list scrolls (virtualized, so long histories stay light). Waiting jobs can be dragged by their handle (or moved with the
  * arrow keys on it) to change the order they run in, scrolling the list while dragging. Jobs can be selected (Shift+click for a range, "Select all" for every
  * job in the list, loaded or not) to cancel or remove them together. The history can be sorted, searched and filtered
- * (on the server, over every job); each job opens its own page.
+ * (on the server, over every job); a job's title opens its page.
  */
 @Component({
   selector: 'kr-transcode-jobs',
@@ -510,10 +510,6 @@ export class TranscodeJobs implements OnInit {
 
   protected statusLabel(job: TranscodeJob) {
     return job.status === 'Succeeded' ? 'Done' : job.status === 'Skipped' ? 'Not worth it' : job.status;
-  }
-
-  protected link(job: TranscodeJob) {
-    return job.movieId != null ? ['/movies', job.movieId] : job.seriesId != null ? ['/series', job.seriesId] : null;
   }
 
   /** Live progress of a running job. */
