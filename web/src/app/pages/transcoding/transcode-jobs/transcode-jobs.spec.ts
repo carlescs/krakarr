@@ -65,7 +65,9 @@ describe('TranscodeJobs', () => {
     expect(el.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBeNull();
     expect(text(el)).toContain('Checking the result');
     expect(api.transcodeJobs).toHaveBeenCalledTimes(1);
-    expect(el.querySelector('a[href="/movies/2"]')).not.toBeNull();
+    // A job's title opens its page.
+    expect(el.querySelector('a[href="/transcoding/jobs/2"]')?.textContent?.trim()).toBe('Movie 2');
+    expect(el.querySelector('a[href="/movies/2"]')).toBeNull();
 
     button(el, 'Cancel').click();
     await settle(fixture);
@@ -222,7 +224,7 @@ describe('TranscodeJobs', () => {
   it('reorders waiting jobs by dragging or with the arrow keys, keeping running ones on top', async () => {
     const { api, fixture, el } = create('active', [job(1, { status: 'Running' }), job(2), job(3), job(4)]);
     await settle(fixture);
-    const titles = () => [...el.querySelectorAll('li a:not([data-details])')].map(a => a.textContent?.trim());
+    const titles = () => [...el.querySelectorAll('li a[data-details]')].map(a => a.textContent?.trim());
     const handle = (id: number) => el.querySelector<HTMLButtonElement>(`[data-move-handle="${id}"]`);
     expect(handle(1)).toBeNull();
     expect(handle(2)).not.toBeNull();

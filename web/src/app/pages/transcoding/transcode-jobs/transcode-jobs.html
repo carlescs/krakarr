@@ -91,16 +91,13 @@
               }
               <div class="min-w-0 flex-1">
                 <div class="flex min-w-0 items-center gap-2">
-                  @if (link(job); as l) {
-                    <a [routerLink]="l" class="truncate font-medium text-white hover:underline" [title]="job.title">{{ job.title }}</a>
-                  } @else {
-                    <span class="truncate font-medium text-white" [title]="job.title">{{ job.title }}</span>
-                  }
+                  <!-- Opens the job's page, which links on to the movie or series. -->
+                  <a [routerLink]="['/transcoding/jobs', job.id]" class="truncate font-medium text-white hover:underline"
+                     [title]="job.title + ' · details'" [attr.data-details]="job.id">{{ job.title }}</a>
                   <span class="badge shrink-0" [class]="statusClass(job.status)">{{ statusLabel(job) }}</span>
                   @if (job.hardware) { <span class="badge shrink-0 bg-sky-500/15 text-sky-300" title="Hardware encoder">HW</span> }
                 </div>
-                <a [routerLink]="['/transcoding/jobs', job.id]" class="block truncate text-xs text-slate-500 hover:text-slate-300 hover:underline"
-                   [title]="job.fileName + ' · details'" [attr.data-details]="job.id">{{ job.fileName }}</a>
+                <div class="truncate text-xs text-slate-500" [title]="job.fileName">{{ job.fileName }}</div>
                 <div class="mt-0.5 truncate text-xs text-slate-400">
                   {{ job.sourceCodec ?? '?' }} → {{ job.targetCodec ?? '?' }}
                   @if (job.encoder) { · {{ job.encoder }} }
