@@ -20,34 +20,28 @@ public sealed class SeriesTasksTests : IAsyncLifetime
 {
     private readonly SqliteConnection _connection = new("Data Source=:memory:");
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("krakarr-series-tasks");
-    private readonly FakeEngine _engine = new();
+    private readonly FakeEngine _engine;
     private readonly FakeIndexerSearch _indexerSearch = new();
     private ServiceProvider _services = null!;
 
-    private sealed class FakeEngine : ITorrentEngine
+    public SeriesTasksTests() => _engine = new FakeEngine(_root.FullName);
+
+    private sealed class FakeEngine(string savePath) : ITorrentEngine
     {
         public List<(string Uri, AddTorrentOptions Options)> Added { get; } = [];
         public Task<Download> AddMagnetAsync(string magnetUri, AddTorrentOptions options, CancellationToken ct = default)
         {
             Added.Add((magnetUri, options));
-            return Task.FromResult(new Download
-            {
-                InfoHash = Guid.NewGuid().ToString("N"),
-                Name = "Episode",
-                SavePath = Path.GetTempPath(),
-                SeriesId = options.SeriesId,
-                IndexerName = options.IndexerName,
-            });
+            return Task.FromResult(new Download { InfoHash = Guid.NewGuid().ToString("N"), Name = "Episode", SavePath = savePath, SeriesId = options.SeriesId, IndexerName = options.IndexerName });
         }
-        public Task<Download> AddTorrentAsync(byte[] torrentData, AddTorrentOptions options, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task PauseAsync(string infoHash) => Task.CompletedTask;
-        public Task ResumeAsync(string infoHash) => Task.CompletedTask;
-        public Task RemoveAsync(string infoHash, bool deleteData) => Task.CompletedTask;
+        public Task<Download> AddTorrentAsync(byte[] d, AddTorrentOptions o, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task PauseAsync(string h) => Task.CompletedTask;
+        public Task ResumeAsync(string h) => Task.CompletedTask;
+        public Task RemoveAsync(string h, bool del) => Task.CompletedTask;
         public IReadOnlyList<TorrentStatus> GetStatuses() => [];
-        public Task<IReadOnlyList<(string Path, long Length)>> GetFilesAsync(string infoHash, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<(string Path, long Length)>>([]);
-        public void MarkImported(string infoHash) { }
-        public Task<TorrentDetails?> GetDetailsAsync(string infoHash, CancellationToken ct = default) => Task.FromResult<TorrentDetails?>(null);
+        public Task<IReadOnlyList<(string Path, long Length)>> GetFilesAsync(string h, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<(string, long)>>([]);
+        public void MarkImported(string h) { }
+        public Task<TorrentDetails?> GetDetailsAsync(string h, CancellationToken ct = default) => Task.FromResult<TorrentDetails?>(null);
     }
 
     private sealed class FakeIndexerSearch : IIndexerSearchService

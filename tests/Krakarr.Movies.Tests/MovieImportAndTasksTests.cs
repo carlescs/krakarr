@@ -20,7 +20,9 @@ public sealed class MovieImportAndTasksTests : IAsyncLifetime
 {
     private readonly SqliteConnection _connection = new("Data Source=:memory:");
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("krakarr-movies");
-    private readonly FakeEngine _engine = new();
+    private readonly FakeEngine _engine;
+
+    public MovieImportAndTasksTests() => _engine = new FakeEngine(_root.FullName);
     private readonly RecordingNotifier _mediaServers = new();
     private readonly RecordingPush _push = new();
     private ServiceProvider _services = null!;
@@ -37,7 +39,7 @@ public sealed class MovieImportAndTasksTests : IAsyncLifetime
         public void Send(PushMessage message) => Sent.Add(message);
     }
 
-    private sealed class FakeEngine : ITorrentEngine
+    private sealed class FakeEngine(string savePath) : ITorrentEngine
     {
         public List<(string Path, long Length)> Files { get; } = [];
         public List<(string Uri, AddTorrentOptions Options)> Added { get; } = [];
@@ -48,7 +50,7 @@ public sealed class MovieImportAndTasksTests : IAsyncLifetime
             {
                 InfoHash = Guid.NewGuid().ToString("N"),
                 Name = "Movie",
-                SavePath = Path.GetTempPath(),
+                SavePath = savePath,
                 MovieId = options.MovieId,
                 IndexerName = options.IndexerName,
             });
