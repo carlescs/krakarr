@@ -5,7 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Api, SettingsMap, errorMessage } from '../../../core/api';
 import { Events } from '../../../core/events';
 import {
-  AutomationSettings, Language, SubtitleProviderName, SubtitleSettings, SubtitleSyncTools, DownloadClientKind, DownloadClientSettings, DownloadClientTestResult, GeneralSettings, MediaManagementSettings, MetadataSettings, OtlpProtocol, Quality,
+  AutomationSettings, Language, SubtitleProvider, SubtitleProviderMedia, SubtitleProviderName, SubtitleProviderSettings, SubtitleSettings, SubtitleSyncTools, DownloadClientKind, DownloadClientSettings, DownloadClientTestResult, GeneralSettings, MediaManagementSettings, MetadataSettings, OtlpProtocol, Quality,
   CustomFormat, QualityProfile, ScheduledTaskInfo, SystemStatus, TelemetrySettings, TelemetryStatus,
 } from '../../../core/models';
 import { Dialogs } from '../../../core/dialogs';
@@ -130,8 +130,10 @@ export class SettingsPage implements OnInit {
   ];
   protected readonly clientTest = signal<DownloadClientTestResult | null>(null);
   protected readonly subtitles = signal<SubtitleSettings | null>(null);
+  protected readonly subtitleProviders = signal<SubtitleProvider[]>([]);
   /** Which subtitle sync tools the server found (null while loading). */
   protected readonly syncTools = signal<SubtitleSyncTools | null>(null);
+  protected readonly revealedSecrets = signal<ReadonlySet<string>>(new Set());
   protected readonly telemetry = signal<TelemetrySettings | null>(null);
   protected readonly telemetryStatus = signal<TelemetryStatus | null>(null);
   protected readonly saving = signal(false);
@@ -222,12 +224,15 @@ export class SettingsPage implements OnInit {
     this.languageCatalog.load().catch(() => { /* Optional catalogue: until it loads, codes show instead of names; the next load retries. */ });
     const [subs, langs] = await Promise.all([this.api.settings('subtitles'), this.api.subtitleLanguages()]);
     if (subs) {
-      subs.subdl ??= { enabled: true };
-      subs.podnapisi ??= { enabled: false };
-      subs.gestdown ??= { enabled: false };
+      subs.providers ??= {};
       subs.sync ??= { automatic: false, belowScore: 90, timeoutSeconds: 300 };
     }
     this.api.subtitleSyncTools().then(t => this.syncTools.set(t), () => {});
+    this.api.subtitleProviders().then(list => {
+      this.subtitleProviders.set(list);
+      const current = this.subtitles();
+      if (current) this.ensureProviderEntries(current, list);
+    }, () => {});
     this.subtitles.set(subs);
     this.languages.set(langs);
   }
@@ -277,6 +282,65 @@ export class SettingsPage implements OnInit {
   protected removeLanguage(list: string[], code: string) { return list.filter(c => c !== code); }
 
   protected isTestingSubtitles(provider: SubtitleProviderName) { return this.testingSubtitles().has(provider); }
+  protected isTestingAnySubtitles() { return this.testingSubtitles().size > 0; }
+
+  private ensureProviderEntries(subs: SubtitleSettings, providers: SubtitleProvider[]) {
+    subs.providers ??= {};
+    for (const p of providers) {
+      if (subs.providers[p.name]) continue;
+      if (p.name === 'opensubtitles' && subs.openSubtitles) subs.providers[p.name] = { ...subs.openSubtitles };
+      else if (p.name === 'subdl' && subs.subdl) subs.providers[p.name] = { ...subs.subdl };
+      else if (p.name === 'gestdown' && subs.gestdown) subs.providers[p.name] = { ...subs.gestdown };
+      else subs.providers[p.name] = { enabled: p.defaultEnabled ?? false };
+    }
+  }
+
+  protected providerSettings(subs: SubtitleSettings, provider: SubtitleProvider): SubtitleProviderSettings {
+    subs.providers ??= {};
+    if (!subs.providers[provider.name]) {
+      this.ensureProviderEntries(subs, [provider]);
+    }
+    return subs.providers[provider.name];
+  }
+
+  protected isProviderReady(subs: SubtitleSettings, provider: SubtitleProvider): boolean {
+    const cfg = this.providerSettings(subs, provider);
+    if (!cfg.enabled) return false;
+    return (provider.fields ?? []).every(f => !f.required || !!cfg[f.key]?.trim());
+  }
+
+  protected providerStatus(subs: SubtitleSettings, provider: SubtitleProvider): { label: string; cls: string } {
+    const cfg = this.providerSettings(subs, provider);
+    if (!cfg.enabled) return { label: 'Off', cls: 'bg-surface-700 text-slate-400' };
+    if (this.isProviderReady(subs, provider)) return { label: 'Ready', cls: 'bg-emerald-500/15 text-emerald-300' };
+    return { label: 'Needs key', cls: 'bg-amber-500/15 text-amber-300' };
+  }
+
+  protected activeProviderCount(subs: SubtitleSettings): number {
+    return this.subtitleProviders().filter(p => this.isProviderReady(subs, p)).length;
+  }
+
+  protected mediaLabel(media?: SubtitleProviderMedia): string {
+    switch (media) {
+      case 'MoviesOnly': return 'Movies only';
+      case 'EpisodesOnly': return 'TV only';
+      default: return 'Movies & TV';
+    }
+  }
+
+  protected isSecretRevealed(providerName: string, fieldKey: string): boolean {
+    return this.revealedSecrets().has(`${providerName}.${fieldKey}`);
+  }
+
+  protected toggleSecret(providerName: string, fieldKey: string) {
+    const key = `${providerName}.${fieldKey}`;
+    this.revealedSecrets.update(s => {
+      const next = new Set(s);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
 
   async testSubtitles(settings: SubtitleSettings, provider: SubtitleProviderName) {
     this.testingSubtitles.update(s => new Set(s).add(provider));
@@ -290,6 +354,11 @@ export class SettingsPage implements OnInit {
     } finally {
       this.testingSubtitles.update(s => { const next = new Set(s); next.delete(provider); return next; });
     }
+  }
+
+  async testAllSubtitles(settings: SubtitleSettings) {
+    const ready = this.subtitleProviders().filter(p => this.isProviderReady(settings, p));
+    await Promise.all(ready.map(p => this.testSubtitles(settings, p.name)));
   }
 
   protected qualitiesFor(p: QualityProfile) {

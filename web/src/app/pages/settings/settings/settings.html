@@ -239,13 +239,25 @@
   @if (subtitles(); as st) {
     <div class="space-y-6">
       <section class="card space-y-4 p-4 sm:p-5">
-        <label class="flex items-center gap-2 text-sm font-medium text-white"><input type="checkbox" class="accent-accent-500" [(ngModel)]="st.enabled" /> Download subtitles automatically</label>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <label class="flex items-center gap-2 text-sm font-medium text-white">
+            <input type="checkbox" class="accent-accent-500" [(ngModel)]="st.enabled" /> Download subtitles automatically
+          </label>
+          <span class="badge" [class]="st.enabled ? 'bg-emerald-500/15 text-emerald-300' : 'bg-surface-700 text-slate-400'">
+            {{ st.enabled ? 'Automatic · on' : 'Automatic · off' }}
+          </span>
+        </div>
+        @if (st.enabled && st.languages.length === 0) {
+          <div class="rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-300">Add at least one wanted language below so Krakarr knows what to download.</div>
+        } @else if (st.enabled && subtitleProviders().length > 0 && activeProviderCount(st) === 0) {
+          <div class="rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-300">No subtitle provider is ready yet. Enable a provider or add an API key below.</div>
+        }
         <div>
           <label class="label">Languages</label>
           <div class="flex flex-wrap items-center gap-2">
             @for (code of st.languages; track code) {
               <span class="badge bg-accent-500/15 text-accent-300">{{ languageName(code) }}
-                <button class="ml-1 hover:text-white" (click)="st.languages = removeLanguage(st.languages, code)" aria-label="Remove">✕</button>
+                <button type="button" class="ml-1 hover:text-white" (click)="st.languages = removeLanguage(st.languages, code)" aria-label="Remove">✕</button>
               </span>
             }
             <select aria-label="Add a subtitle language" class="input w-full sm:w-56" (change)="st.languages = addLanguage(st.languages, $any($event.target).value); $any($event.target).value = ''">
@@ -270,10 +282,13 @@
           <div><label class="label" for="settings-minimum-score-movies">Minimum score · movies</label><input id="settings-minimum-score-movies" class="input" type="number" min="0" max="100" [(ngModel)]="st.minimumScoreMovies" /></div>
           <div><label class="label" for="settings-minimum-score-episodes">Minimum score · episodes</label><input id="settings-minimum-score-episodes" class="input" type="number" min="0" max="100" [(ngModel)]="st.minimumScoreEpisodes" /></div>
         </div>
-        <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="st.includeAiTranslated" /> Allow AI / machine translated subtitles</label>
-        <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="st.useEmbeddedSubtitles" /> Count subtitles inside the video file (MKV, MP4) as present</label>
+        <div class="space-y-2 pt-1">
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="st.includeAiTranslated" /> Allow AI / machine translated subtitles</label>
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="st.useEmbeddedSubtitles" /> Count subtitles inside the video file (MKV, MP4) as present</label>
+        </div>
         <p class="hint">Score: 100 for a file-hash match; otherwise title, year or season/episode, source, resolution, release group and codec of the subtitle's release are compared with your file.</p>
       </section>
+
       <section class="card space-y-4 p-4 sm:p-5">
         <h2 class="font-semibold text-white">Upgrades</h2>
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -282,19 +297,22 @@
         </div>
         <p class="hint">After a download, the subtitle is searched again every “retry” interval and replaced when a higher-scoring one turns up. 0 days = never. Subtitles picked by hand or found next to the video are kept.</p>
       </section>
+
       <section class="card space-y-4 p-4 sm:p-5" data-sync-settings>
-        <h2 class="font-semibold text-white">Synchronisation</h2>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="font-semibold text-white">Synchronisation</h2>
+          @if (syncTools(); as tools) {
+            <div class="flex flex-wrap gap-1.5 text-xs" data-sync-tools>
+              @for (tool of [{ name: 'alass', found: tools.alass }, { name: 'ffsubsync', found: tools.ffsubsync }, { name: 'ffmpeg', found: tools.ffmpeg }]; track tool.name) {
+                <span class="badge" [class]="tool.found ? 'bg-emerald-500/15 text-emerald-300' : 'bg-surface-700 text-slate-400'">{{ tool.name }} · {{ tool.found ? 'found' : 'not found' }}</span>
+              }
+            </div>
+          }
+        </div>
         <div class="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm">
           <label class="flex items-center gap-2"><input type="checkbox" class="accent-accent-500" [(ngModel)]="st.sync.automatic" /> Sync new subtitles automatically when their score is below</label>
           <input class="input w-20 py-1" type="number" min="0" max="100" [(ngModel)]="st.sync.belowScore" [disabled]="!st.sync.automatic" aria-label="Sync when the score is below" />
         </div>
-        @if (syncTools(); as tools) {
-          <div class="flex flex-wrap gap-1.5 text-xs" data-sync-tools>
-            @for (tool of [{ name: 'alass', found: tools.alass }, { name: 'ffsubsync', found: tools.ffsubsync }, { name: 'ffmpeg', found: tools.ffmpeg }]; track tool.name) {
-              <span class="badge" [class]="tool.found ? 'bg-emerald-500/15 text-emerald-300' : 'bg-surface-700 text-slate-400'">{{ tool.name }} · {{ tool.found ? 'found' : 'not found' }}</span>
-            }
-          </div>
-        }
         <p class="hint">Subtitles are lined up with the video's audio or its own subtitle tracks. Any subtitle can also be synced by hand from its subtitle list.</p>
         <details class="rounded-lg border border-surface-700 bg-surface-900/40 text-sm" data-sync-advanced>
           <summary class="cursor-pointer select-none px-4 py-2.5 font-medium text-slate-200">Advanced</summary>
@@ -309,69 +327,97 @@
           </div>
         </details>
       </section>
-      <section class="card grid grid-cols-1 gap-4 p-4 sm:p-5 sm:grid-cols-2">
-        <div class="flex items-center justify-between sm:col-span-2">
-          <h2 class="font-semibold text-white">OpenSubtitles.com</h2>
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="st.openSubtitles.enabled" /> Enabled</label>
+
+      <div class="space-y-3" data-subtitle-providers>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <h2 class="text-base font-semibold text-white">Providers</h2>
+            @if (subtitleProviders().length > 0) {
+              <span class="badge bg-surface-700 text-slate-300">{{ activeProviderCount(st) }} of {{ subtitleProviders().length }} ready</span>
+            }
+          </div>
+          @if (subtitleProviders().length > 0) {
+            <button type="button" class="btn-secondary text-xs" (click)="testAllSubtitles(st)" [disabled]="activeProviderCount(st) === 0 || isTestingAnySubtitles()" data-test-all-providers>
+              {{ isTestingAnySubtitles() ? 'Testing…' : 'Test ready' }}
+            </button>
+          }
         </div>
-        <div class="sm:col-span-2">
-          <label class="label" for="settings-opensubtitles-api-key">API key</label>
-          <input id="settings-opensubtitles-api-key" class="input font-mono" type="password" autocomplete="off" [(ngModel)]="st.openSubtitles.apiKey" />
-          <p class="hint">Create a consumer at opensubtitles.com → API consumers.</p>
+
+        <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          @for (p of subtitleProviders(); track p.name) {
+            @let cfg = providerSettings(st, p);
+            @let status = providerStatus(st, p);
+            <section class="card flex flex-col justify-between gap-4 p-4 sm:p-5" [attr.data-provider-card]="p.name">
+              <div class="space-y-3">
+                <div class="flex items-start justify-between gap-3">
+                  <div class="space-y-1.5">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <h3 class="font-semibold text-white">{{ p.displayName }}</h3>
+                      <span class="badge" [class]="status.cls">{{ status.label }}</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                      <span class="badge bg-surface-700/80 text-slate-300">{{ mediaLabel(p.media) }}</span>
+                      @if (p.languagesNote) {
+                        <span class="badge bg-accent-500/10 text-accent-300">{{ p.languagesNote }}</span>
+                      }
+                    </div>
+                  </div>
+                  <label class="flex shrink-0 items-center gap-2 text-sm text-slate-200">
+                    <input type="checkbox" class="accent-accent-500" [(ngModel)]="cfg.enabled" [attr.data-provider-enabled]="p.name" /> Enabled
+                  </label>
+                </div>
+
+                @if (p.description) {
+                  <p class="hint">{{ p.description }}</p>
+                }
+
+                @if (p.fields?.length) {
+                  <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    @for (f of p.fields; track f.key) {
+                      <div [class]="f.key === 'apiKey' ? 'sm:col-span-2' : ''">
+                        <label class="label" [attr.for]="'settings-' + p.name + '-' + f.key">{{ f.label }}</label>
+                        <div class="relative flex items-center">
+                          <input
+                            [id]="'settings-' + p.name + '-' + f.key"
+                            class="input w-full"
+                            [class]="f.type === 'password' ? 'pr-14 font-mono' : ''"
+                            [type]="f.type === 'password' && !isSecretRevealed(p.name, f.key) ? 'password' : 'text'"
+                            [attr.autocomplete]="f.key === 'password' ? 'new-password' : 'off'"
+                            [placeholder]="f.placeholder ?? ''"
+                            [(ngModel)]="cfg[f.key]" />
+                          @if (f.type === 'password') {
+                            <button type="button" class="absolute right-2 rounded px-1.5 py-0.5 text-xs text-slate-400 hover:text-white" (click)="toggleSecret(p.name, f.key)">
+                              {{ isSecretRevealed(p.name, f.key) ? 'Hide' : 'Show' }}
+                            </button>
+                          }
+                        </div>
+                        @if (f.hint) {
+                          <p class="hint mt-1">{{ f.hint }}</p>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+
+                @if (p.footerHint) {
+                  <p class="hint">{{ p.footerHint }}</p>
+                }
+              </div>
+
+              <div class="space-y-3">
+                @if (subtitleTests()[p.name]; as t) {
+                  <div class="rounded-lg px-3 py-2 text-sm wrap-anywhere" [class]="t.success ? 'bg-emerald-500/10 text-emerald-300' : 'bg-rose-500/10 text-rose-300'">{{ t.message }}</div>
+                }
+                <div class="flex justify-end">
+                  <button type="button" class="btn-secondary" (click)="testSubtitles(st, p.name)" [disabled]="isTestingSubtitles(p.name)" [attr.data-test-provider]="p.name">
+                    {{ isTestingSubtitles(p.name) ? 'Testing…' : 'Test' }}
+                  </button>
+                </div>
+              </div>
+            </section>
+          }
         </div>
-        <div><label class="label" for="settings-opensubtitles-username">Username (optional)</label><input id="settings-opensubtitles-username" class="input" autocomplete="off" [(ngModel)]="st.openSubtitles.username" /></div>
-        <div><label class="label" for="settings-opensubtitles-password">Password</label><input id="settings-opensubtitles-password" class="input" type="password" autocomplete="new-password" [(ngModel)]="st.openSubtitles.password" /></div>
-        <p class="hint sm:col-span-2">Without an account, downloads are limited to a few per day; a free account raises the quota.</p>
-        @if (subtitleTests().opensubtitles; as t) {
-          <div class="rounded-lg px-3 py-2 text-sm wrap-anywhere sm:col-span-2" [class]="t.success ? 'bg-emerald-500/10 text-emerald-300' : 'bg-rose-500/10 text-rose-300'">{{ t.message }}</div>
-        }
-        <div class="flex justify-end gap-2 sm:col-span-2">
-          <button class="btn-secondary" (click)="testSubtitles(st, 'opensubtitles')" [disabled]="isTestingSubtitles('opensubtitles')" data-test-provider="opensubtitles">{{ isTestingSubtitles('opensubtitles') ? 'Testing…' : 'Test' }}</button>
-        </div>
-      </section>
-      <section class="card grid grid-cols-1 gap-4 p-4 sm:p-5 sm:grid-cols-2">
-        <div class="flex items-center justify-between sm:col-span-2">
-          <h2 class="font-semibold text-white">SubDL.com</h2>
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="st.subdl.enabled" /> Enabled</label>
-        </div>
-        <div class="sm:col-span-2">
-          <label class="label" for="settings-subdl-api-key">API key</label>
-          <input id="settings-subdl-api-key" class="input font-mono" type="password" autocomplete="off" [(ngModel)]="st.subdl.apiKey" />
-          <p class="hint">Create an API key at subdl.com → Panel → API.</p>
-        </div>
-        @if (subtitleTests().subdl; as t) {
-          <div class="rounded-lg px-3 py-2 text-sm wrap-anywhere sm:col-span-2" [class]="t.success ? 'bg-emerald-500/10 text-emerald-300' : 'bg-rose-500/10 text-rose-300'">{{ t.message }}</div>
-        }
-        <div class="flex justify-end gap-2 sm:col-span-2">
-          <button class="btn-secondary" (click)="testSubtitles(st, 'subdl')" [disabled]="isTestingSubtitles('subdl')" data-test-provider="subdl">{{ isTestingSubtitles('subdl') ? 'Testing…' : 'Test' }}</button>
-        </div>
-      </section>
-      <section class="card grid grid-cols-1 gap-4 p-4 sm:p-5 sm:grid-cols-2">
-        <div class="flex items-center justify-between sm:col-span-2">
-          <h2 class="font-semibold text-white">Podnapisi.net</h2>
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="st.podnapisi.enabled" /> Enabled</label>
-        </div>
-        <p class="hint sm:col-span-2">Movies and episodes. No account or API key needed.</p>
-        @if (subtitleTests().podnapisi; as t) {
-          <div class="rounded-lg px-3 py-2 text-sm wrap-anywhere sm:col-span-2" [class]="t.success ? 'bg-emerald-500/10 text-emerald-300' : 'bg-rose-500/10 text-rose-300'">{{ t.message }}</div>
-        }
-        <div class="flex justify-end gap-2 sm:col-span-2">
-          <button class="btn-secondary" (click)="testSubtitles(st, 'podnapisi')" [disabled]="isTestingSubtitles('podnapisi')" data-test-provider="podnapisi">{{ isTestingSubtitles('podnapisi') ? 'Testing…' : 'Test' }}</button>
-        </div>
-      </section>
-      <section class="card grid grid-cols-1 gap-4 p-4 sm:p-5 sm:grid-cols-2">
-        <div class="flex items-center justify-between sm:col-span-2">
-          <h2 class="font-semibold text-white">Addic7ed (via Gestdown)</h2>
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="st.gestdown.enabled" /> Enabled</label>
-        </div>
-        <p class="hint sm:col-span-2">Episodes only: Addic7ed's TV subtitles through the Gestdown API. No account or API key needed.</p>
-        @if (subtitleTests().gestdown; as t) {
-          <div class="rounded-lg px-3 py-2 text-sm wrap-anywhere sm:col-span-2" [class]="t.success ? 'bg-emerald-500/10 text-emerald-300' : 'bg-rose-500/10 text-rose-300'">{{ t.message }}</div>
-        }
-        <div class="flex justify-end gap-2 sm:col-span-2">
-          <button class="btn-secondary" (click)="testSubtitles(st, 'gestdown')" [disabled]="isTestingSubtitles('gestdown')" data-test-provider="gestdown">{{ isTestingSubtitles('gestdown') ? 'Testing…' : 'Test' }}</button>
-        </div>
-      </section>
+      </div>
     </div>
   }
 }

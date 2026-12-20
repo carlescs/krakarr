@@ -139,17 +139,39 @@ describe('SettingsPage', () => {
     expect(text(el)).toContain('Exporting traces, metrics to http://otel:4318 (HTTP)');
   });
 
+  const mockProviders = [
+    {
+      name: 'opensubtitles', displayName: 'OpenSubtitles', configured: true, media: 'MoviesAndEpisodes',
+      description: 'Movies and episodes via OpenSubtitles.com API.', defaultEnabled: true,
+      fields: [
+        { key: 'apiKey', label: 'API key', type: 'password', required: true },
+        { key: 'username', label: 'Username (optional)', type: 'text' },
+        { key: 'password', label: 'Password', type: 'password' },
+      ],
+    },
+    {
+      name: 'subdl', displayName: 'SubDL', configured: true, media: 'MoviesAndEpisodes',
+      description: 'Movies and episodes via SubDL.com API.', defaultEnabled: true,
+      fields: [{ key: 'apiKey', label: 'API key', type: 'password', required: true }],
+    },
+    { name: 'yifysubtitles', displayName: 'YIFY Subtitles', configured: false, media: 'MoviesOnly', description: 'Movies only.', defaultEnabled: false, fields: [] },
+    { name: 'subdivx', displayName: 'Subdivx', configured: false, media: 'MoviesAndEpisodes', description: 'Spanish via SubX.', defaultEnabled: false, languagesNote: 'Spanish only', fields: [{ key: 'apiKey', label: 'SubX API key', type: 'password', required: true }] },
+    { name: 'subtitulamos', displayName: 'Subtitulamos.tv', configured: false, media: 'EpisodesOnly', description: 'Episodes only.', defaultEnabled: false, fields: [] },
+    { name: 'gestdown', displayName: 'Addic7ed (Gestdown)', configured: false, media: 'EpisodesOnly', description: 'Episodes only.', defaultEnabled: false, fields: [] },
+  ];
+
   it('saves the whole subtitles tab from the footer', async () => {
     const subtitles = {
       enabled: false, languages: ['en'], hearingImpaired: 'PreferNormal', minimumScoreMovies: 70, minimumScoreEpisodes: 80, searchIntervalHours: 24,
       includeAiTranslated: false, useEmbeddedSubtitles: true, upgradeDays: 7, upgradeBelowScore: 90,
-      sync: { automatic: false, belowScore: 90, timeoutSeconds: 300 }, openSubtitles: { enabled: true }, subdl: { enabled: true },
+      sync: { automatic: false, belowScore: 90, timeoutSeconds: 300 }, providers: {}, openSubtitles: { enabled: true }, subdl: { enabled: true },
     };
     const api = setupTest({
       providers: routed,
       api: mockApi({
         settings: async (section: string) => (section === 'subtitles' ? { ...subtitles } : section === 'languages' ? { preferred: [] } : {}),
         subtitleLanguages: async () => [{ code: 'en', name: 'English' }],
+        subtitleProviders: async () => mockProviders,
         rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
         saveSettings: async (_: string, value: unknown) => value,
         subtitleSyncTools: async () => ({ alass: true, ffsubsync: false, ffmpeg: true }),
@@ -175,13 +197,14 @@ describe('SettingsPage', () => {
     const subtitles = {
       enabled: true, languages: ['en'], hearingImpaired: 'PreferNormal', minimumScoreMovies: 70, minimumScoreEpisodes: 80, searchIntervalHours: 24,
       includeAiTranslated: false, useEmbeddedSubtitles: true, upgradeDays: 7, upgradeBelowScore: 90,
-      sync: { automatic: false, belowScore: 90, timeoutSeconds: 300 }, openSubtitles: { enabled: true }, subdl: { enabled: true },
+      sync: { automatic: false, belowScore: 90, timeoutSeconds: 300 }, providers: {}, openSubtitles: { enabled: true }, subdl: { enabled: true },
     };
     const api = setupTest({
       providers: routed,
       api: mockApi({
         settings: async (section: string) => (section === 'subtitles' ? { ...subtitles } : section === 'languages' ? { preferred: [] } : {}),
         subtitleLanguages: async () => [{ code: 'en', name: 'English' }],
+        subtitleProviders: async () => mockProviders,
         rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
         subtitleSyncTools: async () => ({ alass: false, ffsubsync: false, ffmpeg: false }),
         // OpenSubtitles never answers; the others answer at once.
@@ -198,15 +221,15 @@ describe('SettingsPage', () => {
     await settle(fixture);
     expect(testButton('opensubtitles').disabled).toBe(true);
     expect(testButton('opensubtitles').textContent).toContain('Testing');
-    for (const provider of ['subdl', 'podnapisi', 'gestdown']) expect(testButton(provider).disabled).toBe(false);
+    for (const provider of ['subdl', 'yifysubtitles', 'subdivx', 'subtitulamos', 'gestdown']) expect(testButton(provider).disabled).toBe(false);
 
-    testButton('podnapisi').click();
+    testButton('yifysubtitles').click();
     await settle(fixture);
-    expect(api.testSubtitleProviders).toHaveBeenCalledWith(expect.anything(), 'podnapisi');
-    expect(el.textContent).toContain('podnapisi OK');
+    expect(api.testSubtitleProviders).toHaveBeenCalledWith(expect.anything(), 'yifysubtitles');
+    expect(el.textContent).toContain('yifysubtitles OK');
     expect(el.textContent).not.toContain('subdl OK');
     expect(testButton('opensubtitles').disabled).toBe(true);
-    expect(testButton('podnapisi').disabled).toBe(false);
+    expect(testButton('yifysubtitles').disabled).toBe(false);
   });
 
   it('saves the download client and automation settings together', async () => {

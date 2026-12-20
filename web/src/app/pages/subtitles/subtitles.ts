@@ -123,8 +123,12 @@ export class SubtitlesPage implements OnInit {
   protected readonly ready = computed(() => {
     if (!this.auth.isAdmin()) return true;
     const s = this.settings();
-    return !!s?.enabled && ((s.openSubtitles?.enabled !== false && !!s.openSubtitles?.apiKey) || (s.subdl?.enabled !== false && !!s.subdl?.apiKey)
-      || !!s.podnapisi?.enabled || !!s.gestdown?.enabled);
+    if (!s?.enabled) return false;
+    if (this.providers().some(p => p.configured)) return true;
+    return (s.openSubtitles?.enabled !== false && !!s.openSubtitles?.apiKey)
+      || (s.subdl?.enabled !== false && !!s.subdl?.apiKey)
+      || !!s.gestdown?.enabled
+      || Object.values(s.providers ?? {}).some(p => p.enabled);
   });
 
   constructor() {

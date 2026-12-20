@@ -515,20 +515,21 @@ export interface SystemStatus {
 export interface DirectoryListing { path: string; parent?: string; directories: { name: string; path: string }[]; }
 
 export type HearingImpairedMode = 'PreferNormal' | 'PreferHearingImpaired' | 'ExcludeHearingImpaired';
+export interface SubtitleProviderSettings {
+  enabled: boolean; apiKey?: string; username?: string; password?: string;
+}
 export interface SubtitleSettings {
   enabled: boolean; languages: string[]; hearingImpaired: HearingImpairedMode; minimumScoreMovies: number; minimumScoreEpisodes: number;
   searchIntervalHours: number; includeAiTranslated: boolean; useEmbeddedSubtitles: boolean;
   /** Days after download during which subtitles scoring below upgradeBelowScore are replaced by better ones (0 = off). */
   upgradeDays: number; upgradeBelowScore: number;
   sync: SubtitleSyncSettings;
-  openSubtitles: { enabled: boolean; apiKey?: string; username?: string; password?: string };
-  subdl: { enabled: boolean; apiKey?: string };
-  /** Podnapisi.net (movies and episodes, no key needed). */
-  podnapisi: { enabled: boolean };
-  /** Gestdown, an Addic7ed proxy (episodes only, no key needed). */
-  gestdown: { enabled: boolean };
+  providers: Record<string, SubtitleProviderSettings>;
+  openSubtitles?: { enabled: boolean; apiKey?: string; username?: string; password?: string };
+  subdl?: { enabled: boolean; apiKey?: string };
+  gestdown?: { enabled: boolean };
 }
-export type SubtitleProviderName = 'opensubtitles' | 'subdl' | 'podnapisi' | 'gestdown';
+export type SubtitleProviderName = string;
 /** Resyncing subtitles with alass or ffsubsync (and ffmpeg); empty paths are looked up on PATH. */
 export interface SubtitleSyncSettings {
   automatic: boolean; belowScore: number; timeoutSeconds: number; alassPath?: string | null; ffsubsyncPath?: string | null; ffmpegPath?: string | null;
@@ -583,7 +584,16 @@ export interface RedundantSubtitle {
 export interface RedundantSubtitlePage { items: RedundantSubtitle[]; offset: number; limit: number; total: number; }
 /** The subtitle languages Krakarr looks for (Settings › Subtitles). */
 export interface WantedSubtitleLanguages { enabled: boolean; useEmbeddedSubtitles: boolean; languages: string[]; }
-export interface SubtitleProvider { name: string; displayName: string; configured: boolean; }
+export type SubtitleProviderMedia = 'MoviesAndEpisodes' | 'MoviesOnly' | 'EpisodesOnly';
+export interface SubtitleProviderField {
+  key: 'apiKey' | 'username' | 'password'; label: string; type: string;
+  hint?: string | null; placeholder?: string | null; required?: boolean;
+}
+export interface SubtitleProvider {
+  name: string; displayName: string; configured: boolean;
+  media?: SubtitleProviderMedia; description?: string; defaultEnabled?: boolean;
+  fields?: SubtitleProviderField[]; languagesNote?: string | null; footerHint?: string | null;
+}
 export interface SubtitleFileRef { movieFileId?: number; episodeFileId?: number; }
 
 export type MatchConfidence = 'None' | 'Low' | 'Medium' | 'High' | 'Exact';

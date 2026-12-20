@@ -61,11 +61,35 @@ public sealed record SubtitleCandidate
 
 public sealed record SubtitleContent(byte[] Data, string Extension);
 
+public enum SubtitleProviderMedia
+{
+    MoviesAndEpisodes,
+    MoviesOnly,
+    EpisodesOnly,
+}
+
+public sealed record SubtitleProviderField(
+    string Key,
+    string Label,
+    string Type = "text",
+    string? Hint = null,
+    string? Placeholder = null,
+    bool Required = false);
+
+public sealed record SubtitleProviderDescriptor(
+    string Description,
+    SubtitleProviderMedia Media = SubtitleProviderMedia.MoviesAndEpisodes,
+    bool DefaultEnabled = false,
+    IReadOnlyList<SubtitleProviderField>? Fields = null,
+    string? LanguagesNote = null,
+    string? FooterHint = null);
+
 /// <summary>A subtitle source. Implementations must be safe to call concurrently.</summary>
 public interface ISubtitleProvider
 {
     string Name { get; }
     string DisplayName => Name;
+    SubtitleProviderDescriptor Descriptor => new(string.Empty);
     bool IsConfigured(SubtitleSettings settings);
     Task<IReadOnlyList<SubtitleCandidate>> SearchAsync(SubtitleQuery query, SubtitleSettings settings, CancellationToken ct = default);
     Task<SubtitleContent> DownloadAsync(SubtitleCandidate candidate, SubtitleSettings settings, CancellationToken ct = default);
