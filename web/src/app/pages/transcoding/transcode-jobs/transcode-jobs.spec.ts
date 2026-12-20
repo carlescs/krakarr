@@ -32,7 +32,7 @@ function create(status: 'active' | 'history', items: TranscodeJob[], total = ite
 }
 
 describe('TranscodeJobs', () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
 
   it('lists the queue with live progress and cancels jobs', async () => {
     const { api, fixture, el } = create('active', [
@@ -133,6 +133,57 @@ describe('TranscodeJobs', () => {
     button(el, 'Show every job').click();
     await settle(fixture);
     expect(api.transcodeJobs).toHaveBeenLastCalledWith({ status: 'history', page: 1, pageSize: 50 });
+  });
+
+  it('saves and restores the history sort order in localStorage', async () => {
+    const first = create('history', [job(4, { status: 'Succeeded' })]);
+    await settle(first.fixture);
+
+    type(first.el, '[data-sort]', 'saved');
+    await settle(first.fixture);
+    expect(JSON.parse(localStorage.getItem('krakarr.transcoding.historySort')!)).toEqual({ key: 'saved', desc: true });
+
+    (first.el.querySelector('[data-direction]') as HTMLButtonElement).click();
+    await settle(first.fixture);
+    expect(JSON.parse(localStorage.getItem('krakarr.transcoding.historySort')!)).toEqual({ key: 'saved', desc: false });
+    first.fixture.destroy();
+    TestBed.resetTestingModule();
+
+    // Reopening the history uses the saved sort and direction.
+    const second = create('history', [job(4, { status: 'Succeeded' })]);
+    await settle(second.fixture);
+    expect(second.api.transcodeJobs).toHaveBeenLastCalledWith({
+      status: 'history', page: 1, pageSize: 50, sort: 'saved', desc: false,
+    });
+    expect(second.el.querySelector<HTMLSelectElement>('[data-sort]')!.value).toBe('saved');
+    second.fixture.destroy();
+    TestBed.resetTestingModule();
+
+    // Focusing a job resets the view to default without wiping the saved sort.
+    Element.prototype.scrollIntoView ??= () => undefined;
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => undefined);
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    const focused = create('history', [job(4, { status: 'Succeeded' })]);
+    focused.fixture.componentRef.setInput('focus', { id: 4, index: 0 });
+    await settle(focused.fixture);
+    expect(focused.api.transcodeJobs).toHaveBeenLastCalledWith({ status: 'history', page: 1, pageSize: 50 });
+    expect(JSON.parse(localStorage.getItem('krakarr.transcoding.historySort')!)).toEqual({ key: 'saved', desc: false });
+    focused.fixture.destroy();
+    TestBed.resetTestingModule();
+
+    // Title detail pages don't inherit the global history sort.
+    const titlePage = create('history', [job(4, { status: 'Succeeded' })]);
+    titlePage.fixture.componentRef.setInput('movieId', 4);
+    await settle(titlePage.fixture);
+    expect(titlePage.api.transcodeJobs).toHaveBeenLastCalledWith({ status: 'history', movieId: 4, page: 1, pageSize: 50 });
+    titlePage.fixture.destroy();
+    TestBed.resetTestingModule();
+
+    // Malformed or unknown stored values fall back to the default.
+    localStorage.setItem('krakarr.transcoding.historySort', '{bad json');
+    const fallback = create('history', [job(4, { status: 'Succeeded' })]);
+    await settle(fallback.fixture);
+    expect(fallback.api.transcodeJobs).toHaveBeenLastCalledWith({ status: 'history', page: 1, pageSize: 50 });
   });
 
   it('has no filters on the queue', async () => {
