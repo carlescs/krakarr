@@ -36,7 +36,7 @@
       </select>
       <div class="flex items-center gap-1 sm:ml-auto">
         <select class="input h-8 w-auto py-1 text-sm" aria-label="Sort by" [value]="sortKey()" (change)="setSort($any($event.target).value)" data-sort>
-          @for (o of sorts; track o.key) { <option [value]="o.key">{{ o.label }}</option> }
+          @for (o of sorts; track o.key) { <option [value]="o.key" [selected]="o.key === sortKey()">{{ o.label }}</option> }
         </select>
         <button type="button" class="btn-ghost btn-sm" (click)="toggleDirection()" data-direction
                 [attr.aria-label]="sortDesc() ? 'Descending; sort ascending' : 'Ascending; sort descending'"

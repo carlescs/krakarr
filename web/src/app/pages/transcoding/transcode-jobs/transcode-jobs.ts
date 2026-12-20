@@ -74,6 +74,18 @@ export const HISTORY_SORTS: { key: TranscodeHistorySort; label: string; desc: bo
   { key: 'encodeTime', label: 'Encode time', desc: true },
   { key: 'speed', label: 'Speed', desc: true },
 ];
+const HISTORY_SORT_KEY = 'krakarr.transcoding.historySort';
+interface HistorySort { key: TranscodeHistorySort; desc: boolean; }
+const DEFAULT_SORT: HistorySort = { key: 'added', desc: true };
+
+function readHistorySort(): HistorySort {
+  try {
+    const stored = JSON.parse(localStorage.getItem(HISTORY_SORT_KEY) ?? 'null') as Partial<HistorySort> | null;
+    const match = stored ? HISTORY_SORTS.find(s => s.key === stored.key) : undefined;
+    if (match) return { key: match.key, desc: typeof stored?.desc === 'boolean' ? stored.desc : match.desc };
+  } catch { /* storage unavailable or malformed */ }
+  return DEFAULT_SORT;
+}
 const OUTCOMES: { id: Outcome | ''; label: string }[] = [
   { id: '', label: 'All outcomes' }, { id: 'Succeeded', label: 'Done' }, { id: 'Skipped', label: 'Not worth it' },
   { id: 'Failed', label: 'Failed' }, { id: 'Cancelled', label: 'Cancelled' },
@@ -124,8 +136,9 @@ export class TranscodeJobs implements OnInit {
   private readonly search = signal('');
   protected readonly outcome = signal<Outcome | ''>('');
   protected readonly trigger = signal<TranscodeTrigger | ''>('');
-  protected readonly sortKey = signal<TranscodeHistorySort>('added');
-  protected readonly sortDesc = signal(true);
+  private readonly initialSort = readHistorySort();
+  protected readonly sortKey = signal<TranscodeHistorySort>(this.initialSort.key);
+  protected readonly sortDesc = signal(this.initialSort.desc);
   /** The whole history (not one title's) can be searched, filtered and sorted. */
   protected readonly showFilters = computed(() => this.status() === 'history' && this.movieId() == null && this.seriesId() == null);
   /** True when a filter hides jobs, so the empty state says so. */
@@ -137,7 +150,7 @@ export class TranscodeJobs implements OnInit {
       status,
       ...(this.movieId() != null ? { movieId: this.movieId() } : {}), ...(this.seriesId() != null ? { seriesId: this.seriesId() } : {}),
     };
-    if (status !== 'history') return query;
+    if (!this.showFilters()) return query;
     if (this.sortKey() !== 'added' || !this.sortDesc()) { query.sort = this.sortKey(); query.desc = this.sortDesc(); }
     if (this.outcome()) query.outcome = this.outcome() as Outcome;
     if (this.trigger()) query.trigger = this.trigger() as TranscodeTrigger;
@@ -299,11 +312,16 @@ export class TranscodeJobs implements OnInit {
   protected setSort(value: string) {
     const sort = HISTORY_SORTS.find(s => s.key === value);
     if (!sort) return;
-    this.sortKey.set(sort.key);
-    this.sortDesc.set(sort.desc);
+    this.storeSort(sort.key, sort.desc);
   }
 
-  protected toggleDirection() { this.sortDesc.update(d => !d); }
+  protected toggleDirection() { this.storeSort(this.sortKey(), !this.sortDesc()); }
+
+  private storeSort(key: TranscodeHistorySort, desc: boolean) {
+    this.sortKey.set(key);
+    this.sortDesc.set(desc);
+    try { localStorage.setItem(HISTORY_SORT_KEY, JSON.stringify({ key, desc })); } catch { /* storage unavailable */ }
+  }
 
   /** Back to every job, newest first. */
   protected resetFilters() {
