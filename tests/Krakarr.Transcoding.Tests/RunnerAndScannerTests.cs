@@ -12,10 +12,10 @@ namespace Krakarr.Transcoding.Tests;
 
 public sealed class RunnerAndScannerTests : IAsyncLifetime
 {
-    private readonly SqliteConnection _connection = new("Data Source=:memory:");
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("krakarr-tc-unit");
     private readonly RecordingMediaServers _mediaServers = new();
     private ServiceProvider _services = null!;
+    private string _dbPath = null!;
     private string _movieFolder = null!;
     private string _fakeFfmpeg = null!;
     private string _fakeFfprobe = null!;
@@ -28,10 +28,10 @@ public sealed class RunnerAndScannerTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        await _connection.OpenAsync();
+        _dbPath = Path.Combine(_root.FullName, "transcode.db");
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddDbContext<KrakarrDbContext>(o => o.UseSqlite(_connection));
+        services.AddDbContext<KrakarrDbContext>(o => o.UseSqlite($"Data Source={_dbPath};Pooling=False"));
         services.AddKrakarrData();
         services.AddSingleton<IEventHub, NullEventHub>();
         services.AddSingleton<IMediaServerNotifier>(_mediaServers);
@@ -83,7 +83,6 @@ public sealed class RunnerAndScannerTests : IAsyncLifetime
     public async ValueTask DisposeAsync()
     {
         await _services.DisposeAsync();
-        await _connection.DisposeAsync();
         SqliteConnection.ClearAllPools();
         _root.Delete(recursive: true);
     }
@@ -209,6 +208,31 @@ public sealed class RunnerAndScannerTests : IAsyncLifetime
         Assert.Equal(1, custom.Queued);
     }
 
+    private static async Task RunJobAsync(
+        IServiceProvider sp,
+        int jobId,
+        string? outBytes = null,
+        bool fail = false,
+        bool? stopRequeue = null,
+        CancellationToken ct = default)
+    {
+        Environment.SetEnvironmentVariable("KRAKARR_OUT_BYTES", outBytes);
+        Environment.SetEnvironmentVariable("KRAKARR_FAIL_FFMPEG", fail ? "1" : null);
+        try
+        {
+            var runner = sp.GetRequiredService<TranscodeRunner>();
+            using var control = new TranscodeJobControl(jobId);
+            if (stopRequeue is { } requeue)
+                control.Stop(requeue);
+            await runner.RunAsync(control, ct);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("KRAKARR_OUT_BYTES", null);
+            Environment.SetEnvironmentVariable("KRAKARR_FAIL_FFMPEG", null);
+        }
+    }
+
     [Fact]
     public async Task Runner_succeeds_replaces_file_renames_sidecars_and_notifies_media_servers()
     {
@@ -224,19 +248,7 @@ public sealed class RunnerAndScannerTests : IAsyncLifetime
 
         var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
         var job = await db.TranscodeJobs.FirstAsync(j => j.MovieFileId == fileId, ct);
-
-        Environment.SetEnvironmentVariable("KRAKARR_OUT_BYTES", "200");
-        Environment.SetEnvironmentVariable("KRAKARR_FAIL_FFMPEG", null);
-        try
-        {
-            var runner = scope.ServiceProvider.GetRequiredService<TranscodeRunner>();
-            using var control = new TranscodeJobControl(job.Id);
-            await runner.RunAsync(control, ct);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("KRAKARR_OUT_BYTES", null);
-        }
+        await RunJobAsync(scope.ServiceProvider, job.Id, outBytes: "200", ct: ct);
 
         var updated = await db.TranscodeJobs.AsNoTracking().FirstAsync(j => j.Id == job.Id, ct);
         Assert.Equal(TranscodeJobStatus.Succeeded, updated.Status);
@@ -265,17 +277,7 @@ public sealed class RunnerAndScannerTests : IAsyncLifetime
         var job = await db.TranscodeJobs.FirstAsync(j => j.MovieFileId == fileId, ct);
 
         // Output is 490 bytes (only 2% saved, rule wants 10%) -> Skipped
-        Environment.SetEnvironmentVariable("KRAKARR_OUT_BYTES", "490");
-        try
-        {
-            var runner = scope.ServiceProvider.GetRequiredService<TranscodeRunner>();
-            using var control = new TranscodeJobControl(job.Id);
-            await runner.RunAsync(control, ct);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("KRAKARR_OUT_BYTES", null);
-        }
+        await RunJobAsync(scope.ServiceProvider, job.Id, outBytes: "490", ct: ct);
 
         var skippedJob = await db.TranscodeJobs.AsNoTracking().FirstAsync(j => j.Id == job.Id, ct);
         Assert.Equal(TranscodeJobStatus.Skipped, skippedJob.Status);
@@ -290,9 +292,7 @@ public sealed class RunnerAndScannerTests : IAsyncLifetime
         db.TranscodeJobs.Add(job2);
         await db.SaveChangesAsync(ct);
 
-        using var control2 = new TranscodeJobControl(job2.Id);
-        control2.Stop(requeue: true);
-        await scope.ServiceProvider.GetRequiredService<TranscodeRunner>().RunAsync(control2, ct);
+        await RunJobAsync(scope.ServiceProvider, job2.Id, stopRequeue: true, ct: ct);
 
         var requeued = await db.TranscodeJobs.AsNoTracking().FirstAsync(j => j.Id == job2.Id, ct);
         Assert.Equal(TranscodeJobStatus.Queued, requeued.Status);
@@ -331,17 +331,7 @@ public sealed class RunnerAndScannerTests : IAsyncLifetime
         Assert.Equal(1, scan.Queued);
 
         var job = await db.TranscodeJobs.FirstAsync(j => j.EpisodeFileId == ef.Id, ct);
-        Environment.SetEnvironmentVariable("KRAKARR_FAIL_FFMPEG", "1");
-        try
-        {
-            var runner = scope.ServiceProvider.GetRequiredService<TranscodeRunner>();
-            using var control = new TranscodeJobControl(job.Id);
-            await runner.RunAsync(control, ct);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("KRAKARR_FAIL_FFMPEG", null);
-        }
+        await RunJobAsync(scope.ServiceProvider, job.Id, fail: true, ct: ct);
 
         var failed = await db.TranscodeJobs.AsNoTracking().FirstAsync(j => j.Id == job.Id, ct);
         Assert.Equal(TranscodeJobStatus.Failed, failed.Status);
@@ -355,9 +345,7 @@ public sealed class RunnerAndScannerTests : IAsyncLifetime
         };
         db.TranscodeJobs.Add(job2);
         await db.SaveChangesAsync(ct);
-        using var control2 = new TranscodeJobControl(job2.Id);
-        control2.Stop(requeue: false);
-        await scope.ServiceProvider.GetRequiredService<TranscodeRunner>().RunAsync(control2, ct);
+        await RunJobAsync(scope.ServiceProvider, job2.Id, stopRequeue: false, ct: ct);
 
         var cancelled = await db.TranscodeJobs.AsNoTracking().FirstAsync(j => j.Id == job2.Id, ct);
         Assert.Equal(TranscodeJobStatus.Cancelled, cancelled.Status);

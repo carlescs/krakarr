@@ -20,20 +20,13 @@ public sealed class SeriesTasksTests : IAsyncLifetime
 {
     private readonly SqliteConnection _connection = new("Data Source=:memory:");
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("krakarr-series-tasks");
-    private readonly FakeEngine _engine;
+    private readonly FakeDownloadService _downloads = new();
     private readonly FakeIndexerSearch _indexerSearch = new();
     private ServiceProvider _services = null!;
 
-    public SeriesTasksTests() => _engine = new FakeEngine(_root.FullName);
-
-    private sealed class FakeEngine(string savePath) : ITorrentEngine
+    private sealed class StubEngine : ITorrentEngine
     {
-        public List<(string Uri, AddTorrentOptions Options)> Added { get; } = [];
-        public Task<Download> AddMagnetAsync(string magnetUri, AddTorrentOptions options, CancellationToken ct = default)
-        {
-            Added.Add((magnetUri, options));
-            return Task.FromResult(new Download { InfoHash = Guid.NewGuid().ToString("N"), Name = "Episode", SavePath = savePath, SeriesId = options.SeriesId, IndexerName = options.IndexerName });
-        }
+        public Task<Download> AddMagnetAsync(string magnetUri, AddTorrentOptions options, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<Download> AddTorrentAsync(byte[] d, AddTorrentOptions o, CancellationToken ct = default) => throw new NotSupportedException();
         public Task PauseAsync(string h) => Task.CompletedTask;
         public Task ResumeAsync(string h) => Task.CompletedTask;
@@ -53,10 +46,21 @@ public sealed class SeriesTasksTests : IAsyncLifetime
             throw new NotSupportedException();
     }
 
-    private sealed class FakeDownloadService(FakeEngine engine) : IDownloadService
+    private sealed class FakeDownloadService : IDownloadService
     {
-        public Task<Download> GrabAsync(ReleaseInfo release, AddTorrentOptions options, CancellationToken ct = default) =>
-            engine.AddMagnetAsync(release.DownloadUrl ?? release.MagnetUrl ?? "", options, ct);
+        public List<(ReleaseInfo Release, AddTorrentOptions Options)> Grabbed { get; } = [];
+        public Task<Download> GrabAsync(ReleaseInfo release, AddTorrentOptions options, CancellationToken ct = default)
+        {
+            Grabbed.Add((release, options));
+            return Task.FromResult(new Download
+            {
+                InfoHash = Guid.NewGuid().ToString("N"),
+                Name = release.Title,
+                SavePath = "/unused",
+                SeriesId = options.SeriesId,
+                IndexerName = options.IndexerName,
+            });
+        }
     }
 
     private sealed class NullCommands : ICommandQueue
@@ -74,12 +78,12 @@ public sealed class SeriesTasksTests : IAsyncLifetime
         services.AddDbContext<KrakarrDbContext>(o => o.UseSqlite(_connection));
         services.AddKrakarrData();
         services.AddSingleton<IEventHub, NullEventHub>();
-        services.AddSingleton<ITorrentEngine>(_engine);
+        services.AddSingleton<ITorrentEngine>(new StubEngine());
         services.AddSingleton<IMediaServerNotifier, NullMediaServerNotifier>();
         services.AddSingleton<IPushNotifier, NullPushNotifier>();
         services.AddSingleton<ICommandQueue, NullCommands>();
         services.AddSingleton<IIndexerSearchService>(_indexerSearch);
-        services.AddSingleton<IDownloadService>(new FakeDownloadService(_engine));
+        services.AddSingleton<IDownloadService>(_downloads);
         services.AddSingleton<IFileTransfer, FileTransfer>();
         services.AddSingleton<IConfiguration>(config);
         services.AddKrakarrSeries(config);
@@ -106,7 +110,7 @@ public sealed class SeriesTasksTests : IAsyncLifetime
         var rss = scope.ServiceProvider.GetRequiredService<SeriesRssSyncTask>();
         // No monitored series -> returns cleanly
         await rss.ExecuteAsync(ct);
-        Assert.Empty(_engine.Added);
+        Assert.Empty(_downloads.Grabbed);
 
         var profile = new QualityProfile
         {
@@ -160,7 +164,7 @@ public sealed class SeriesTasksTests : IAsyncLifetime
 
         await rss.ExecuteAsync(ct);
 
-        Assert.Single(_engine.Added);
-        Assert.Equal(series.Id, _engine.Added[0].Options.SeriesId);
+        Assert.Single(_downloads.Grabbed);
+        Assert.Equal(series.Id, _downloads.Grabbed[0].Options.SeriesId);
     }
 }
