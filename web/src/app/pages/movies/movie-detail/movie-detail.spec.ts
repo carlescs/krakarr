@@ -7,6 +7,7 @@ import { Api } from '../../../core/api';
 import { Auth } from '../../../core/auth';
 import { Events } from '../../../core/events';
 import { Toasts } from '../../../core/toast';
+import { button, mockApi, settle, setupTest, testLibrary, text } from '../../../../testing/test-setup';
 import { MovieDetailPage } from './movie-detail';
 
 describe('MovieDetailPage', () => {
@@ -167,5 +168,150 @@ describe('MovieDetailPage', () => {
 
     page.onQualityRequested(qualityReq);
     expect(page.pendingQuality()?.qualityProfileName).toBe('Ultra-HD');
+  });
+
+  it('renders the real template for staff with file, subtitles, history, interactive search, edit and delete', async () => {
+    const api = mockApi({
+      movie: async (id: number) => ({
+        id, title: 'The Matrix', year: 1999, runtime: 136, status: 'Released',
+        monitored: true, isAvailable: true, hasFile: true, qualityProfileId: 1, libraryId: 1,
+        minimumAvailability: 'Released', path: '/movies/The Matrix (1999)',
+        overview: 'A computer hacker learns about the true nature of reality.',
+        tmdbId: 603, imdbId: 'tt0133093',
+        omdb: { rated: 'R', imdbRating: '8.7', plot: 'Plot' },
+        releases: [{ type: 'Theatrical', date: '1999-03-31', region: 'US' }],
+        movieFile: {
+          id: 10, relativePath: 'The Matrix (1999).mkv', size: 12_000_000_000,
+          quality: 'Bluray-1080p', releaseGroup: 'SPARKS', dateAdded: '2026-01-01T00:00:00Z',
+          mediaInfo: { videoCodec: 'x265', width: 1920, height: 1080, audio: [{ codec: 'AAC', channels: 6, language: 'eng' }], warnings: [] },
+        },
+      }),
+      libraries: async () => [testLibrary(1, 'Movies', 'Movie'), testLibrary(3, '4K Movies', 'Movie')],
+      qualityProfiles: async () => [{ id: 1, name: 'HD-1080p' }, { id: 2, name: 'Ultra-HD' }],
+      history: async () => ({
+        items: [
+          { id: 1, eventType: 'Imported', sourceTitle: 'Matrix.mkv', quality: 'Bluray-1080p', date: '2026-01-01T00:00:00Z' },
+          { id: 2, eventType: 'Grabbed', sourceTitle: 'Matrix.nzb', quality: 'Bluray-1080p', date: '2026-01-01T00:00:00Z', message: 'Sent to client' },
+          { id: 3, eventType: 'SubtitleDownloaded', sourceTitle: 'en.srt', quality: '', date: '2026-01-01T00:00:00Z' },
+          { id: 4, eventType: 'DownloadFailed', sourceTitle: 'bad.nzb', quality: 'WEBDL-1080p', date: '2026-01-01T00:00:00Z' },
+        ],
+      }),
+      subtitleFiles: async () => [{ id: 1, language: 'en', forced: false, provider: 'opensubtitles' }],
+      languages: async () => ({ all: [{ code: 'en', name: 'English' }], preferred: ['en'] }),
+      movieJellyfinLink: async () => ({ url: 'https://jf/item/1' }),
+      moviePlayStatus: async () => [{ server: 'Jellyfin', played: true, playCount: 1 }],
+      searchMovie: async () => undefined,
+      searchSubtitles: async () => undefined,
+      updateMovie: async () => undefined,
+      deleteMovie: async () => undefined,
+      deleteMovieFile: async () => undefined,
+      movieReleasesStream: async (_id: number, onEvent: (ev: unknown) => void) => {
+        onEvent({
+          type: 'indexers',
+          indexers: [{ indexerId: 1, indexerName: 'Indexer1', status: 'Pending' }],
+        });
+        onEvent({
+          type: 'releases',
+          indexer: { indexerId: 1, indexerName: 'Indexer1', status: 'Succeeded', count: 1 },
+          releases: [{
+            approved: true, rejections: [], quality: 'Bluray-1080p', qualityWeight: 10,
+            languages: ['en'], customFormats: ['x265'], customFormatScore: 50,
+            release: { guid: 'g1', title: 'The.Matrix.1999.1080p.BluRay.x265', indexerId: 1, indexerName: 'Indexer1', size: 8_000_000_000, seeders: 20, peers: 25 },
+          }],
+        });
+      },
+      grabMovieRelease: async () => undefined,
+    });
+    setupTest({ api });
+
+    const fixture = TestBed.createComponent(MovieDetailPage);
+    fixture.componentRef.setInput('id', 1);
+    await settle(fixture);
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(text(root, 'h1')).toContain('The Matrix (1999)');
+    expect(root.querySelector('[data-rated]')?.textContent).toContain('R');
+    expect(root.querySelector('[data-jellyfin]')).toBeTruthy();
+    expect(root.textContent).toContain('Downloaded · Bluray-1080p');
+    expect(root.textContent).toContain('SPARKS');
+    expect(root.textContent).toContain('Sent to client');
+
+    // Trigger autoSearch & searchSubtitles
+    button(root, 'Search').click();
+    await settle(fixture);
+    expect(api.searchMovie).toHaveBeenCalledWith(1);
+
+    // Interactive search modal & grab
+    const page = fixture.componentInstance as unknown as {
+      interactiveSearch(): Promise<void>;
+      editing: { set(v: boolean): void };
+      confirmDelete: { set(v: boolean): void };
+      confirmDeleteFile: { set(v: boolean): void };
+      openSubtitles(lang: string | null): void;
+      toggleMonitored(): Promise<void>;
+      saveEdit(): Promise<void>;
+      delete(): Promise<void>;
+    };
+    await page.interactiveSearch();
+    await settle(fixture);
+    expect(root.textContent).toContain('The.Matrix.1999.1080p.BluRay.x265');
+    button(root, 'Grab').click();
+    await settle(fixture);
+    expect(api.grabMovieRelease).toHaveBeenCalled();
+
+    // Edit modal
+    page.editing.set(true);
+    await settle(fixture);
+    expect(root.textContent).toContain('Edit The Matrix');
+    await page.saveEdit();
+    await settle(fixture);
+    expect(api.updateMovie).toHaveBeenCalled();
+
+    // Delete file modal
+    page.confirmDeleteFile.set(true);
+    await settle(fixture);
+    expect(root.textContent).toContain('Delete movie file');
+    page.confirmDeleteFile.set(false);
+    await settle(fixture);
+
+    // Delete movie modal
+    const router = TestBed.inject(Router);
+    const navSpy = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+    page.confirmDelete.set(true);
+    await settle(fixture);
+    expect(root.textContent).toContain('Delete The Matrix');
+    await page.delete();
+    expect(api.deleteMovie).toHaveBeenCalledWith(1, false);
+    expect(navSpy).toHaveBeenCalled();
+  });
+
+  it('renders the real template for plain users with not-released and request states', async () => {
+    const api = mockApi({
+      movie: async (id: number) => ({
+        id, title: 'Upcoming Film', year: 2027, status: 'InCinemas',
+        monitored: true, isAvailable: false, hasFile: false, qualityProfileId: 1, libraryId: 1,
+        minimumAvailability: 'Physical', releases: [],
+      }),
+      qualityProfiles: async () => [{ id: 1, name: 'HD' }, { id: 2, name: 'UHD' }],
+      subtitleFiles: async () => [],
+      languages: async () => ({ all: [], preferred: ['en'] }),
+      libraryRequests: async () => [],
+      requestDownload: async () => ({ id: 99, kind: 'Download', mediaType: 'Movie', libraryId: 5, status: 'Pending' }),
+    });
+    setupTest({ api, role: 'User' });
+
+    const fixture = TestBed.createComponent(MovieDetailPage);
+    fixture.componentRef.setInput('id', 5);
+    await settle(fixture);
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('[data-not-released]')).toBeTruthy();
+    expect(root.querySelector('[data-request-download]')).toBeTruthy();
+    expect(root.querySelector('[data-request-quality]')).toBeTruthy();
+
+    button(root, 'Request download').click();
+    await settle(fixture);
+    expect(api.requestDownload).toHaveBeenCalledWith('Movie', 5);
+    expect(root.textContent).toContain('Download requested');
   });
 });
