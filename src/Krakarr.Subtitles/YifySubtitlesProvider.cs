@@ -53,43 +53,55 @@ public sealed partial class YifySubtitlesProvider(IHttpClientFactory httpClientF
 
         foreach (Match row in RowPattern().Matches(html))
         {
-            var body = row.Groups["body"].Value;
-            var langMatch = LangPattern().Match(body);
-            if (!langMatch.Success) continue;
-
-            var language = ToKrakarrLanguage(WebUtility.HtmlDecode(langMatch.Groups[1].Value).Trim());
-            if (language is null || (wanted.Count > 0 && !wanted.Contains(language))) continue;
-
-            var linkMatch = LinkPattern().Match(body);
-            if (!linkMatch.Success) continue;
-
-            var href = linkMatch.Groups["href"].Value.Trim();
-            var slug = ExtractSlug(href);
-            if (slug is null || !seen.Add(slug)) continue;
-
-            var releases = ParseReleases(linkMatch.Groups["text"].Value);
-            var rating = RatingPattern().Match(body) is { Success: true } rm && int.TryParse(rm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var r)
-                ? Math.Max(0, r)
-                : 0;
-            var other = OtherCellPattern().Match(body) is { Success: true } om ? om.Groups[1].Value : string.Empty;
-            var hi = other.Contains("hi", StringComparison.OrdinalIgnoreCase) || other.Contains("hearing", StringComparison.OrdinalIgnoreCase);
-
-            results.Add(new SubtitleCandidate
-            {
-                Provider = ProviderName,
-                Payload = slug,
-                Language = language,
-                ReleaseNames = releases,
-                FileName = releases.FirstOrDefault() is { } first ? first + ".srt" : slug + ".srt",
-                HearingImpaired = hi,
-                Downloads = rating,
-                FeatureTitle = query.Title,
-                FeatureYear = query.Year > 0 ? query.Year : null,
-                MatchedById = true,
-            });
+            if (TryParseRow(row.Groups["body"].Value, wanted, query, seen) is { } candidate)
+                results.Add(candidate);
         }
 
         return results;
+    }
+
+    private static SubtitleCandidate? TryParseRow(string body, HashSet<string> wanted, SubtitleQuery query, HashSet<string> seen)
+    {
+        var langMatch = LangPattern().Match(body);
+        if (!langMatch.Success) return null;
+
+        var language = ToKrakarrLanguage(WebUtility.HtmlDecode(langMatch.Groups[1].Value).Trim());
+        if (language is null || (wanted.Count > 0 && !wanted.Contains(language))) return null;
+
+        var linkMatch = LinkPattern().Match(body);
+        if (!linkMatch.Success) return null;
+
+        var slug = ExtractSlug(linkMatch.Groups["href"].Value.Trim());
+        if (slug is null || !seen.Add(slug)) return null;
+
+        var releases = ParseReleases(linkMatch.Groups["text"].Value);
+        return new SubtitleCandidate
+        {
+            Provider = ProviderName,
+            Payload = slug,
+            Language = language,
+            ReleaseNames = releases,
+            FileName = releases.FirstOrDefault() is { } first ? first + ".srt" : slug + ".srt",
+            HearingImpaired = IsHearingImpaired(body),
+            Downloads = ParseRating(body),
+            FeatureTitle = query.Title,
+            FeatureYear = query.Year > 0 ? query.Year : null,
+            MatchedById = true,
+        };
+    }
+
+    private static int ParseRating(string body) =>
+        RatingPattern().Match(body) is { Success: true } rm
+        && int.TryParse(rm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var r)
+            ? Math.Max(0, r)
+            : 0;
+
+    private static bool IsHearingImpaired(string body)
+    {
+        if (OtherCellPattern().Match(body) is not { Success: true } om) return false;
+        var other = om.Groups[1].Value;
+        return other.Contains("hi", StringComparison.OrdinalIgnoreCase)
+            || other.Contains("hearing", StringComparison.OrdinalIgnoreCase);
     }
 
     public async Task<SubtitleContent> DownloadAsync(SubtitleCandidate candidate, SubtitleSettings settings, CancellationToken ct = default)

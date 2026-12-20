@@ -140,43 +140,66 @@ public sealed partial class SubtitulamosProvider(IHttpClientFactory httpClientFa
         var langMatches = LanguageHeaderPattern().Matches(html);
         for (var i = 0; i < langMatches.Count; i++)
         {
-            var start = langMatches[i].Index;
-            var end = i + 1 < langMatches.Count ? langMatches[i + 1].Index : html.Length;
-            var section = html[start..end];
-
             var rawLang = WebUtility.HtmlDecode(langMatches[i].Groups[1].Value).Trim();
             var language = ToKrakarrLanguage(rawLang);
             if (language is null || (wanted.Count > 0 && !wanted.Contains(language))) continue;
 
-            foreach (Match version in VersionContainerPattern().Matches(section))
-            {
-                var vHtml = version.Value;
-                var dlMatch = DownloadLinkPattern().Match(vHtml);
-                if (!dlMatch.Success) continue;
-
-                var id = dlMatch.Groups[1].Value;
-                if (!seen.Add(id)) continue;
-
-                var versionName = VersionNamePattern().Match(vHtml) is { Success: true } vm
-                    ? WebUtility.HtmlDecode(vm.Groups[1].Value).Trim()
-                    : null;
-
-                var releases = BuildReleases(showName, episodeTag, versionName);
-                results.Add(new SubtitleCandidate
-                {
-                    Provider = ProviderName,
-                    Payload = id,
-                    Language = language,
-                    ReleaseNames = releases,
-                    FileName = releases.FirstOrDefault() is { } first ? first + ".srt" : $"{showName}.{episodeTag}.srt",
-                    SeasonNumber = season,
-                    EpisodeNumber = episode,
-                    FeatureTitle = showName,
-                });
-            }
+            var start = langMatches[i].Index;
+            var end = i + 1 < langMatches.Count ? langMatches[i + 1].Index : html.Length;
+            ParseLanguageSection(html[start..end], language, showName, season, episode, episodeTag, seen, results);
         }
 
         return results;
+    }
+
+    private static void ParseLanguageSection(
+        string section,
+        string language,
+        string showName,
+        int season,
+        int episode,
+        string episodeTag,
+        HashSet<string> seen,
+        List<SubtitleCandidate> results)
+    {
+        foreach (Match version in VersionContainerPattern().Matches(section))
+        {
+            if (TryParseVersion(version.Value, language, showName, season, episode, episodeTag, seen) is { } candidate)
+                results.Add(candidate);
+        }
+    }
+
+    private static SubtitleCandidate? TryParseVersion(
+        string vHtml,
+        string language,
+        string showName,
+        int season,
+        int episode,
+        string episodeTag,
+        HashSet<string> seen)
+    {
+        var dlMatch = DownloadLinkPattern().Match(vHtml);
+        if (!dlMatch.Success) return null;
+
+        var id = dlMatch.Groups[1].Value;
+        if (!seen.Add(id)) return null;
+
+        var versionName = VersionNamePattern().Match(vHtml) is { Success: true } vm
+            ? WebUtility.HtmlDecode(vm.Groups[1].Value).Trim()
+            : null;
+
+        var releases = BuildReleases(showName, episodeTag, versionName);
+        return new SubtitleCandidate
+        {
+            Provider = ProviderName,
+            Payload = id,
+            Language = language,
+            ReleaseNames = releases,
+            FileName = releases.FirstOrDefault() is { } first ? first + ".srt" : $"{showName}.{episodeTag}.srt",
+            SeasonNumber = season,
+            EpisodeNumber = episode,
+            FeatureTitle = showName,
+        };
     }
 
     private static List<string> BuildReleases(string showName, string episodeTag, string? versionName)
