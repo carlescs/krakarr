@@ -7,7 +7,7 @@ import { Api } from '../../../core/api';
 import { Auth } from '../../../core/auth';
 import { Events } from '../../../core/events';
 import { Toasts } from '../../../core/toast';
-import { mockApi, settle, setupTest } from '../../../../testing/test-setup';
+import { mockApi, settle, setupTest, testLibrary } from '../../../../testing/test-setup';
 import { SeriesDetailPage, episodeCodes } from './series-detail';
 
 describe('SeriesDetailPage', () => {
@@ -458,5 +458,79 @@ describe('SeriesDetailPage', () => {
     const e = (seasonNumber: number, episodeNumber: number) => ({ seasonNumber, episodeNumber });
     expect(episodeCodes([e(1, 2), e(1, 1), e(1, 3), e(1, 5), e(2, 1)])).toBe('S01E01–E03 E05, S02E01');
     expect(episodeCodes([e(3, 7)])).toBe('S03E07');
+  });
+
+  it('renders the real template for staff with seasons, episode files, history, edit and delete', async () => {
+    const api = mockApi({
+      series: async (id: number) => ({
+        id, title: 'Breaking Bad', metadataTitle: 'Breaking Bad', year: 2008, status: 'Ended',
+        network: 'AMC', monitored: true, seasonFolder: true, qualityProfileId: 1, libraryId: 2,
+        numbering: 'Library', path: '/series/Breaking Bad', overview: 'A chemistry teacher...',
+        tmdbId: 1396, imdbId: 'tt0903747',
+        seasons: [
+          { seasonNumber: 1, monitored: true, episodeCount: 2, episodeFileCount: 1 },
+          { seasonNumber: 0, monitored: false, episodeCount: 1, episodeFileCount: 0 },
+        ],
+      }),
+      episodes: async () => [
+        {
+          id: 101, seriesId: 1, seasonNumber: 1, episodeNumber: 1, title: 'Pilot',
+          airDateUtc: '2008-01-20T00:00:00Z', monitored: true, hasFile: true,
+          episodeFile: {
+            id: 201, relativePath: 'Season 01/S01E01.mkv', size: 2_000_000_000,
+            quality: 'Bluray-1080p', releaseGroup: 'NTb', dateAdded: '2026-01-01T00:00:00Z',
+            mediaInfo: { videoCodec: 'x265', width: 1920, height: 1080, audio: [], warnings: [] },
+          },
+        },
+        {
+          id: 102, seriesId: 1, seasonNumber: 1, episodeNumber: 2, title: 'Cat\'s in the Bag...',
+          airDateUtc: '2008-01-27T00:00:00Z', monitored: true, hasFile: false,
+        },
+      ],
+      libraries: async () => [testLibrary(2, 'Series', 'Series'), testLibrary(4, 'Anime', 'Series')],
+      qualityProfiles: async () => [{ id: 1, name: 'HD-1080p' }],
+      history: async () => ({
+        items: [{ id: 1, eventType: 'Imported', sourceTitle: 'S01E01.mkv', quality: 'Bluray-1080p', date: '2026-01-01T00:00:00Z' }],
+      }),
+      subtitleFiles: async () => [{ id: 1, episodeFileId: 201, language: 'en', forced: false, provider: 'opensubtitles' }],
+      languages: async () => ({ all: [{ code: 'en', name: 'English' }], preferred: ['en'] }),
+      wantedSubtitleLanguages: async () => ({ enabled: true, useEmbeddedSubtitles: true, languages: ['en'] }),
+      subtitleLanguages: async () => ['en'],
+      updateSeries: async () => undefined,
+      deleteSeries: async () => undefined,
+    });
+    setupTest({ api });
+
+    const fixture = TestBed.createComponent(SeriesDetailPage);
+    fixture.componentRef.setInput('id', 1);
+    await settle(fixture);
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('Breaking Bad');
+    expect(root.textContent).toContain('Season 1');
+    expect(root.textContent).toContain('Specials');
+    expect(root.textContent).toContain('Pilot');
+    expect(root.textContent).toContain('S01E01.mkv');
+
+    const page = fixture.componentInstance as unknown as {
+      editing: { set(v: boolean): void };
+      confirmDelete: { set(v: boolean): void };
+      saveEdit(): Promise<void>;
+      delete(): Promise<void>;
+    };
+    page.editing.set(true);
+    await settle(fixture);
+    expect(root.textContent).toContain('Edit Breaking Bad');
+    await page.saveEdit();
+    await settle(fixture);
+    expect(api.updateSeries).toHaveBeenCalled();
+
+    const navSpy = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    page.confirmDelete.set(true);
+    await settle(fixture);
+    expect(root.textContent).toContain('Delete Breaking Bad');
+    await page.delete();
+    expect(api.deleteSeries).toHaveBeenCalledWith(1, false);
+    expect(navSpy).toHaveBeenCalled();
   });
 });

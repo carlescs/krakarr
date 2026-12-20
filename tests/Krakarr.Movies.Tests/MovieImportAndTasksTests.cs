@@ -1,0 +1,278 @@
+using Krakarr.Core.Configuration;
+using Krakarr.Core.Domain;
+using Krakarr.Core.Events;
+using Krakarr.Core.MediaServers;
+using Krakarr.Core.Metadata;
+using Krakarr.Core.Push;
+using Krakarr.Data;
+using Krakarr.Downloads;
+using Krakarr.Indexers;
+using Krakarr.Media;
+using Krakarr.Media.Files;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Krakarr.Movies.Tests;
+
+public sealed class MovieImportAndTasksTests : IAsyncLifetime
+{
+    private readonly SqliteConnection _connection = new("Data Source=:memory:");
+    private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("krakarr-movies");
+    private readonly FakeEngine _engine = new();
+    private readonly RecordingNotifier _mediaServers = new();
+    private readonly RecordingPush _push = new();
+    private ServiceProvider _services = null!;
+
+    private sealed class RecordingNotifier : IMediaServerNotifier
+    {
+        public List<string> Paths { get; } = [];
+        public void PathChanged(string path) => Paths.Add(path);
+    }
+
+    private sealed class RecordingPush : IPushNotifier
+    {
+        public List<PushMessage> Sent { get; } = [];
+        public void Send(PushMessage message) => Sent.Add(message);
+    }
+
+    private sealed class FakeEngine : ITorrentEngine
+    {
+        public List<(string Path, long Length)> Files { get; } = [];
+        public List<(string Uri, AddTorrentOptions Options)> Added { get; } = [];
+        public Task<Download> AddMagnetAsync(string magnetUri, AddTorrentOptions options, CancellationToken ct = default)
+        {
+            Added.Add((magnetUri, options));
+            return Task.FromResult(new Download
+            {
+                InfoHash = Guid.NewGuid().ToString("N"),
+                Name = "Movie",
+                SavePath = Path.GetTempPath(),
+                MovieId = options.MovieId,
+                IndexerName = options.IndexerName,
+            });
+        }
+        public Task<Download> AddTorrentAsync(byte[] torrentData, AddTorrentOptions options, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task PauseAsync(string infoHash) => Task.CompletedTask;
+        public Task ResumeAsync(string infoHash) => Task.CompletedTask;
+        public Task RemoveAsync(string infoHash, bool deleteData) => Task.CompletedTask;
+        public IReadOnlyList<TorrentStatus> GetStatuses() => [];
+        public Task<IReadOnlyList<(string Path, long Length)>> GetFilesAsync(string infoHash, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<(string Path, long Length)>>(Files);
+        public void MarkImported(string infoHash) { }
+        public Task<TorrentDetails?> GetDetailsAsync(string infoHash, CancellationToken ct = default) => Task.FromResult<TorrentDetails?>(null);
+    }
+
+    private sealed class FakeIndexerSearch : IIndexerSearchService
+    {
+        public IndexerSearchResult NextResult { get; set; } = new([], [], []);
+        public Task<IndexerSearchResult> SearchAsync(SearchCriteria criteria, IReadOnlyCollection<int>? indexerIds = null, CancellationToken ct = default) =>
+            Task.FromResult(NextResult);
+        public Task<IndexerSearchRun> StartAsync(SearchCriteria criteria, IReadOnlyCollection<int>? indexerIds = null, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class FakeDownloadService(FakeEngine engine) : IDownloadService
+    {
+        public Task<Download> GrabAsync(ReleaseInfo release, AddTorrentOptions options, CancellationToken ct = default) =>
+            engine.AddMagnetAsync(release.DownloadUrl ?? release.MagnetUrl ?? "", options, ct);
+    }
+
+    private readonly FakeIndexerSearch _indexerSearch = new();
+
+    public async ValueTask InitializeAsync()
+    {
+        await _connection.OpenAsync();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddDbContext<KrakarrDbContext>(o => o.UseSqlite(_connection));
+        services.AddKrakarrData();
+        services.AddSingleton<IEventHub, NullEventHub>();
+        services.AddSingleton<ITorrentEngine>(_engine);
+        services.AddSingleton<IMediaServerNotifier>(_mediaServers);
+        services.AddSingleton<IPushNotifier>(_push);
+        services.AddSingleton<IIndexerSearchService>(_indexerSearch);
+        services.AddSingleton<IDownloadService>(new FakeDownloadService(_engine));
+        services.AddSingleton<IFileTransfer, FileTransfer>();
+        services.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
+        services.AddKrakarrMovies();
+        _services = services.BuildServiceProvider();
+        using var scope = _services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().Database.EnsureCreatedAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _services.DisposeAsync();
+        await _connection.DisposeAsync();
+        SqliteConnection.ClearAllPools();
+        _root.Delete(recursive: true);
+    }
+
+    [Fact]
+    public async Task ImportAsync_imports_video_file_updates_movie_and_upgrades()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var movieDir = Path.Combine(_root.FullName, "The Matrix (1999)");
+        var dlDir = Path.Combine(_root.FullName, "downloads", "matrix");
+        Directory.CreateDirectory(movieDir);
+        Directory.CreateDirectory(dlDir);
+
+        var source1 = Path.Combine(dlDir, "The.Matrix.1999.720p.WEB-DL.mkv");
+        await File.WriteAllBytesAsync(source1, new byte[2048], ct);
+
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        var settings = scope.ServiceProvider.GetRequiredService<ISettingsService>();
+        await settings.SaveAsync(new MediaManagementSettings { MinimumVideoFileSizeMb = 0, RenameFiles = true, UseHardlinks = false }, ct);
+
+        var profile = new QualityProfile
+        {
+            Name = "HD",
+            AllowedQualityIds = [Qualities.WebDl720.Id, Qualities.Bluray1080.Id],
+        };
+        var movie = new Movie { TmdbId = 603, Title = "The Matrix", Year = 1999, Path = movieDir, QualityProfile = profile, Monitored = true };
+        db.Movies.Add(movie);
+        await db.SaveChangesAsync(ct);
+
+        var dl1 = new Download
+        {
+            InfoHash = "1111111111111111111111111111111111111111",
+            Name = "The.Matrix.1999.720p.WEB-DL-GRP",
+            SavePath = dlDir,
+            MovieId = movie.Id,
+            IndexerName = "TestIdx",
+        };
+        db.Downloads.Add(dl1);
+        await db.SaveChangesAsync(ct);
+
+        _engine.Files.Clear();
+        _engine.Files.Add((source1, 2048));
+
+        var importer = scope.ServiceProvider.GetRequiredService<MovieImportService>();
+        await importer.ImportAsync(dl1, ct);
+
+        var reloaded = await db.Movies.Include(m => m.MovieFile).FirstAsync(m => m.Id == movie.Id, ct);
+        Assert.NotNull(reloaded.MovieFile);
+        Assert.Equal(Qualities.WebDl720.Id, reloaded.MovieFile!.QualityId);
+        Assert.True(dl1.Imported);
+        Assert.Contains(movieDir, _mediaServers.Paths);
+        Assert.NotEmpty(_push.Sent);
+
+        // Upgrade to 1080p Bluray
+        var source2 = Path.Combine(dlDir, "The.Matrix.1999.1080p.BluRay.mkv");
+        await File.WriteAllBytesAsync(source2, new byte[4096], ct);
+        var dl2 = new Download
+        {
+            InfoHash = "2222222222222222222222222222222222222222",
+            Name = "The.Matrix.1999.1080p.BluRay-SPARKS",
+            SavePath = dlDir,
+            MovieId = movie.Id,
+        };
+        db.Downloads.Add(dl2);
+        await db.SaveChangesAsync(ct);
+
+        _engine.Files.Clear();
+        _engine.Files.Add((source2, 4096));
+        await importer.ImportAsync(dl2, ct);
+
+        reloaded = await db.Movies.AsNoTracking().Include(m => m.MovieFile).FirstAsync(m => m.Id == movie.Id, ct);
+        Assert.Equal(Qualities.Bluray1080.Id, reloaded.MovieFile!.QualityId);
+        Assert.True(dl2.Imported);
+    }
+
+    [Fact]
+    public async Task ImportAsync_fails_when_movie_missing_or_no_video_file()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        var settings = scope.ServiceProvider.GetRequiredService<ISettingsService>();
+        await settings.SaveAsync(new MediaManagementSettings { MinimumVideoFileSizeMb = 0 }, ct);
+
+        var importer = scope.ServiceProvider.GetRequiredService<MovieImportService>();
+
+        var dlMissing = new Download
+        {
+            InfoHash = "3333333333333333333333333333333333333333",
+            Name = "Ghost.Movie.2020.1080p",
+            SavePath = _root.FullName,
+            MovieId = 999999,
+        };
+        db.Downloads.Add(dlMissing);
+        await db.SaveChangesAsync(ct);
+        await importer.ImportAsync(dlMissing, ct);
+        Assert.NotNull(dlMissing.ImportMessage);
+        Assert.Contains("no longer exists", dlMissing.ImportMessage);
+
+        var profile = new QualityProfile { Name = "HD" };
+        var movie = new Movie { TmdbId = 604, Title = "Empty", Year = 2020, Path = _root.FullName, QualityProfile = profile };
+        db.Movies.Add(movie);
+        await db.SaveChangesAsync(ct);
+        var dlNoVideo = new Download
+        {
+            InfoHash = "4444444444444444444444444444444444444444",
+            Name = "Empty.Release.2020",
+            SavePath = _root.FullName,
+            MovieId = movie.Id,
+        };
+        db.Downloads.Add(dlNoVideo);
+        await db.SaveChangesAsync(ct);
+        _engine.Files.Clear();
+        await importer.ImportAsync(dlNoVideo, ct);
+        Assert.NotNull(dlNoVideo.ImportMessage);
+    }
+
+    [Fact]
+    public async Task MovieRssSyncTask_grabs_matching_monitored_release()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+
+        var profile = new QualityProfile
+        {
+            Name = "HD",
+            CutoffQualityId = Qualities.Bluray1080.Id,
+            AllowedQualityIds = [Qualities.WebDl1080.Id, Qualities.Bluray1080.Id],
+        };
+        var movie = new Movie
+        {
+            TmdbId = 550,
+            ImdbId = "tt0137523",
+            Title = "Fight Club",
+            Year = 1999,
+            Path = Path.Combine(_root.FullName, "Fight Club (1999)"),
+            QualityProfile = profile,
+            Monitored = true,
+            MinimumAvailability = MinimumAvailability.Announced,
+            Status = MovieStatus.Released,
+        };
+        db.Movies.Add(movie);
+        await db.SaveChangesAsync(ct);
+
+        _indexerSearch.NextResult = new IndexerSearchResult(
+            [
+                new ReleaseInfo
+                {
+                    Guid = "rss-1",
+                    Title = "Fight.Club.1999.1080p.BluRay.x264",
+                    DownloadUrl = "magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                    IndexerId = 1,
+                    IndexerName = "Idx",
+                    Size = 2_000_000_000,
+                    Seeders = 10,
+                    TmdbId = 550,
+                },
+            ],
+            [],
+            []);
+
+        var rss = scope.ServiceProvider.GetRequiredService<MovieRssSyncTask>();
+        await rss.ExecuteAsync(ct);
+
+        Assert.Single(_engine.Added);
+        Assert.Equal(movie.Id, _engine.Added[0].Options.MovieId);
+    }
+}
