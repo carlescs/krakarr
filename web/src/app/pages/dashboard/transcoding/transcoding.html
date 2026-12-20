@@ -30,12 +30,13 @@
 
       @if (rows() <= 1) {
         <!-- One row tall: the figures only. -->
-      } @else if (jobs().length === 0) {
+      } @else if (allJobs().length === 0) {
         <p class="text-sm text-slate-500">Nothing to re-encode.</p>
       } @else {
-        <ul class="flex flex-1 flex-col divide-y divide-surface-800" data-list="transcode-jobs">
-          @for (job of jobs(); track job.id) {
-            <li class="flex flex-1 flex-col justify-center py-2.5">
+        <ul #jobList class="min-h-0 flex-1 overflow-hidden divide-y divide-surface-800" data-list="transcode-jobs">
+          @for (job of allJobs(); track job.id; let i = $index) {
+            @let concealed = i >= visibleCount();
+            <li class="py-2.5" [class.invisible]="concealed" [attr.aria-hidden]="concealed ? 'true' : null" [attr.inert]="concealed ? '' : null">
               <div class="flex items-center gap-2 text-sm">
                 <span class="badge" [class]="job.status === 'Running' ? 'bg-accent-500/15 text-accent-300' : 'bg-slate-500/15 text-slate-300'">
                   {{ job.status === 'Running' ? 'Encoding' : 'Waiting' }}
@@ -68,8 +69,8 @@
             </li>
           }
         </ul>
-        @if (queueSize() > jobs().length) {
-          <a routerLink="/transcoding/queue" class="block text-xs text-slate-400 hover:text-white">and {{ queueSize() - jobs().length }} more…</a>
+        @if (remainingCount() > 0) {
+          <a routerLink="/transcoding/queue" class="block shrink-0 text-xs text-slate-400 hover:text-white">and {{ remainingCount() }} more…</a>
         }
       }
     </div>
