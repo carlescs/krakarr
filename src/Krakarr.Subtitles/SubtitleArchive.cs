@@ -12,6 +12,8 @@ internal static class SubtitleArchive
     public static SubtitleContent Extract(byte[] bytes, SubtitleCandidate candidate, string providerName)
     {
         if (IsZipArchive(bytes)) return ExtractFromZip(bytes, candidate, providerName);
+        if (IsRarArchive(bytes))
+            throw new SubtitleProviderException($"{providerName} returned a RAR archive, which is not supported");
 
         var candidateExt = Path.GetExtension(candidate.FileName ?? candidate.Payload).ToLowerInvariant();
         if (!SidecarFiles.SubtitleExtensions.Contains(candidateExt, StringComparer.OrdinalIgnoreCase))
@@ -93,4 +95,7 @@ internal static class SubtitleArchive
 
     private static bool IsZipArchive(byte[] bytes) =>
         bytes.Length >= 4 && bytes[0] == 'P' && bytes[1] == 'K' && bytes[2] == 3 && bytes[3] == 4;
+
+    private static bool IsRarArchive(byte[] bytes) =>
+        bytes.Length >= 4 && bytes[0] == 'R' && bytes[1] == 'a' && bytes[2] == 'r' && bytes[3] == '!';
 }

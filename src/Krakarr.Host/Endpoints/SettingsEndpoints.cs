@@ -81,14 +81,10 @@ public static class SettingsEndpoints
     }
 
     private static SubtitleSettings MergeSubtitles(SubtitleSettings current, SubtitleSettings incoming) =>
-        incoming.OpenSubtitles.Password == SubtitleSettings.PasswordMask
-            ? incoming with { OpenSubtitles = incoming.OpenSubtitles with { Password = current.OpenSubtitles.Password } }
-            : incoming;
+        incoming.WithUnmaskedSecrets(current);
 
     private static SubtitleSettings PresentSubtitles(SubtitleSettings s) =>
-        string.IsNullOrEmpty(s.OpenSubtitles.Password)
-            ? s
-            : s with { OpenSubtitles = s.OpenSubtitles with { Password = SubtitleSettings.PasswordMask } };
+        s.Masked();
 
     private static TelemetrySettings MergeTelemetry(TelemetrySettings current, TelemetrySettings incoming) => incoming with
     {

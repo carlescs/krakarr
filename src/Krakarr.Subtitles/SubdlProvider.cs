@@ -16,16 +16,29 @@ public sealed class SubdlProvider(IHttpClientFactory httpClientFactory, IConfigu
 
     public string Name => ProviderName;
     public string DisplayName => "SubDL";
+    public SubtitleProviderDescriptor Descriptor => new(
+        "Movies and episodes via SubDL.com API.",
+        SubtitleProviderMedia.MoviesAndEpisodes,
+        DefaultEnabled: true,
+        Fields:
+        [
+            new("apiKey", "API key", "password", "Create an API key at subdl.com → Panel → API.", Required: true),
+        ]);
 
     private string DefaultBaseUrl => (configuration["Subdl:BaseUrl"] ?? "https://api.subdl.com/api/v1/").TrimEnd('/') + "/";
     private string DefaultDownloadBaseUrl => (configuration["Subdl:DownloadBaseUrl"] ?? "https://dl.subdl.com").TrimEnd('/');
 
-    public bool IsConfigured(SubtitleSettings settings) =>
-        settings.Subdl.Enabled && !string.IsNullOrWhiteSpace(settings.Subdl.ApiKey);
+    private static SubtitleProviderSettings Config(SubtitleSettings settings) => settings.GetProvider(ProviderName, defaultEnabled: true);
+
+    public bool IsConfigured(SubtitleSettings settings)
+    {
+        var cfg = Config(settings);
+        return cfg.Enabled && !string.IsNullOrWhiteSpace(cfg.ApiKey);
+    }
 
     public async Task<IReadOnlyList<SubtitleCandidate>> SearchAsync(SubtitleQuery query, SubtitleSettings settings, CancellationToken ct = default)
     {
-        var parameters = BuildSearchParameters(query, settings.Subdl.ApiKey ?? string.Empty);
+        var parameters = BuildSearchParameters(query, Config(settings).ApiKey ?? string.Empty);
         using var request = NewRequest(HttpMethod.Get, DefaultBaseUrl + "subtitles?" + parameters);
         using var response = await SendAsync(request, ct);
         await EnsureSuccessAsync(response, ct);
@@ -205,7 +218,7 @@ public sealed class SubdlProvider(IHttpClientFactory httpClientFactory, IConfigu
     {
         if (!IsConfigured(settings)) throw new SubtitleProviderException("A SubDL API key is required");
 
-        var url = $"{DefaultBaseUrl}subtitles?api_key={Uri.EscapeDataString(settings.Subdl.ApiKey!.Trim())}&imdb_id=tt0133093&languages=EN&subs_per_page=1&type=movie";
+        var url = $"{DefaultBaseUrl}subtitles?api_key={Uri.EscapeDataString(Config(settings).ApiKey!.Trim())}&imdb_id=tt0133093&languages=EN&subs_per_page=1&type=movie";
         using var request = NewRequest(HttpMethod.Get, url);
         using var response = await SendAsync(request, ct);
         await EnsureSuccessAsync(response, ct);

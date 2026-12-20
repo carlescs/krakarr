@@ -245,16 +245,29 @@ public sealed record SubdlSettings
     public string? ApiKey { get; init; }
 }
 
-/// <summary>Podnapisi.net: movies and episodes, no account or API key needed. Off until turned on.</summary>
-public sealed record PodnapisiSettings
-{
-    public bool Enabled { get; init; }
-}
-
 /// <summary>Gestdown (an Addic7ed proxy): episodes only, no account or API key needed. Off until turned on.</summary>
 public sealed record GestdownSettings
 {
     public bool Enabled { get; init; }
+}
+
+/// <summary>Per-provider subtitle configuration keyed by provider name in <see cref="SubtitleSettings.Providers"/>.</summary>
+public sealed record SubtitleProviderSettings
+{
+    public bool Enabled { get; init; }
+    public string? ApiKey { get; init; }
+    public string? Username { get; init; }
+    public string? Password { get; init; }
+
+    public SubtitleProviderSettings WithUnmaskedSecrets(SubtitleProviderSettings? stored) =>
+        Password == SubtitleSettings.PasswordMask
+            ? this with { Password = stored?.Password }
+            : this;
+
+    public SubtitleProviderSettings Masked() =>
+        string.IsNullOrEmpty(Password)
+            ? this
+            : this with { Password = SubtitleSettings.PasswordMask };
 }
 
 public sealed record SubtitleSettings : ISettingsSection
@@ -282,10 +295,69 @@ public sealed record SubtitleSettings : ISettingsSection
     public int UpgradeDays { get; init; } = 7;
     public int UpgradeBelowScore { get; init; } = 90;
     public SubtitleSyncSettings Sync { get; init; } = new();
+    /// <summary>Provider settings keyed by provider name (e.g. "opensubtitles", "subdl", "yifysubtitles", "subdivx", "subtitulamos", "gestdown").</summary>
+    public Dictionary<string, SubtitleProviderSettings> Providers { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     public OpenSubtitlesSettings OpenSubtitles { get; init; } = new();
     public SubdlSettings Subdl { get; init; } = new();
-    public PodnapisiSettings Podnapisi { get; init; } = new();
     public GestdownSettings Gestdown { get; init; } = new();
+
+    /// <summary>Reads a provider's settings, falling back to legacy typed properties for existing configs.</summary>
+    public SubtitleProviderSettings GetProvider(string name, bool defaultEnabled = false)
+    {
+        if (Providers.TryGetValue(name, out var configured)) return configured;
+        return name.ToLowerInvariant() switch
+        {
+            "opensubtitles" => new SubtitleProviderSettings
+            {
+                Enabled = OpenSubtitles.Enabled,
+                ApiKey = OpenSubtitles.ApiKey,
+                Username = OpenSubtitles.Username,
+                Password = OpenSubtitles.Password,
+            },
+            "subdl" => new SubtitleProviderSettings
+            {
+                Enabled = Subdl.Enabled,
+                ApiKey = Subdl.ApiKey,
+            },
+            "gestdown" => new SubtitleProviderSettings
+            {
+                Enabled = Gestdown.Enabled,
+            },
+            _ => new SubtitleProviderSettings { Enabled = defaultEnabled },
+        };
+    }
+
+    public SubtitleSettings WithUnmaskedSecrets(SubtitleSettings stored)
+    {
+        var unmaskedOpenSubtitles = OpenSubtitles.Password == PasswordMask
+            ? OpenSubtitles with { Password = stored.OpenSubtitles.Password }
+            : OpenSubtitles;
+
+        var unmaskedProviders = new Dictionary<string, SubtitleProviderSettings>(Providers, StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in Providers)
+        {
+            if (value.Password == PasswordMask)
+                unmaskedProviders[key] = value.WithUnmaskedSecrets(stored.GetProvider(key));
+        }
+
+        return this with { OpenSubtitles = unmaskedOpenSubtitles, Providers = unmaskedProviders };
+    }
+
+    public SubtitleSettings Masked()
+    {
+        var maskedOpenSubtitles = string.IsNullOrEmpty(OpenSubtitles.Password)
+            ? OpenSubtitles
+            : OpenSubtitles with { Password = PasswordMask };
+
+        var maskedProviders = new Dictionary<string, SubtitleProviderSettings>(Providers, StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in Providers)
+        {
+            if (!string.IsNullOrEmpty(value.Password))
+                maskedProviders[key] = value.Masked();
+        }
+
+        return this with { OpenSubtitles = maskedOpenSubtitles, Providers = maskedProviders };
+    }
 }
 
 /// <summary>

@@ -25,12 +25,12 @@ public sealed class SubtitleHealthCheck(ISettingsService settings, IEnumerable<I
         if (configured.Count == 0)
         {
             return [new HealthProblem("none", HealthSeverity.Error,
-                "Subtitles are on, but no subtitle provider is set up (e.g. an OpenSubtitles.com API key, or Podnapisi turned on), so none can be downloaded.",
+                "Subtitles are on, but no subtitle provider is set up (enable a provider or add an API key), so none can be downloaded.",
                 "/settings/subtitles")];
         }
 
         var problems = new List<HealthProblem>();
-        var fingerprint = JsonSerializer.Serialize(new { s.OpenSubtitles, s.Subdl, s.Podnapisi, s.Gestdown });
+        var fingerprint = JsonSerializer.Serialize(providers.Select(p => new { p.Name, Settings = s.GetProvider(p.Name, p.Descriptor.DefaultEnabled) }));
         foreach (var provider in configured)
         {
             if (provider.BackoffUntil > time.GetUtcNow()) continue; // the provider is reachable, just rate limiting us

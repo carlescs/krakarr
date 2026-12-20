@@ -21,10 +21,14 @@ public sealed class GestdownProvider(IHttpClientFactory httpClientFactory, IConf
 
     public string Name => ProviderName;
     public string DisplayName => "Addic7ed (Gestdown)";
+    public SubtitleProviderDescriptor Descriptor => new(
+        "Addic7ed's TV subtitles through the Gestdown API. No account or API key needed.",
+        SubtitleProviderMedia.EpisodesOnly,
+        DefaultEnabled: false);
 
     private string BaseUrl => (configuration["Gestdown:BaseUrl"] ?? "https://api.gestdown.info").TrimEnd('/');
 
-    public bool IsConfigured(SubtitleSettings settings) => settings.Gestdown.Enabled;
+    public bool IsConfigured(SubtitleSettings settings) => settings.GetProvider(ProviderName).Enabled;
 
     public async Task<IReadOnlyList<SubtitleCandidate>> SearchAsync(SubtitleQuery query, SubtitleSettings settings, CancellationToken ct = default)
     {

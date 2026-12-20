@@ -21,7 +21,16 @@ public sealed record SubtitleFileDto(int Id, int? MovieFileId, int? EpisodeFileI
 public sealed record SubtitleSyncToolsDto(bool Alass, bool Ffsubsync, bool Ffmpeg);
 public sealed record SubtitleShiftRequest(int OffsetMs);
 
-public sealed record SubtitleProviderDto(string Name, string DisplayName, bool Configured);
+public sealed record SubtitleProviderDto(
+    string Name,
+    string DisplayName,
+    bool Configured,
+    SubtitleProviderMedia Media,
+    string Description,
+    bool DefaultEnabled,
+    IReadOnlyList<SubtitleProviderField> Fields,
+    string? LanguagesNote = null,
+    string? FooterHint = null);
 /// <param name="NotFound">Searching all wanted files only: true = only files marked "not found", false = only unmarked files, null = all.</param>
 public sealed record SubtitleSearchRequest(int? MovieFileId, int? EpisodeFileId, int? MovieId = null, int? SeriesId = null, IReadOnlyList<string>? Providers = null, bool? NotFound = null);
 /// <summary>Files missing a wanted language: still searched automatically, and marked "not found".</summary>
@@ -107,16 +116,23 @@ public static class SubtitleEndpoints
     private static async Task<IEnumerable<SubtitleProviderDto>> ListProvidersAsync(SubtitleService service, ISettingsService settings, CancellationToken ct)
     {
         var s = await settings.GetAsync<SubtitleSettings>(ct);
-        return service.Providers.Select(p => new SubtitleProviderDto(p.Name, p.DisplayName, p.IsConfigured(s)));
+        return service.Providers.Select(p =>
+        {
+            var d = p.Descriptor;
+            return new SubtitleProviderDto(
+                p.Name, p.DisplayName, p.IsConfigured(s),
+                d.Media, d.Description, d.DefaultEnabled, d.Fields ?? [], d.LanguagesNote, d.FooterHint);
+        });
     }
 
     /// <summary>Tests every provider, or only <paramref name="provider"/> (its name) when given.</summary>
     private static async Task<List<object>> TestProvidersAsync(SubtitleSettings input, string? provider, SubtitleService service, ISettingsService settings, CancellationToken ct)
     {
-        if (input.OpenSubtitles.Password == SubtitleSettings.PasswordMask)
+        if (input.OpenSubtitles.Password == SubtitleSettings.PasswordMask
+            || input.Providers.Values.Any(p => p.Password == SubtitleSettings.PasswordMask))
         {
             var stored = await settings.GetAsync<SubtitleSettings>(ct);
-            input = input with { OpenSubtitles = input.OpenSubtitles with { Password = stored.OpenSubtitles.Password } };
+            input = input.WithUnmaskedSecrets(stored);
         }
 
         var results = new List<object>();

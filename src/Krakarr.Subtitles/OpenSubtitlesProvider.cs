@@ -22,14 +22,30 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
 
     public string Name => ProviderName;
     public string DisplayName => "OpenSubtitles";
+    public SubtitleProviderDescriptor Descriptor => new(
+        "Movies and episodes via OpenSubtitles.com API.",
+        SubtitleProviderMedia.MoviesAndEpisodes,
+        DefaultEnabled: true,
+        Fields:
+        [
+            new("apiKey", "API key", "password", "Create a consumer at opensubtitles.com → API consumers.", Required: true),
+            new("username", "Username (optional)", "text"),
+            new("password", "Password", "password"),
+        ],
+        FooterHint: "Without an account, downloads are limited to a few per day; a free account raises the quota.");
 
     /// <summary>Automatic searches pause while either requests or downloads are blocked: a search we cannot act on still uses up the request quota.</summary>
     public DateTimeOffset? BackoffUntil => backoff.DownloadsBlockedUntil;
 
     private string DefaultBaseUrl => (configuration["OpenSubtitles:BaseUrl"] ?? "https://api.opensubtitles.com/api/v1/").TrimEnd('/') + "/";
 
-    public bool IsConfigured(SubtitleSettings settings) =>
-        settings.OpenSubtitles.Enabled && !string.IsNullOrWhiteSpace(settings.OpenSubtitles.ApiKey);
+    private static SubtitleProviderSettings Config(SubtitleSettings settings) => settings.GetProvider(ProviderName, defaultEnabled: true);
+
+    public bool IsConfigured(SubtitleSettings settings)
+    {
+        var cfg = Config(settings);
+        return cfg.Enabled && !string.IsNullOrWhiteSpace(cfg.ApiKey);
+    }
 
     private void EnsureConfigured(SubtitleSettings settings)
     {
@@ -174,7 +190,7 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
     {
         EnsureConfigured(settings);
 
-        if (!string.IsNullOrWhiteSpace(settings.OpenSubtitles.Username))
+        if (!string.IsNullOrWhiteSpace(Config(settings).Username))
         {
             _session = null; // force a fresh login with the (possibly new) credentials
             var session = await LoginAsync(settings, ct);
@@ -196,7 +212,7 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
 
     private async Task<(string User, string Token, string BaseUrl, DateTimeOffset Expires)?> LoginAsync(SubtitleSettings settings, CancellationToken ct)
     {
-        var os = settings.OpenSubtitles;
+        var os = Config(settings);
         if (string.IsNullOrWhiteSpace(os.Username) || string.IsNullOrEmpty(os.Password)) return null;
 
         await LoginLock.WaitAsync(ct);
@@ -230,7 +246,7 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
     private static HttpRequestMessage NewRequest(HttpMethod method, string url, SubtitleSettings settings)
     {
         var request = new HttpRequestMessage(method, url);
-        request.Headers.Add("Api-Key", settings.OpenSubtitles.ApiKey);
+        request.Headers.Add("Api-Key", Config(settings).ApiKey);
         request.Headers.UserAgent.ParseAdd(UserAgent);
         request.Headers.Accept.ParseAdd("application/json");
         return request;

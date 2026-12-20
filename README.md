@@ -10,7 +10,7 @@
 | **Prowlarr** – indexer management | `Krakarr.Indexers` | ✅ Torznab/Newznab indexers, import from an existing Prowlarr, capability detection, aggregated search across indexers |
 | **qBittorrent** – torrent client | `Krakarr.Downloads` | ✅ Embedded [MonoTorrent](https://github.com/alanmcgovern/monotorrent) engine: magnets, .torrent files, DHT, speed limits, seeding ratio/time limits, fast-resume — *or* drive an existing qBittorrent (tag-scoped) |
 | **Sonarr** – TV series | `Krakarr.Series` | ✅ TMDB or TheTVDB metadata, seasons/episodes, monitoring, season-pack aware search, RSS sync, rename + hardlink import |
-| **Bazarr** – subtitles | `Krakarr.Subtitles` | ✅ OpenSubtitles.com, SubDL, Podnapisi, Addic7ed (via Gestdown), wanted languages, hash + release scoring, automatic and manual search, upgrades, sync |
+| **Bazarr** – subtitles | `Krakarr.Subtitles` | ✅ OpenSubtitles.com, SubDL, YIFY Subtitles, Subdivx (SubX), Subtitulamos.tv, Addic7ed (via Gestdown), wanted languages, hash + release scoring, automatic and manual search, upgrades, sync |
 | **Seerr** – discovery | `Krakarr.Movies` / `Krakarr.Series` | ✅ Trending, popular, upcoming and top-rated lists, personal recommendations, recommended and similar titles, detail pages for any title, cast and person pages, one-click add, requests with approval |
 
 Everything (API, web UI, torrent engine, schedulers) runs in a single .NET process inside a single Docker container.
@@ -266,8 +266,9 @@ Nothing is moved or renamed.
 
 - **Settings → Subtitles:** turn on automatic downloads, pick the wanted languages and paste an
   [OpenSubtitles.com](https://www.opensubtitles.com/consumers) API key. An optional account raises the daily download quota.
-- Other providers: [SubDL](https://subdl.com) (API key), and [Podnapisi](https://www.podnapisi.net) (movies and episodes)
-  and Addic7ed through the [Gestdown](https://gestdown.info) API (episodes only), which need no key and are off until
+- Other providers: [SubDL](https://subdl.com) (API key), [Subdivx](https://subx-api.duckdns.org) (SubX API key, Spanish only),
+  [YIFY Subtitles](https://yifysubtitles.ch) (movies only), [Subtitulamos.tv](https://www.subtitulamos.tv) (episodes only),
+  and Addic7ed through the [Gestdown](https://gestdown.info) API (episodes only); the keyless ones are off until
   turned on. Each provider's **Test** button checks only that provider.
 - New movie and episode files are searched within a minute of import. Files still missing a language are retried every
   *N* hours (default 24), and changing the wanted languages re-checks everything.
