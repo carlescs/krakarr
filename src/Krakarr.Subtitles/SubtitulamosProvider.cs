@@ -113,7 +113,8 @@ public sealed partial class SubtitulamosProvider(IHttpClientFactory httpClientFa
         var blockMatch = Regex.Match(
             html,
             $@"id=""{Regex.Escape(containerId)}""[^>]*>(?<inner>.*?)</div>",
-            RegexOptions.Singleline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            RegexOptions.Singleline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+            TimeSpan.FromSeconds(2));
         if (!blockMatch.Success) return null;
 
         var target = number.ToString(CultureInfo.InvariantCulture);
