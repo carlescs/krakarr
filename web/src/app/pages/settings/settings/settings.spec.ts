@@ -155,7 +155,7 @@ describe('SettingsPage', () => {
       fields: [{ key: 'apiKey', label: 'API key', type: 'password', required: true }],
     },
     { name: 'yifysubtitles', displayName: 'YIFY Subtitles', configured: false, media: 'MoviesOnly', description: 'Movies only.', defaultEnabled: false, fields: [] },
-    { name: 'subdivx', displayName: 'Subdivx', configured: false, media: 'MoviesAndEpisodes', description: 'Spanish via SubX.', defaultEnabled: false, languagesNote: 'Spanish only', fields: [{ key: 'apiKey', label: 'SubX API key', type: 'password', required: true }] },
+    { name: 'subdivx', displayName: 'Subdivx (SubX)', configured: false, media: 'MoviesAndEpisodes', description: 'Spanish via SubX.', defaultEnabled: false, languagesNote: 'Spanish only', fields: [{ key: 'apiKey', label: 'SubX API key', type: 'password', required: true }] },
     { name: 'subtitulamos', displayName: 'Subtitulamos.tv', configured: false, media: 'EpisodesOnly', description: 'Episodes only.', defaultEnabled: false, fields: [] },
     { name: 'gestdown', displayName: 'Addic7ed (Gestdown)', configured: false, media: 'EpisodesOnly', description: 'Episodes only.', defaultEnabled: false, fields: [] },
   ];
