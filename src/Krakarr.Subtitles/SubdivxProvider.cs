@@ -20,14 +20,14 @@ public sealed class SubdivxProvider(IHttpClientFactory httpClientFactory, IConfi
     private const long MaxJsonBytes = 2 * 1024 * 1024;
 
     public string Name => ProviderName;
-    public string DisplayName => "Subdivx";
+    public string DisplayName => "Subdivx (SubX)";
     public SubtitleProviderDescriptor Descriptor => new(
-        "Movies and episodes in Spanish via the SubX API.",
+        "Movies and episodes in Spanish via the SubX API (subx-api.duckdns.org).",
         SubtitleProviderMedia.MoviesAndEpisodes,
         DefaultEnabled: false,
         Fields:
         [
-            new("apiKey", "SubX API key", "password", "Create a free API key at subx-api.duckdns.org.", Required: true),
+            new("apiKey", "SubX API key", "password", "Create a free API key at https://subx-api.duckdns.org.", Required: true),
         ],
         LanguagesNote: "Spanish only");
 

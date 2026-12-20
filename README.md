@@ -266,7 +266,7 @@ Nothing is moved or renamed.
 
 - **Settings → Subtitles:** turn on automatic downloads, pick the wanted languages and paste an
   [OpenSubtitles.com](https://www.opensubtitles.com/consumers) API key. An optional account raises the daily download quota.
-- Other providers: [SubDL](https://subdl.com) (API key), [Subdivx](https://subx-api.duckdns.org) (SubX API key, Spanish only),
+- Other providers: [SubDL](https://subdl.com) (API key), [Subdivx (SubX)](https://subx-api.duckdns.org) (SubX API key, Spanish only),
   [YIFY Subtitles](https://yifysubtitles.ch) (movies only), [Subtitulamos.tv](https://www.subtitulamos.tv) (episodes only),
   and Addic7ed through the [Gestdown](https://gestdown.info) API (episodes only); the keyless ones are off until
   turned on. Each provider's **Test** button checks only that provider.

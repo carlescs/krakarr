@@ -138,4 +138,14 @@ public class SubdivxProviderTests
         var ex = await Assert.ThrowsAsync<SubtitleProviderException>(() => Provider(api).TestAsync(Settings, TestContext.Current.CancellationToken));
         Assert.Contains("rejected", ex.Message);
     }
+
+    [Fact]
+    public void Descriptor_identifies_subx_api()
+    {
+        var provider = Provider(new FakeApi());
+        Assert.Equal("Subdivx (SubX)", provider.DisplayName);
+        Assert.Contains("subx-api.duckdns.org", provider.Descriptor.Description);
+        var field = Assert.Single(provider.Descriptor.Fields!);
+        Assert.Contains("https://subx-api.duckdns.org", field.Hint);
+    }
 }
