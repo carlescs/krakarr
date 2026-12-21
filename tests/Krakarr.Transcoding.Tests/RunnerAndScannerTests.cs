@@ -327,6 +327,18 @@ public sealed class RunnerAndScannerTests : IAsyncLifetime
         Assert.Equal(400, new FileInfo(copy1).Length);
         Assert.True(File.Exists(copy2));
         Assert.Equal(350, new FileInfo(copy2).Length);
+
+        // Changing the copy naming format in MediaManagementSettings applies to kept copies.
+        var settings = scope.ServiceProvider.GetRequiredService<ISettingsService>();
+        await settings.SaveAsync(new MediaManagementSettings { TranscodeCopyFileFormat = "{Original Name} [{Codec} {Encoder} Q{Quality}]" }, ct);
+        var scan3 = await scanner.ScanAsync(new TranscodeScope(MovieId: movieId), queue: true, options: options, ct: ct);
+        Assert.Equal(1, scan3.Queued);
+        var job3 = await db.TranscodeJobs.OrderByDescending(j => j.Id).FirstAsync(j => j.MovieFileId == fileId, ct);
+        await RunJobAsync(scope.ServiceProvider, job3.Id, outBytes: "300", ct: ct);
+
+        var copy3 = Path.Combine(_movieFolder, "KeepBoth (2022) [WEBDL-1080p] [HEVC libx265 Q28].mkv");
+        Assert.True(File.Exists(copy3));
+        Assert.Equal(300, new FileInfo(copy3).Length);
     }
 
     [Fact]

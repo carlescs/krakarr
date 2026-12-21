@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
 using Krakarr.Core.Jobs;
@@ -257,6 +258,7 @@ public sealed class TranscodeRunner(
         public required EncoderChoice Choice { get; init; }
         public required string Ffmpeg { get; init; }
         public required string Ffprobe { get; init; }
+        public string? CopyFormat { get; init; }
         public string Source => Row.FullPath;
         public string Folder => Path.GetDirectoryName(Source)!;
         public OutputContainer Container { get; set; }
@@ -299,6 +301,12 @@ public sealed class TranscodeRunner(
                 string.Create(CultureInfo.InvariantCulture, $"Not worth it: saved {saved:0.#} %, {(job.Trigger == TranscodeTrigger.Custom ? "the run" : "the rule")} wants {work.Rule.Action.MinSavingsPercent} %{fellBack}"));
         }
 
+        if (work.Rule.Action.KeepOriginal && used != work.Choice.Attempts[0] && PickCopyTarget(work, used) is { } copyProblem)
+        {
+            DeleteQuietly(work.Scratch);
+            return copyProblem;
+        }
+
         await SwapInAsync(work, outputSize, ct);
         if (work.Rule.Action.KeepOriginal)
         {
@@ -337,11 +345,12 @@ public sealed class TranscodeRunner(
         var tools = TranscodeTools.Find(s);
         if (tools.Ffmpeg is not { } ffmpeg) return (null, new(TranscodeJobStatus.Failed, "ffmpeg was not found"));
         if (tools.Ffprobe is not { } ffprobe) return (null, new(TranscodeJobStatus.Failed, "ffprobe was not found: it is needed to check the result"));
+        var copyFormat = rule.Action.KeepOriginal ? (await settings.GetAsync<MediaManagementSettings>(ct)).TranscodeCopyFileFormat : null;
 
         return (new Work
         {
             Job = job, Control = control, Row = row, Size = size, Settings = s, Rule = rule, Candidate = candidate, Choice = choice,
-            Ffmpeg = ffmpeg, Ffprobe = ffprobe,
+            Ffmpeg = ffmpeg, Ffprobe = ffprobe, CopyFormat = copyFormat,
         }, null);
     }
 
@@ -371,20 +380,7 @@ public sealed class TranscodeRunner(
         w.Container = TranscodeNaming.ContainerFor(source, w.Rule.Action.ForceMkv);
         if (w.Rule.Action.KeepOriginal)
         {
-            const int maxCopies = 100;
-            string? copy = null;
-            for (var n = 1; n <= maxCopies; n++)
-            {
-                var candidate = Path.Combine(folder, TranscodeNaming.CopyFileName(Path.GetFileName(source), w.Rule.Action.Codec, w.Container, n));
-                if (!PathsEqual(candidate, source) && !File.Exists(candidate))
-                {
-                    copy = candidate;
-                    break;
-                }
-            }
-
-            if (copy is null) return new(TranscodeJobStatus.Failed, $"Too many re-encoded copies of {Path.GetFileName(source)} already exist");
-            w.Target = copy;
+            if (PickCopyTarget(w, w.Choice.Attempts[0]) is { } copyProblem) return copyProblem;
         }
         else
         {
@@ -404,6 +400,26 @@ public sealed class TranscodeRunner(
         if (!PathsEqual(scratchFolder, folder) && FreeSpace(folder) is { } freeHere && freeHere < w.Size)
             return new(TranscodeJobStatus.Failed, $"Not enough free space next to the file to swap it in ({Bytes(freeHere)} free)");
         return null;
+    }
+
+    /// <summary>Picks an unused filename next to the original using the configured copy naming format; null on success.</summary>
+    private static Outcome? PickCopyTarget(Work w, EncodeAttempt attempt)
+    {
+        const int maxCopies = 100;
+        var source = w.Source;
+        var folder = w.Folder;
+        for (var n = 1; n <= maxCopies; n++)
+        {
+            var candidate = Path.Combine(folder,
+                TranscodeNaming.CopyFileName(Path.GetFileName(source), w.CopyFormat, w.Rule.Action, attempt.Encoder.Name, attempt.TenBit, w.Container, n));
+            if (!PathsEqual(candidate, source) && !File.Exists(candidate))
+            {
+                w.Target = candidate;
+                return null;
+            }
+        }
+
+        return new(TranscodeJobStatus.Failed, $"Too many re-encoded copies of {Path.GetFileName(source)} already exist");
     }
 
     /// <summary>Runs the attempts in order until one gives a good result; the attempt used, or the last error.</summary>

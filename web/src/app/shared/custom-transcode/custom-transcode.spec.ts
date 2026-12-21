@@ -69,7 +69,7 @@ describe('CustomTranscodeDialog', () => {
     const { api, fixture, root, closed } = create();
     await settle(fixture);
     expect(root.querySelector<HTMLInputElement>('#custom-quality')!.value).toBe('24');
-    expect(text(root)).toContain('- HEVC');
+    expect(text(root)).toContain('format in Media management');
     button(root, 'Cancel').click();
     expect(closed).toHaveBeenCalled();
     expect(api.queueTranscode).not.toHaveBeenCalled();
@@ -83,7 +83,6 @@ describe('CustomTranscodeDialog', () => {
     keepBoth.click();
     type(root, '#custom-codec', '1: Av1');
     await settle(fixture);
-    expect(text(root)).toContain('- AV1');
 
     root.querySelector<HTMLButtonElement>('[data-custom-queue]')!.click();
     await settle(fixture);

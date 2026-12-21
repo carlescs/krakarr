@@ -384,7 +384,7 @@ export interface OrganizePreview { path: string; newPath?: string | null; files:
 
 export interface MediaManagementSettings {
   renameFiles: boolean; movieFolderFormat: string; movieFileFormat: string; useHardlinks: boolean; minimumVideoFileSizeMb: number;
-  seriesFolderFormat: string; seasonFolderFormat: string; episodeFileFormat: string;
+  seriesFolderFormat: string; seasonFolderFormat: string; episodeFileFormat: string; transcodeCopyFileFormat?: string;
 }
 export type SeriesMetadataSource = 'Tmdb' | 'Tvdb';
 /** Scores and facts from OMDb (looked up by IMDb id); each is null when OMDb has none. */

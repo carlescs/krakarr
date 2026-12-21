@@ -31,6 +31,10 @@
           <p class="hint break-all">Example: <span class="font-mono text-slate-400">{{ example(m.episodeFileFormat, sampleEpisode) }}.mkv</span></p>
           <p class="hint break-all">Two-episode file: <span class="font-mono text-slate-400">{{ example(m.episodeFileFormat, sampleMultiEpisode) }}.mkv</span></p>
         </div>
+        <div>
+          <label class="label" for="settings-transcode-copy-format">Re-encoded copy format</label><input id="settings-transcode-copy-format" class="input font-mono" [(ngModel)]="m.transcodeCopyFileFormat" />
+          <p class="hint break-all">Example: <span class="font-mono text-slate-400">{{ example(m.transcodeCopyFileFormat ?? '{Original Name} - {Codec}', sampleTranscodeCopy) }}.mkv</span> · used when keeping both files in a custom re-encode</p>
+        </div>
 
         <details class="rounded-lg border border-surface-700 bg-surface-900/40 text-sm">
           <summary class="cursor-pointer select-none px-4 py-2.5 font-medium text-slate-200">Naming reference</summary>

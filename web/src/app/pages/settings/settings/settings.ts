@@ -76,6 +76,19 @@ const NAMING_TOKENS: { title: string; usedIn: string; tokens: TokenDoc[] }[] = [
       { token: 'MediaInfo Simple', description: 'Video and audio codec', example: 'HEVC EAC3 Atmos' },
     ],
   },
+  {
+    title: 'Re-encoded copy tokens',
+    usedIn: 'Re-encoded copy format (used when keeping both files in a custom re-encode).',
+    tokens: [
+      { token: 'Original Name', description: 'Original file name without extension', example: 'Amélie- The Fabulous Destiny (2001) [Bluray-1080p]' },
+      { token: 'Codec', description: 'Target video codec (HEVC or AV1)', example: 'HEVC' },
+      { token: 'Encoder', description: 'ffmpeg encoder used', example: 'libx265' },
+      { token: 'Quality', description: 'Constant quality (CRF/CQ) value; empty when using a fixed bitrate', example: '24' },
+      { token: 'Bitrate', description: 'Target bitrate when using a fixed bitrate; empty when using quality', example: '3500k' },
+      { token: 'Speed', description: 'Encode speed (Fast, Balanced or Slow)', example: 'Balanced' },
+      { token: 'BitDepth', description: 'Output bit depth (8 or 10)', example: '10' },
+    ],
+  },
 ];
 
 function sampleValues(tokens: TokenDoc[]): Record<string, string> {
@@ -164,6 +177,7 @@ export class SettingsPage implements OnInit {
   protected readonly sampleMovie = { ...sampleValues(NAMING_TOKENS[0].tokens), ...sampleValues(NAMING_TOKENS[2].tokens) };
   protected readonly sampleEpisode = { ...sampleValues(NAMING_TOKENS[1].tokens), ...sampleValues(NAMING_TOKENS[2].tokens) };
   protected readonly sampleMultiEpisode = { ...this.sampleEpisode, 'Episode': '01-E02', 'Episode Title': 'Pilot + Diversity Day' };
+  protected readonly sampleTranscodeCopy = sampleValues(NAMING_TOKENS[3].tokens);
   /** Client-side approximation of the server's FileNameBuilder, for the examples under each format. */
   protected example(format: string, values: Record<string, string>) { return buildName(format ?? '', values); }
   protected readonly tasks = signal<ScheduledTaskInfo[]>([]);
