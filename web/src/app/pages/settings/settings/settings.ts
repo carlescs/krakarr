@@ -79,15 +79,15 @@ const NAMING_TOKENS: { title: string; usedIn: string; tokens: TokenDoc[] }[] = [
   {
     title: 'Re-encoded copy tokens',
     usedIn: 'Re-encoded copy format (used when keeping both files in a custom re-encode).',
-    tokens: [
-      { token: 'Original Name', description: 'Original file name without extension', example: 'Amélie- The Fabulous Destiny (2001) [Bluray-1080p]' },
-      { token: 'Codec', description: 'Target video codec (HEVC or AV1)', example: 'HEVC' },
-      { token: 'Encoder', description: 'ffmpeg encoder used', example: 'libx265' },
-      { token: 'Quality', description: 'Constant quality (CRF/CQ) value; empty when using a fixed bitrate', example: '24' },
-      { token: 'Bitrate', description: 'Target bitrate when using a fixed bitrate; empty when using quality', example: '3500k' },
-      { token: 'Speed', description: 'Encode speed (Fast, Balanced or Slow)', example: 'Balanced' },
-      { token: 'BitDepth', description: 'Output bit depth (8 or 10)', example: '10' },
-    ],
+    tokens: ([
+      ['Original Name', 'Original file name without extension', 'Amélie- The Fabulous Destiny (2001) [Bluray-1080p]'],
+      ['Codec', 'Target video codec (HEVC or AV1)', 'HEVC'],
+      ['Encoder', 'ffmpeg encoder used', 'libx265'],
+      ['Quality', 'Constant quality (CRF/CQ) value; empty when using a fixed bitrate', '24'],
+      ['Bitrate', 'Target bitrate when using a fixed bitrate; empty when using quality', '3500k'],
+      ['Speed', 'Encode speed (Fast, Balanced or Slow)', 'Balanced'],
+      ['BitDepth', 'Output bit depth (8 or 10)', '10'],
+    ] as const).map(([token, description, example]) => ({ token, description, example })),
   },
 ];
 

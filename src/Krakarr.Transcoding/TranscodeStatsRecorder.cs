@@ -51,8 +51,7 @@ public static class TranscodeStatsRecorder
         else if (job.SeriesId is { } seriesId)
             library = await db.Series.AsNoTracking().Where(s => s.Id == seriesId).Select(s => (int?)s.LibraryId).FirstOrDefaultAsync(ct);
 
-        var keepOriginal = job.Trigger == TranscodeTrigger.Custom && CustomTranscode.Parse(job.Options)?.KeepOriginal == true;
-        var saved = job.Status == TranscodeJobStatus.Succeeded && job.OutputSize is not null && !keepOriginal;
+        var saved = job.Status == TranscodeJobStatus.Succeeded && job.OutputSize is not null && !CustomTranscode.KeepsOriginal(job);
         var timed = job is { EncodeSeconds: not null, DurationSeconds: not null };
         var wait = job.Started is { } started ? Math.Max(0, (started - job.Queued).TotalSeconds) : 0;
         return new TranscodeStat

@@ -207,23 +207,10 @@ public sealed class TranscodeRunner(
     private static void RecordTelemetry(TranscodeJob job, TimeSpan elapsed, Activity? activity)
     {
         var outcome = job.Status == TranscodeJobStatus.Queued ? "requeued" : job.Status.ToString().ToLowerInvariant();
-        var keepOriginal = job.Trigger == TranscodeTrigger.Custom && CustomTranscode.Parse(job.Options)?.KeepOriginal == true;
-        var saved = job.Status == TranscodeJobStatus.Succeeded && job.OutputSize is { } output && !keepOriginal ? job.SourceSize - output : (long?)null;
-        if (activity is not null)
-        {
-            activity.SetTag("krakarr.transcode.status", job.Status.ToString());
-            activity.SetTag(KrakarrTelemetry.OutcomeTag, outcome);
-            activity.SetTag("krakarr.transcode.rule", job.RuleName);
-            activity.SetTag("krakarr.transcode.source_codec", job.SourceCodec);
-            activity.SetTag(KrakarrTelemetry.CodecTag, job.TargetCodec);
-            activity.SetTag(KrakarrTelemetry.EncoderTag, job.Encoder);
-            activity.SetTag(KrakarrTelemetry.HardwareTag, job.Hardware);
-            activity.SetTag("krakarr.transcode.source.size", job.SourceSize);
-            if (job.OutputSize is { } size) activity.SetTag("krakarr.transcode.output.size", size);
-            if (saved is { } s) activity.SetTag("krakarr.transcode.saved.size", s);
-            if (job.DurationSeconds is { } d) activity.SetTag("krakarr.transcode.media.duration", d);
-            if (job.Status == TranscodeJobStatus.Failed && activity.Status != ActivityStatusCode.Error) activity.SetStatus(ActivityStatusCode.Error, job.Message);
-        }
+        var saved = job.Status == TranscodeJobStatus.Succeeded && job.OutputSize is { } output && !CustomTranscode.KeepsOriginal(job)
+            ? job.SourceSize - output
+            : (long?)null;
+        if (activity is not null) TagActivity(activity, job, outcome, saved);
 
         // Low-cardinality tags only: no titles, rules or ids.
         var tags = new TagList
@@ -241,6 +228,22 @@ public sealed class TranscodeRunner(
             KrakarrTelemetry.TranscodeSourceSize.Add(job.SourceSize, sizeTags);
             KrakarrTelemetry.TranscodeSavedSize.Add(Math.Max(0, bytes), sizeTags);
         }
+    }
+
+    private static void TagActivity(Activity activity, TranscodeJob job, string outcome, long? saved)
+    {
+        activity.SetTag("krakarr.transcode.status", job.Status.ToString());
+        activity.SetTag(KrakarrTelemetry.OutcomeTag, outcome);
+        activity.SetTag("krakarr.transcode.rule", job.RuleName);
+        activity.SetTag("krakarr.transcode.source_codec", job.SourceCodec);
+        activity.SetTag(KrakarrTelemetry.CodecTag, job.TargetCodec);
+        activity.SetTag(KrakarrTelemetry.EncoderTag, job.Encoder);
+        activity.SetTag(KrakarrTelemetry.HardwareTag, job.Hardware);
+        activity.SetTag("krakarr.transcode.source.size", job.SourceSize);
+        if (job.OutputSize is { } size) activity.SetTag("krakarr.transcode.output.size", size);
+        if (saved is { } s) activity.SetTag("krakarr.transcode.saved.size", s);
+        if (job.DurationSeconds is { } d) activity.SetTag("krakarr.transcode.media.duration", d);
+        if (job.Status == TranscodeJobStatus.Failed && activity.Status != ActivityStatusCode.Error) activity.SetStatus(ActivityStatusCode.Error, job.Message);
     }
 
     private sealed record Outcome(TranscodeJobStatus Status, string Message);

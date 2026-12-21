@@ -166,6 +166,10 @@ public static class CustomTranscode
 
     public static string Serialize(TranscodeAction action) => JsonSerializer.Serialize(action, Json);
 
+    /// <summary>True when <paramref name="job"/> is a custom run configured to keep both files.</summary>
+    public static bool KeepsOriginal(Krakarr.Core.Domain.TranscodeJob job) =>
+        job.Trigger == Krakarr.Core.Domain.TranscodeTrigger.Custom && Parse(job.Options)?.KeepOriginal == true;
+
     /// <summary>The options stored on a job, or null when they are missing or can't be read.</summary>
     public static TranscodeAction? Parse(string? json)
     {
