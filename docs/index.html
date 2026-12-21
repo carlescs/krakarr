@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Krakarr — One app, one container for your media automation stack</title>
+  <meta name="description" content="Single-container replacement for Radarr, Sonarr, Bazarr, Prowlarr, qBittorrent, Seerr, and rule-based HEVC/AV1 re-encoding. Built with .NET 11 and Angular 22." />
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
+  <meta property="og:title" content="Krakarr — One app, one container" />
+  <meta property="og:description" content="Replace Radarr, Sonarr, Bazarr, Prowlarr, qBittorrent, and Seerr in a single hardened Docker container." />
+  <meta property="og:type" content="website" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="#top">
+        <img src="assets/icon.svg" alt="Krakarr logo" width="32" height="32" />
+        <span>Krakarr</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#replaces">Stack</a>
+        <a href="#pipeline">Pipeline</a>
+        <a href="#quickstart">Quick Start</a>
+        <a href="#capabilities">Capabilities</a>
+        <a href="#ops">Operations</a>
+      </nav>
+      <div class="nav-actions">
+        <button id="theme-toggle" class="btn btn-icon" type="button">Light</button>
+        <a class="btn btn-secondary" href="https://github.com/carlescs/krakarr" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="pill">
+            <span class="pill-dot" aria-hidden="true"></span>
+            One app, one container
+          </div>
+          <h1>Your entire media stack, <span class="gradient-text">zero wiring required.</span></h1>
+          <p class="hero-subtitle">
+            Krakarr replaces Radarr, Sonarr, Prowlarr, qBittorrent, Bazarr, Seerr, and rule-based transcoding in a single
+            .NET 11 &amp; Angular 22 process. No API keys between apps, no download-client glue, no path-mapping headaches.
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary btn-lg" href="#quickstart">Get Started</a>
+            <a class="btn btn-secondary btn-lg" href="https://github.com/carlescs/krakarr/releases" target="_blank" rel="noopener">Releases</a>
+            <a class="btn btn-secondary btn-lg" href="https://github.com/carlescs/krakarr/pkgs/container/krakarr" target="_blank" rel="noopener">Container Registry</a>
+          </div>
+          <div class="hero-meta">
+            <span><strong>amd64 &amp; arm64</strong> multi-arch images</span>
+            <span><strong>SQLite</strong> default &middot; <strong>PostgreSQL</strong> optional</span>
+            <span><strong>Non-root</strong> hardened container</span>
+          </div>
+        </div>
+
+        <div class="terminal-card">
+          <div class="terminal-bar">
+            <div class="terminal-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+            <span>docker run</span>
+            <button class="copy-btn" type="button" data-copy-target="hero-cmd">Copy</button>
+          </div>
+          <div class="terminal-body">
+            <pre id="hero-cmd"><span class="cmd-bin">docker run</span> <span class="cmd-flag">-d</span> <span class="cmd-flag">--name</span> <span class="cmd-val">krakarr</span> <span class="cmd-flag">--user</span> <span class="cmd-val">1000:1000</span> \
+  <span class="cmd-flag">-p</span> <span class="cmd-val">8787:8787</span> <span class="cmd-flag">-p</span> <span class="cmd-val">6881:6881</span> <span class="cmd-flag">-p</span> <span class="cmd-val">6881:6881/udp</span> \
+  <span class="cmd-flag">-v</span> <span class="cmd-val">./config:/config</span> \
+  <span class="cmd-flag">-v</span> <span class="cmd-val">/path/to/data:/data</span> \
+  ghcr.io/carlescs/krakarr:latest</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="replaces">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">Modular Monolith</div>
+          <h2>Seven tools unified into one process</h2>
+          <p>Each capability is an isolated .NET module communicating in-process through interfaces — never over internal HTTP hops.</p>
+        </div>
+
+        <div class="grid-3">
+          <article class="card">
+            <div class="card-top">
+              <span class="replaces-tag">Replaces Radarr</span>
+              <span class="module-name">Krakarr.Movies</span>
+            </div>
+            <h3>Movie Automation</h3>
+            <p>TMDB metadata, quality profiles, custom formats, auto &amp; interactive search, RSS sync, release availability windows, and hardlink import.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-top">
+              <span class="replaces-tag">Replaces Sonarr</span>
+              <span class="module-name">Krakarr.Series</span>
+            </div>
+            <h3>TV &amp; Anime Series</h3>
+            <p>TMDB or TheTVDB metadata, season-pack aware search, absolute anime numbering, TheXEM scene mapping, and multi-episode file matching.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-top">
+              <span class="replaces-tag">Replaces Prowlarr</span>
+              <span class="module-name">Krakarr.Indexers</span>
+            </div>
+            <h3>Indexer Management</h3>
+            <p>Torznab &amp; Newznab feeds, capability detection, one-click import from an existing Prowlarr, aggregated search, and automatic backoff on failures.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-top">
+              <span class="replaces-tag">Replaces qBittorrent</span>
+              <span class="module-name">Krakarr.Downloads</span>
+            </div>
+            <h3>Built-in Torrent Engine</h3>
+            <p>Embedded MonoTorrent client with magnets, .torrent files, DHT, speed &amp; seeding limits, fast-resume — or drive an external qBittorrent (tag-scoped).</p>
+          </article>
+
+          <article class="card">
+            <div class="card-top">
+              <span class="replaces-tag">Replaces Bazarr</span>
+              <span class="module-name">Krakarr.Subtitles</span>
+            </div>
+            <h3>Subtitles &amp; Sync</h3>
+            <p>OpenSubtitles.com, SubDL, YIFY, Subdivx, Subtitulamos.tv &amp; Addic7ed (Gestdown). Hash + release scoring, upgrades, and automatic alass/ffsubsync.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-top">
+              <span class="replaces-tag">Replaces Seerr</span>
+              <span class="module-name">Discover &amp; Requests</span>
+            </div>
+            <h3>Discovery &amp; Requests</h3>
+            <p>Trending, popular, personalized recommendations, cast &amp; keyword browsing, one-click add for staff, and approval workflows for plain users.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-top">
+              <span class="replaces-tag">Replaces Tdarr</span>
+              <span class="module-name">Krakarr.Transcoding</span>
+            </div>
+            <h3>Rule-Based Re-encoding</h3>
+            <p>Re-encode H.264 to HEVC or AV1 using VA-API, Quick Sync, NVENC, or CPU. Safe atomic swap, ffprobe verification, and space-saved telemetry.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="pipeline">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">End-to-End Flow</div>
+          <h2>Single-mount hardlinks from search to playback</h2>
+          <p>Mount one <code>/data</code> directory for both downloads and media libraries so imports hardlink instantly without duplicating disk space.</p>
+        </div>
+
+        <div class="pipeline">
+          <div class="pipe-step">
+            <span class="pipe-num">1</span>
+            <strong>Discover &amp; Add</strong>
+            <span>Search TMDB/TheTVDB, import existing folders in place, or approve user requests.</span>
+          </div>
+          <div class="pipe-step">
+            <span class="pipe-num">2</span>
+            <strong>Decision Engine</strong>
+            <span>Scores releases by quality profile, TRaSH-compatible custom formats, and audio languages.</span>
+          </div>
+          <div class="pipe-step">
+            <span class="pipe-num">3</span>
+            <strong>Download &amp; Seed</strong>
+            <span>Grabs via embedded MonoTorrent or tag-scoped qBittorrent with stalled-torrent protection.</span>
+          </div>
+          <div class="pipe-step">
+            <span class="pipe-num">4</span>
+            <strong>Hardlink Import</strong>
+            <span>Reads MKV/MP4 headers directly, renames by template, and hardlinks into your library.</span>
+          </div>
+          <div class="pipe-step">
+            <span class="pipe-num">5</span>
+            <strong>Subtitles &amp; Sync</strong>
+            <span>Fetches wanted languages, skips embedded tracks, and syncs timing with alass.</span>
+          </div>
+          <div class="pipe-step">
+            <span class="pipe-num">6</span>
+            <strong>Media Servers</strong>
+            <span>Notifies Jellyfin, Emby, or Plex per folder and links straight to playback.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="quickstart">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">Quick Start</div>
+          <h2>Up and running in minutes</h2>
+          <p>Choose standard images for media automation, or append <code>-transcode</code> for full GPU/CPU ffmpeg encoding.</p>
+        </div>
+
+        <div data-tabs>
+          <div class="tabs" role="tablist" aria-label="Deployment options">
+            <button class="tab-btn" role="tab" aria-selected="true" aria-controls="tab-compose" type="button">Docker Compose</button>
+            <button class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-transcode" type="button">GPU Transcoding</button>
+            <button class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-tags" type="button">Image Tags &amp; Volumes</button>
+          </div>
+
+          <div id="tab-compose" class="tab-panel active" role="tabpanel">
+            <div class="terminal-card">
+              <div class="terminal-bar">
+                <span>docker-compose.yml</span>
+                <button class="copy-btn" type="button" data-copy-target="compose-code">Copy</button>
+              </div>
+              <div class="terminal-body">
+                <pre id="compose-code">services:
+  krakarr:
+    image: ghcr.io/carlescs/krakarr:latest
+    container_name: krakarr
+    restart: unless-stopped
+    user: "1000:1000"
+    environment:
+      TZ: "Etc/UTC"
+    ports:
+      - "8787:8787"        # Web UI + REST API
+      - "6881:6881"        # BitTorrent (TCP)
+      - "6881:6881/udp"    # BitTorrent (uTP / DHT)
+    volumes:
+      - ./config:/config
+      - /path/to/data:/data</pre>
+              </div>
+            </div>
+          </div>
+
+          <div id="tab-transcode" class="tab-panel" role="tabpanel">
+            <div class="terminal-card">
+              <div class="terminal-bar">
+                <span>docker-compose.yml (Intel / AMD VA-API or NVIDIA NVENC)</span>
+                <button class="copy-btn" type="button" data-copy-target="transcode-code">Copy</button>
+              </div>
+              <div class="terminal-body">
+                <pre id="transcode-code">services:
+  krakarr:
+    image: ghcr.io/carlescs/krakarr:latest-transcode
+    container_name: krakarr
+    restart: unless-stopped
+    user: "1000:1000"
+    devices:
+      - /dev/dri:/dev/dri   # Intel / AMD VA-API &amp; Quick Sync
+    group_add:
+      - "105"               # stat -c %g /dev/dri/renderD128
+    # For NVIDIA NVENC, use: runtime: nvidia + NVIDIA_VISIBLE_DEVICES=all
+    ports:
+      - "8787:8787"
+      - "6881:6881"
+      - "6881:6881/udp"
+    volumes:
+      - ./config:/config
+      - /path/to/data:/data</pre>
+              </div>
+            </div>
+          </div>
+
+          <div id="tab-tags" class="tab-panel" role="tabpanel">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Tag / Mount</th>
+                    <th>Purpose</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>latest</code> / <code>latest-transcode</code></td>
+                    <td>Newest stable release (slim ffmpeg for subtitles vs. full ffmpeg with x265, SVT-AV1, VA-API, QSV, NVENC).</td>
+                  </tr>
+                  <tr>
+                    <td><code>edge</code> / <code>sha-&lt;commit&gt;</code></td>
+                    <td>Built automatically on every push to <code>main</code> for <code>linux/amd64</code> and <code>linux/arm64</code>.</td>
+                  </tr>
+                  <tr>
+                    <td><code>/config</code></td>
+                    <td>SQLite DB (<code>krakarr.db</code>), settings, torrent fast-resume cache, data-protection keys, and backups.</td>
+                  </tr>
+                  <tr>
+                    <td><code>/data</code></td>
+                    <td>Single mount for both <code>/data/downloads</code> and media root folders so hardlinks work without copying.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <ol class="steps-list">
+          <li><strong>1. Claim Admin</strong>Open <code>http://localhost:8787</code> and enter the one-time setup token from <code>docker logs krakarr</code>.</li>
+          <li><strong>2. Add Root Folders</strong>Under <em>Settings &rarr; Libraries</em>, add e.g. <code>/data/media/movies</code> and <code>/data/media/tv</code>.</li>
+          <li><strong>3. Configure Metadata</strong>Paste a TMDB API key (and optionally TheTVDB or OMDb for IMDb/RT/Metacritic scores).</li>
+          <li><strong>4. Add Indexers</strong>Add Torznab/Newznab feeds or import directly from an existing Prowlarr instance.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="capabilities">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">Built for Real Libraries</div>
+          <h2>Smart defaults, deep control</h2>
+          <p>Designed to run 24/7 on small home servers, NAS boxes, and Raspberry Pis without eating your RAM.</p>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>Custom Formats &amp; Release Languages</h3>
+            <p>Import custom formats from TRaSH Guides, Radarr, or Sonarr. Score HDR10, Dolby Vision, Atmos, streaming services, and release groups, and prioritize ordered audio languages.</p>
+          </div>
+          <div class="card">
+            <h3>Header-Level Media Info</h3>
+            <p>Reads Matroska/WebM and MP4/MOV headers directly in .NET — detecting codec, bit depth, HDR10+/DV, and embedded subtitle tracks without spawning ffmpeg.</p>
+          </div>
+          <div class="card">
+            <h3>Users, Passkeys &amp; Web Push</h3>
+            <p>Three roles (Admin, Manager, User), WebAuthn passkeys, browser push notifications (including iOS Home Screen), calendar iCal feeds, and watched-movie cleanup.</p>
+          </div>
+          <div class="card">
+            <h3>Multiple Libraries</h3>
+            <p>Create separate libraries for Movies, Series, Anime (absolute numbering + category 5070), Kids, or Documentaries — each with its own root folders and defaults.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="ops">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">Operations &amp; Security</div>
+          <h2>Production-ready out of the box</h2>
+        </div>
+
+        <div class="grid-3">
+          <div class="card">
+            <h3>OpenTelemetry (OTLP)</h3>
+            <p>Export traces, metrics, and logs to Grafana, Jaeger, or SigNoz with live reconfiguration and automatic query-string redaction.</p>
+          </div>
+          <div class="card">
+            <h3>Backups &amp; DB Switching</h3>
+            <p>Consistent SQLite <code>VACUUM INTO</code> backups with staged restore, plus live one-click migration between SQLite and PostgreSQL.</p>
+          </div>
+          <div class="card">
+            <h3>Hardened Container</h3>
+            <p>Non-root <code>1000:1000</code> execution, strict CSP headers, rate-limited auth, trusted proxy CIDR support, and read-only rootfs compatibility.</p>
+          </div>
+        </div>
+
+        <div style="margin-top: 2rem;">
+          <div class="stack-row" aria-label="Technology stack">
+            <span class="stack-pill">.NET 11</span>
+            <span class="stack-pill">ASP.NET Core Minimal APIs</span>
+            <span class="stack-pill">EF Core 11 (SQLite &amp; PostgreSQL)</span>
+            <span class="stack-pill">Angular 22 (Zoneless Signals)</span>
+            <span class="stack-pill">Tailwind CSS 4</span>
+            <span class="stack-pill">SignalR</span>
+            <span class="stack-pill">MonoTorrent</span>
+            <span class="stack-pill">OpenAPI /v1</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>Krakarr &mdash; Single-container media automation</span>
+      <div class="footer-links">
+        <a href="https://github.com/carlescs/krakarr" target="_blank" rel="noopener">Repository</a>
+        <a href="https://github.com/carlescs/krakarr/blob/main/README.md" target="_blank" rel="noopener">Full Documentation</a>
+        <a href="https://github.com/carlescs/krakarr/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/carlescs/krakarr/issues" target="_blank" rel="noopener">Issues</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
