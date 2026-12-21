@@ -95,6 +95,11 @@ public sealed record TranscodeAction
     public bool ForceMkv { get; init; }
     /// <summary>Keep the result only if it is at least this much smaller; otherwise the file is marked "not worth it".</summary>
     public int MinSavingsPercent { get; init; } = 10;
+    /// <summary>
+    /// Keep the original file and write the re-encoded copy alongside it (with the target codec appended to its name),
+    /// leaving the library entry pointing at the original. Custom runs only.
+    /// </summary>
+    public bool KeepOriginal { get; init; }
 }
 
 public sealed record TranscodeRule
@@ -109,15 +114,18 @@ public sealed record TranscodeRule
     public TranscodeAction Action { get; init; } = new();
 
     /// <summary>What's wrong with the rule, or null.</summary>
-    public string? Validate()
+    public string? Validate() => Validate(allowKeepOriginal: false);
+
+    internal string? Validate(bool allowKeepOriginal)
     {
         if (string.IsNullOrWhiteSpace(Name) || Name.Length > MaxNameLength) return $"Rule names must be 1 to {MaxNameLength} characters";
-        return (ActionProblem() ?? ConditionProblem()) is { } problem ? $"{Name}: {problem}" : null;
+        return (ActionProblem(allowKeepOriginal) ?? ConditionProblem()) is { } problem ? $"{Name}: {problem}" : null;
     }
 
-    private string? ActionProblem()
+    private string? ActionProblem(bool allowKeepOriginal)
     {
         var a = Action;
+        if (!allowKeepOriginal && a.KeepOriginal) return "keeping both files is only available for custom re-encodes";
         if (a.Quality is < 0 or > 51) return "quality must be between 0 and 51";
         if (a.BitrateKbps is < 100 or > 200_000) return "the bitrate must be between 100 and 200000 kbit/s";
         if (a.MinSavingsPercent is < 0 or > 95) return "the minimum saving must be between 0 and 95 %";
@@ -154,7 +162,7 @@ public static class CustomTranscode
 
     /// <summary>What's wrong with the options, or null.</summary>
     public static string? Validate(TranscodeAction action) =>
-        Rule(action).Validate() is { } problem ? problem[(TranscodeRule.CustomName.Length + 2)..] : null;
+        Rule(action).Validate(allowKeepOriginal: true) is { } problem ? problem[(TranscodeRule.CustomName.Length + 2)..] : null;
 
     public static string Serialize(TranscodeAction action) => JsonSerializer.Serialize(action, Json);
 

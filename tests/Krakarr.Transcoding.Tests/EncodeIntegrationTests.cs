@@ -268,6 +268,39 @@ public sealed class EncodeIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Keeps_both_files_when_asked_in_a_custom_run()
+    {
+        if (await Missing.Value is { } why) Assert.Skip(why);
+        var ct = TestContext.Current.CancellationToken;
+        await ConfigureAsync(Rule(), ct);
+        var (movieId, video) = await AddClipAsync(ct);
+        var originalSize = new FileInfo(video).Length;
+        var options = new TranscodeAction
+        {
+            Codec = TargetCodec.Hevc, Preference = EncoderPreference.SoftwareOnly, Quality = 34, Speed = EncodeSpeed.Fast, TenBit = false, MinSavingsPercent = 0, KeepOriginal = true,
+        };
+
+        var job = await QueueAndRunAsync(movieId, ct, options);
+
+        Assert.True(job.Status == TranscodeJobStatus.Succeeded, job.Message);
+        Assert.Equal(options, CustomTranscode.Parse(job.Options));
+        var copy = Path.Combine(_movieFolder, "Clip (2020) [WEBDL-1080p] x265 - HEVC.mkv");
+        Assert.True(File.Exists(video));
+        Assert.Equal(originalSize, new FileInfo(video).Length);
+        Assert.True(File.Exists(copy));
+        Assert.True(new FileInfo(copy).Length < originalSize);
+        Assert.True(File.Exists(Path.ChangeExtension(video, ".en.srt")));
+
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        var file = await db.MovieFiles.SingleAsync(ct);
+        Assert.Equal(Path.GetFileName(video), file.RelativePath);
+        Assert.Equal(originalSize, file.Size);
+        var stat = await db.TranscodeStats.SingleAsync(ct);
+        Assert.Equal((1, 0L, 0L), (stat.Count, stat.SourceBytes, stat.OutputBytes));
+    }
+
+    [Fact]
     public async Task A_custom_run_not_worth_it_does_not_mark_the_file()
     {
         if (await Missing.Value is { } why) Assert.Skip(why);

@@ -134,12 +134,14 @@ public sealed class TranscodeScanner(
         }
     }
 
-    /// <summary>Why <paramref name="rule"/> can't encode the file here (no working encoder, hardlinked), or null when it can.</summary>
+    /// <summary>Why <paramref name="rule"/> can't encode the file here (no working encoder, hardlinked when replacing), or null when it can.</summary>
     private static string? Blocker(TranscodeRule rule, TranscodeCandidate candidate, TranscodeCapabilities capabilities, out EncoderChoice choice)
     {
         choice = EncoderSelector.Choose(rule.Action, capabilities, candidate);
         if (!choice.Possible) return choice.Reason;
-        return FileLinks.Count(candidate.FullPath) > 1 ? "The file is hardlinked to a download that may still be seeding" : null;
+        return !rule.Action.KeepOriginal && FileLinks.Count(candidate.FullPath) > 1
+            ? "The file is hardlinked to a download that may still be seeding"
+            : null;
     }
 
     private static TranscodeMatch NewMatch(

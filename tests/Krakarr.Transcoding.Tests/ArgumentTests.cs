@@ -191,6 +191,18 @@ public sealed class HelperTests
     public void Renames_the_codec_tag(string name, TargetCodec target, bool forceMkv, string expected) =>
         Assert.Equal(expected, TranscodeNaming.FileName(name, target, TranscodeNaming.ContainerFor(name, forceMkv)));
 
+    [Theory]
+    [InlineData("Dune (2021) [WEBDL-1080p].mkv", TargetCodec.Hevc, false, 1, "Dune (2021) [WEBDL-1080p] - HEVC.mkv")]
+    [InlineData("Dune (2021) [WEBDL-1080p].mkv", TargetCodec.Av1, false, 1, "Dune (2021) [WEBDL-1080p] - AV1.mkv")]
+    [InlineData("Dune (2021) [WEBDL-1080p].mkv", TargetCodec.Hevc, false, 2, "Dune (2021) [WEBDL-1080p] - HEVC (2).mkv")]
+    [InlineData("Dune (2021) [Bluray-1080p] x264.mkv", TargetCodec.Hevc, false, 1, "Dune (2021) [Bluray-1080p] x265 - HEVC.mkv")]
+    [InlineData("Dune (2021) - HEVC.mkv", TargetCodec.Hevc, false, 1, "Dune (2021) - HEVC.mkv")]
+    [InlineData("Dune (2021) - HEVC.mkv", TargetCodec.Hevc, false, 2, "Dune (2021) - HEVC (2).mkv")]
+    [InlineData("Show.S01E01.mp4", TargetCodec.Hevc, false, 1, "Show.S01E01 - HEVC.mp4")]
+    [InlineData("Show.S01E01.mp4", TargetCodec.Av1, true, 1, "Show.S01E01 - AV1.mkv")]
+    public void Appends_codec_suffix_for_kept_copy(string name, TargetCodec target, bool forceMkv, int copyNumber, string expected) =>
+        Assert.Equal(expected, TranscodeNaming.CopyFileName(name, target, TranscodeNaming.ContainerFor(name, forceMkv), copyNumber));
+
     [Fact]
     public void Time_window()
     {

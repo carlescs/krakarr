@@ -752,7 +752,7 @@ export interface TranscodeConditions {
 /** How a matching file is encoded. `quality` is on the x265 CRF scale (lower = better) and mapped per encoder. */
 export interface TranscodeAction {
   codec: TargetCodec; preference: EncoderPreference; encoder: string | null; quality: number; bitrateKbps: number | null;
-  speed: EncodeSpeed; tenBit: boolean; forceMkv: boolean; minSavingsPercent: number;
+  speed: EncodeSpeed; tenBit: boolean; forceMkv: boolean; minSavingsPercent: number; keepOriginal?: boolean;
 }
 export interface TranscodeRule { name: string; enabled: boolean; conditions: TranscodeConditions; action: TranscodeAction; }
 export interface EncoderCapability {

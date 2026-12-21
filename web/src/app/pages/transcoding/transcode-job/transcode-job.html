@@ -58,12 +58,14 @@
 
   <div class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
     <div class="card px-4 py-3">
-      <div class="text-xs uppercase tracking-wide text-slate-500">Space saved</div>
+      <div class="text-xs uppercase tracking-wide text-slate-500">{{ d.options?.keepOriginal ? 'Size difference' : 'Space saved' }}</div>
       <div class="mt-1 text-lg font-semibold tabular-nums" [class]="f.saved != null && f.saved < 0 ? 'text-amber-300' : 'text-white'" data-saved>
         @if (f.saved == null) { — } @else if (f.saved < 0) { +{{ -f.saved | bytes }} } @else { {{ f.saved | bytes }} }
       </div>
       @if (f.savedShare != null) {
-        <div class="text-xs text-slate-500">{{ f.savedShare < 0 ? 'grew ' + (-f.savedShare | percent: '1.0-1') : (f.savedShare | percent: '1.0-1') + ' of the original' }}</div>
+        <div class="text-xs text-slate-500">
+          {{ f.savedShare < 0 ? 'grew ' + (-f.savedShare | percent: '1.0-1') : (f.savedShare | percent: '1.0-1') + (d.options?.keepOriginal ? ' smaller' : ' of the original') }}@if (d.options?.keepOriginal) { · both kept }
+        </div>
       }
     </div>
     <div class="card px-4 py-3">

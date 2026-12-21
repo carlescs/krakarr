@@ -51,7 +51,8 @@ public static class TranscodeStatsRecorder
         else if (job.SeriesId is { } seriesId)
             library = await db.Series.AsNoTracking().Where(s => s.Id == seriesId).Select(s => (int?)s.LibraryId).FirstOrDefaultAsync(ct);
 
-        var succeeded = job.Status == TranscodeJobStatus.Succeeded && job.OutputSize is not null;
+        var keepOriginal = job.Trigger == TranscodeTrigger.Custom && CustomTranscode.Parse(job.Options)?.KeepOriginal == true;
+        var saved = job.Status == TranscodeJobStatus.Succeeded && job.OutputSize is not null && !keepOriginal;
         var timed = job is { EncodeSeconds: not null, DurationSeconds: not null };
         var wait = job.Started is { } started ? Math.Max(0, (started - job.Queued).TotalSeconds) : 0;
         return new TranscodeStat
@@ -66,12 +67,12 @@ public static class TranscodeStatsRecorder
             TargetCodec = job.TargetCodec,
             RuleName = job.RuleName,
             Count = 1,
-            SourceBytes = succeeded ? job.SourceSize : 0,
-            OutputBytes = succeeded ? job.OutputSize!.Value : 0,
+            SourceBytes = saved ? job.SourceSize : 0,
+            OutputBytes = saved ? job.OutputSize!.Value : 0,
             EncodeSeconds = timed ? job.EncodeSeconds!.Value : 0,
             MediaSeconds = timed ? job.DurationSeconds!.Value : 0,
             WaitSeconds = Math.Round(wait, 1),
-            MaxSavedBytes = succeeded ? Math.Max(0, job.SourceSize - job.OutputSize!.Value) : 0,
+            MaxSavedBytes = saved ? Math.Max(0, job.SourceSize - job.OutputSize!.Value) : 0,
         };
     }
 }

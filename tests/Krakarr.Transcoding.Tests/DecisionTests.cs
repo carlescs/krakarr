@@ -78,12 +78,15 @@ public sealed class DecisionTests
     public void Custom_options_are_validated_and_round_trip()
     {
         Assert.Null(CustomTranscode.Validate(new()));
+        Assert.Null(CustomTranscode.Validate(new() { KeepOriginal = true }));
+        Assert.Contains("custom re-encodes", Rule(action: new() { KeepOriginal = true }).Validate());
         Assert.Equal("quality must be between 0 and 51", CustomTranscode.Validate(new() { Quality = 60 }));
         Assert.Equal("libx265 doesn't encode AV1", CustomTranscode.Validate(new() { Codec = TargetCodec.Av1, Encoder = "libx265" }));
 
-        var options = new TranscodeAction { Codec = TargetCodec.Av1, BitrateKbps = 2500, Speed = EncodeSpeed.Slow, ForceMkv = true };
+        var options = new TranscodeAction { Codec = TargetCodec.Av1, BitrateKbps = 2500, Speed = EncodeSpeed.Slow, ForceMkv = true, KeepOriginal = true };
         var json = CustomTranscode.Serialize(options);
         Assert.Contains("\"codec\":\"Av1\"", json);
+        Assert.Contains("\"keepOriginal\":true", json);
         Assert.Equal(options, CustomTranscode.Parse(json));
         Assert.Null(CustomTranscode.Parse("{not json"));
         Assert.Null(CustomTranscode.Parse(null));

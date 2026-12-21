@@ -106,6 +106,20 @@ public static partial class TranscodeNaming
         return name + Extension(container);
     }
 
+    /// <summary>
+    /// <paramref name="fileName"/> for a re-encoded copy kept alongside the original: swaps any codec tag for the
+    /// target's, appends <c> - HEVC</c> or <c> - AV1</c> (unless it already ends with that suffix), and adds <c> (2)</c>,
+    /// <c> (3)</c>… when <paramref name="copyNumber"/> is above 1.
+    /// </summary>
+    public static string CopyFileName(string fileName, TargetCodec target, OutputContainer container, int copyNumber = 1)
+    {
+        var name = Path.GetFileNameWithoutExtension(FileName(fileName, target, container));
+        var suffix = $" - {CodecNames.Display(target)}";
+        if (!name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) name += suffix;
+        if (copyNumber > 1) name += $" ({copyNumber})";
+        return name + Extension(container);
+    }
+
     public static string Extension(OutputContainer container) => container == OutputContainer.Mp4 ? ".mp4" : ".mkv";
 
     /// <summary>MP4 (and M4V) stays MP4 unless the rule wants Matroska; everything else becomes Matroska.</summary>
