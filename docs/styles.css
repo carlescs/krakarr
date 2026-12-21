@@ -635,3 +635,137 @@ td code {
 .footer-links a:hover {
   color: var(--text-100);
 }
+
+/* Screenshot Carousel */
+.carousel {
+  outline: none;
+}
+
+.carousel-frame {
+  background: var(--bg-900);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.carousel-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.65rem 1rem;
+  background: var(--bg-850);
+  border-bottom: 1px solid var(--border);
+  font-size: 0.82rem;
+}
+
+.carousel-title {
+  font-weight: 600;
+  color: var(--text-100);
+}
+
+.carousel-counter {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--text-400);
+}
+
+.carousel-viewport {
+  position: relative;
+  overflow: hidden;
+  background: #090c14;
+  aspect-ratio: 16 / 10;
+}
+
+.carousel-track {
+  display: flex;
+  height: 100%;
+  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.carousel-slide {
+  flex: 0 0 100%;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+.carousel-slide img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+}
+
+.carousel-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(9, 12, 20, 0.72);
+  color: #f1f5f9;
+  font-size: 1.6rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.carousel-nav:hover {
+  background: rgba(34, 211, 238, 0.2);
+  border-color: var(--accent-400);
+}
+
+.carousel-nav.prev {
+  left: 0.85rem;
+}
+
+.carousel-nav.next {
+  right: 0.85rem;
+}
+
+.carousel-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  padding: 0.85rem 1.1rem;
+  border-top: 1px solid var(--border);
+  background: var(--bg-850);
+}
+
+.carousel-caption {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--text-300);
+}
+
+.carousel-dots {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.carousel-dot {
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  border-radius: 999px;
+  border: none;
+  background: var(--border-strong);
+  cursor: pointer;
+  transition: width 0.2s ease, background-color 0.2s ease;
+}
+
+.carousel-dot.active {
+  width: 24px;
+  background: var(--accent-400);
+}
