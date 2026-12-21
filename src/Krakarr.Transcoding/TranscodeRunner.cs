@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
 using Krakarr.Core.Jobs;
@@ -206,22 +207,10 @@ public sealed class TranscodeRunner(
     private static void RecordTelemetry(TranscodeJob job, TimeSpan elapsed, Activity? activity)
     {
         var outcome = job.Status == TranscodeJobStatus.Queued ? "requeued" : job.Status.ToString().ToLowerInvariant();
-        var saved = job.Status == TranscodeJobStatus.Succeeded && job.OutputSize is { } output ? job.SourceSize - output : (long?)null;
-        if (activity is not null)
-        {
-            activity.SetTag("krakarr.transcode.status", job.Status.ToString());
-            activity.SetTag(KrakarrTelemetry.OutcomeTag, outcome);
-            activity.SetTag("krakarr.transcode.rule", job.RuleName);
-            activity.SetTag("krakarr.transcode.source_codec", job.SourceCodec);
-            activity.SetTag(KrakarrTelemetry.CodecTag, job.TargetCodec);
-            activity.SetTag(KrakarrTelemetry.EncoderTag, job.Encoder);
-            activity.SetTag(KrakarrTelemetry.HardwareTag, job.Hardware);
-            activity.SetTag("krakarr.transcode.source.size", job.SourceSize);
-            if (job.OutputSize is { } size) activity.SetTag("krakarr.transcode.output.size", size);
-            if (saved is { } s) activity.SetTag("krakarr.transcode.saved.size", s);
-            if (job.DurationSeconds is { } d) activity.SetTag("krakarr.transcode.media.duration", d);
-            if (job.Status == TranscodeJobStatus.Failed && activity.Status != ActivityStatusCode.Error) activity.SetStatus(ActivityStatusCode.Error, job.Message);
-        }
+        var saved = job.Status == TranscodeJobStatus.Succeeded && job.OutputSize is { } output && !CustomTranscode.KeepsOriginal(job)
+            ? job.SourceSize - output
+            : (long?)null;
+        if (activity is not null) TagActivity(activity, job, outcome, saved);
 
         // Low-cardinality tags only: no titles, rules or ids.
         var tags = new TagList
@@ -241,6 +230,22 @@ public sealed class TranscodeRunner(
         }
     }
 
+    private static void TagActivity(Activity activity, TranscodeJob job, string outcome, long? saved)
+    {
+        activity.SetTag("krakarr.transcode.status", job.Status.ToString());
+        activity.SetTag(KrakarrTelemetry.OutcomeTag, outcome);
+        activity.SetTag("krakarr.transcode.rule", job.RuleName);
+        activity.SetTag("krakarr.transcode.source_codec", job.SourceCodec);
+        activity.SetTag(KrakarrTelemetry.CodecTag, job.TargetCodec);
+        activity.SetTag(KrakarrTelemetry.EncoderTag, job.Encoder);
+        activity.SetTag(KrakarrTelemetry.HardwareTag, job.Hardware);
+        activity.SetTag("krakarr.transcode.source.size", job.SourceSize);
+        if (job.OutputSize is { } size) activity.SetTag("krakarr.transcode.output.size", size);
+        if (saved is { } s) activity.SetTag("krakarr.transcode.saved.size", s);
+        if (job.DurationSeconds is { } d) activity.SetTag("krakarr.transcode.media.duration", d);
+        if (job.Status == TranscodeJobStatus.Failed && activity.Status != ActivityStatusCode.Error) activity.SetStatus(ActivityStatusCode.Error, job.Message);
+    }
+
     private sealed record Outcome(TranscodeJobStatus Status, string Message);
 
     /// <summary>A job whose checks passed: the file, the rule and encoders that apply, and where the result goes.</summary>
@@ -256,6 +261,7 @@ public sealed class TranscodeRunner(
         public required EncoderChoice Choice { get; init; }
         public required string Ffmpeg { get; init; }
         public required string Ffprobe { get; init; }
+        public string? CopyFormat { get; init; }
         public string Source => Row.FullPath;
         public string Folder => Path.GetDirectoryName(Source)!;
         public OutputContainer Container { get; set; }
@@ -298,7 +304,19 @@ public sealed class TranscodeRunner(
                 string.Create(CultureInfo.InvariantCulture, $"Not worth it: saved {saved:0.#} %, {(job.Trigger == TranscodeTrigger.Custom ? "the run" : "the rule")} wants {work.Rule.Action.MinSavingsPercent} %{fellBack}"));
         }
 
+        if (work.Rule.Action.KeepOriginal && used != work.Choice.Attempts[0] && PickCopyTarget(work, used) is { } copyProblem)
+        {
+            DeleteQuietly(work.Scratch);
+            return copyProblem;
+        }
+
         await SwapInAsync(work, outputSize, ct);
+        if (work.Rule.Action.KeepOriginal)
+        {
+            return new(TranscodeJobStatus.Succeeded,
+                string.Create(CultureInfo.InvariantCulture, $"Kept both: {Path.GetFileName(work.Target)} ({Bytes(outputSize)}, {saved:0.#} % smaller) with {used.Encoder.Name}{fellBack}"));
+        }
+
         return new(TranscodeJobStatus.Succeeded,
             string.Create(CultureInfo.InvariantCulture, $"Saved {saved:0.#} % ({Bytes(size - outputSize)}) with {used.Encoder.Name}{fellBack}"));
     }
@@ -322,18 +340,20 @@ public sealed class TranscodeRunner(
         job.RuleName = rule.Name;
         job.SourceCodec = candidate.Info?.VideoCodec;
         job.TargetCodec = CodecNames.MediaInfo(rule.Action.Codec);
-        if (FileLinks.Count(source) > 1) return (null, new(TranscodeJobStatus.Cancelled, "The file is hardlinked to a download that may still be seeding"));
+        if (!rule.Action.KeepOriginal && FileLinks.Count(source) > 1)
+            return (null, new(TranscodeJobStatus.Cancelled, "The file is hardlinked to a download that may still be seeding"));
 
         var choice = EncoderSelector.Choose(rule.Action, await detection.GetAsync(s, ct), candidate);
         if (!choice.Possible) return (null, new(TranscodeJobStatus.Failed, choice.Reason!));
         var tools = TranscodeTools.Find(s);
         if (tools.Ffmpeg is not { } ffmpeg) return (null, new(TranscodeJobStatus.Failed, "ffmpeg was not found"));
         if (tools.Ffprobe is not { } ffprobe) return (null, new(TranscodeJobStatus.Failed, "ffprobe was not found: it is needed to check the result"));
+        var copyFormat = rule.Action.KeepOriginal ? (await settings.GetAsync<MediaManagementSettings>(ct)).TranscodeCopyFileFormat : null;
 
         return (new Work
         {
             Job = job, Control = control, Row = row, Size = size, Settings = s, Rule = rule, Candidate = candidate, Choice = choice,
-            Ffmpeg = ffmpeg, Ffprobe = ffprobe,
+            Ffmpeg = ffmpeg, Ffprobe = ffprobe, CopyFormat = copyFormat,
         }, null);
     }
 
@@ -361,11 +381,18 @@ public sealed class TranscodeRunner(
         var source = w.Source;
         var folder = w.Folder;
         w.Container = TranscodeNaming.ContainerFor(source, w.Rule.Action.ForceMkv);
-        var target = Path.Combine(folder, TranscodeNaming.FileName(Path.GetFileName(source), w.Rule.Action.Codec, w.Container));
-        if (!PathsEqual(target, source) && File.Exists(target))
-            target = Path.Combine(folder, Path.GetFileNameWithoutExtension(source) + TranscodeNaming.Extension(w.Container));
-        if (!PathsEqual(target, source) && File.Exists(target)) return new(TranscodeJobStatus.Failed, $"{Path.GetFileName(target)} already exists");
-        w.Target = target;
+        if (w.Rule.Action.KeepOriginal)
+        {
+            if (PickCopyTarget(w, w.Choice.Attempts[0]) is { } copyProblem) return copyProblem;
+        }
+        else
+        {
+            var target = Path.Combine(folder, TranscodeNaming.FileName(Path.GetFileName(source), w.Rule.Action.Codec, w.Container));
+            if (!PathsEqual(target, source) && File.Exists(target))
+                target = Path.Combine(folder, Path.GetFileNameWithoutExtension(source) + TranscodeNaming.Extension(w.Container));
+            if (!PathsEqual(target, source) && File.Exists(target)) return new(TranscodeJobStatus.Failed, $"{Path.GetFileName(target)} already exists");
+            w.Target = target;
+        }
 
         var scratchFolder = string.IsNullOrWhiteSpace(w.Settings.CacheDirectory) ? folder : w.Settings.CacheDirectory;
         Directory.CreateDirectory(scratchFolder);
@@ -376,6 +403,26 @@ public sealed class TranscodeRunner(
         if (!PathsEqual(scratchFolder, folder) && FreeSpace(folder) is { } freeHere && freeHere < w.Size)
             return new(TranscodeJobStatus.Failed, $"Not enough free space next to the file to swap it in ({Bytes(freeHere)} free)");
         return null;
+    }
+
+    /// <summary>Picks an unused filename next to the original using the configured copy naming format; null on success.</summary>
+    private static Outcome? PickCopyTarget(Work w, EncodeAttempt attempt)
+    {
+        const int maxCopies = 100;
+        var source = w.Source;
+        var folder = w.Folder;
+        for (var n = 1; n <= maxCopies; n++)
+        {
+            var candidate = Path.Combine(folder,
+                TranscodeNaming.CopyFileName(Path.GetFileName(source), w.CopyFormat, w.Rule.Action, attempt.Encoder.Name, attempt.TenBit, w.Container, n));
+            if (!PathsEqual(candidate, source) && !File.Exists(candidate))
+            {
+                w.Target = candidate;
+                return null;
+            }
+        }
+
+        return new(TranscodeJobStatus.Failed, $"Too many re-encoded copies of {Path.GetFileName(source)} already exist");
     }
 
     /// <summary>Runs the attempts in order until one gives a good result; the attempt used, or the last error.</summary>
@@ -492,14 +539,16 @@ public sealed class TranscodeRunner(
         return problem;
     }
 
-    /// <summary>Replaces the original with the result, moves subtitle sidecars along and updates the library.</summary>
+    /// <summary>Replaces the original with the result (or saves the result alongside it when keeping both), moves subtitle sidecars along and updates the library.</summary>
     private async Task SwapInAsync(Work w, long outputSize, CancellationToken ct)
     {
         var job = w.Job;
-        tasks.Stage(TaskId(job.Id), "Replacing the original");
+        var keepOriginal = w.Rule.Action.KeepOriginal;
+        tasks.Stage(TaskId(job.Id), keepOriginal ? "Saving the re-encoded copy" : "Replacing the original");
         using var activity = KrakarrTelemetry.ActivitySource.StartActivity("transcode swap");
         activity?.SetTag("krakarr.transcode.copied", !PathsEqual(w.ScratchFolder, w.Folder));
         activity?.SetTag("krakarr.transcode.renamed", !PathsEqual(w.Target, w.Source));
+        activity?.SetTag("krakarr.transcode.keep_original", keepOriginal);
         var scratch = w.Scratch;
         if (!PathsEqual(w.ScratchFolder, w.Folder))
         {
@@ -514,6 +563,15 @@ public sealed class TranscodeRunner(
 
             DeleteQuietly(scratch);
             scratch = local;
+        }
+
+        if (keepOriginal)
+        {
+            // Never overwrite an existing file when keeping both.
+            File.Move(scratch, w.Target, overwrite: false);
+            job.TempPath = null;
+            mediaServers.PathChanged(w.Folder);
+            return;
         }
 
         // From here on the original is replaced: don't stop half way.

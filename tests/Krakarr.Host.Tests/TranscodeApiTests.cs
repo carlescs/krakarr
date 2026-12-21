@@ -160,23 +160,33 @@ public sealed class TranscodeApiTests(KrakarrFactory factory) : IClassFixture<Kr
 
         Task<HttpResponseMessage> Move(int id, object body) => client.PostAsJsonAsync($"/api/v1/transcoding/jobs/{id}/move", body, ct);
 
-        Assert.Equal([runningId, ids[0], ids[1], ids[2], ids[3]], await Order());
+        try
+        {
+            Assert.Equal([runningId, ids[0], ids[1], ids[2], ids[3]], await Order());
 
-        // Last to first, then first to last, then between two that are already ordered.
-        Assert.Equal(HttpStatusCode.NoContent, (await Move(ids[3], new { beforeId = ids[0] })).StatusCode);
-        Assert.Equal([runningId, ids[3], ids[0], ids[1], ids[2]], await Order());
-        Assert.Equal(HttpStatusCode.NoContent, (await Move(ids[3], new { afterId = ids[2] })).StatusCode);
-        Assert.Equal([runningId, ids[0], ids[1], ids[2], ids[3]], await Order());
-        Assert.Equal(HttpStatusCode.NoContent, (await Move(ids[0], new { afterId = ids[2] })).StatusCode);
-        Assert.Equal([runningId, ids[1], ids[2], ids[0], ids[3]], await Order());
-        Assert.Equal(HttpStatusCode.NoContent, (await Move(ids[3], new { beforeId = ids[2] })).StatusCode);
-        Assert.Equal([runningId, ids[1], ids[3], ids[2], ids[0]], await Order());
+            // Last to first, then first to last, then between two that are already ordered.
+            Assert.Equal(HttpStatusCode.NoContent, (await Move(ids[3], new { beforeId = ids[0] })).StatusCode);
+            Assert.Equal([runningId, ids[3], ids[0], ids[1], ids[2]], await Order());
+            Assert.Equal(HttpStatusCode.NoContent, (await Move(ids[3], new { afterId = ids[2] })).StatusCode);
+            Assert.Equal([runningId, ids[0], ids[1], ids[2], ids[3]], await Order());
+            Assert.Equal(HttpStatusCode.NoContent, (await Move(ids[0], new { afterId = ids[2] })).StatusCode);
+            Assert.Equal([runningId, ids[1], ids[2], ids[0], ids[3]], await Order());
+            Assert.Equal(HttpStatusCode.NoContent, (await Move(ids[3], new { beforeId = ids[2] })).StatusCode);
+            Assert.Equal([runningId, ids[1], ids[3], ids[2], ids[0]], await Order());
 
-        // Running jobs stay where they are, and a move needs exactly one neighbour.
-        Assert.Equal(HttpStatusCode.Conflict, (await Move(runningId, new { afterId = ids[0] })).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await Move(ids[0], new { beforeId = runningId })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Move(ids[0], new { })).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await Move(ids[0], new { beforeId = 987_654 })).StatusCode);
+            // Running jobs stay where they are, and a move needs exactly one neighbour.
+            Assert.Equal(HttpStatusCode.Conflict, (await Move(runningId, new { afterId = ids[0] })).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await Move(ids[0], new { beforeId = runningId })).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await Move(ids[0], new { })).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await Move(ids[0], new { beforeId = 987_654 })).StatusCode);
+        }
+        finally
+        {
+            using var scope = factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            db.TranscodeJobs.RemoveRange(db.TranscodeJobs.Where(j => j.MovieId == movieId));
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
     }
 
     [Fact]
@@ -410,6 +420,10 @@ public sealed class TranscodeApiTests(KrakarrFactory factory) : IClassFixture<Kr
         Assert.Contains("quality must be between 0 and 51", await badOptions.Content.ReadAsStringAsync(ct));
         var badPreview = await client.PostAsJsonAsync("/api/v1/transcoding/preview", new { movieId = 1, options = new { codec = "Av1", encoder = "libx265" } }, ct);
         Assert.Equal(HttpStatusCode.BadRequest, badPreview.StatusCode);
+        var keepBothPreview = await client.PostAsJsonAsync("/api/v1/transcoding/preview", new { movieId = 1, options = new { keepOriginal = true } }, ct);
+        Assert.Equal(HttpStatusCode.OK, keepBothPreview.StatusCode);
+        var badRule = await client.PutAsJsonAsync("/api/v1/transcoding/rules", new[] { new { name = "Rule", action = new { keepOriginal = true } } }, ct);
+        Assert.Equal(HttpStatusCode.BadRequest, badRule.StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/transcoding/jobs?status=history&trigger=Custom", ct)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/v1/transcoding/jobs?status=other", ct)).StatusCode);
     }

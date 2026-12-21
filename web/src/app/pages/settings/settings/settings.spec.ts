@@ -285,4 +285,35 @@ describe('SettingsPage', () => {
     await settle(fixture);
     expect(api.saveQualityProfile).toHaveBeenCalledWith(expect.objectContaining({ formatScores: [{ formatId: 2, score: -50 }], cutoffFormatScore: 200 }));
   });
+
+  it('previews and saves the re-encoded copy naming format', async () => {
+    const media = {
+      renameFiles: true, movieFolderFormat: '{Movie Title} ({Release Year})', movieFileFormat: '{Movie Title} ({Release Year}) [{Quality}]',
+      seriesFolderFormat: '{Series Title}', seasonFolderFormat: 'Season {Season}', episodeFileFormat: '{Series Title} - S{Season}E{Episode}',
+      transcodeCopyFileFormat: '{Original Name} - {Codec}', useHardlinks: true, minimumVideoFileSizeMb: 50,
+    };
+    const api = setupTest({
+      providers: routed,
+      api: mockApi({
+        settings: async (section: string) => (section === 'media' ? { ...media } : section === 'languages' ? { preferred: [] } : {}),
+        qualityProfiles: async () => [],
+        qualities: async () => [],
+        systemStatus: async () => ({}),
+        saveSettings: async (_: string, value: unknown) => value,
+      }),
+    });
+    const { fixture, el } = await render('/settings/media');
+    const input = el.querySelector<HTMLInputElement>('#settings-transcode-copy-format')!;
+    expect(input.value).toBe('{Original Name} - {Codec}');
+    expect(text(el)).toContain('Amélie- The Fabulous Destiny (2001) [Bluray-1080p] - HEVC.mkv');
+
+    input.value = '{Original Name} [{Codec} {Encoder}]';
+    input.dispatchEvent(new Event('input'));
+    await settle(fixture);
+    expect(text(el)).toContain('Amélie- The Fabulous Destiny (2001) [Bluray-1080p] [HEVC libx265].mkv');
+
+    button(el, 'Save').click();
+    await settle(fixture);
+    expect(api.saveSettings).toHaveBeenCalledWith('media', expect.objectContaining({ transcodeCopyFileFormat: '{Original Name} [{Codec} {Encoder}]' }));
+  });
 });

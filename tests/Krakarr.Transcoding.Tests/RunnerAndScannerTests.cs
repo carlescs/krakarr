@@ -262,6 +262,86 @@ public sealed class RunnerAndScannerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Runner_keeps_both_files_for_custom_run_including_hardlinks_and_collisions()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "Shell script fake tools require Linux");
+        var ct = TestContext.Current.CancellationToken;
+        await ConfigureFakeToolsAsync(ct);
+        var (movieId, fileId, path) = await SeedMovieAsync("KeepBoth (2022) [WEBDL-1080p].mkv", 2000, "AVC", ct);
+        var originalSubtitle = Path.ChangeExtension(path, ".en.srt");
+        // Hardlink to simulate a seeding torrent: replacing would be blocked, keeping both is allowed.
+        var seedLink = Path.Combine(_root.FullName, "seeding-copy.mkv");
+        Assert.True(Krakarr.Media.Files.FileTransfer.TryHardLink(path, seedLink));
+
+        var options = new TranscodeAction
+        {
+            Codec = TargetCodec.Hevc, Preference = EncoderPreference.SoftwareOnly, Quality = 28, MinSavingsPercent = 10, KeepOriginal = true,
+        };
+
+        using var scope = _services.CreateScope();
+        var scanner = scope.ServiceProvider.GetRequiredService<TranscodeScanner>();
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+
+        // Replacing the hardlinked file is blocked, while keeping both queues cleanly.
+        var replaceScan = await scanner.ScanAsync(new TranscodeScope(MovieId: movieId), queue: false, options: options with { KeepOriginal = false }, ct: ct);
+        Assert.Equal(0, replaceScan.Matched);
+        Assert.Contains("hardlinked", replaceScan.Reason);
+
+        var scan1 = await scanner.ScanAsync(new TranscodeScope(MovieId: movieId), queue: true, options: options, ct: ct);
+        Assert.Equal(1, scan1.Queued);
+        var job1 = await db.TranscodeJobs.OrderByDescending(j => j.Id).FirstAsync(j => j.MovieFileId == fileId, ct);
+        await RunJobAsync(scope.ServiceProvider, job1.Id, outBytes: "400", ct: ct);
+
+        var done1 = await db.TranscodeJobs.AsNoTracking().FirstAsync(j => j.Id == job1.Id, ct);
+        Assert.Equal(TranscodeJobStatus.Succeeded, done1.Status);
+        Assert.Equal(400, done1.OutputSize);
+        Assert.Contains("KeepBoth (2022) [WEBDL-1080p] - HEVC.mkv", done1.Message);
+
+        var copy1 = Path.Combine(_movieFolder, "KeepBoth (2022) [WEBDL-1080p] - HEVC.mkv");
+        Assert.True(File.Exists(path));
+        Assert.Equal(2000, new FileInfo(path).Length);
+        Assert.True(File.Exists(copy1));
+        Assert.Equal(400, new FileInfo(copy1).Length);
+        Assert.True(File.Exists(originalSubtitle));
+        Assert.Contains(_movieFolder, _mediaServers.Paths);
+
+        // Library row still points at the untouched original file.
+        var mf = await db.MovieFiles.AsNoTracking().FirstAsync(f => f.Id == fileId, ct);
+        Assert.Equal("KeepBoth (2022) [WEBDL-1080p].mkv", mf.RelativePath);
+        Assert.Equal(2000, mf.Size);
+
+        // Statistics count the encode but don't claim freed space because both files remain on disk.
+        var stat = await db.TranscodeStats.AsNoTracking().SingleAsync(ct);
+        Assert.Equal((TranscodeJobStatus.Succeeded, 1, 0L, 0L, 0L), (stat.Status, stat.Count, stat.SourceBytes, stat.OutputBytes, stat.MaxSavedBytes));
+
+        // Running again appends (2) without clobbering the first copy.
+        var scan2 = await scanner.ScanAsync(new TranscodeScope(MovieId: movieId), queue: true, options: options, ct: ct);
+        Assert.Equal(1, scan2.Queued);
+        var job2 = await db.TranscodeJobs.OrderByDescending(j => j.Id).FirstAsync(j => j.MovieFileId == fileId, ct);
+        await RunJobAsync(scope.ServiceProvider, job2.Id, outBytes: "350", ct: ct);
+
+        var done2 = await db.TranscodeJobs.AsNoTracking().FirstAsync(j => j.Id == job2.Id, ct);
+        Assert.Equal(TranscodeJobStatus.Succeeded, done2.Status);
+        var copy2 = Path.Combine(_movieFolder, "KeepBoth (2022) [WEBDL-1080p] - HEVC (2).mkv");
+        Assert.True(File.Exists(copy1));
+        Assert.Equal(400, new FileInfo(copy1).Length);
+        Assert.True(File.Exists(copy2));
+        Assert.Equal(350, new FileInfo(copy2).Length);
+
+        // Changing the copy naming format in MediaManagementSettings applies to kept copies.
+        var settings = scope.ServiceProvider.GetRequiredService<ISettingsService>();
+        await settings.SaveAsync(new MediaManagementSettings { TranscodeCopyFileFormat = "{Original Name} [{Codec} {Encoder} Q{Quality}]" }, ct);
+        var scan3 = await scanner.ScanAsync(new TranscodeScope(MovieId: movieId), queue: true, options: options, ct: ct);
+        Assert.Equal(1, scan3.Queued);
+        var job3 = await db.TranscodeJobs.OrderByDescending(j => j.Id).FirstAsync(j => j.MovieFileId == fileId, ct);
+        await RunJobAsync(scope.ServiceProvider, job3.Id, outBytes: "300", ct: ct);
+
+        var copy3 = Path.Combine(_movieFolder, "KeepBoth (2022) [WEBDL-1080p] [HEVC libx265 Q28].mkv");
+        Assert.True(File.Exists(copy3));
+        Assert.Equal(300, new FileInfo(copy3).Length);
+    }
+
+    [Fact]
     public async Task Runner_marks_skipped_when_savings_below_threshold_and_handles_requeue()
     {
         Assert.SkipWhen(!OperatingSystem.IsLinux(), "Shell script fake tools require Linux");

@@ -16,12 +16,16 @@ public sealed record GeneralSettings : ISettingsSection
 public sealed record MediaManagementSettings : ISettingsSection
 {
     public static string SectionKey => "media";
+    public const string DefaultTranscodeCopyFileFormat = "{Original Name} - {Codec}";
+
     public bool RenameFiles { get; init; } = true;
     public string MovieFolderFormat { get; init; } = "{Movie Title} ({Release Year})";
     public string MovieFileFormat { get; init; } = "{Movie Title} ({Release Year}) [{Quality}]";
     public string SeriesFolderFormat { get; init; } = "{Series Title} ({Series Year})";
     public string SeasonFolderFormat { get; init; } = "Season {Season}";
     public string EpisodeFileFormat { get; init; } = "{Series Title} - S{Season}E{Episode} - {Episode Title} [{Quality}]";
+    /// <summary>Naming template for a re-encoded copy kept alongside the original (custom re-encode with "Keep both files").</summary>
+    public string TranscodeCopyFileFormat { get; init; } = DefaultTranscodeCopyFileFormat;
     public bool UseHardlinks { get; init; } = true;
     /// <summary>Minimum file size (MB) to consider when picking the main video file of a download.</summary>
     public int MinimumVideoFileSizeMb { get; init; } = 50;

@@ -106,6 +106,32 @@ public static partial class TranscodeNaming
         return name + Extension(container);
     }
 
+    /// <summary>
+    /// <paramref name="fileName"/> for a re-encoded copy kept alongside the original, built from
+    /// <paramref name="template"/> (defaulting to <see cref="Krakarr.Core.Configuration.MediaManagementSettings.DefaultTranscodeCopyFileFormat"/>
+    /// when blank or empty after expansion). Adds <c> (2)</c>, <c> (3)</c>… when <paramref name="copyNumber"/> is above 1.
+    /// </summary>
+    public static string CopyFileName(
+        string fileName, string? template, TranscodeAction action, string encoder, bool tenBit, OutputContainer container, int copyNumber = 1)
+    {
+        var tokens = new Dictionary<string, string?>
+        {
+            ["Original Name"] = Path.GetFileNameWithoutExtension(fileName),
+            ["Codec"] = CodecNames.Display(action.Codec),
+            ["Encoder"] = encoder,
+            ["Quality"] = action.BitrateKbps is null ? action.Quality.ToString(CultureInfo.InvariantCulture) : null,
+            ["Bitrate"] = action.BitrateKbps is { } kbps ? string.Create(CultureInfo.InvariantCulture, $"{kbps}k") : null,
+            ["Speed"] = action.Speed.ToString(),
+            ["BitDepth"] = tenBit ? "10" : "8",
+        };
+        var format = string.IsNullOrWhiteSpace(template) ? Krakarr.Core.Configuration.MediaManagementSettings.DefaultTranscodeCopyFileFormat : template;
+        var name = Krakarr.Media.Files.FileNameBuilder.Build(format, tokens);
+        if (string.IsNullOrWhiteSpace(name))
+            name = Krakarr.Media.Files.FileNameBuilder.Build(Krakarr.Core.Configuration.MediaManagementSettings.DefaultTranscodeCopyFileFormat, tokens);
+        if (copyNumber > 1) name += $" ({copyNumber})";
+        return name + Extension(container);
+    }
+
     public static string Extension(OutputContainer container) => container == OutputContainer.Mp4 ? ".mp4" : ".mkv";
 
     /// <summary>MP4 (and M4V) stays MP4 unless the rule wants Matroska; everything else becomes Matroska.</summary>

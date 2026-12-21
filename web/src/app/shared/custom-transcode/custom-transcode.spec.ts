@@ -69,8 +69,26 @@ describe('CustomTranscodeDialog', () => {
     const { api, fixture, root, closed } = create();
     await settle(fixture);
     expect(root.querySelector<HTMLInputElement>('#custom-quality')!.value).toBe('24');
+    expect(text(root)).toContain('format in Media management');
     button(root, 'Cancel').click();
     expect(closed).toHaveBeenCalled();
     expect(api.queueTranscode).not.toHaveBeenCalled();
+  });
+
+  it('sends keepOriginal when Keep both files is checked', async () => {
+    const { api, fixture, root } = create();
+    await settle(fixture);
+    const keepBoth = root.querySelector<HTMLInputElement>('[data-keep-original]')!;
+    expect(keepBoth.checked).toBe(false);
+    keepBoth.click();
+    type(root, '#custom-codec', '1: Av1');
+    await settle(fixture);
+
+    root.querySelector<HTMLButtonElement>('[data-custom-queue]')!.click();
+    await settle(fixture);
+    expect(api.queueTranscode).toHaveBeenCalledWith({
+      episodeFileId: 10,
+      options: { ...defaultTranscodeAction(), codec: 'Av1', keepOriginal: true },
+    });
   });
 });

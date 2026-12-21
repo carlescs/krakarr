@@ -384,7 +384,7 @@ export interface OrganizePreview { path: string; newPath?: string | null; files:
 
 export interface MediaManagementSettings {
   renameFiles: boolean; movieFolderFormat: string; movieFileFormat: string; useHardlinks: boolean; minimumVideoFileSizeMb: number;
-  seriesFolderFormat: string; seasonFolderFormat: string; episodeFileFormat: string;
+  seriesFolderFormat: string; seasonFolderFormat: string; episodeFileFormat: string; transcodeCopyFileFormat?: string;
 }
 export type SeriesMetadataSource = 'Tmdb' | 'Tvdb';
 /** Scores and facts from OMDb (looked up by IMDb id); each is null when OMDb has none. */
@@ -752,7 +752,7 @@ export interface TranscodeConditions {
 /** How a matching file is encoded. `quality` is on the x265 CRF scale (lower = better) and mapped per encoder. */
 export interface TranscodeAction {
   codec: TargetCodec; preference: EncoderPreference; encoder: string | null; quality: number; bitrateKbps: number | null;
-  speed: EncodeSpeed; tenBit: boolean; forceMkv: boolean; minSavingsPercent: number;
+  speed: EncodeSpeed; tenBit: boolean; forceMkv: boolean; minSavingsPercent: number; keepOriginal?: boolean;
 }
 export interface TranscodeRule { name: string; enabled: boolean; conditions: TranscodeConditions; action: TranscodeAction; }
 export interface EncoderCapability {
