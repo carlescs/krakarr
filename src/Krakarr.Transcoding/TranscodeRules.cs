@@ -96,7 +96,7 @@ public sealed record TranscodeAction
     /// <summary>Keep the result only if it is at least this much smaller; otherwise the file is marked "not worth it".</summary>
     public int MinSavingsPercent { get; init; } = 10;
     /// <summary>
-    /// Keep the original file and write the re-encoded copy alongside it (with the target codec appended to its name),
+    /// Keep the original file and write the re-encoded copy alongside it (named with the target codec),
     /// leaving the library entry pointing at the original. Custom runs only.
     /// </summary>
     public bool KeepOriginal { get; init; }

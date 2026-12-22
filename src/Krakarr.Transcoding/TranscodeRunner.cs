@@ -261,7 +261,6 @@ public sealed class TranscodeRunner(
         public required EncoderChoice Choice { get; init; }
         public required string Ffmpeg { get; init; }
         public required string Ffprobe { get; init; }
-        public string? CopyFormat { get; init; }
         public string Source => Row.FullPath;
         public string Folder => Path.GetDirectoryName(Source)!;
         public OutputContainer Container { get; set; }
@@ -304,12 +303,6 @@ public sealed class TranscodeRunner(
                 string.Create(CultureInfo.InvariantCulture, $"Not worth it: saved {saved:0.#} %, {(job.Trigger == TranscodeTrigger.Custom ? "the run" : "the rule")} wants {work.Rule.Action.MinSavingsPercent} %{fellBack}"));
         }
 
-        if (work.Rule.Action.KeepOriginal && used != work.Choice.Attempts[0] && PickCopyTarget(work, used) is { } copyProblem)
-        {
-            DeleteQuietly(work.Scratch);
-            return copyProblem;
-        }
-
         await SwapInAsync(work, outputSize, ct);
         if (work.Rule.Action.KeepOriginal)
         {
@@ -348,12 +341,11 @@ public sealed class TranscodeRunner(
         var tools = TranscodeTools.Find(s);
         if (tools.Ffmpeg is not { } ffmpeg) return (null, new(TranscodeJobStatus.Failed, "ffmpeg was not found"));
         if (tools.Ffprobe is not { } ffprobe) return (null, new(TranscodeJobStatus.Failed, "ffprobe was not found: it is needed to check the result"));
-        var copyFormat = rule.Action.KeepOriginal ? (await settings.GetAsync<MediaManagementSettings>(ct)).TranscodeCopyFileFormat : null;
 
         return (new Work
         {
             Job = job, Control = control, Row = row, Size = size, Settings = s, Rule = rule, Candidate = candidate, Choice = choice,
-            Ffmpeg = ffmpeg, Ffprobe = ffprobe, CopyFormat = copyFormat,
+            Ffmpeg = ffmpeg, Ffprobe = ffprobe,
         }, null);
     }
 
@@ -383,7 +375,7 @@ public sealed class TranscodeRunner(
         w.Container = TranscodeNaming.ContainerFor(source, w.Rule.Action.ForceMkv);
         if (w.Rule.Action.KeepOriginal)
         {
-            if (PickCopyTarget(w, w.Choice.Attempts[0]) is { } copyProblem) return copyProblem;
+            if (PickCopyTarget(w) is { } copyProblem) return copyProblem;
         }
         else
         {
@@ -405,8 +397,8 @@ public sealed class TranscodeRunner(
         return null;
     }
 
-    /// <summary>Picks an unused filename next to the original using the configured copy naming format; null on success.</summary>
-    private static Outcome? PickCopyTarget(Work w, EncodeAttempt attempt)
+    /// <summary>Picks an unused filename next to the original; null on success.</summary>
+    private static Outcome? PickCopyTarget(Work w)
     {
         const int maxCopies = 100;
         var source = w.Source;
@@ -414,7 +406,7 @@ public sealed class TranscodeRunner(
         for (var n = 1; n <= maxCopies; n++)
         {
             var candidate = Path.Combine(folder,
-                TranscodeNaming.CopyFileName(Path.GetFileName(source), w.CopyFormat, w.Rule.Action, attempt.Encoder.Name, attempt.TenBit, w.Container, n));
+                TranscodeNaming.CopyFileName(Path.GetFileName(source), w.Rule.Action.Codec, w.Container, n));
             if (!PathsEqual(candidate, source) && !File.Exists(candidate))
             {
                 w.Target = candidate;

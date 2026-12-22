@@ -31,10 +31,6 @@
           <p class="hint break-all">Example: <span class="font-mono text-slate-400">{{ example(m.episodeFileFormat, sampleEpisode) }}.mkv</span></p>
           <p class="hint break-all">Two-episode file: <span class="font-mono text-slate-400">{{ example(m.episodeFileFormat, sampleMultiEpisode) }}.mkv</span></p>
         </div>
-        <div>
-          <label class="label" for="settings-transcode-copy-format">Re-encoded copy format</label><input id="settings-transcode-copy-format" class="input font-mono" [(ngModel)]="m.transcodeCopyFileFormat" />
-          <p class="hint break-all">Example: <span class="font-mono text-slate-400">{{ example(m.transcodeCopyFileFormat ?? '{Original Name} - {Codec}', sampleTranscodeCopy) }}.mkv</span> · used when keeping both files in a custom re-encode</p>
-        </div>
 
         <details class="rounded-lg border border-surface-700 bg-surface-900/40 text-sm">
           <summary class="cursor-pointer select-none px-4 py-2.5 font-medium text-slate-200">Naming reference</summary>
@@ -71,6 +67,7 @@
                 <li>File formats get the original file extension appended; don't add one yourself.</li>
                 <li>A file holding several episodes lists them as <span class="font-mono">E01-E02</span> in <span class="font-mono">{{ '{Episode}' }}</span> and joins their titles with <span class="font-mono">+</span>.</li>
                 <li><span class="font-mono">{{ '{Series Year}' }}</span> is left empty when the series title already ends with a year, e.g. "Doctor Who (2005)".</li>
+                <li>Re-encoded files keep their name with the video codec updated, e.g. <span class="font-mono">[AVC]</span> becomes <span class="font-mono">[HEVC]</span>. A copy kept next to the original gets the codec added when its name has none.</li>
                 <li>Season folders are only used for series that have "Use season folders" enabled.</li>
                 <li>Formats apply to new imports. To bring existing series in line, use <span class="font-medium text-slate-300">Organize</span> on the series page; it shows a preview first.</li>
               </ul>

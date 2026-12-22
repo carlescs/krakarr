@@ -133,6 +133,7 @@ Then open <http://localhost:8787>:
 - **Naming tokens** for file formats: `{MediaInfo VideoCodec}`, `{MediaInfo VideoBitDepth}`,
   `{MediaInfo VideoDynamicRange}`, `{MediaInfo Resolution}`, `{MediaInfo AudioCodec}`, `{MediaInfo AudioChannels}`,
   `{MediaInfo AudioLanguages}` and `{MediaInfo Simple}`.
+  The default movie and episode formats include the video codec. Re-encoding a file updates the codec in its name.
 
 ### Failed downloads
 

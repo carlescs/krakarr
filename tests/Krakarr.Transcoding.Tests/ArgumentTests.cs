@@ -187,25 +187,23 @@ public sealed class HelperTests
     [InlineData("Movie [AVC DTS].avi", TargetCodec.Hevc, false, "Movie [HEVC DTS].mkv")]
     [InlineData("Movie.XviD.avi", TargetCodec.Av1, false, "Movie.AV1.mkv")]
     [InlineData("Movie.x265.mkv", TargetCodec.Av1, false, "Movie.av1.mkv")]
+    [InlineData("Movie (2020) [Bluray-1080p] [MPEG-2].mkv", TargetCodec.Hevc, false, "Movie (2020) [Bluray-1080p] [HEVC].mkv")]
+    [InlineData("Movie (2020) [Bluray-1080p] [VC-1].mkv", TargetCodec.Av1, false, "Movie (2020) [Bluray-1080p] [AV1].mkv")]
+    [InlineData("Movie (2020) [WEBDL-1080p] [AV1].mkv", TargetCodec.Hevc, false, "Movie (2020) [WEBDL-1080p] [HEVC].mkv")]
     [InlineData("Avocado (2020).mkv", TargetCodec.Hevc, false, "Avocado (2020).mkv")]
     public void Renames_the_codec_tag(string name, TargetCodec target, bool forceMkv, string expected) =>
         Assert.Equal(expected, TranscodeNaming.FileName(name, target, TranscodeNaming.ContainerFor(name, forceMkv)));
 
     [Theory]
-    [InlineData("Dune (2021) [WEBDL-1080p].mkv", "{Original Name} - {Codec}", TargetCodec.Hevc, null, false, 1, "Dune (2021) [WEBDL-1080p] - HEVC.mkv")]
-    [InlineData("Dune (2021) [WEBDL-1080p].mkv", "{Original Name} - {Codec}", TargetCodec.Av1, null, false, 1, "Dune (2021) [WEBDL-1080p] - AV1.mkv")]
-    [InlineData("Dune (2021) [WEBDL-1080p].mkv", "{Original Name} - {Codec}", TargetCodec.Hevc, null, false, 2, "Dune (2021) [WEBDL-1080p] - HEVC (2).mkv")]
-    [InlineData("Dune (2021) [WEBDL-1080p].mkv", "{Original Name} [{Codec} {Encoder} Q{Quality} {BitDepth}bit {Speed}]", TargetCodec.Hevc, null, false, 1, "Dune (2021) [WEBDL-1080p] [HEVC libx265 Q24 10bit Balanced].mkv")]
-    [InlineData("Dune (2021) [WEBDL-1080p].mkv", "{Original Name} [{Codec} {Bitrate}] ({Quality})", TargetCodec.Av1, 3500, false, 1, "Dune (2021) [WEBDL-1080p] [AV1 3500k].mkv")]
-    [InlineData("Dune (2021) [WEBDL-1080p].mkv", "", TargetCodec.Hevc, null, false, 1, "Dune (2021) [WEBDL-1080p] - HEVC.mkv")]
-    [InlineData("Dune (2021) [WEBDL-1080p].mkv", "[{Bitrate}]", TargetCodec.Hevc, null, false, 1, "Dune (2021) [WEBDL-1080p] - HEVC.mkv")]
-    [InlineData("Show.S01E01.mp4", "{Original Name} - {Codec}", TargetCodec.Hevc, null, false, 1, "Show.S01E01 - HEVC.mp4")]
-    [InlineData("Show.S01E01.mp4", "{Original Name} - {Codec}", TargetCodec.Av1, null, true, 1, "Show.S01E01 - AV1.mkv")]
-    public void Formats_kept_copy_file_name(string name, string template, TargetCodec target, int? bitrateKbps, bool forceMkv, int copyNumber, string expected)
-    {
-        var action = new TranscodeAction { Codec = target, Quality = 24, BitrateKbps = bitrateKbps, Speed = EncodeSpeed.Balanced, ForceMkv = forceMkv };
-        Assert.Equal(expected, TranscodeNaming.CopyFileName(name, template, action, "libx265", tenBit: true, TranscodeNaming.ContainerFor(name, forceMkv), copyNumber));
-    }
+    [InlineData("Dune (2021) [WEBDL-1080p] [AVC].mkv", TargetCodec.Hevc, false, 1, "Dune (2021) [WEBDL-1080p] [HEVC].mkv")]
+    [InlineData("Dune (2021) [WEBDL-1080p] [AVC].mkv", TargetCodec.Av1, false, 2, "Dune (2021) [WEBDL-1080p] [AV1] (2).mkv")]
+    [InlineData("Dune (2021) [WEBDL-1080p] [HEVC].mkv", TargetCodec.Hevc, false, 1, "Dune (2021) [WEBDL-1080p] [HEVC] - HEVC.mkv")]
+    [InlineData("Dune (2021) [WEBDL-1080p].mkv", TargetCodec.Hevc, false, 1, "Dune (2021) [WEBDL-1080p] - HEVC.mkv")]
+    [InlineData("Dune (2021) [WEBDL-1080p].mkv", TargetCodec.Hevc, false, 2, "Dune (2021) [WEBDL-1080p] - HEVC (2).mkv")]
+    [InlineData("Show.S01E01.mp4", TargetCodec.Hevc, false, 1, "Show.S01E01 - HEVC.mp4")]
+    [InlineData("Show.S01E01.mp4", TargetCodec.Av1, true, 1, "Show.S01E01 - AV1.mkv")]
+    public void Names_a_kept_copy(string name, TargetCodec target, bool forceMkv, int copyNumber, string expected) =>
+        Assert.Equal(expected, TranscodeNaming.CopyFileName(name, target, TranscodeNaming.ContainerFor(name, forceMkv), copyNumber));
 
     [Fact]
     public void Time_window()
