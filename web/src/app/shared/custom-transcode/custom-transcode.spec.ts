@@ -69,7 +69,7 @@ describe('CustomTranscodeDialog', () => {
     const { api, fixture, root, closed } = create();
     await settle(fixture);
     expect(root.querySelector<HTMLInputElement>('#custom-quality')!.value).toBe('24');
-    expect(text(root)).toContain('format in Media management');
+    expect(text(root)).toContain('named with the new codec');
     button(root, 'Cancel').click();
     expect(closed).toHaveBeenCalled();
     expect(api.queueTranscode).not.toHaveBeenCalled();

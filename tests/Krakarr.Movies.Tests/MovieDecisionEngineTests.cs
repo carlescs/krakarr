@@ -135,6 +135,12 @@ public class MovieDecisionEngineTests
         Assert.Equal("The Matrix (1999)", MovieNaming.BuildFolderName(Matrix, "{Movie Title} ({Release Year})"));
         Assert.Equal("The Matrix (1999) [Bluray-1080p].mkv",
             MovieNaming.BuildFileName(Matrix, "{Movie Title} ({Release Year}) [{Quality}]", Qualities.Bluray1080, "SPARKS", ".MKV"));
+
+        // The default format names the video codec, and leaves no empty brackets when it isn't known.
+        var format = new Krakarr.Core.Configuration.MediaManagementSettings().MovieFileFormat;
+        Assert.Equal("The Matrix (1999) [Bluray-1080p] [HEVC].mkv",
+            MovieNaming.BuildFileName(Matrix, format, Qualities.Bluray1080, null, ".mkv", new Krakarr.Media.Files.MediaInfoSummary { VideoCodec = "HEVC" }));
+        Assert.Equal("The Matrix (1999) [Bluray-1080p].mkv", MovieNaming.BuildFileName(Matrix, format, Qualities.Bluray1080, null, ".mkv"));
     }
 
     [Fact]

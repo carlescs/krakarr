@@ -46,7 +46,7 @@
     <label class="flex items-center gap-2"><input type="checkbox" class="accent-accent-500" [ngModel]="o.forceMkv" (ngModelChange)="set('forceMkv', $event)" /> Always write MKV</label>
     <label class="flex items-center gap-2">
       <input type="checkbox" class="accent-accent-500" [ngModel]="!!o.keepOriginal" (ngModelChange)="set('keepOriginal', $event)" data-keep-original />
-      <span>Keep both files <span class="text-xs text-slate-500">(save the re-encoded copy next to the original; format in Media management)</span></span>
+      <span>Keep both files <span class="text-xs text-slate-500">(save the re-encoded copy next to the original, named with the new codec)</span></span>
     </label>
   </div>
   <p class="hint mt-3">Files already in the chosen codec are re-encoded too. A result that doesn't save enough is dropped, without marking the file "not worth it" for the rules.</p>

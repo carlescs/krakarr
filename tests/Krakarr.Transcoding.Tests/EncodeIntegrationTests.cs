@@ -284,7 +284,7 @@ public sealed class EncodeIntegrationTests : IAsyncLifetime
 
         Assert.True(job.Status == TranscodeJobStatus.Succeeded, job.Message);
         Assert.Equal(options, CustomTranscode.Parse(job.Options));
-        var copy = Path.Combine(_movieFolder, "Clip (2020) [WEBDL-1080p] x264 - HEVC.mkv");
+        var copy = Path.Combine(_movieFolder, "Clip (2020) [WEBDL-1080p] x265.mkv");
         Assert.True(File.Exists(video));
         Assert.Equal(originalSize, new FileInfo(video).Length);
         Assert.True(File.Exists(copy));

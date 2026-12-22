@@ -96,8 +96,8 @@ public static partial class TranscodeNaming
 {
     /// <summary>
     /// <paramref name="fileName"/> with its video codec tag swapped for the target's ("x264" → "x265", "H.264" → "H.265",
-    /// "AVC" → "HEVC"; any of them → "AV1") and the extension of <paramref name="container"/>. Names without a tag only
-    /// change extension.
+    /// "AVC", "MPEG-2"… → "HEVC"; any of them → "AV1") and the extension of <paramref name="container"/>. Names without a
+    /// tag only change extension. Knows the names <c>{MediaInfo VideoCodec}</c> gives, so files keep following the naming formats.
     /// </summary>
     public static string FileName(string fileName, TargetCodec target, OutputContainer container)
     {
@@ -107,27 +107,15 @@ public static partial class TranscodeNaming
     }
 
     /// <summary>
-    /// <paramref name="fileName"/> for a re-encoded copy kept alongside the original, built from
-    /// <paramref name="template"/> (defaulting to <see cref="Krakarr.Core.Configuration.MediaManagementSettings.DefaultTranscodeCopyFileFormat"/>
-    /// when blank or empty after expansion). Adds <c> (2)</c>, <c> (3)</c>… when <paramref name="copyNumber"/> is above 1.
+    /// <paramref name="fileName"/> for a re-encoded copy kept alongside the original: named like a replacement
+    /// (<see cref="FileName"/>), or with <c> - HEVC</c> appended when that leaves the name as it was (no codec tag, or
+    /// already the target's). Adds <c> (2)</c>, <c> (3)</c>… when <paramref name="copyNumber"/> is above 1.
     /// </summary>
-    public static string CopyFileName(
-        string fileName, string? template, TranscodeAction action, string encoder, bool tenBit, OutputContainer container, int copyNumber = 1)
+    public static string CopyFileName(string fileName, TargetCodec target, OutputContainer container, int copyNumber = 1)
     {
-        var tokens = new Dictionary<string, string?>
-        {
-            ["Original Name"] = Path.GetFileNameWithoutExtension(fileName),
-            ["Codec"] = CodecNames.Display(action.Codec),
-            ["Encoder"] = encoder,
-            ["Quality"] = action.BitrateKbps is null ? action.Quality.ToString(CultureInfo.InvariantCulture) : null,
-            ["Bitrate"] = action.BitrateKbps is { } kbps ? string.Create(CultureInfo.InvariantCulture, $"{kbps}k") : null,
-            ["Speed"] = action.Speed.ToString(),
-            ["BitDepth"] = tenBit ? "10" : "8",
-        };
-        var format = string.IsNullOrWhiteSpace(template) ? Krakarr.Core.Configuration.MediaManagementSettings.DefaultTranscodeCopyFileFormat : template;
-        var name = Krakarr.Media.Files.FileNameBuilder.Build(format, tokens);
-        if (string.IsNullOrWhiteSpace(name))
-            name = Krakarr.Media.Files.FileNameBuilder.Build(Krakarr.Core.Configuration.MediaManagementSettings.DefaultTranscodeCopyFileFormat, tokens);
+        var original = Path.GetFileNameWithoutExtension(fileName);
+        var name = Path.GetFileNameWithoutExtension(FileName(fileName, target, container));
+        if (name == original) name += $" - {CodecNames.Display(target)}";
         if (copyNumber > 1) name += $" ({copyNumber})";
         return name + Extension(container);
     }
@@ -150,13 +138,13 @@ public static partial class TranscodeNaming
         return lower switch
         {
             "x264" or "xvid" or "divx" => tag[0] == 'X' ? "X265" : "x265",
-            "avc" => tag == "avc" ? "hevc" : "HEVC",
             "x265" or "hevc" or "h265" or "h.265" or "h 265" => tag,
-            _ => tag[..^1] + "5", // h264, H.264, H 264
+            "h264" or "h.264" or "h 264" => tag[..^1] + "5",
+            _ => char.IsLower(tag[0]) ? "hevc" : "HEVC", // AVC, MPEG-2, VC-1, VP9, AV1…
         };
     }
 
-    [GeneratedRegex(@"(?<![A-Za-z0-9])(x264|h\.?264|h 264|avc|xvid|divx|x265|h\.?265|hevc)(?![A-Za-z0-9])", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?<![A-Za-z0-9])(x264|h\.?264|h 264|avc|xvid|divx|x265|h\.?265|hevc|av1|vp[89]|vc-?1|mpeg-?[24])(?![A-Za-z0-9])", RegexOptions.IgnoreCase)]
     private static partial Regex CodecTag();
 }
 
