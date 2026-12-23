@@ -1,7 +1,7 @@
 @if (downloads().length > 0) {
   <section class="card mb-6 p-4 sm:p-5" aria-labelledby="media-downloads-title">
     <div class="flex flex-wrap items-center gap-2" [class.mb-3]="!hidden()">
-      <h2 id="media-downloads-title" class="flex-1 text-sm font-semibold uppercase tracking-wide text-slate-400">
+      <h2 id="media-downloads-title" class="flex-1 text-lg font-semibold text-white">
         {{ active().length > 0 ? (active().length === 1 ? 'Download' : 'Downloads') : 'Seeding' }}
         @if (hidden()) { <span class="ml-1 font-normal normal-case tracking-normal text-slate-500" data-hidden-count>({{ downloads().length }})</span> }
       </h2>
@@ -31,7 +31,7 @@
         }
         @if (seeding().length > 0) {
           <div [class.border-t]="active().length > 0" [class.border-surface-700]="active().length > 0" [class.pt-3]="active().length > 0">
-            @if (active().length > 0) { <p class="mb-2 text-xs uppercase tracking-wide text-slate-500">Imported, still seeding</p> }
+            @if (active().length > 0) { <p class="mb-2 text-xs text-slate-500">Imported, still seeding</p> }
             <ul class="space-y-1.5">
               @for (d of seedingShown(); track d.infoHash) {
                 <li class="flex flex-wrap items-center gap-2 text-sm" data-seeding-download>

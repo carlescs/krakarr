@@ -1,0 +1,15 @@
+<section class="flex h-full flex-col overflow-hidden border-t-2" [class]="needs().length > 0 ? 'border-rose-300' : 'border-slate-300'" data-section="needs">
+  <h2 class="pt-2.5 pb-1 text-lg font-semibold" [class]="needs().length > 0 ? 'text-rose-300' : 'text-white'">Needs you</h2>
+  @if (needs().length === 0) {
+    <p class="text-sm text-slate-400">Nothing right now.</p>
+  } @else {
+    <ul class="min-h-0 flex-1 overflow-y-auto" data-list="needs">
+      @for (n of needs(); track n.id) {
+        <li class="flex items-baseline justify-between gap-3 py-1.5">
+          <span class="min-w-0 wrap-anywhere text-slate-100">{{ n.text }}</span>
+          <a [routerLink]="n.link" class="shrink-0 font-semibold text-rose-300 underline underline-offset-4 hover:text-rose-200">{{ n.action }}</a>
+        </li>
+      }
+    </ul>
+  }
+</section>

@@ -21,7 +21,7 @@
           } @else if (m.monitored && !m.isAvailable) {
             <span class="badge bg-amber-500/15 text-amber-300" [title]="notReleasedHint()" data-not-released>Not released</span>
           } @else if (m.monitored) {
-            <span class="badge bg-rose-500/15 text-rose-300" data-missing>Missing</span>
+            <span class="badge bg-amber-500/15 text-amber-300" data-missing>Missing</span>
           }
           <kr-play-status [states]="playStatus()" />
           <span class="badge" [class]="m.monitored ? 'bg-accent-500/15 text-accent-300' : 'bg-slate-500/15 text-slate-400'">
@@ -95,7 +95,7 @@
   @if (m.movieFile; as f) {
     <section class="card mb-6 p-4 sm:p-5">
       <div class="mb-3 flex flex-wrap items-center gap-2">
-        <h2 class="flex-1 text-sm font-semibold uppercase tracking-wide text-slate-400">File</h2>
+        <h2 class="flex-1 text-lg font-semibold text-white">File</h2>
         @if (auth.isStaff()) {
           <button class="btn-ghost btn-sm text-rose-300" (click)="confirmDeleteFile.set(true)">Delete file</button>
         }
@@ -113,7 +113,7 @@
     <!-- Subtitles -->
     <section class="card mb-6 p-4 sm:p-5" data-subtitles>
       <div class="mb-3 flex flex-wrap items-center gap-2">
-        <h2 class="flex-1 text-sm font-semibold uppercase tracking-wide text-slate-400">Subtitles</h2>
+        <h2 class="flex-1 text-lg font-semibold text-white">Subtitles</h2>
         @if (auth.isStaff()) {
           <button class="btn-ghost btn-sm" (click)="searchSubtitles()"
                   title="Search in the background and download the best subtitles that meet the minimum score">Search</button>
@@ -140,7 +140,7 @@
   <!-- History -->
   @if (auth.isStaff()) {
     <section class="card p-4 sm:p-5">
-      <h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-400">History</h2>
+      <h2 class="mb-3 text-lg font-semibold text-white">History</h2>
       @if (history().length === 0) {
         <p class="text-sm text-slate-500">Nothing yet.</p>
       } @else {

@@ -1,10 +1,10 @@
 @if (!hidden() && status(); as s) {
-  <section class="card flex h-full flex-col overflow-hidden" data-section="transcoding">
-    <div class="flex items-center justify-between border-b border-surface-700 px-4 py-3 sm:px-5">
-      <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-400">Re-encoding</h2>
+  <section class="panel flex h-full flex-col overflow-hidden" data-section="transcoding">
+    <div class="flex items-center justify-between pt-2.5 pb-1">
+      <h2 class="text-lg font-semibold text-white">Re-encoding</h2>
       <a routerLink="/transcoding/queue" class="text-xs text-accent-300 hover:text-accent-200">View queue</a>
     </div>
-    <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3 sm:px-5">
+    <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto py-3">
       <dl class="grid gap-4" [class]="rows() <= 1 ? 'grid-cols-4' : 'grid-cols-2 @md:grid-cols-4'">
         <div>
           <dt class="text-xs text-slate-500">Status</dt>

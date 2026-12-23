@@ -43,7 +43,7 @@ public sealed class DownloadMediaTests : IAsyncLifetime
         var profile = new QualityProfile { Name = "HD", AllowedQualityIds = [17], CutoffQualityId = 17 };
         db.QualityProfiles.Add(profile);
         await db.SaveChangesAsync();
-        var movie = new Movie { TmdbId = 1, Title = "Arrival", Year = 2016, Path = "/movies/Arrival", QualityProfileId = profile.Id };
+        var movie = new Movie { TmdbId = 1, PosterUrl = "/arrival.jpg", Title = "Arrival", Year = 2016, Path = "/movies/Arrival", QualityProfileId = profile.Id };
         var series = new Series { TmdbId = 2, Title = "Severance", Year = 2022, Path = "/tv/Severance", QualityProfileId = profile.Id };
         db.AddRange(movie, series);
         await db.SaveChangesAsync();
@@ -91,6 +91,7 @@ public sealed class DownloadMediaTests : IAsyncLifetime
         var movie = list.Single(i => i.Id == _movieDownload);
         Assert.Equal(("Arrival", 2016, (string?)null), (movie.Title, movie.Year, movie.Episodes));
         Assert.NotNull(movie.MovieId);
+        Assert.Equal("/arrival.jpg", movie.PosterUrl);
         var series = list.Single(i => i.Id == _seriesDownload);
         Assert.Equal(("Severance", "S01E01–E03 E05"), (series.Title, series.Episodes));
         Assert.NotNull(series.SeriesId);

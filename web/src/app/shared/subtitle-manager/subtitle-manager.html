@@ -1,6 +1,6 @@
 <kr-modal [title]="label() ? 'Subtitles · ' + label() : 'Subtitles'" width="max-w-5xl" (closed)="closed.emit()">
   <section class="mb-6" data-current>
-    <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">On this file</h3>
+    <h3 class="mb-2 text-xs font-semibold text-slate-400">On this file</h3>
     @if (filesLoaded()) {
       <kr-subtitle-list [files]="files()" [deletable]="true" [searchable]="true" (find)="searchIn($event)" (changed)="filesChanged()" />
     } @else {
@@ -10,7 +10,7 @@
 
   <section data-find>
     <div class="mb-3 flex flex-wrap items-center gap-2">
-      <h3 class="mr-auto text-xs font-semibold uppercase tracking-wide text-slate-400 max-sm:basis-full">Find subtitles</h3>
+      <h3 class="mr-auto text-xs font-semibold text-slate-400 max-sm:basis-full">Find subtitles</h3>
       <select class="input min-w-0 flex-1 py-1.5 text-sm sm:w-64 sm:flex-none" aria-label="Languages to search"
               [ngModel]="scope()" (ngModelChange)="searchIn($event)" [disabled]="!filesLoaded()">
         @if (!scope()) { <option value="" disabled>Pick a language…</option> }

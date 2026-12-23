@@ -57,7 +57,7 @@
       }
       @for (p of panels(); track p.id) {
         @let h = p.h;
-        <div #panel class="@container relative min-w-0 rounded-xl xl:[grid-column:var(--gc)] xl:[grid-row:var(--gr)]"
+        <div #panel class="@container relative min-w-0 rounded-xl bg-surface-950 xl:[grid-column:var(--gc)] xl:[grid-row:var(--gr)]"
              [style]="panelStyle(p)" [class.hidden]="!editing() && unavailable().has(p.id)"
              [class.z-30]="dragging()?.id === p.id || resizing()?.id === p.id" [class.shadow-2xl]="dragging()?.id === p.id"
              [class.ring-2]="dragging()?.id === p.id || resizing()?.id === p.id" [class.ring-accent-500]="dragging()?.id === p.id || resizing()?.id === p.id"
@@ -65,37 +65,39 @@
           <!-- Inert while editing, so dragging a panel never follows one of its links. -->
           <div class="h-full" [class.pointer-events-none]="editing()" [class.select-none]="editing()" [class.opacity-60]="editing()" [attr.inert]="editing() ? '' : null">
             @switch (p.id) {
+              @case ('chart') { <kr-sea-chart class="h-full" [stats]="s" [rows]="h" /> }
+              @case ('needs') { <kr-needs-you class="h-full" [stats]="s" [rootFolders]="rootFolders()" /> }
               @case ('overview') {
                 <!-- Headline figures; one row tall keeps the details under them only when the six fit on one line. -->
                 <section class="grid h-full gap-3 overflow-y-auto sm:gap-4 xl:auto-rows-fr"
                          [class]="h === 1 ? 'grid-cols-3 @4xl:grid-cols-6' : 'grid-cols-2 @2xl:grid-cols-3 @4xl:grid-cols-6'" data-section="overview">
                   <a routerLink="/movies" class="card transition hover:border-surface-600" [class]="h === 1 ? 'px-3 py-2' : 'px-4 py-3'" data-stat="movies">
-                    <div class="truncate text-xs font-semibold uppercase tracking-wide text-slate-400">Movies</div>
+                    <div class="truncate text-xs font-semibold text-slate-400">Movies</div>
                     <div class="font-semibold text-white tabular-nums" [class]="h === 1 ? 'text-xl' : 'mt-1 text-2xl'">{{ s.library.movies.total }}</div>
                     <div class="text-xs text-slate-500" [class]="h === 1 ? 'hidden @4xl:block' : ''" data-stat-detail>{{ s.library.movies.missing }} missing@if (s.library.movies.unreleased) { · {{ s.library.movies.unreleased }} not released }</div>
                   </a>
                   <a routerLink="/series" class="card transition hover:border-surface-600" [class]="h === 1 ? 'px-3 py-2' : 'px-4 py-3'" data-stat="series">
-                    <div class="truncate text-xs font-semibold uppercase tracking-wide text-slate-400">Series</div>
+                    <div class="truncate text-xs font-semibold text-slate-400">Series</div>
                     <div class="font-semibold text-white tabular-nums" [class]="h === 1 ? 'text-xl' : 'mt-1 text-2xl'">{{ s.library.series.total }}</div>
                     <div class="text-xs text-slate-500" [class]="h === 1 ? 'hidden @4xl:block' : ''" data-stat-detail>{{ s.library.series.continuing }} continuing</div>
                   </a>
                   <div class="card" [class]="h === 1 ? 'px-3 py-2' : 'px-4 py-3'" data-stat="episodes">
-                    <div class="truncate text-xs font-semibold uppercase tracking-wide text-slate-400">Episodes</div>
+                    <div class="truncate text-xs font-semibold text-slate-400">Episodes</div>
                     <div class="font-semibold text-white tabular-nums" [class]="h === 1 ? 'text-xl' : 'mt-1 text-2xl'">{{ s.library.episodes.downloaded }}</div>
                     <div class="text-xs text-slate-500" [class]="h === 1 ? 'hidden @4xl:block' : ''" data-stat-detail>of {{ s.library.episodes.total }} · {{ s.library.episodes.missing }} missing</div>
                   </div>
                   <div class="card" [class]="h === 1 ? 'px-3 py-2' : 'px-4 py-3'" data-stat="disk">
-                    <div class="truncate text-xs font-semibold uppercase tracking-wide text-slate-400">On disk</div>
+                    <div class="truncate text-xs font-semibold text-slate-400">On disk</div>
                     <div class="font-semibold text-white tabular-nums" [class]="h === 1 ? 'text-xl' : 'mt-1 text-2xl'">{{ s.library.sizeOnDisk | bytes }}</div>
                     <div class="text-xs text-slate-500" [class]="h === 1 ? 'hidden @4xl:block' : ''" data-stat-detail>{{ s.library.files }} files · {{ s.library.subtitles }} subtitles</div>
                   </div>
                   <a routerLink="/requests" class="card transition hover:border-surface-600" [class]="h === 1 ? 'px-3 py-2' : 'px-4 py-3'" data-stat="requests">
-                    <div class="truncate text-xs font-semibold uppercase tracking-wide text-slate-400">Pending requests</div>
+                    <div class="truncate text-xs font-semibold text-slate-400">Pending requests</div>
                     <div class="font-semibold tabular-nums" [class]="(h === 1 ? 'text-xl ' : 'mt-1 text-2xl ') + (s.requests.pending > 0 ? 'text-amber-300' : 'text-white')">{{ s.requests.pending }}</div>
                     <div class="text-xs text-slate-500" [class]="h === 1 ? 'hidden @4xl:block' : ''" data-stat-detail>{{ s.requests.last30Days }} in the last 30 days</div>
                   </a>
                   <div class="card" [class]="h === 1 ? 'px-3 py-2' : 'px-4 py-3'" data-stat="users">
-                    <div class="truncate text-xs font-semibold uppercase tracking-wide text-slate-400">Users</div>
+                    <div class="truncate text-xs font-semibold text-slate-400">Users</div>
                     <div class="font-semibold text-white tabular-nums" [class]="h === 1 ? 'text-xl' : 'mt-1 text-2xl'">{{ s.users.total }}</div>
                     <div class="text-xs text-slate-500" [class]="h === 1 ? 'hidden @4xl:block' : ''" data-stat-detail>{{ s.users.admins + s.users.managers }} staff</div>
                   </div>
@@ -103,12 +105,12 @@
               }
               @case ('downloads') {
                 <!-- Downloads (live): the figures; two rows add the overall progress, states and the fastest downloads; three list more. -->
-                <section class="card flex h-full flex-col overflow-hidden" data-section="downloads">
-                  <div class="flex shrink-0 items-center justify-between border-b border-surface-700 px-4 py-3 sm:px-5">
-                    <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-400">Downloads</h2>
+                <section class="panel flex h-full flex-col overflow-hidden" data-section="downloads">
+                  <div class="flex shrink-0 items-center justify-between pt-2.5 pb-1">
+                    <h2 class="text-lg font-semibold text-white">Downloads</h2>
                     <a routerLink="/downloads" class="text-xs text-accent-300 hover:text-accent-200">View all</a>
                   </div>
-                  <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3 sm:px-5">
+                  <div class="min-h-0 flex-1 space-y-4 overflow-y-auto py-3">
                     <div class="grid gap-4" [class]="h === 1 ? 'grid-cols-4' : 'grid-cols-2 @md:grid-cols-4'">
                       <div class="min-w-0">
                         <div class="text-xs text-slate-500">Active</div>
@@ -190,13 +192,13 @@
               }
               @case ('activity') {
                 <!-- Last 7 days: one row tall fits the four figures on one line. -->
-                <section class="card flex h-full flex-col overflow-hidden" data-section="activity">
-                  <div class="flex shrink-0 items-center justify-between border-b border-surface-700 px-4 py-3 sm:px-5">
-                    <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-400">Last 7 days</h2>
+                <section class="panel flex h-full flex-col overflow-hidden" data-section="activity">
+                  <div class="flex shrink-0 items-center justify-between pt-2.5 pb-1">
+                    <h2 class="text-lg font-semibold text-white">Last 7 days</h2>
                     <a routerLink="/activity" class="text-xs text-accent-300 hover:text-accent-200">Activity</a>
                   </div>
                   <div class="min-h-0 flex-1 overflow-y-auto">
-                    <dl class="grid gap-4 px-4 py-3 sm:px-5" [class]="h === 1 ? 'grid-cols-4' : 'grid-cols-2'">
+                    <dl class="grid gap-4 py-3" [class]="h === 1 ? 'grid-cols-4' : 'grid-cols-2'">
                       <div class="min-w-0"><dt class="truncate text-xs text-slate-500">Grabbed</dt><dd class="font-semibold text-white tabular-nums" [class]="h === 1 ? 'text-lg' : 'text-xl'">{{ s.activity.grabbed }}</dd></div>
                       <div class="min-w-0"><dt class="truncate text-xs text-slate-500">Imported</dt><dd class="font-semibold text-white tabular-nums" [class]="h === 1 ? 'text-lg' : 'text-xl'">{{ s.activity.imported }}</dd></div>
                       <div class="min-w-0"><dt class="truncate text-xs text-slate-500">Failed</dt><dd class="font-semibold tabular-nums" [class]="(h === 1 ? 'text-lg ' : 'text-xl ') + (s.activity.failed > 0 ? 'text-rose-300' : 'text-white')">{{ s.activity.failed }}</dd></div>
@@ -220,10 +222,10 @@
               }
               @case ('library') {
                 <!-- Library: what is downloaded; two rows add free space, three the split by resolution. -->
-                <section class="card flex h-full flex-col overflow-hidden" data-section="library">
-                  <h2 class="shrink-0 border-b border-surface-700 px-4 py-3 text-sm font-semibold uppercase tracking-wide text-slate-400 sm:px-5">Library</h2>
+                <section class="panel flex h-full flex-col overflow-hidden" data-section="library">
+                  <h2 class="shrink-0 pt-2.5 pb-1 text-lg font-semibold text-white">Library</h2>
                   <div class="min-h-0 flex-1 overflow-y-auto">
-                    <div class="grid grid-cols-1 gap-x-6 gap-y-4 px-4 py-3 sm:px-5 @xl:grid-cols-2">
+                    <div class="grid grid-cols-1 gap-x-6 gap-y-4 py-3 @xl:grid-cols-2">
                       <div>
                         <div class="mb-2 text-sm text-slate-300">Movies</div>
                         <ng-container *ngTemplateOutlet="bar; context: { $implicit: movieSegments() }" />
@@ -234,7 +236,7 @@
                       </div>
                     </div>
                     @if (h > 1 && rootFolders().length > 0) {
-                      <div class="border-t border-surface-800 px-4 py-3 sm:px-5">
+                      <div class="border-t border-surface-800 py-3">
                         <div class="mb-2 text-sm text-slate-300">Free space</div>
                         <ul class="space-y-1 text-xs" data-list="root-folders">
                           @for (f of rootFolders(); track f.id) {
@@ -251,7 +253,7 @@
                       </div>
                     }
                     @if (h > 2) {
-                      <div class="border-t border-surface-800 px-4 py-3 sm:px-5">
+                      <div class="border-t border-surface-800 py-3">
                         <div class="mb-2 text-sm text-slate-300">By resolution</div>
                         @if (s.library.resolutions.length === 0) {
                           <p class="text-sm text-slate-500">No files yet.</p>
@@ -275,9 +277,9 @@
               }
               @case ('users') {
                 <!-- Users: the split by role; two rows add the top three requesters, three the top five. -->
-                <section class="card flex h-full flex-col overflow-hidden" data-section="users">
-                  <h2 class="shrink-0 border-b border-surface-700 px-4 py-3 text-sm font-semibold uppercase tracking-wide text-slate-400 sm:px-5">Users</h2>
-                  <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3 sm:px-5">
+                <section class="panel flex h-full flex-col overflow-hidden" data-section="users">
+                  <h2 class="shrink-0 pt-2.5 pb-1 text-lg font-semibold text-white">Users</h2>
+                  <div class="min-h-0 flex-1 space-y-4 overflow-y-auto py-3">
                     <ng-container *ngTemplateOutlet="bar; context: { $implicit: roleSegments() }" />
                     @if (h > 1) {
                       <div>
@@ -304,12 +306,12 @@
               }
               @case ('requests') {
                 <!-- Requests: the split by status; two rows add the latest three, three the latest five. -->
-                <section class="card flex h-full flex-col overflow-hidden" data-section="requests">
-                  <div class="flex shrink-0 items-center justify-between border-b border-surface-700 px-4 py-3 sm:px-5">
-                    <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-400">Requests</h2>
+                <section class="panel flex h-full flex-col overflow-hidden" data-section="requests">
+                  <div class="flex shrink-0 items-center justify-between pt-2.5 pb-1">
+                    <h2 class="text-lg font-semibold text-white">Requests</h2>
                     <a routerLink="/requests" class="text-xs text-accent-300 hover:text-accent-200">View all</a>
                   </div>
-                  <div class="min-h-0 flex-1 overflow-y-auto px-4 py-3 sm:px-5">
+                  <div class="min-h-0 flex-1 overflow-y-auto py-3">
                     @if (s.requests.total === 0) {
                       <p class="text-sm text-slate-500">No requests yet.</p>
                     } @else {
@@ -334,7 +336,7 @@
               }
               @case ('recent') {
                 <!-- Recently imported, added or played (when a media server reports play status), one tab each -->
-                <kr-recent class="block h-full" [rows]="h" [imported]="s.recentlyImported" [added]="s.recentlyAdded" [played]="played()" />
+                <kr-recent class="block h-full" [rows]="h" [wide]="p.w >= 4" [imported]="s.recentlyImported" [added]="s.recentlyAdded" [played]="played()" />
               }
             }
           </div>
@@ -346,7 +348,7 @@
                       [attr.aria-label]="'Move ' + panelTitle(p.id) + ': ' + sizeLabel(p) + ', column ' + (p.x + 1) + ', row ' + (p.y + 1)"
                       (pointerdown)="startDrag($event, p.id, panel)" (pointermove)="dragMove($event)" (pointerup)="endDrag($event)"
                       (pointercancel)="endDrag($event)" (lostpointercapture)="endDrag($event)" (keydown)="moveKey($event, p.id)" data-move-handle>⠿</button>
-              <span class="min-w-0 flex-1 truncate text-xs font-semibold uppercase tracking-wide text-slate-300">{{ panelTitle(p.id) }}</span>
+              <span class="min-w-0 flex-1 truncate text-xs font-semibold text-slate-300">{{ panelTitle(p.id) }}</span>
               <span class="hidden shrink-0 text-xs text-slate-500 @xs:inline xl:inline" data-size-label>{{ sizeLabel(p) }}</span>
               <button type="button" class="btn-ghost btn-sm" (click)="hide(p.id)" data-action="toggle-hidden">Hide</button>
             </div>

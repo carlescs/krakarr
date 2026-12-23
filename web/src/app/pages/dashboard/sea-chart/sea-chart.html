@@ -1,0 +1,94 @@
+@let library = stats().library;
+<section class="relative isolate flex h-full flex-col overflow-hidden border-y-2 border-coast @4xl:grid @4xl:grid-cols-[21.5%_42.5%_14.2%_1fr]"
+         aria-label="On the way to the library" data-section="chart">
+  <!-- The waters get shallower towards the coast. Narrow panels stack the zones and colour each one instead. -->
+  <svg class="absolute inset-0 -z-10 hidden size-full @4xl:block" viewBox="0 0 1000 470" preserveAspectRatio="none" aria-hidden="true">
+    <path class="fill-water-1" d="M215 0C241 60 189 110 228 180S189 290 222.800 350S204.600 440 220.200 470H1000V0z" />
+    <path class="fill-water-2" d="M640 0C662 60 618 110 651 180S618 290 646.600 350S631.200 440 644.400 470H1000V0z" />
+    <path class="fill-land" d="M782 0C812 60 752 110 797 180S752 290 791 350S770 440 788 470H1000V0z" />
+    <path class="fill-none stroke-coast stroke-[2.5]" vector-effect="non-scaling-stroke" d="M782 0C812 60 752 110 797 180S752 290 791 350S770 440 788 470" />
+    <g class="fill-none stroke-accent-600">
+      <path vector-effect="non-scaling-stroke" d="M215 0C241 60 189 110 228 180S189 290 222.800 350S204.600 440 220.200 470" />
+      <path vector-effect="non-scaling-stroke" d="M640 0C662 60 618 110 651 180S618 290 646.600 350S631.200 440 644.400 470" />
+    </g>
+  </svg>
+
+  <div class="min-w-0 p-4 @4xl:pr-8" data-zone="wanted">
+    <h2 class="afloat text-xl text-white"><a routerLink="/movies" class="hover:underline">Wanted</a></h2>
+    <p class="afloat text-sm text-slate-300" data-wanted>
+      @if (library.movies.missing + library.episodes.missing === 0) { Nothing missing }
+      @else { {{ library.movies.missing }} {{ library.movies.missing === 1 ? 'movie' : 'movies' }}, {{ library.episodes.missing }} {{ library.episodes.missing === 1 ? 'episode' : 'episodes' }} missing }
+    </p>
+    @if (wanted().length > 0) {
+      <ul class="mt-4 space-y-3" data-list="wanted">
+        @for (m of wanted(); track m.id) {
+          <li>
+            <a [routerLink]="['/movies', m.id]" class="group flex items-center gap-3">
+              <kr-poster class="w-11 shrink-0 text-[0px]" [url]="m.posterUrl" [title]="m.title" />
+              <span class="afloat line-clamp-2 min-w-0 leading-tight font-semibold text-white group-hover:underline">{{ m.title }}</span>
+            </a>
+          </li>
+        }
+      </ul>
+    }
+  </div>
+
+  <div class="min-w-0 bg-water-1 p-4 @4xl:bg-transparent @4xl:pr-6 @4xl:pl-8" data-zone="downloading">
+    <h2 class="afloat text-xl text-white"><a routerLink="/downloads" class="hover:underline">Downloading</a></h2>
+    <p class="afloat text-sm text-slate-300">
+      @if (ships().length === 0) { Calm water, nothing on the way }
+      @else if (clearIn(); as t) { {{ rate() | speed }}, {{ t }} to clear }
+      @else { Nothing moving right now }
+      @if (moreShips() > 0) { , <a routerLink="/downloads" class="underline">{{ moreShips() }} more</a> }
+    </p>
+    <ul class="mt-4 space-y-3" data-list="ships">
+      @for (s of ships(); track s.id) {
+        <li class="relative">
+          <!-- The course sailed so far: the title sits as far across as its download has come. -->
+          <div class="absolute top-1/2 left-0 border-t-2 border-dashed border-accent-400 transition-[width] duration-500 motion-reduce:transition-none"
+               [style.width]="'calc((100% - 15rem) * ' + s.at + ')'" aria-hidden="true"></div>
+          <a [routerLink]="s.link" class="group relative flex w-60 items-center gap-3 transition-[margin] duration-500 motion-reduce:transition-none"
+             [style.margin-left]="'calc((100% - 15rem) * ' + s.at + ')'" [attr.data-needs-you]="s.needsYou || null">
+            <kr-poster class="w-12 shrink-0 text-[0px] outline-2" [class]="s.needsYou ? 'outline-rose-300' : 'outline-slate-200'" [url]="s.posterUrl" [title]="s.title" />
+            <span class="afloat min-w-0 text-sm leading-snug" [class]="s.needsYou ? 'text-rose-300' : 'text-slate-200'">
+              <span class="block truncate text-base font-semibold group-hover:underline" [class.text-white]="!s.needsYou" [title]="s.title">{{ s.title }}</span>
+              <span class="sr-only">{{ (s.at * 100).toFixed(0) }}% downloaded, </span>
+              @for (l of s.lines; track $index) { <span class="block truncate" [title]="l">{{ l }}</span> }
+            </span>
+          </a>
+        </li>
+      }
+    </ul>
+  </div>
+
+  <div class="min-w-0 bg-water-2 p-4 @4xl:bg-transparent @4xl:pr-3 @4xl:pl-5" data-zone="importing">
+    <h2 class="afloat text-xl text-white">Importing</h2>
+    @if (landing().length === 0) { <p class="afloat text-sm text-slate-200">Nothing waiting</p> }
+    @else {
+      <ul class="mt-4 space-y-3" data-list="landing">
+        @for (s of landing(); track s.id) {
+          <li>
+            <a [routerLink]="s.link" class="afloat group block text-sm leading-snug" [class]="s.needsYou ? 'text-rose-200' : 'text-slate-100'" [attr.data-needs-you]="s.needsYou || null">
+              <span class="line-clamp-2 text-base font-semibold group-hover:underline" [title]="s.title">{{ s.title }}</span>
+              @for (l of s.lines; track $index) { <span class="line-clamp-2" [title]="l">{{ l }}</span> }
+            </a>
+          </li>
+        }
+      </ul>
+      @if (moreLanding() > 0) { <a routerLink="/downloads" class="mt-3 block text-sm text-slate-100 underline">{{ moreLanding() }} more</a> }
+    }
+  </div>
+
+  <!-- Land: what the library holds. -->
+  <div class="on-land min-w-0 border-t-2 border-coast bg-land p-4 text-slate-200 @4xl:border-0 @4xl:bg-transparent @4xl:pl-10" data-zone="library">
+    <h2 class="text-xl font-bold text-white">Library</h2>
+    <p class="text-sm">{{ library.sizeOnDisk | bytes }}</p>
+    <dl class="mt-4 flex flex-wrap gap-x-8 gap-y-4 @4xl:flex-col" [class.@4xl:hidden]="rows() === 1">
+      <div class="flex flex-col-reverse"><dt>{{ library.movies.downloaded === 1 ? 'movie' : 'movies' }}</dt><dd class="text-4xl leading-none font-bold text-white tabular-nums" data-stat="chart-movies">{{ library.movies.downloaded }}</dd></div>
+      <div class="flex flex-col-reverse"><dt>of {{ library.episodes.total }} episodes</dt><dd class="text-4xl leading-none font-bold text-white tabular-nums" data-stat="chart-episodes">{{ library.episodes.downloaded }}</dd></div>
+      @if (rows() > 2) {
+        <div class="flex flex-col-reverse"><dt>arrived this week</dt><dd class="text-4xl leading-none font-bold text-white tabular-nums">{{ stats().activity.imported }}</dd></div>
+      }
+    </dl>
+  </div>
+</section>
