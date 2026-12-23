@@ -55,5 +55,6 @@ export function settingsSectionOf(url: string): SettingsSection | undefined {
 
 /** The heading a section shows: re-encoding's sections carry their group's name, since "Options" alone says little. */
 export function settingsTitle(section: SettingsSection): string {
-  return section.id === 'reencoding' ? 'Re-encoding' : section.id === 'reencoding-rules' ? 'Re-encoding rules' : section.label;
+  if (section.id === 'reencoding') return 'Re-encoding';
+  return section.id === 'reencoding-rules' ? 'Re-encoding rules' : section.label;
 }

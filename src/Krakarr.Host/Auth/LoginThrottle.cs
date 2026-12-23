@@ -42,9 +42,9 @@ public sealed class LoginThrottle(IOptions<AuthSecurityOptions> options, TimePro
 
     private sealed class Entry
     {
-        public int Failures;
-        public DateTimeOffset LockedUntil;
-        public DateTimeOffset LastFailure;
+        public int Failures { get; set; }
+        public DateTimeOffset LockedUntil { get; set; }
+        public DateTimeOffset LastFailure { get; set; }
     }
 
     /// <summary>Remaining lockout for <paramref name="username"/>, or null when a login attempt is allowed.</summary>

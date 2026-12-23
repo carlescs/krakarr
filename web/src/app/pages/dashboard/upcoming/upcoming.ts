@@ -46,7 +46,7 @@ export class Upcoming implements OnInit {
   protected readonly days = computed<UpcomingDay[]>(() => {
     const days: UpcomingDay[] = [];
     for (const item of this.items().slice(0, UPCOMING_LIMIT)) {
-      const last = days[days.length - 1];
+      const last = days.at(-1);
       if (last?.date === item.date) last.items.push(item); else days.push({ date: item.date, items: [item] });
     }
     return days.slice(0, DAYS_FOR_ROWS[Math.min(Math.max(this.rows(), 1), 3) - 1]);

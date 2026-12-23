@@ -7,7 +7,7 @@ describe('PosterGridSkeleton', () => {
     const fixture = TestBed.createComponent(PosterGridSkeleton);
     fixture.componentRef.setInput('count', 5);
     await fixture.whenStable();
-    expect(fixture.nativeElement.querySelectorAll('.animate-pulse').length).toBe(5);
+    expect(fixture.nativeElement.querySelectorAll('.animate-pulse')).toHaveLength(5);
     expect(fixture.nativeElement.querySelector('[aria-busy="true"]')).not.toBeNull();
   });
 });

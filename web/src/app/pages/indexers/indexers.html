@@ -59,18 +59,18 @@
 @if (form(); as f) {
   <kr-modal [title]="f.id ? 'Edit indexer' : 'Add indexer'" width="max-w-2xl" (closed)="form.set(null)">
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      <div class="sm:col-span-2"><label class="label">Name</label><input class="input" [(ngModel)]="f.name" /></div>
+      <div class="sm:col-span-2"><label class="label" for="indexers-name">Name</label><input id="indexers-name" class="input" [(ngModel)]="f.name" /></div>
       <div>
-        <label class="label">Protocol</label>
-        <select class="input" [(ngModel)]="f.protocol"><option>Torznab</option><option>Newznab</option></select>
+        <label class="label" for="indexers-protocol">Protocol</label>
+        <select id="indexers-protocol" class="input" [(ngModel)]="f.protocol"><option>Torznab</option><option>Newznab</option></select>
       </div>
-      <div><label class="label">API path</label><input class="input font-mono" [(ngModel)]="f.apiPath" /></div>
+      <div><label class="label" for="indexers-api-path">API path</label><input id="indexers-api-path" class="input font-mono" [(ngModel)]="f.apiPath" /></div>
       <div class="sm:col-span-2">
-        <label class="label">URL</label>
-        <input class="input font-mono" [(ngModel)]="f.baseUrl" placeholder="https://tracker.example/api/torznab" />
+        <label class="label" for="indexers-url">URL</label>
+        <input id="indexers-url" class="input font-mono" [(ngModel)]="f.baseUrl" placeholder="https://tracker.example/api/torznab" />
         <p class="hint">Base URL of the Torznab endpoint. The API path is appended (Jackett: …/torznab with path “/api”).</p>
       </div>
-      <div class="sm:col-span-2"><label class="label">API key</label><input class="input font-mono" [(ngModel)]="f.apiKey" autocomplete="off" /></div>
+      <div class="sm:col-span-2"><label class="label" for="indexers-api-key">API key</label><input id="indexers-api-key" class="input font-mono" [(ngModel)]="f.apiKey" autocomplete="off" /></div>
       <div class="flex flex-wrap items-center gap-2 sm:col-span-2">
         <span class="text-sm text-slate-400">
           @if (categories().length > 0) { {{ categories().length }} categories from the indexer. }
@@ -83,26 +83,26 @@
         </button>
       </div>
       <div>
-        <label class="label">Movie categories</label>
+        <p class="label" id="indexers-movie-categories">Movie categories</p>
         @if (categories().length > 0) {
-          <kr-category-picker [categories]="categories()" [range]="movieRange" [(selected)]="f.movieCategories" />
+          <kr-category-picker role="group" aria-labelledby="indexers-movie-categories" [categories]="categories()" [range]="movieRange" [(selected)]="f.movieCategories" />
         } @else {
-          <input class="input" [ngModel]="f.movieCategories.join(',')" (ngModelChange)="f.movieCategories = parseCats($event)" />
+          <input class="input" aria-labelledby="indexers-movie-categories" [ngModel]="f.movieCategories.join(',')" (ngModelChange)="f.movieCategories = parseCats($event)" />
         }
       </div>
       <div>
-        <label class="label">TV categories</label>
+        <p class="label" id="indexers-tv-categories">TV categories</p>
         @if (categories().length > 0) {
-          <kr-category-picker [categories]="categories()" [range]="tvRange" [(selected)]="f.tvCategories" />
+          <kr-category-picker role="group" aria-labelledby="indexers-tv-categories" [categories]="categories()" [range]="tvRange" [(selected)]="f.tvCategories" />
         } @else {
-          <input class="input" [ngModel]="f.tvCategories.join(',')" (ngModelChange)="f.tvCategories = parseCats($event)" />
+          <input class="input" aria-labelledby="indexers-tv-categories" [ngModel]="f.tvCategories.join(',')" (ngModelChange)="f.tvCategories = parseCats($event)" />
         }
       </div>
-      <div><label class="label">Priority</label><input class="input" type="number" min="1" max="50" [(ngModel)]="f.priority" /><p class="hint">Lower wins ties between equal releases.</p></div>
-      <div><label class="label">Minimum seeders</label><input class="input" type="number" min="0" [(ngModel)]="f.minimumSeeders" /></div>
+      <div><label class="label" for="indexers-priority">Priority</label><input id="indexers-priority" class="input" type="number" min="1" max="50" [(ngModel)]="f.priority" /><p class="hint">Lower wins ties between equal releases.</p></div>
+      <div><label class="label" for="indexers-minimum-seeders">Minimum seeders</label><input id="indexers-minimum-seeders" class="input" type="number" min="0" [(ngModel)]="f.minimumSeeders" /></div>
       <div>
-        <label class="label">Default language</label>
-        <select class="input" [(ngModel)]="f.defaultLanguage">
+        <label class="label" for="indexers-default-language">Default language</label>
+        <select id="indexers-default-language" class="input" [(ngModel)]="f.defaultLanguage">
           <option [ngValue]="null">English (scene default)</option>
           @for (l of languages.all(); track l.code) {
             @if (l.code !== 'en') { <option [ngValue]="l.code">{{ l.name }}</option> }
@@ -134,12 +134,12 @@
   <kr-modal title="Import from Prowlarr" width="max-w-2xl" (closed)="prowlarr.set(null)">
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <div class="sm:col-span-2">
-        <label class="label">Prowlarr URL</label>
-        <input class="input font-mono" [(ngModel)]="p.url" placeholder="http://prowlarr:9696" />
+        <label class="label" for="indexers-prowlarr-url">Prowlarr URL</label>
+        <input id="indexers-prowlarr-url" class="input font-mono" [(ngModel)]="p.url" placeholder="http://prowlarr:9696" />
       </div>
       <div class="sm:col-span-2">
-        <label class="label">API key</label>
-        <input class="input font-mono" [(ngModel)]="p.apiKey" autocomplete="off" />
+        <label class="label" for="indexers-x-api-key">API key</label>
+        <input id="indexers-x-api-key" class="input font-mono" [(ngModel)]="p.apiKey" autocomplete="off" />
         <p class="hint">Settings → General in Prowlarr. Each indexer is added as a Torznab feed served by Prowlarr, so Prowlarr must stay reachable.</p>
       </div>
     </div>

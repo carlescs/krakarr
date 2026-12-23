@@ -48,7 +48,8 @@ export class Recent {
 
   protected readonly items = computed(() => {
     const tab = this.tab();
-    return tab === 'imported' ? this.imported() : tab === 'added' ? this.added() : (this.played() ?? []);
+    if (tab === 'imported') return this.imported();
+    return tab === 'added' ? this.added() : (this.played() ?? []);
   });
   protected readonly pages = computed(() => {
     const items = this.items();

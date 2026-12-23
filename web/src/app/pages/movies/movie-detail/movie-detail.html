@@ -236,8 +236,8 @@
       <div class="space-y-4">
         <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="editMonitored" /> Monitored</label>
         <div>
-          <label class="label">Minimum availability</label>
-          <select class="input" [(ngModel)]="editAvailability">
+          <label class="label" for="movie-detail-minimum-availability">Minimum availability</label>
+          <select id="movie-detail-minimum-availability" class="input" [(ngModel)]="editAvailability">
             @for (o of availabilityOptions; track o.value) { <option [value]="o.value">{{ o.label }}</option> }
           </select>
           <p class="hint">Automatic searches and RSS grabs wait until the movie reaches this point. Interactive search always works.</p>
@@ -252,8 +252,8 @@
           </div>
         }
         <div>
-          <label class="label">Quality profile</label>
-          <select class="input" [(ngModel)]="editProfileId">
+          <label class="label" for="movie-detail-quality-profile">Quality profile</label>
+          <select id="movie-detail-quality-profile" class="input" [(ngModel)]="editProfileId">
             @for (p of profiles(); track p.id) { <option [ngValue]="p.id">{{ p.name }}</option> }
           </select>
         </div>

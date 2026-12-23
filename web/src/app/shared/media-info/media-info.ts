@@ -27,7 +27,8 @@ export class MediaInfoView {
     const seconds = this.info()?.durationSeconds;
     if (!seconds) return null;
     const minutes = Math.round(seconds / 60);
-    return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : minutes > 0 ? `${minutes} min` : `${seconds} s`;
+    if (minutes >= 60) return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+    return minutes > 0 ? `${minutes} min` : `${seconds} s`;
   });
 
   protected track(a: MediaInfo['audio'][number]) {

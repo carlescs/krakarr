@@ -114,7 +114,7 @@ describe('ActivityPage', () => {
     const fixture = TestBed.createComponent(ActivityPage);
     await settle(fixture);
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelectorAll('button[aria-label^="Blocklist "]').length).toBe(1); // not for imports
+    expect(el.querySelectorAll('button[aria-label^="Blocklist "]')).toHaveLength(1); // not for imports
     vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     button(el, 'Blocklist Alien.1979.1080p.FAKE').click();
     await settle(fixture);

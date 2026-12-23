@@ -86,7 +86,7 @@ public sealed class SubtitleSyncService(
         var row = await db.SubtitleFiles.FirstOrDefaultAsync(s => s.Id == subtitleId, ct);
         if (row is null) return null;
 
-        using var activity = KrakarrTelemetry.ActivitySource.StartActivity("subtitle sync");
+        using var activity = KrakarrTelemetry.StartActivity("subtitle sync");
         activity?.SetTag("krakarr.subtitle.language", row.Language);
         var (title, link) = await DescribeAsync(row, ct);
         var cancel = progress.Queue(row.Id, title, link);

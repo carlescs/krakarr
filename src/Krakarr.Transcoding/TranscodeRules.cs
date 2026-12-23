@@ -40,7 +40,7 @@ public static class RangeClass
     /// <summary>Any Dolby Vision file: its RPU (profile 7/8) is lost when re-encoded.</summary>
     public const string DolbyVision = "DV";
 
-    public static readonly string[] All = [Sdr, Hdr10, Hdr10Plus, Hlg, DolbyVision];
+    public static readonly IReadOnlyList<string> All = [Sdr, Hdr10, Hdr10Plus, Hlg, DolbyVision];
 }
 
 /// <summary>

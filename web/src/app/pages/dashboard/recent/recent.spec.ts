@@ -21,7 +21,7 @@ async function render(imported: DashboardRecent[], added: DashboardRecent[] = []
 }
 
 /** The page the track shows: the only one not hidden from assistive technology. */
-const shown = (el: HTMLElement) => el.querySelector('[data-page][aria-hidden="false"]')?.getAttribute('data-page');
+const shown = (el: HTMLElement) => el.querySelector<HTMLElement>('[data-page][aria-hidden="false"]')?.dataset['page'];
 
 function pointer(target: Element, type: string, x: number, y = 0) {
   const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
@@ -43,9 +43,9 @@ describe('Recent', () => {
   it('splits the list into pages with a dot for each', async () => {
     const { fixture, el } = await render(many(PAGE_SIZE * 2 + 2));
 
-    expect(el.querySelectorAll('[data-page]').length).toBe(3);
-    expect(el.querySelectorAll('[data-page="0"] li').length).toBe(PAGE_SIZE);
-    expect(el.querySelectorAll('[data-page="2"] li').length).toBe(2);
+    expect(el.querySelectorAll('[data-page]')).toHaveLength(3);
+    expect(el.querySelectorAll('[data-page="0"] li')).toHaveLength(PAGE_SIZE);
+    expect(el.querySelectorAll('[data-page="2"] li')).toHaveLength(2);
     const dots = [...el.querySelectorAll('[data-pager] button')] as HTMLButtonElement[];
     expect(dots.map(d => d.getAttribute('aria-label'))).toEqual(['Page 1', 'Page 2', 'Page 3']);
     expect(shown(el)).toBe('0');

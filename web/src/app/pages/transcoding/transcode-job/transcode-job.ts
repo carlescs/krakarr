@@ -75,7 +75,8 @@ export class TranscodeJobPage implements OnInit {
 
   protected readonly link = computed(() => {
     const j = this.job();
-    return j?.movieId != null ? ['/movies', j.movieId] : j?.seriesId != null ? ['/series', j.seriesId] : null;
+    if (j?.movieId != null) return ['/movies', j.movieId];
+    return j?.seriesId != null ? ['/series', j.seriesId] : null;
   });
 
   /** Space saved, share saved, speed (× realtime), bitrates and the time waited in the queue. */

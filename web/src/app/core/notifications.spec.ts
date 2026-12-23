@@ -23,7 +23,7 @@ describe('Notifications', () => {
     expect(notifications.hasProblems()).toBe(false);
 
     events.notificationsUpdated.next();
-    await vi.waitFor(() => expect(notifications.items().length).toBe(2));
+    await vi.waitFor(() => expect(notifications.items()).toHaveLength(2));
     expect(notifications.total()).toBe(2);
     expect(notifications.count('requests.pending')).toBe(1);
     expect(notifications.hasProblems()).toBe(true);
@@ -55,6 +55,6 @@ describe('Notifications', () => {
 
     api.dismissNotification.mockRejectedValueOnce(new Error('boom'));
     await notifications.dismiss('releases.movies');
-    expect(notifications.items().length).toBe(2);
+    expect(notifications.items()).toHaveLength(2);
   });
 });

@@ -88,12 +88,13 @@ export class CustomFormats implements OnInit {
 
   /** "Audio is Atmos", "not Resolution is 2160", "Size 1–10 GB". */
   protected describe(s: CustomFormatSpecification): string {
-    const label = this.info[s.condition].label;
-    const what = s.condition === 'Size' ? `${label} ${s.min || 0}–${s.max || '∞'} GB`
-      : this.isRegex(s.condition) ? `${label} ~ ${s.value}`
-      : s.condition === 'Language' && s.exceptLanguage ? `${label} other than ${s.value}`
-      : `${label} is ${s.value}`;
-    return (s.negate ? 'not ' : '') + what + (s.required ? ' (required)' : '');
+    return (s.negate ? 'not ' : '') + `${this.info[s.condition].label} ${this.matches(s)}` + (s.required ? ' (required)' : '');
+  }
+
+  private matches(s: CustomFormatSpecification): string {
+    if (s.condition === 'Size') return `${s.min || 0}–${s.max || '∞'} GB`;
+    if (this.isRegex(s.condition)) return `~ ${s.value}`;
+    return s.condition === 'Language' && s.exceptLanguage ? `other than ${s.value}` : `is ${s.value}`;
   }
 
   edit(f: CustomFormat | null) {

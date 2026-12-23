@@ -106,9 +106,9 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
         v => v.Aggregate(0, (h, x) => HashCode.Combine(h, x!.GetHashCode())),
         v => v.ToList());
 
-    protected override void OnModelCreating(ModelBuilder b)
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        b.Entity<User>(e =>
+        modelBuilder.Entity<User>(e =>
         {
             e.HasIndex(x => x.Username).IsUnique();
             e.Property(x => x.Username).HasMaxLength(100);
@@ -118,7 +118,7 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.Property(x => x.DashboardLayout).HasMaxLength(4000);
         });
 
-        b.Entity<UserPasskey>(e =>
+        modelBuilder.Entity<UserPasskey>(e =>
         {
             e.Property(x => x.CredentialId).HasMaxLength(1023);
             e.HasIndex(x => x.CredentialId).IsUnique();
@@ -128,13 +128,13 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
-        b.Entity<SettingEntry>(e =>
+        modelBuilder.Entity<SettingEntry>(e =>
         {
             e.HasKey(x => x.Key);
             e.Property(x => x.Key).HasMaxLength(100);
         });
 
-        b.Entity<Library>(e =>
+        modelBuilder.Entity<Library>(e =>
         {
             e.Property(x => x.Name).HasMaxLength(Library.MaxNameLength);
             e.HasIndex(x => x.Name).IsUnique();
@@ -148,23 +148,23 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
                 new Library { Id = Library.SeededSeries, Name = "Series", MediaType = MediaType.Series, Icon = "tv", SortOrder = 1 });
         });
 
-        b.Entity<RootFolder>(e => e.HasIndex(x => x.Path).IsUnique());
+        modelBuilder.Entity<RootFolder>(e => e.HasIndex(x => x.Path).IsUnique());
 
-        b.Entity<Indexer>(e => e.HasIndex(x => x.Name).IsUnique());
+        modelBuilder.Entity<Indexer>(e => e.HasIndex(x => x.Name).IsUnique());
 
         // Stored as JSON text columns: read as a whole, never queried into.
-        b.Entity<QualityProfile>(e => e.Property(x => x.FormatScores)
+        modelBuilder.Entity<QualityProfile>(e => e.Property(x => x.FormatScores)
             .HasConversion(JsonListConverter<ProfileFormatScore>(), JsonListComparer<ProfileFormatScore>())
             .HasDefaultValue(new List<ProfileFormatScore>()));
 
-        b.Entity<CustomFormat>(e =>
+        modelBuilder.Entity<CustomFormat>(e =>
         {
             e.Property(x => x.Name).HasMaxLength(100);
             e.HasIndex(x => x.Name).IsUnique();
             e.Property(x => x.Specifications).HasConversion(JsonListConverter<CustomFormatSpecification>(), JsonListComparer<CustomFormatSpecification>());
         });
 
-        b.Entity<Movie>(e =>
+        modelBuilder.Entity<Movie>(e =>
         {
             e.HasIndex(x => x.TmdbId).IsUnique();
             e.HasIndex(x => x.ImdbId);
@@ -189,16 +189,16 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             ConfigureOmdb(e);
         });
 
-        b.Entity<MovieCollection>(e => e.HasIndex(x => x.TmdbId).IsUnique());
+        modelBuilder.Entity<MovieCollection>(e => e.HasIndex(x => x.TmdbId).IsUnique());
 
-        b.Entity<MovieFile>(e =>
+        modelBuilder.Entity<MovieFile>(e =>
         {
             e.HasIndex(x => x.MovieId);
             e.Property(x => x.EmbeddedSubtitles).HasMaxLength(512);
             e.Property(x => x.MediaInfo).HasMaxLength(2048);
         });
 
-        b.Entity<Series>(e =>
+        modelBuilder.Entity<Series>(e =>
         {
             e.HasIndex(x => x.TmdbId).IsUnique();
             e.HasIndex(x => x.TvdbId);
@@ -209,9 +209,9 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             ConfigureOmdb(e);
         });
 
-        b.Entity<Season>(e => e.HasIndex(x => new { x.SeriesId, x.SeasonNumber }).IsUnique());
+        modelBuilder.Entity<Season>(e => e.HasIndex(x => new { x.SeriesId, x.SeasonNumber }).IsUnique());
 
-        b.Entity<Episode>(e =>
+        modelBuilder.Entity<Episode>(e =>
         {
             e.HasIndex(x => new { x.SeriesId, x.SeasonNumber, x.EpisodeNumber });
             e.HasIndex(x => x.AirDate);
@@ -222,7 +222,7 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.HasOne(x => x.EpisodeFile).WithMany().HasForeignKey(x => x.EpisodeFileId).OnDelete(DeleteBehavior.SetNull);
         });
 
-        b.Entity<EpisodeFile>(e =>
+        modelBuilder.Entity<EpisodeFile>(e =>
         {
             // Also serves the foreign key; matches the series/season order of the wanted-subtitles list.
             e.HasIndex(x => new { x.SeriesId, x.SeasonNumber });
@@ -231,7 +231,7 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.HasOne<Series>().WithMany().HasForeignKey(x => x.SeriesId).OnDelete(DeleteBehavior.Cascade);
         });
 
-        b.Entity<SubtitleFile>(e =>
+        modelBuilder.Entity<SubtitleFile>(e =>
         {
             e.Property(x => x.Language).HasMaxLength(16);
             e.Property(x => x.Provider).HasMaxLength(32);
@@ -242,7 +242,7 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.HasIndex(x => x.EpisodeFileId);
         });
 
-        b.Entity<Download>(e =>
+        modelBuilder.Entity<Download>(e =>
         {
             e.HasIndex(x => x.InfoHash).IsUnique();
             e.HasIndex(x => x.MovieId);
@@ -251,13 +251,13 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.Property(x => x.Client).HasMaxLength(32).HasDefaultValue(DownloadClients.Embedded);
         });
 
-        b.Entity<HistoryEntry>(e =>
+        modelBuilder.Entity<HistoryEntry>(e =>
         {
             e.HasIndex(x => x.Date);
             e.HasIndex(x => x.MovieId);
         });
 
-        b.Entity<BlocklistEntry>(e =>
+        modelBuilder.Entity<BlocklistEntry>(e =>
         {
             e.Property(x => x.SourceTitle).HasMaxLength(1000);
             e.Property(x => x.InfoHash).HasMaxLength(64);
@@ -270,7 +270,7 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.HasOne<Series>().WithMany().HasForeignKey(x => x.SeriesId).OnDelete(DeleteBehavior.Cascade);
         });
 
-        b.Entity<MediaRequest>(e =>
+        modelBuilder.Entity<MediaRequest>(e =>
         {
             e.Property(x => x.Title).HasMaxLength(500);
             e.Property(x => x.PosterUrl).HasMaxLength(500);
@@ -291,7 +291,7 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.HasOne(x => x.QualityProfile).WithMany().HasForeignKey(x => x.QualityProfileId).OnDelete(DeleteBehavior.SetNull);
         });
 
-        b.Entity<MediaSubscription>(e =>
+        modelBuilder.Entity<MediaSubscription>(e =>
         {
             // NULLs are distinct in unique indexes (SQLite and PostgreSQL), so each pair only constrains its own kind.
             e.HasIndex(x => new { x.UserId, x.MovieId }).IsUnique();
@@ -304,7 +304,7 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.HasOne(x => x.Series).WithMany().HasForeignKey(x => x.SeriesId).OnDelete(DeleteBehavior.Cascade);
         });
 
-        b.Entity<AlternateTitle>(e =>
+        modelBuilder.Entity<AlternateTitle>(e =>
         {
             e.Property(x => x.Title).HasMaxLength(AlternateTitle.MaxTitleLength);
             e.Property(x => x.NormalizedTitle).HasMaxLength(AlternateTitle.MaxTitleLength);
@@ -317,14 +317,14 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.HasOne<Series>().WithMany(x => x.AlternateTitles).HasForeignKey(x => x.SeriesId).OnDelete(DeleteBehavior.Cascade);
         });
 
-        b.Entity<NotificationDismissal>(e =>
+        modelBuilder.Entity<NotificationDismissal>(e =>
         {
             e.Property(x => x.NotificationId).HasMaxLength(100);
             e.HasIndex(x => new { x.UserId, x.NotificationId }).IsUnique();
             e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
-        b.Entity<WatchedMovie>(e =>
+        modelBuilder.Entity<WatchedMovie>(e =>
         {
             e.HasIndex(x => x.MovieId).IsUnique();
             e.HasIndex(x => new { x.Status, x.RequestedById });
@@ -334,7 +334,7 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.HasOne(x => x.DeletionRequestedBy).WithMany().HasForeignKey(x => x.DeletionRequestedById).OnDelete(DeleteBehavior.SetNull);
         });
 
-        b.Entity<PushSubscription>(e =>
+        modelBuilder.Entity<PushSubscription>(e =>
         {
             e.Property(x => x.Endpoint).HasMaxLength(PushSubscriptionLimits.Endpoint);
             e.HasIndex(x => x.Endpoint).IsUnique();
@@ -345,7 +345,7 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
-        b.Entity<TranscodeJob>(e =>
+        modelBuilder.Entity<TranscodeJob>(e =>
         {
             e.Property(x => x.Title).HasMaxLength(TranscodeJob.MaxTitleLength);
             e.Property(x => x.SourcePath).HasMaxLength(TranscodeJob.MaxPathLength);
@@ -370,7 +370,7 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.HasOne<Series>().WithMany().HasForeignKey(x => x.SeriesId).OnDelete(DeleteBehavior.SetNull);
         });
 
-        b.Entity<TranscodeStat>(e =>
+        modelBuilder.Entity<TranscodeStat>(e =>
         {
             e.Property(x => x.RuleName).HasMaxLength(TranscodeJob.MaxRuleLength);
             e.Property(x => x.SourceCodec).HasMaxLength(TranscodeJob.MaxCodecLength);

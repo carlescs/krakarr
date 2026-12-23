@@ -56,6 +56,12 @@ function sortValue(d: TorrentStatus, key: SortKey): number | string | null {
   }
 }
 
+/** The default category of a manual download, by what it is linked to. */
+function categoryFor(link: MediaLink | null): string {
+  if (!link) return 'manual';
+  return link.kind === 'movie' ? 'movies' : 'tv';
+}
+
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 export function sortTorrents(list: readonly TorrentStatus[], { key, desc }: SortOrder): TorrentStatus[] {
@@ -63,7 +69,9 @@ export function sortTorrents(list: readonly TorrentStatus[], { key, desc }: Sort
   // Array sort is stable: ties keep the client's order (newest first).
   return [...list].sort((a, b) => {
     const x = sortValue(a, key), y = sortValue(b, key);
-    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+    if (x === y) return 0;
+    if (x === null) return 1;
+    if (y === null) return -1;
     return sign * (typeof x === 'string' ? collator.compare(x, y as string) : x - (y as number));
   });
 }
@@ -248,7 +256,7 @@ export class DownloadsPage implements OnInit, OnDestroy {
   /** Linked downloads go to the movies/tv category unless the user typed their own. */
   protected setLink(link: MediaLink | null) {
     const defaults = ['manual', 'movies', 'tv', ''];
-    if (defaults.includes(this.category.trim())) this.category = link ? (link.kind === 'movie' ? 'movies' : 'tv') : 'manual';
+    if (defaults.includes(this.category.trim())) this.category = categoryFor(link);
     this.link.set(link);
   }
 
@@ -286,7 +294,7 @@ export class DownloadsPage implements OnInit, OnDestroy {
     this.bulkBusy.set(true);
     try {
       const result = await this.api.bulkDownloads(hashes, action, action === 'Remove' && this.bulkDeleteData);
-      const verb = action === 'Pause' ? 'Paused' : action === 'Resume' ? 'Resumed' : 'Removed';
+      const verb = { Pause: 'Paused', Resume: 'Resumed', Remove: 'Removed' }[action];
       this.report(`${verb} ${result.affected} torrent${result.affected === 1 ? '' : 's'}`, result);
       if (action === 'Remove') {
         this.confirmBulkRemove.set(false);

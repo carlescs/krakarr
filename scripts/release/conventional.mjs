@@ -57,19 +57,33 @@ export function compareVersions(a, b) {
   if (a.prerelease === b.prerelease) return 0;
   if (!a.prerelease) return 1;
   if (!b.prerelease) return -1;
-  const pa = a.prerelease.split('.'), pb = b.prerelease.split('.');
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    if (pa[i] === undefined) return -1;
-    if (pb[i] === undefined) return 1;
-    const na = /^\d+$/.test(pa[i]), nb = /^\d+$/.test(pb[i]);
-    if (na && nb && +pa[i] !== +pb[i]) return +pa[i] - +pb[i];
-    if (na !== nb) return na ? -1 : 1;
-    if (pa[i] !== pb[i]) return pa[i] < pb[i] ? -1 : 1;
+  return comparePrereleases(a.prerelease.split('.'), b.prerelease.split('.'));
+}
+
+function comparePrereleases(a, b) {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    const order = compareIdentifiers(a[i], b[i]);
+    if (order !== 0) return order;
   }
-  return 0;
+  return a.length - b.length;
+}
+
+/** Numeric identifiers compare as numbers and come before the others, which compare as text. */
+function compareIdentifiers(a, b) {
+  const numericA = /^\d+$/.test(a), numericB = /^\d+$/.test(b);
+  if (numericA && numericB && +a !== +b) return +a - +b;
+  if (numericA !== numericB) return numericA ? -1 : 1;
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
 }
 
 const RANK = { none: 0, patch: 1, minor: 2, major: 3 };
+
+function bumpFromCommit({ breaking, type }) {
+  if (breaking) return 'major';
+  if (type === 'feat') return 'minor';
+  return type === 'fix' || type === 'perf' ? 'patch' : 'none';
+}
 
 /**
  * Release type implied by commits: breaking → major, feat → minor, fix/perf → patch, anything else → none.
@@ -80,7 +94,7 @@ export function bumpFromCommits(messages, current) {
   for (const message of messages) {
     const c = parseCommit(message);
     if (!c) continue;
-    const b = c.breaking ? 'major' : c.type === 'feat' ? 'minor' : c.type === 'fix' || c.type === 'perf' ? 'patch' : 'none';
+    const b = bumpFromCommit(c);
     if (RANK[b] > RANK[bump]) bump = b;
   }
   if (bump === 'major' && current.major === 0) bump = 'minor';
@@ -96,19 +110,32 @@ export function increment(v, bump) {
   }
 }
 
+/** One bullet of the release notes: the scope and subject (or the raw first line) with a link to the commit. */
+function releaseNoteLine({ sha, message }, commit, repoUrl) {
+  const short = sha.slice(0, 7);
+  const link = repoUrl ? `[${short}](${repoUrl}/commit/${sha})` : short;
+  if (!commit) return `- ${message.split('\n')[0]} (${link})`;
+  const scope = commit.scope ? `**${commit.scope}:** ` : '';
+  return `- ${scope}${commit.subject} (${link})`;
+}
+
+/** The group a commit is listed in by its type; null for types users don't care about. */
+function releaseNoteGroup(commit) {
+  if (!commit) return 'other';
+  if (['feat', 'fix', 'perf'].includes(commit.type)) return commit.type;
+  return ['docs', 'test', 'ci', 'chore', 'style', 'build'].includes(commit.type) ? null : 'other';
+}
+
 /** Markdown release notes grouped by change type. */
 export function releaseNotes(commits, { repoUrl } = {}) {
   const groups = { breaking: [], feat: [], fix: [], perf: [], other: [] };
-  for (const { sha, message } of commits) {
-    if (isExempt(message)) continue;
-    const c = parseCommit(message);
-    const short = sha.slice(0, 7);
-    const link = repoUrl ? `[${short}](${repoUrl}/commit/${sha})` : short;
-    const text = c ? `${c.scope ? `**${c.scope}:** ` : ''}${c.subject}` : message.split('\n')[0];
-    const line = `- ${text} (${link})`;
+  for (const commit of commits) {
+    if (isExempt(commit.message)) continue;
+    const c = parseCommit(commit.message);
+    const line = releaseNoteLine(commit, c, repoUrl);
     if (c?.breaking) groups.breaking.push(line);
-    if (c && ['feat', 'fix', 'perf'].includes(c.type)) groups[c.type].push(line);
-    else if (!c || !['docs', 'test', 'ci', 'chore', 'style', 'build'].includes(c.type)) groups.other.push(line);
+    const group = releaseNoteGroup(c);
+    if (group) groups[group].push(line);
   }
 
   const sections = [

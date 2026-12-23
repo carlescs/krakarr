@@ -154,9 +154,9 @@ public sealed class DatabaseCopierModelTests(Tests.Postgres.PostgresServer postg
         public DbSet<Book> Books => Set<Book>();
         public DbSet<Tag> Tags => Set<Tag>();
 
-        protected override void OnModelCreating(ModelBuilder b)
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            b.Entity<Author>(e =>
+            modelBuilder.Entity<Author>(e =>
             {
                 e.OwnsOne(x => x.Address);
                 e.ComplexProperty(x => x.Contact);
@@ -172,7 +172,7 @@ public sealed class DatabaseCopierModelTests(Tests.Postgres.PostgresServer postg
                 e.HasOne<Book>().WithMany().HasForeignKey(x => x.FavoriteBookId).OnDelete(DeleteBehavior.Restrict);
             });
 
-            b.Entity<Book>(e =>
+            modelBuilder.Entity<Book>(e =>
             {
                 e.HasDiscriminator<string>("Kind").HasValue<Book>("paper").HasValue<EBook>("digital");
                 // A foreign key with no property on the class.
@@ -185,10 +185,10 @@ public sealed class DatabaseCopierModelTests(Tests.Postgres.PostgresServer postg
 
     private sealed class RequiredCycleContext(DbContextOptions<RequiredCycleContext> options) : DbContext(options)
     {
-        protected override void OnModelCreating(ModelBuilder b)
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            b.Entity<Left>().HasOne<Right>().WithMany().HasForeignKey(x => x.RightId).OnDelete(DeleteBehavior.Restrict);
-            b.Entity<Right>().HasOne<Left>().WithMany().HasForeignKey(x => x.LeftId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<Left>().HasOne<Right>().WithMany().HasForeignKey(x => x.RightId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<Right>().HasOne<Left>().WithMany().HasForeignKey(x => x.LeftId).OnDelete(DeleteBehavior.Restrict);
         }
     }
 

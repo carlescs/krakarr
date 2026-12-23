@@ -38,7 +38,7 @@
   // Copy buttons
   document.querySelectorAll('[data-copy-target]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const id = btn.getAttribute('data-copy-target');
+      const id = btn.dataset.copyTarget;
       const el = id ? document.getElementById(id) : null;
       if (!el) return;
       const text = el.innerText.trim();

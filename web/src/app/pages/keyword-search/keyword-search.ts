@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, ElementRef, afterNextRender, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../core/api';
@@ -75,10 +75,13 @@ export class KeywordSearchPage {
 
   /** Names seen in suggestions or resolved by id, so chips show names without asking TMDB again. */
   private readonly names = new Map<number, string>();
+  private readonly termInput = viewChild<ElementRef<HTMLInputElement>>('termInput');
   /** Bumped whenever the query changes; responses for an older query are dropped. */
   private generation = 0;
 
   constructor() {
+    // Ready to type, unless a link already brought keywords.
+    afterNextRender(() => { if (!this.keywords()) this.termInput()?.nativeElement.focus(); });
     // URL → state: on first load, and on back/forward or a shared link.
     effect(() => {
       const ids = parseKeywordIds(this.keywords());

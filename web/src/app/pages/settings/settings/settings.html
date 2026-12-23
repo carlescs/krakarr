@@ -135,14 +135,14 @@
       <section class="card grid grid-cols-1 gap-4 p-4 sm:p-5 sm:grid-cols-2">
         <h2 class="font-semibold text-white sm:col-span-2">qBittorrent</h2>
         <div class="sm:col-span-2">
-          <label class="label">WebUI URL</label>
-          <input class="input font-mono" [(ngModel)]="d.qBittorrent.url" placeholder="http://qbittorrent:8080" />
+          <label class="label" for="settings-qbittorrent-webui-url">WebUI URL</label>
+          <input id="settings-qbittorrent-webui-url" class="input font-mono" [(ngModel)]="d.qBittorrent.url" placeholder="http://qbittorrent:8080" />
         </div>
         <div><label class="label" for="settings-qbittorrent-username">Username</label><input id="settings-qbittorrent-username" class="input" [(ngModel)]="d.qBittorrent.username" autocomplete="off" /></div>
         <div><label class="label" for="settings-qbittorrent-password">Password</label><input id="settings-qbittorrent-password" class="input" type="password" [(ngModel)]="d.qBittorrent.password" autocomplete="new-password" /></div>
         <div class="sm:col-span-2">
-          <label class="label">API key (optional)</label>
-          <input class="input font-mono" type="password" [(ngModel)]="d.qBittorrent.apiKey" autocomplete="new-password" placeholder="qbt_…" />
+          <label class="label" for="settings-qbittorrent-api-key">API key (optional)</label>
+          <input id="settings-qbittorrent-api-key" class="input font-mono" type="password" [(ngModel)]="d.qBittorrent.apiKey" autocomplete="new-password" placeholder="qbt_…" />
           <p class="hint">qBittorrent 5.2+ (Options → WebUI → API key). When set, it is used instead of the username and password.</p>
         </div>
         <div>
@@ -151,20 +151,20 @@
           <p class="hint">Krakarr tags every torrent it adds and only shows and manages torrents with this tag.</p>
         </div>
         <div>
-          <label class="label">Category (optional)</label>
-          <input class="input" [(ngModel)]="d.qBittorrent.category" placeholder="per download (movies, manual…)" />
+          <label class="label" for="settings-qbittorrent-category">Category (optional)</label>
+          <input id="settings-qbittorrent-category" class="input" [(ngModel)]="d.qBittorrent.category" placeholder="per download (movies, manual…)" />
         </div>
         <div class="sm:col-span-2">
-          <label class="label">Save path (optional)</label>
-          <input class="input font-mono" [(ngModel)]="d.qBittorrent.savePath" placeholder="qBittorrent default" />
+          <label class="label" for="settings-qbittorrent-save-path">Save path (optional)</label>
+          <input id="settings-qbittorrent-save-path" class="input font-mono" [(ngModel)]="d.qBittorrent.savePath" placeholder="qBittorrent default" />
         </div>
         <div>
-          <label class="label">Remote path (as qBittorrent sees it)</label>
-          <input class="input font-mono" [(ngModel)]="d.qBittorrent.remotePathPrefix" placeholder="/downloads" />
+          <label class="label" for="settings-qbittorrent-remote-path">Remote path (as qBittorrent sees it)</label>
+          <input id="settings-qbittorrent-remote-path" class="input font-mono" [(ngModel)]="d.qBittorrent.remotePathPrefix" placeholder="/downloads" />
         </div>
         <div>
-          <label class="label">Local path (as Krakarr sees it)</label>
-          <input class="input font-mono" [(ngModel)]="d.qBittorrent.localPathPrefix" placeholder="/data/downloads" />
+          <label class="label" for="settings-qbittorrent-local-path">Local path (as Krakarr sees it)</label>
+          <input id="settings-qbittorrent-local-path" class="input font-mono" [(ngModel)]="d.qBittorrent.localPathPrefix" placeholder="/data/downloads" />
         </div>
         <p class="hint sm:col-span-2">
           Only needed when qBittorrent runs in another container and sees the downloads under a different path.
@@ -181,7 +181,7 @@
     } @else {
     <section class="card grid grid-cols-1 gap-4 p-4 sm:p-5 sm:grid-cols-2">
       <h2 class="font-semibold text-white sm:col-span-2">Built-in torrent client</h2>
-      <div class="sm:col-span-2"><label class="label">Download directory</label><input class="input font-mono" [(ngModel)]="d.downloadDirectory" [placeholder]="status()?.downloadDirectory ?? ''" />
+      <div class="sm:col-span-2"><label class="label" for="settings-download-directory">Download directory</label><input id="settings-download-directory" class="input font-mono" [(ngModel)]="d.downloadDirectory" [placeholder]="status()?.downloadDirectory ?? ''" />
         <p class="hint">For hardlinks to work, downloads and your library must be on the same filesystem.</p></div>
       <div><label class="label" for="settings-listen-port">Listening port</label><input id="settings-listen-port" class="input" type="number" [(ngModel)]="d.listenPort" /></div>
       <div><label class="label" for="settings-max-connections">Max connections</label><input id="settings-max-connections" class="input" type="number" [(ngModel)]="d.maxConnections" /></div>
@@ -254,8 +254,8 @@
           <div class="rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-300">No subtitle provider is ready yet. Enable a provider or add an API key below.</div>
         }
         <div>
-          <label class="label">Languages</label>
-          <div class="flex flex-wrap items-center gap-2">
+          <p class="label" id="settings-subtitle-languages">Languages</p>
+          <div role="group" aria-labelledby="settings-subtitle-languages" class="flex flex-wrap items-center gap-2">
             @for (code of st.languages; track code) {
               <span class="badge bg-accent-500/15 text-accent-300">{{ languageName(code) }}
                 <button type="button" class="ml-1 hover:text-white" (click)="st.languages = removeLanguage(st.languages, code)" aria-label="Remove">✕</button>
@@ -320,9 +320,9 @@
           <div class="space-y-4 border-t border-surface-700 px-4 py-4">
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div><label class="label" for="settings-sync-timeout-seconds">Stop a sync after (seconds)</label><input id="settings-sync-timeout-seconds" class="input" type="number" min="30" max="3600" [(ngModel)]="st.sync.timeoutSeconds" /></div>
-              <div><label class="label">alass</label><input class="input font-mono" placeholder="alass-cli on PATH" [(ngModel)]="st.sync.alassPath" /></div>
-              <div><label class="label">ffsubsync</label><input class="input font-mono" placeholder="ffsubsync on PATH" [(ngModel)]="st.sync.ffsubsyncPath" /></div>
-              <div><label class="label">ffmpeg</label><input class="input font-mono" placeholder="ffmpeg on PATH" [(ngModel)]="st.sync.ffmpegPath" /></div>
+              <div><label class="label" for="settings-alass">alass</label><input id="settings-alass" class="input font-mono" placeholder="alass-cli on PATH" [(ngModel)]="st.sync.alassPath" /></div>
+              <div><label class="label" for="settings-ffsubsync">ffsubsync</label><input id="settings-ffsubsync" class="input font-mono" placeholder="ffsubsync on PATH" [(ngModel)]="st.sync.ffsubsyncPath" /></div>
+              <div><label class="label" for="settings-ffmpeg">ffmpeg</label><input id="settings-ffmpeg" class="input font-mono" placeholder="ffmpeg on PATH" [(ngModel)]="st.sync.ffmpegPath" /></div>
             </div>
             <p class="hint">References, in order: a perfect-score subtitle of the same file, a text subtitle track inside the video (needs ffmpeg), then the audio (needs alass or ffsubsync, plus ffmpeg). Without alass or ffsubsync only a constant shift or a framerate difference can be fixed. Syncs run one at a time, and each subtitle is synced automatically once, within two days of its download.</p>
           </div>
@@ -465,16 +465,16 @@
           </p>
         </div>
         <div>
-          <label class="label">OMDb requests per day</label>
-          <input class="input" type="number" min="0" max="100000" step="50" [(ngModel)]="m.omdbDailyLimit" placeholder="500" />
+          <label class="label" for="settings-omdb-requests-per-day">OMDb requests per day</label>
+          <input id="settings-omdb-requests-per-day" class="input" type="number" min="0" max="100000" step="50" [(ngModel)]="m.omdbDailyLimit" placeholder="500" />
           <p class="hint">Budget for refreshing library scores, spread over hourly runs (each title at most weekly). Free keys allow 1,000 a day. 0 turns it off.</p>
         </div>
       </div>
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div><label class="label">Language</label><input class="input" [(ngModel)]="m.language" placeholder="en-US" /></div>
+        <div><label class="label" for="settings-language">Language</label><input id="settings-language" class="input" [(ngModel)]="m.language" placeholder="en-US" /></div>
         <div>
-          <label class="label">Release region</label>
-          <input class="input uppercase" maxlength="2" [(ngModel)]="m.releaseRegion" [placeholder]="'e.g. ' + (regionFromLanguage(m.language) || 'US')" />
+          <label class="label" for="settings-release-region">Release region</label>
+          <input id="settings-release-region" class="input uppercase" maxlength="2" [(ngModel)]="m.releaseRegion" [placeholder]="'e.g. ' + (regionFromLanguage(m.language) || 'US')" />
           <p class="hint">Two-letter country code (ES, US, GB…). The calendar shows this country's cinema, digital and physical dates, and falls back to the earliest date worldwide. Leave empty to always use the earliest.</p>
         </div>
       </div>
@@ -503,8 +503,8 @@
       </div>
       <label class="flex items-center gap-2 text-sm font-medium text-white sm:col-span-2"><input type="checkbox" class="accent-accent-500" [(ngModel)]="t.enabled" /> Export telemetry</label>
       <div>
-        <label class="label">Endpoint</label>
-        <input class="input font-mono" [(ngModel)]="t.endpoint" [placeholder]="t.protocol === 'Grpc' ? 'http://otel-collector:4317' : 'http://otel-collector:4318'" />
+        <label class="label" for="settings-endpoint">Endpoint</label>
+        <input id="settings-endpoint" class="input font-mono" [(ngModel)]="t.endpoint" [placeholder]="t.protocol === 'Grpc' ? 'http://otel-collector:4317' : 'http://otel-collector:4318'" />
         <p class="hint">For HTTP, <code>/v1/traces</code>, <code>/v1/metrics</code> and <code>/v1/logs</code> are added. Empty uses <code>OTEL_EXPORTER_OTLP_ENDPOINT</code>.</p>
       </div>
       <div>
@@ -515,17 +515,17 @@
         </select>
       </div>
       <div class="sm:col-span-2">
-        <label class="label">Headers (optional)</label>
-        <input class="input font-mono" type="password" autocomplete="off" [(ngModel)]="t.headers" placeholder="Authorization=Bearer token,X-Scope-OrgID=home" />
+        <label class="label" for="settings-headers">Headers (optional)</label>
+        <input id="settings-headers" class="input font-mono" type="password" autocomplete="off" [(ngModel)]="t.headers" placeholder="Authorization=Bearer token,X-Scope-OrgID=home" />
         <p class="hint">Comma-separated <code>key=value</code> pairs sent with every export, e.g. for authentication. Stored like a password.</p>
       </div>
       <div>
-        <label class="label">Service name</label>
-        <input class="input" [(ngModel)]="t.serviceName" placeholder="krakarr" />
+        <label class="label" for="settings-service-name">Service name</label>
+        <input id="settings-service-name" class="input" [(ngModel)]="t.serviceName" placeholder="krakarr" />
       </div>
       <div>
-        <label class="label">Resource attributes (optional)</label>
-        <input class="input font-mono" [(ngModel)]="t.resourceAttributes" placeholder="deployment.environment=home" />
+        <label class="label" for="settings-resource-attributes">Resource attributes (optional)</label>
+        <input id="settings-resource-attributes" class="input font-mono" [(ngModel)]="t.resourceAttributes" placeholder="deployment.environment=home" />
         <p class="hint">Comma-separated <code>key=value</code> pairs added to everything exported.</p>
       </div>
       <fieldset class="space-y-2 sm:col-span-2">
@@ -656,10 +656,10 @@
 @if (profileForm(); as p) {
   <kr-modal [title]="p.id ? 'Edit profile' : 'New profile'" width="max-w-2xl" (closed)="profileForm.set(null)">
     <div class="space-y-4">
-      <div><label class="label">Name</label><input class="input" [(ngModel)]="p.name" /></div>
+      <div><label class="label" for="settings-profile-name">Name</label><input id="settings-profile-name" class="input" [(ngModel)]="p.name" /></div>
       <div>
-        <label class="label">Allowed qualities</label>
-        <div class="grid max-h-64 grid-cols-2 gap-1 overflow-y-auto rounded-lg border border-surface-700 p-2 sm:grid-cols-3">
+        <p class="label" id="settings-allowed-qualities">Allowed qualities</p>
+        <div role="group" aria-labelledby="settings-allowed-qualities" class="grid max-h-64 grid-cols-2 gap-1 overflow-y-auto rounded-lg border border-surface-700 p-2 sm:grid-cols-3">
           @for (q of selectableQualities(); track q.id) {
             <label class="flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-surface-800">
               <input type="checkbox" class="accent-accent-500" [checked]="p.allowedQualityIds.includes(q.id)" (change)="toggleQuality(p, q.id)" /> {{ q.name }}
@@ -669,17 +669,17 @@
       </div>
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div>
-          <label class="label">Upgrade until</label>
-          <select class="input" [(ngModel)]="p.cutoffQualityId">
+          <label class="label" for="settings-upgrade-until">Upgrade until</label>
+          <select id="settings-upgrade-until" class="input" [(ngModel)]="p.cutoffQualityId">
             @for (q of qualitiesFor(p); track q.id) { <option [ngValue]="q.id">{{ q.name }}</option> }
           </select>
         </div>
-        <div><label class="label">Min size (MB)</label><input class="input" type="number" min="0" [(ngModel)]="p.minSizeMb" /></div>
-        <div><label class="label">Max size (MB)</label><input class="input" type="number" min="0" [(ngModel)]="p.maxSizeMb" /></div>
+        <div><label class="label" for="settings-min-size">Min size (MB)</label><input id="settings-min-size" class="input" type="number" min="0" [(ngModel)]="p.minSizeMb" /></div>
+        <div><label class="label" for="settings-max-size">Max size (MB)</label><input id="settings-max-size" class="input" type="number" min="0" [(ngModel)]="p.maxSizeMb" /></div>
       </div>
       <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="p.upgradeAllowed" /> Upgrades allowed</label>
-      <div class="space-y-2" data-format-scores>
-        <label class="label">Custom format scores</label>
+      <div class="space-y-2" data-format-scores role="group" aria-labelledby="settings-format-scores">
+        <p class="label" id="settings-format-scores">Custom format scores</p>
         @if (customFormats().length === 0) {
           <p class="hint">No custom formats yet. Add them under Settings → Custom formats to rank releases beyond quality.</p>
         } @else {

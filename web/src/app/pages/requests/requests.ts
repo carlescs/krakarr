@@ -124,7 +124,7 @@ export class RequestsPage implements OnInit {
     try {
       const results = await Promise.all(Array.from({ length: count }, (_, i) => this.fetch(i + 1)));
       if (generation !== this.generation) return;
-      const last = results[results.length - 1];
+      const last = results.at(-1)!; // one page at least
       this.loaded.set(dedupe(results.flatMap(r => r.results)));
       this.totalPages.set(last.totalPages);
       this.pages.set(Math.min(count, last.totalPages));

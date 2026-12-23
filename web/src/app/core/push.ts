@@ -48,23 +48,41 @@ function isStandalone(): boolean {
   return window.matchMedia?.('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
 }
 
+/** Browsers by user agent, most specific first: most of them also claim to be Chrome or Safari. */
+const BROWSERS: readonly [RegExp, string][] = [
+  [/EdgA?\//, 'Edge'],
+  [/SamsungBrowser\//, 'Samsung Internet'],
+  [/OPR\//, 'Opera'],
+  [/Firefox\/|FxiOS\//, 'Firefox'],
+  [/Chrome\/|CriOS\//, 'Chrome'],
+  [/Safari\//, 'Safari'],
+];
+
+/** Operating systems by user agent, most specific first. */
+const SYSTEMS: readonly [RegExp, string][] = [
+  [/Android/, 'Android'],
+  [/iPhone|iPod/, 'iPhone'],
+  [/iPad/, 'iPad'],
+  [/Windows/, 'Windows'],
+  [/Mac OS X|Macintosh/, 'macOS'],
+  [/CrOS/, 'ChromeOS'],
+  [/Linux/, 'Linux'],
+];
+
+function firstMatch(names: readonly [RegExp, string][], ua: string): string | undefined {
+  return names.find(([pattern]) => pattern.test(ua))?.[1];
+}
+
+function systemName(ua: string): string | undefined {
+  const name = firstMatch(SYSTEMS, ua);
+  // iPads ask for desktop sites as a Mac, but no Mac has a touch screen.
+  return name === 'macOS' && typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1 ? 'iPad' : name;
+}
+
 /** A label for the device list, e.g. "Chrome on Android" or "Safari on iPhone (app)". */
 export function deviceName(ua = navigator.userAgent): string {
-  const browser = /EdgA?\//.test(ua) ? 'Edge'
-    : /SamsungBrowser\//.test(ua) ? 'Samsung Internet'
-    : /OPR\//.test(ua) ? 'Opera'
-    : /Firefox\/|FxiOS\//.test(ua) ? 'Firefox'
-    : /Chrome\/|CriOS\//.test(ua) ? 'Chrome'
-    : /Safari\//.test(ua) ? 'Safari'
-    : 'Browser';
-  const os = /Android/.test(ua) ? 'Android'
-    : /iPhone|iPod/.test(ua) ? 'iPhone'
-    : /iPad/.test(ua) ? 'iPad'
-    : /Windows/.test(ua) ? 'Windows'
-    : /Mac OS X|Macintosh/.test(ua) ? (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1 ? 'iPad' : 'macOS')
-    : /CrOS/.test(ua) ? 'ChromeOS'
-    : /Linux/.test(ua) ? 'Linux'
-    : '';
+  const browser = firstMatch(BROWSERS, ua) ?? 'Browser';
+  const os = systemName(ua);
   const name = os ? `${browser} on ${os}` : browser;
   return typeof window !== 'undefined' && isStandalone() ? `${name} (app)` : name;
 }
@@ -115,7 +133,7 @@ export async function forgetThisDevice(api: Api): Promise<void> {
 }
 
 function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
-  const base64 = value.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(value.length / 4) * 4, '=');
+  const base64 = value.replaceAll('-', '+').replaceAll('_', '/').padEnd(Math.ceil(value.length / 4) * 4, '=');
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);

@@ -584,7 +584,7 @@ public sealed class SeriesService(
     /// </summary>
     public async Task<string> AutoSearchAsync(int seriesId, int? seasonNumber, IReadOnlyCollection<int>? episodeIds, CancellationToken ct = default)
     {
-        using var activity = KrakarrTelemetry.ActivitySource.StartActivity("series search");
+        using var activity = KrakarrTelemetry.StartActivity("series search");
         activity?.SetTag(KrakarrTelemetry.MediaTypeTag, "series");
         activity?.SetTag("krakarr.series.id", seriesId);
         activity?.SetTag("krakarr.search.season", seasonNumber);

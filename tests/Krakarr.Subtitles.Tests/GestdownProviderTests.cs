@@ -15,7 +15,7 @@ public class GestdownProviderTests
         public List<string> Requests { get; } = [];
         public HttpStatusCode TvdbStatus { get; set; } = HttpStatusCode.OK;
         public HttpStatusCode SubtitlesStatus { get; set; } = HttpStatusCode.OK;
-        public string SubtitlesJson { get; set; } = $$"""
+        public string SubtitlesJson { get; set; } = """
             {
               "matchingSubtitles": [
                 {"subtitleId": "a1", "version": "AMZN-NTb", "completed": true, "hearingImpaired": false, "corrected": true, "hd": true,
@@ -29,7 +29,7 @@ public class GestdownProviderTests
             }
             """;
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = Uri.UnescapeDataString(request.RequestUri!.AbsolutePath);
             Requests.Add(path);

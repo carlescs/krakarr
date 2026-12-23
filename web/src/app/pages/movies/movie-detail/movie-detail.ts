@@ -186,7 +186,7 @@ export class MovieDetailPage implements OnInit {
       this.editAvailability = m.minimumAvailability;
       this.editLanguages = m.languages ? [...m.languages] : null;
       this.jellyfin.watch(m.movieFile ? `${id}:${m.movieFile.id}` : null, () => this.api.movieJellyfinLink(id));
-      this.loadPlayStatus(id, m.movieFile ? `${id}:${m.movieFile.id}` : null);
+      void this.loadPlayStatus(id, m.movieFile ? `${id}:${m.movieFile.id}` : null);
       await Promise.all([this.loadHistory(), this.loadSubtitles(), this.loadRequests(id)]);
     } catch (e) {
       this.toasts.error(errorMessage(e));

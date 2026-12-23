@@ -78,6 +78,20 @@ const HISTORY_SORT_KEY = 'krakarr.transcoding.historySort';
 interface HistorySort { key: TranscodeHistorySort; desc: boolean; }
 const DEFAULT_SORT: HistorySort = { key: 'added', desc: true };
 
+/** What to ask before cancelling jobs of the queue; null when it needs no confirmation. */
+function cancelQuestion(jobs: number, running: number): string | null {
+  if (running > 0) {
+    const stops = running === 1 ? 'The running one stops' : `The ${running} running ones stop`;
+    return `Cancel ${jobs} job(s)? ${stops}; original files stay as they are.`;
+  }
+  return jobs > 1 ? `Cancel ${jobs} waiting jobs?` : null;
+}
+
+/** What to ask before removing jobs from the history; null when it needs no confirmation. */
+function removeQuestion(jobs: number): string | null {
+  return jobs > 1 ? `Remove ${jobs} jobs from the history?` : null;
+}
+
 function readHistorySort(): HistorySort {
   try {
     const stored = JSON.parse(localStorage.getItem(HISTORY_SORT_KEY) ?? 'null') as Partial<HistorySort> | null;
@@ -555,12 +569,7 @@ export class TranscodeJobs implements OnInit {
     if (ids.length === 0) return;
     const active = this.status() === 'active';
     const running = this.running().filter(j => this.selection.has(j.id)).length;
-    const n = ids.length;
-    const question = !active
-      ? (n > 1 ? `Remove ${n} jobs from the history?` : null)
-      : running > 0
-        ? `Cancel ${n} job(s)? ${running === 1 ? 'The running one stops' : `The ${running} running ones stop`}; original files stay as they are.`
-        : (n > 1 ? `Cancel ${n} waiting jobs?` : null);
+    const question = active ? cancelQuestion(ids.length, running) : removeQuestion(ids.length);
     if (question && !(await this.dialogs.confirm(question, { okLabel: active ? 'Cancel jobs' : 'Remove', cancelLabel: 'Keep', danger: true }))) return;
     this.bulkBusy.set(true);
     try {

@@ -192,8 +192,8 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
 
         if (!string.IsNullOrWhiteSpace(Config(settings).Username))
         {
-            _session = null; // force a fresh login with the (possibly new) credentials
-            var session = await LoginAsync(settings, ct);
+            // A fresh login, with the (possibly new) credentials.
+            var session = await LoginAsync(settings, ct, fresh: true);
             using var request = NewRequest(HttpMethod.Get, session!.Value.BaseUrl + "infos/user", settings);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Value.Token);
             using var response = await SendAsync(request, ct);
@@ -210,7 +210,10 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
         return "API key OK (anonymous: limited daily downloads)";
     }
 
-    private async Task<(string User, string Token, string BaseUrl, DateTimeOffset Expires)?> LoginAsync(SubtitleSettings settings, CancellationToken ct)
+    /// <summary>Replaces the login all instances share. Only call it while holding <see cref="LoginLock"/>.</summary>
+    private static void SetSession((string User, string Token, string BaseUrl, DateTimeOffset Expires)? session) => _session = session;
+
+    private async Task<(string User, string Token, string BaseUrl, DateTimeOffset Expires)?> LoginAsync(SubtitleSettings settings, CancellationToken ct, bool fresh = false)
     {
         var os = Config(settings);
         if (string.IsNullOrWhiteSpace(os.Username) || string.IsNullOrEmpty(os.Password)) return null;
@@ -218,6 +221,7 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
         await LoginLock.WaitAsync(ct);
         try
         {
+            if (fresh) SetSession(null);
             if (_session is { } s && s.User == os.Username && s.Expires > DateTimeOffset.UtcNow) return s;
 
             using var request = NewRequest(HttpMethod.Post, DefaultBaseUrl + "login", settings);
@@ -234,8 +238,9 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
             var baseUrl = !string.IsNullOrEmpty(host) && configuration["OpenSubtitles:BaseUrl"] is null
                 ? $"https://{host.Trim('/')}/api/v1/"
                 : DefaultBaseUrl;
-            _session = (os.Username, token, baseUrl, DateTimeOffset.UtcNow.AddHours(23));
-            return _session;
+            var session = (os.Username, token, baseUrl, DateTimeOffset.UtcNow.AddHours(23));
+            SetSession(session);
+            return session;
         }
         finally
         {

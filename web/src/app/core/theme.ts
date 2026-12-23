@@ -26,7 +26,8 @@ export class Theme {
   readonly mode = this.current.asReadonly();
   readonly resolved = computed<ResolvedTheme>(() => {
     const mode = this.current();
-    return mode === 'system' ? (this.systemLight() ? 'light' : 'dark') : mode;
+    if (mode !== 'system') return mode;
+    return this.systemLight() ? 'light' : 'dark';
   });
 
   constructor() {

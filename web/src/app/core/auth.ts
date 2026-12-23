@@ -45,13 +45,15 @@ export class Auth {
    */
   preparePasskeyLogin(): Promise<void> {
     if (this.preparedPasskey && this.preparedPasskey.usableUntil > Date.now()) return Promise.resolve();
-    return this.preparingPasskey ??= this.api.passkeyLoginOptions()
+    if (this.preparingPasskey) return this.preparingPasskey;
+    this.preparingPasskey = this.api.passkeyLoginOptions()
       .then(options => {
         const fetched = Date.now();
         this.preparedPasskey = { options, usableUntil: fetched + (options.timeout ?? DEFAULT_PASSKEY_TIMEOUT_MS) - PASSKEY_MARGIN_MS };
       })
       .catch(() => undefined)
-      .finally(() => (this.preparingPasskey = null));
+      .finally(() => { this.preparingPasskey = null; });
+    return this.preparingPasskey;
   }
 
   /** Asks the browser for one of the user's passkeys and signs in with it. Throws when cancelled or rejected. */

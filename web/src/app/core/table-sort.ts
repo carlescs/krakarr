@@ -45,7 +45,9 @@ export class TableSort<T, K extends string = string> {
       keyed.sort((a, b) => {
         const aNull = a.v === null || a.v === undefined || Number.isNaN(a.v);
         const bNull = b.v === null || b.v === undefined || Number.isNaN(b.v);
-        if (aNull || bNull) return aNull === bNull ? a.i - b.i : aNull ? 1 : -1;
+        if (aNull && bNull) return a.i - b.i;
+        if (aNull) return 1;
+        if (bNull) return -1;
         return sign * compare(a.v, b.v) || a.i - b.i;
       });
       return keyed.map(k => k.row);
@@ -81,6 +83,7 @@ export class TableSort<T, K extends string = string> {
   /** The `aria-sort` value of a header. */
   ariaSort(key: K): 'ascending' | 'descending' | 'none' {
     const s = this.state();
-    return s.key !== key ? 'none' : s.desc ? 'descending' : 'ascending';
+    if (s.key !== key) return 'none';
+    return s.desc ? 'descending' : 'ascending';
   }
 }

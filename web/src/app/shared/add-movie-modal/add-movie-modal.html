@@ -13,20 +13,20 @@
       <p class="text-sm text-amber-300">This library has no root folder. <a routerLink="/settings/libraries" class="underline">Add one in Settings</a> first.</p>
     } @else {
       <div>
-        <label class="label">Root folder</label>
-        <select class="input" [(ngModel)]="rootFolder">
+        <label class="label" for="add-movie-root-folder">Root folder</label>
+        <select id="add-movie-root-folder" class="input" [(ngModel)]="rootFolder">
           @for (f of choice.rootFolders(); track f.id) { <option [value]="f.path">{{ f.path }}</option> }
         </select>
       </div>
       <div>
-        <label class="label">Quality profile</label>
-        <select class="input" [(ngModel)]="profileId">
+        <label class="label" for="add-movie-quality-profile">Quality profile</label>
+        <select id="add-movie-quality-profile" class="input" [(ngModel)]="profileId">
           @for (p of choice.profiles(); track p.id) { <option [ngValue]="p.id">{{ p.name }}</option> }
         </select>
       </div>
       <div>
-        <label class="label">Minimum availability</label>
-        <select class="input" [(ngModel)]="minimumAvailability">
+        <label class="label" for="add-movie-minimum-availability">Minimum availability</label>
+        <select id="add-movie-minimum-availability" class="input" [(ngModel)]="minimumAvailability">
           @for (o of availabilityOptions; track o.value) { <option [value]="o.value">{{ o.label }}</option> }
         </select>
         <p class="hint">Automatic searches wait until the movie reaches this point.</p>

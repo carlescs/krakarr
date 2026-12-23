@@ -21,7 +21,7 @@ describe('DiscoverPage', () => {
     expect(api.discoverSeries).toHaveBeenCalledWith('trending');
     const rows = [...el.querySelectorAll('kr-media-row h2')].map(h => h.textContent);
     expect(rows[0]).toBe('Recommended for you');
-    expect(rows.length).toBe(9);
+    expect(rows).toHaveLength(9);
     expect(text(el)).toContain('Arrival');
     expect(text(el)).toContain('Dune');
     // Plain users can search too, and get a link to their requests.

@@ -43,7 +43,7 @@ public class SubdlProviderTests
         public byte[] DownloadBytes { get; set; } = Zip(("The.Matrix.1999.1080p.BluRay.x264-SPARKS.srt", "1\n00:00:01,000 --> 00:00:02,000\nWake up, Neo...\n"));
         public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Requests.Add((request.Method, request.RequestUri!.ToString()));
             if (Status != HttpStatusCode.OK)

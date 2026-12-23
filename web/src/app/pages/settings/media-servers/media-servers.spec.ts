@@ -36,7 +36,7 @@ describe('MediaServerSettings', () => {
     expect(el.querySelector('[data-server="emby"]')).toBeNull();
     expect((el.querySelector('#jellyfin-url') as HTMLInputElement).value).toBe('http://jf:8096');
     expect((el.querySelector('#jellyfin-refresh') as HTMLInputElement).checked).toBe(true);
-    expect(el.querySelectorAll('[data-mappings="plex"] [data-mapping]').length).toBe(1);
+    expect(el.querySelectorAll('[data-mappings="plex"] [data-mapping]')).toHaveLength(1);
     expect(options(el, '#add-server')).toEqual(['Add a media server…', 'Emby']);
   });
 
@@ -127,7 +127,7 @@ describe('MediaServerSettings', () => {
     const { el, fixture } = await render();
     button(el, 'Remove mapping').click();
     await settle(fixture);
-    expect(el.querySelectorAll('[data-mappings="plex"] [data-mapping]').length).toBe(0);
+    expect(el.querySelectorAll('[data-mappings="plex"] [data-mapping]')).toHaveLength(0);
   });
 
   it('tests each server and shows the result', async () => {

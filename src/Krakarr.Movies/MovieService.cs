@@ -399,7 +399,7 @@ public sealed class MovieService(
     /// <summary>Searches and grabs the best approved release. Returns a human readable outcome.</summary>
     public async Task<string> AutoSearchAsync(int movieId, CancellationToken ct = default)
     {
-        using var activity = KrakarrTelemetry.ActivitySource.StartActivity("movie search");
+        using var activity = KrakarrTelemetry.StartActivity("movie search");
         activity?.SetTag(KrakarrTelemetry.MediaTypeTag, "movie");
         activity?.SetTag("krakarr.movie.id", movieId);
         try

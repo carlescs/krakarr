@@ -290,7 +290,7 @@ public sealed class SubtitleService(
     public async Task<string> SearchMissingAsync(
         SubtitleTarget target, CancellationToken ct = default, bool upgrade = false, IReadOnlyCollection<string>? providers = null)
     {
-        using var activity = KrakarrTelemetry.ActivitySource.StartActivity("subtitle search");
+        using var activity = KrakarrTelemetry.StartActivity("subtitle search");
         activity?.SetTag("krakarr.subtitle.target", target.Label);
         activity?.SetTag("krakarr.subtitle.upgrade", upgrade);
         try
@@ -469,7 +469,7 @@ public sealed class SubtitleService(
         if (!File.Exists(target.VideoPath))
             throw new SubtitleProviderException($"Video file not found: {target.VideoPath}");
 
-        using var activity = KrakarrTelemetry.ActivitySource.StartActivity("subtitle download");
+        using var activity = KrakarrTelemetry.StartActivity("subtitle download");
         activity?.SetTag("krakarr.subtitle.provider", provider.Name);
         activity?.SetTag("krakarr.subtitle.language", candidate.Language);
         activity?.SetTag("krakarr.subtitle.score", score);

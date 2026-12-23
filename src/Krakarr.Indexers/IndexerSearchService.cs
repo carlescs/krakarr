@@ -146,7 +146,7 @@ public sealed class IndexerSearchService(KrakarrDbContext db, ITorznabClient cli
     private async Task QueryAsync(Indexer indexer, SearchCriteria criteria, string kind, ChannelWriter<IndexerQueryResult> results, CancellationToken ct)
     {
         await Task.Yield(); // run every indexer's query in parallel, not the first part of each one in turn
-        using var queryActivity = KrakarrTelemetry.ActivitySource.StartActivity("indexer query", ActivityKind.Client);
+        using var queryActivity = KrakarrTelemetry.StartActivity("indexer query", ActivityKind.Client);
         queryActivity?.SetTag(KrakarrTelemetry.IndexerTag, indexer.Name);
         queryActivity?.SetTag(KrakarrTelemetry.SearchKindTag, kind);
         var started = Stopwatch.GetTimestamp();

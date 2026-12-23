@@ -20,22 +20,27 @@ export interface GridMetrics {
   gapX: number;
 }
 
+function columnsFor(viewportWidth: number): number {
+  if (viewportWidth >= 1536) return 8;
+  if (viewportWidth >= 1280) return 6;
+  if (viewportWidth >= 1024) return 5;
+  return viewportWidth >= 768 ? 4 : 3;
+}
+
 /**
  * Computes column count and exact pixel row height for the responsive poster grid, matching `POSTER_GRID`
  * breakpoints (`3` -> `md:4` -> `lg:5` -> `xl:6` -> `2xl:8`) and `kr-poster`'s 2:3 aspect ratio.
  */
 export function gridMetrics(containerWidth: number, viewportWidth: number, variant: 'movie' | 'series'): GridMetrics {
   const vw = viewportWidth > 0 ? viewportWidth : 1024;
-  const cols = vw >= 1536 ? 8 : vw >= 1280 ? 6 : vw >= 1024 ? 5 : vw >= 768 ? 4 : 3;
+  const cols = columnsFor(vw);
   const gapX = vw >= 640 ? 16 : 12;
   // Fall back to an estimated content width when the element hasn't been laid out (e.g. jsdom).
   const width = containerWidth > 0 ? containerWidth : Math.max(320, vw >= 1024 ? vw - 304 : vw - 32);
   const cardWidth = Math.max(80, (width - (cols - 1) * gapX) / cols);
   const posterHeight = cardWidth * 1.5;
   // Below-poster text + bottom row padding (pb-4 = 16px). Series cards also have a progress bar (mt-2 + h-1.5 = 14px).
-  const metaHeight = variant === 'series'
-    ? (vw >= 640 ? 74 : 68)
-    : (vw >= 640 ? 60 : 54);
+  const metaHeight = (variant === 'series' ? 68 : 54) + (vw >= 640 ? 6 : 0);
   return { cols, rowHeight: Math.ceil(posterHeight + metaHeight), gapX };
 }
 

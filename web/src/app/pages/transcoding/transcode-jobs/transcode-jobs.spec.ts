@@ -57,7 +57,7 @@ describe('TranscodeJobs', () => {
     events.transcodeProgress.next({ jobId: 1, stage: 'Encoding to HEVC with hevc_vaapi', percent: 57, remainingSeconds: 60 });
     events.transcodeProgress.next({ jobId: 2, stage: 'Encoding', percent: 10, remainingSeconds: null });
     await settle(fixture);
-    expect(el.querySelectorAll('[role="progressbar"]').length).toBe(1);
+    expect(el.querySelectorAll('[role="progressbar"]')).toHaveLength(1);
     expect(el.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('57');
     expect(text(el)).toContain('1m 0s left');
     events.transcodeProgress.next({ jobId: 1, stage: 'Checking the result', percent: null, remainingSeconds: null });
@@ -91,7 +91,7 @@ describe('TranscodeJobs', () => {
     expect(text(el)).toContain('Not worth it');
     expect(text(el, 'h2')).toContain('120');
     // A finished encode can't be retried.
-    expect(el.querySelectorAll('button[title="Queue it again"]').length).toBe(1);
+    expect(el.querySelectorAll('button[title="Queue it again"]')).toHaveLength(1);
 
     button(el, 'Retry').click();
     await settle(fixture);
@@ -212,10 +212,10 @@ describe('TranscodeJobs', () => {
     fixture.componentRef.setInput('focus', { id: 2, index: 1 });
     await settle(fixture);
     const focused = el.querySelectorAll('[data-focused]');
-    expect(focused.length).toBe(1);
+    expect(focused).toHaveLength(1);
     expect(text(focused[0] as HTMLElement)).toContain('Movie 2');
     // Once the virtual scroll has rendered the row.
-    await vi.waitFor(() => expect(scrolled.map(e => e.getAttribute('data-row'))).toEqual(['1']));
+    await vi.waitFor(() => expect(scrolled.map(e => (e as HTMLElement).dataset['row'])).toEqual(['1']));
   });
 
   it('scrolls to where a focused job not loaded yet would be, so its page loads', async () => {
@@ -347,7 +347,7 @@ describe('TranscodeJobs', () => {
 
     // With the tab bar showing, the edge is its top: a pointer just above it scrolls.
     const bar = document.createElement('nav');
-    bar.setAttribute('data-bottom-bar', '');
+    bar.dataset['bottomBar'] = '';
     bar.getBoundingClientRect = () => ({ top: bottom - 64, bottom, height: 64 }) as DOMRect;
     document.body.appendChild(bar);
     try {

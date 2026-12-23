@@ -1,4 +1,4 @@
-<label class="label">Languages</label>
+<p class="label">Languages</p>
 <label class="flex items-center gap-2 text-sm">
   <input type="checkbox" class="accent-accent-500" [checked]="value() === null" (change)="toggleDefault($any($event.target).checked)" />
   Use the default ({{ catalog.describe(catalog.preferred()) }})

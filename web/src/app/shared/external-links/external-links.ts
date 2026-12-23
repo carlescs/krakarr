@@ -1,5 +1,6 @@
 import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { Api } from '../../core/api';
+import { Maybe } from '../../core/format';
 import { OmdbInfo } from '../../core/models';
 
 /** For an `episode`, `tmdbId` is the show's TMDB id (with `season`/`episode`) and `tvdbId`/`imdbId` are the episode's own. */
@@ -17,13 +18,13 @@ export class ExternalLinks {
 
   readonly kind = input.required<ExternalLinkKind>();
   readonly title = input<string>('');
-  readonly tmdbId = input<number | null | undefined>(null);
-  readonly tvdbId = input<number | null | undefined>(null);
-  readonly imdbId = input<string | null | undefined>(null);
-  readonly season = input<number | null | undefined>(null);
-  readonly episode = input<number | null | undefined>(null);
+  readonly tmdbId = input<Maybe<number>>(null);
+  readonly tvdbId = input<Maybe<number>>(null);
+  readonly imdbId = input<Maybe<string>>(null);
+  readonly season = input<Maybe<number>>(null);
+  readonly episode = input<Maybe<number>>(null);
   /** OMDb data the page already has (stored on library titles). When set, nothing is fetched. */
-  readonly stored = input<OmdbInfo | null | undefined>(null);
+  readonly stored = input<Maybe<OmdbInfo>>(null);
   /** OMDb data fetched live (titles outside the library, or not looked up yet), so the page can show its facts too. */
   readonly loaded = output<OmdbInfo>();
 
@@ -64,7 +65,8 @@ export class ExternalLinks {
   protected readonly fresh = computed(() => (this.ratings()?.rottenTomatoes ?? 0) >= 60);
   protected readonly metacriticClass = computed(() => {
     const score = this.ratings()?.metacritic ?? 0;
-    return score >= 61 ? 'bg-[#00ce7a] text-black' : score >= 40 ? 'bg-[#ffbd3f] text-black' : 'bg-[#ff6874] text-black';
+    if (score >= 61) return 'bg-[#00ce7a] text-black';
+    return score >= 40 ? 'bg-[#ffbd3f] text-black' : 'bg-[#ff6874] text-black';
   });
 
   constructor() {
@@ -90,6 +92,7 @@ export class ExternalLinks {
   }
 
   protected votes(n: number): string {
-    return n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : `${n}`;
+    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+    return n >= 1000 ? `${Math.round(n / 1000)}K` : `${n}`;
   }
 }

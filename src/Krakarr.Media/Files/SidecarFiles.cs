@@ -3,7 +3,7 @@ namespace Krakarr.Media.Files;
 /// <summary>Files that belong to a video and share its base name (subtitles).</summary>
 public static class SidecarFiles
 {
-    public static readonly string[] SubtitleExtensions = [".srt", ".ass", ".ssa", ".sub", ".vtt", ".idx", ".sup"];
+    public static readonly IReadOnlyList<string> SubtitleExtensions = [".srt", ".ass", ".ssa", ".sub", ".vtt", ".idx", ".sup"];
 
     public static bool IsSubtitle(string path) => SubtitleExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 

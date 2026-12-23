@@ -236,6 +236,9 @@ public sealed class TvdbClient(IHttpClientFactory httpClientFactory, ISettingsSe
         }
     }
 
+    /// <summary>Replaces the token all instances share. Only call it while holding <see cref="TokenLock"/>.</summary>
+    private static void SetToken(string key, string token, DateTimeOffset expires) => _token = (key, token, expires);
+
     private async Task<string> GetTokenAsync(HttpClient http, bool force, CancellationToken ct)
     {
         var meta = await settings.GetAsync<MetadataSettings>(ct);
@@ -262,7 +265,7 @@ public sealed class TvdbClient(IHttpClientFactory httpClientFactory, ISettingsSe
             using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
             var token = doc.RootElement.TryGetProperty("data", out var d) ? Str(d, "token") : null;
             if (string.IsNullOrEmpty(token)) throw new MetadataException("TheTVDB login returned no token");
-            _token = (meta.TvdbApiKey, token, DateTimeOffset.UtcNow.AddDays(25));
+            SetToken(meta.TvdbApiKey, token, DateTimeOffset.UtcNow.AddDays(25));
             return token;
         }
         finally

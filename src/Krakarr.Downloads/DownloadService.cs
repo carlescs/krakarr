@@ -22,7 +22,7 @@ public sealed class DownloadService(ITorrentEngine engine, IHttpClientFactory ht
         options = options with { IndexerName = options.IndexerName ?? release.IndexerName, DisplayName = options.DisplayName ?? release.Title };
         var mediaType = KrakarrTelemetry.MediaTypeValue(options.MediaType);
         var indexer = string.IsNullOrEmpty(options.IndexerName) ? "manual" : options.IndexerName;
-        using var activity = KrakarrTelemetry.ActivitySource.StartActivity("download grab");
+        using var activity = KrakarrTelemetry.StartActivity("download grab");
         if (activity is not null)
         {
             activity.SetTag(KrakarrTelemetry.MediaTypeTag, mediaType);

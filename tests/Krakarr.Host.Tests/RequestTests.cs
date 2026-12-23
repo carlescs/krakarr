@@ -459,7 +459,7 @@ public sealed class RequestTests(RequestsFactory factory) : IClassFixture<Reques
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
-            var show = await db.Series.Include(s => s.Seasons).Include(s => s.Episodes).SingleAsync(s => s.Id == seriesId, Ct);
+            var show = await db.Series.Include(s => s.Seasons).Include(s => s.Episodes).AsSplitQuery().SingleAsync(s => s.Id == seriesId, Ct);
             Assert.True(show.Monitored);
             Assert.True(show.Seasons.Single(s => s.SeasonNumber == 1).Monitored);
             Assert.All(show.Episodes.Where(e => e.SeasonNumber == 1), e => Assert.True(e.Monitored));

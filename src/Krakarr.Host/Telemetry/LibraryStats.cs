@@ -168,7 +168,7 @@ public sealed class LibraryStats : IDisposable
         var today = DateOnly.FromDateTime(DateTime.Now);
 
         var movies = await db.Movies.AsNoTracking()
-            .GroupBy(MovieReleases.WithAvailability(today, (m, available) => new { Monitored = m.Monitored, HasFile = m.MovieFileId != null, Available = available }))
+            .GroupBy(MovieReleases.WithAvailability(today, (m, available) => new { m.Monitored, HasFile = m.MovieFileId != null, Available = available }))
             .Select(g => new { g.Key.Monitored, g.Key.HasFile, g.Key.Available, Count = g.Count() })
             .ToListAsync(ct);
         var series = await db.Series.AsNoTracking()

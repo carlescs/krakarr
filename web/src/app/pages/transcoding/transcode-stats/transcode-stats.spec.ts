@@ -57,7 +57,7 @@ describe('TranscodeStats', () => {
     expect(text(el)).toContain('60% of 10.0 GB');
     expect(text(el)).toContain('75% on the GPU');
     expect(el.querySelector('[data-speed]')?.textContent).toContain('2.0×');
-    expect(el.querySelectorAll('[data-timeline] > button').length).toBe(3);
+    expect(el.querySelectorAll('[data-timeline] > button')).toHaveLength(3);
     expect(text(el.querySelector('[data-encoders]')!)).toContain('hevc_vaapi');
     expect(text(el.querySelector('[data-encoders]')!)).toContain('6.0×');
     expect(text(el.querySelector('[data-codecs]')!)).toContain('AVC → HEVC');

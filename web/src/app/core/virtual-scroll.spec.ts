@@ -47,7 +47,7 @@ describe('VariableHeightVirtualScrollStrategy', () => {
 
   it('computes exact total height, rendered range, and offsets across heterogeneous row heights', () => {
     // 1 header (48px) + 10 card rows (300px) + 1 header (64px) + 10 card rows (300px) = 6112px
-    const heights = [48, ...Array(10).fill(300), 64, ...Array(10).fill(300)];
+    const heights = [48, ...new Array(10).fill(300), 64, ...new Array(10).fill(300)];
     const strategy = new VariableHeightVirtualScrollStrategy(200, 400);
     const { viewport, setScroll, state, mocks } = mockViewport(heights.length, 600);
 

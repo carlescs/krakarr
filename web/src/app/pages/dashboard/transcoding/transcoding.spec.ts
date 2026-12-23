@@ -43,7 +43,7 @@ describe('DashboardTranscoding', () => {
     expect(text(el.querySelector('[data-stat="transcode-saved"]')!)).toContain('5');
     expect(text(el)).toContain('2 re-encodes failed');
     const rows = el.querySelectorAll('[data-list="transcode-jobs"] li');
-    expect(rows.length).toBe(3);
+    expect(rows).toHaveLength(3);
     expect(text(rows[0] as HTMLElement)).toContain('Encoding');
     expect(text(rows[0] as HTMLElement)).toContain('40 %');
     expect(text(rows[1] as HTMLElement)).toContain('Waiting');
@@ -65,13 +65,13 @@ describe('DashboardTranscoding', () => {
 
     window.dispatchEvent(new Event('resize'));
     await settle(fixture);
-    expect(rows.filter(row => !row.classList.contains('invisible')).length).toBe(2);
+    expect(rows.filter(row => !row.classList.contains('invisible'))).toHaveLength(2);
     expect(text(el)).toContain('and 4 more');
 
     Object.defineProperty(list, 'clientHeight', { configurable: true, value: 200 });
     window.dispatchEvent(new Event('resize'));
     await settle(fixture);
-    expect(rows.filter(row => !row.classList.contains('invisible')).length).toBe(5);
+    expect(rows.filter(row => !row.classList.contains('invisible'))).toHaveLength(5);
     expect(text(el)).toContain('and 1 more');
   });
 

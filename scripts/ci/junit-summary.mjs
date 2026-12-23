@@ -28,7 +28,7 @@ function attributes(text) {
 
 // xUnit escapes the message itself (\n, \") before XML-encoding it; real newlines mean it wasn't.
 function unescapeMessage(message) {
-  return message.includes('\n') ? message : message.replace(/\\n/g, '\n').replace(/\\"/g, '"');
+  return message.includes('\n') ? message : message.replaceAll('\\n', '\n').replaceAll('\\"', '"');
 }
 
 /** Parses one JUnit XML document into test cases: { name, classname, time, status, message, details }. */
@@ -60,8 +60,8 @@ export function sourceLocation(text) {
   return null;
 }
 
-function escapeData(s) { return s.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A'); }
-function escapeProperty(s) { return escapeData(s).replace(/:/g, '%3A').replace(/,/g, '%2C'); }
+function escapeData(s) { return s.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A'); }
+function escapeProperty(s) { return escapeData(s).replaceAll(':', '%3A').replaceAll(',', '%2C'); }
 
 /** A GitHub workflow command that annotates the failure on its source line (or the run, when no line is known). */
 export function annotation(test, { base = process.cwd(), workspace = process.cwd() } = {}) {
@@ -78,7 +78,7 @@ export function annotation(test, { base = process.cwd(), workspace = process.cwd
   return `::error ${props.join(',')}::${escapeData(test.message || 'Test failed')}`;
 }
 
-function cell(s) { return s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' '); }
+function cell(s) { return s.replaceAll('\\', '\\\\').replaceAll('|', '\\|').replace(/\r?\n/g, ' '); }
 
 /** Markdown summary: totals, then the failed tests with their messages. */
 export function summarize(title, cases, fileCount) {
@@ -116,10 +116,12 @@ function main(argv) {
   let title = 'Tests';
   let base = process.cwd();
   const paths = [];
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--title') title = argv[++i];
-    else if (argv[i] === '--base') base = resolve(argv[++i]);
-    else paths.push(argv[i]);
+  const args = [...argv];
+  while (args.length > 0) {
+    const arg = args.shift();
+    if (arg === '--title') title = args.shift();
+    else if (arg === '--base') base = resolve(args.shift());
+    else paths.push(arg);
   }
   const files = reportFiles(paths);
   const cases = files.flatMap((f) => parseJUnit(readFileSync(f, 'utf8')));

@@ -59,12 +59,12 @@ export class PagedListCache<T extends { id: number }, Q extends object, P extend
   private queryKey: string;
   private committedKey: string | null = null;
   private pages = new Map<number, T[]>();
-  private inFlight = new Set<number>();
+  private readonly inFlight = new Set<number>();
   private activeRange: [number, number] = [1, 1];
   /** Last item range a view asked for, kept so it can be requested again after a commit replaces the pages. */
   private requestedRange: [number, number] | null = null;
   /** Pages loaded by scrolling while a reload was in flight: fresher than the reload's snapshot, so the reload keeps them. */
-  private loadedDuringReload = new Set<number>();
+  private readonly loadedDuringReload = new Set<number>();
   private generation = 0;
   private watchers = 0;
   private reloading?: Promise<void>;
@@ -238,20 +238,23 @@ export class PagedListCache<T extends { id: number }, Q extends object, P extend
     return true;
   }
 
+  /** 0-based index in the whole list of a cached item, or -1. */
+  private cachedIndexOf(id: number): number {
+    let index = -1;
+    for (const [page, items] of this.pages) {
+      const i = items.findIndex(item => item.id === id);
+      if (i >= 0) index = (page - 1) * this.pageSize + i;
+    }
+    return index;
+  }
+
   /**
    * Returns all item ids between `a` and `b` (inclusive) if both items and every page between them are currently
    * cached; returns null when an unloaded gap lies between them.
    */
   idsBetween(a: number, b: number): number[] | null {
-    let idxA = -1;
-    let idxB = -1;
-    for (const [page, items] of this.pages) {
-      const base = (page - 1) * this.pageSize;
-      for (let i = 0; i < items.length; i++) {
-        if (items[i].id === a) idxA = base + i;
-        if (items[i].id === b) idxB = base + i;
-      }
-    }
+    const idxA = this.cachedIndexOf(a);
+    const idxB = this.cachedIndexOf(b);
     if (idxA < 0 || idxB < 0) return null;
     const from = Math.min(idxA, idxB);
     const to = Math.max(idxA, idxB);

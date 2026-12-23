@@ -61,8 +61,10 @@ export class Selection<T = { id: number }, K extends Key = number> implements Se
       for (let i = Math.min(from, to); i <= Math.max(from, to); i++) {
         if (select) next.add(keys[i]); else next.delete(keys[i]);
       }
+    } else if (select) {
+      next.add(id);
     } else {
-      if (select) next.add(id); else next.delete(id);
+      next.delete(id);
     }
     this.anchor = id;
     this.ids.set(next);
@@ -144,8 +146,10 @@ export class PagedSelection implements SelectionModel<number> {
         for (let i = Math.min(from, to); i <= Math.max(from, to); i++) {
           if (select) next.add(all[i]); else next.delete(all[i]);
         }
+      } else if (select) {
+        next.add(id);
       } else {
-        if (select) next.add(id); else next.delete(id);
+        next.delete(id);
       }
       this.ids.set(next);
     }, e => this.onError?.(e));

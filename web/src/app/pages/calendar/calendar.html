@@ -183,7 +183,7 @@
         @let list = byDay().get(day) ?? [];
         <div class="min-h-16 cursor-pointer border-r border-b border-surface-800 p-1 transition hover:bg-surface-850 sm:min-h-28 sm:p-1.5 [&:nth-child(7n)]:border-r-0"
              [class.bg-surface-950]="!inMonth(day)" [class.!bg-surface-800]="selectedDay() === day"
-             (click)="selectDay(day)" role="button" [attr.aria-label]="longDate(day) + ': ' + list.length + ' release(s)'">
+             (click)="selectDay(day)" (keydown.enter)="dayKey($event, day)" (keydown.space)="dayKey($event, day)" role="button" tabindex="0" [attr.aria-label]="longDate(day) + ': ' + list.length + ' release(s)'">
           <div class="mb-1 flex items-center">
             <span class="flex size-6 items-center justify-center rounded-full text-xs font-medium"
                   [class]="day === today ? 'bg-accent-500 text-slate-950' : inMonth(day) ? 'text-slate-300' : 'text-slate-600'">{{ dayNumber(day) }}</span>
@@ -330,14 +330,14 @@
         <label class="flex items-center gap-2"><input type="checkbox" class="accent-accent-500" [(ngModel)]="feed.unmonitored" /> Unmonitored</label>
       </div>
       <div class="grid grid-cols-2 gap-3">
-        <div><label class="label">Days back</label><input type="number" min="0" max="180" class="input" [(ngModel)]="feed.pastDays" /></div>
-        <div><label class="label">Days ahead</label><input type="number" min="0" max="220" class="input" [(ngModel)]="feed.futureDays" /></div>
+        <div><label class="label" for="calendar-days-back">Days back</label><input id="calendar-days-back" type="number" min="0" max="180" class="input" [(ngModel)]="feed.pastDays" /></div>
+        <div><label class="label" for="calendar-days-ahead">Days ahead</label><input id="calendar-days-ahead" type="number" min="0" max="220" class="input" [(ngModel)]="feed.futureDays" /></div>
       </div>
       @if (apiKey(); as key) {
         <div>
-          <label class="label">Feed URL</label>
+          <label class="label" for="calendar-feed-url">Feed URL</label>
           <div class="flex gap-2">
-            <input class="input font-mono text-xs sm:text-xs" readonly [value]="feedLink(key)" (focus)="$any($event.target).select()" />
+            <input id="calendar-feed-url" class="input font-mono text-xs sm:text-xs" readonly [value]="feedLink(key)" (focus)="$any($event.target).select()" />
             <button class="btn-secondary shrink-0" (click)="copy(feedLink(key))">Copy</button>
           </div>
           <p class="hint">The URL contains your API key, which gives full access to Krakarr. Only share it with apps you trust; regenerate the key in Settings → General to revoke it.</p>

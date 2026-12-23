@@ -31,7 +31,7 @@ describe('MediaDownloads', () => {
       [torrent({}), torrent({ id: 2, infoHash: 'h2', name: 'Dark.S01E02', state: 'Seeding', progress: 100, imported: true, ratio: 1.5 })],
       'Admin', new Map([['h1', 'S01E01']]));
     expect(text(el, 'h2')).toBe('Download');
-    expect(el.querySelectorAll('[data-active-download]').length).toBe(1);
+    expect(el.querySelectorAll('[data-active-download]')).toHaveLength(1);
     expect(text(el, '[data-active-download]')).toContain('S01E01');
     expect(text(el, '[data-seeding-download]')).toContain('Ratio 1.50');
     const links = [...el.querySelectorAll<HTMLAnchorElement>('a[data-download-link]')].map(a => a.getAttribute('href'));
@@ -50,10 +50,10 @@ describe('MediaDownloads', () => {
       torrent({ id: i + 1, infoHash: 'h' + i, name: 'Pack.' + i, state: 'Seeding', progress: 100, imported: true }));
     const { fixture, el } = await render(seeding);
     expect(text(el, 'h2')).toBe('Seeding');
-    expect(el.querySelectorAll('[data-seeding-download]').length).toBe(3);
+    expect(el.querySelectorAll('[data-seeding-download]')).toHaveLength(3);
     button(el, 'Show all 5').click();
     await settle(fixture);
-    expect(el.querySelectorAll('[data-seeding-download]').length).toBe(5);
+    expect(el.querySelectorAll('[data-seeding-download]')).toHaveLength(5);
   });
 
   it('hides the torrents on request and remembers it', async () => {
@@ -72,7 +72,7 @@ describe('MediaDownloads', () => {
     expect(el2.querySelector('[data-active-download]')).toBeNull();
     button(el2, 'Show').click();
     await settle(again);
-    expect(el2.querySelectorAll('[data-active-download]').length).toBe(1);
+    expect(el2.querySelectorAll('[data-active-download]')).toHaveLength(1);
     expect(localStorage.getItem('krakarr.mediaDownloads.hidden')).toBe('false');
   });
 });

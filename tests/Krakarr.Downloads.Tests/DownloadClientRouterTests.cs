@@ -92,7 +92,7 @@ public sealed class DownloadClientRouterTests : IAsyncLifetime
         var ct = TestContext.Current.CancellationToken;
         await AgeRowsAsync(ct);
         _qbt.StaleHash = EmbeddedHash;
-        _embedded.Statuses = [Status(EmbeddedHash, DownloadClients.Embedded, daysAgo: 3)];
+        _embedded.Torrents = [Status(EmbeddedHash, DownloadClients.Embedded, daysAgo: 3)];
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _router.AddMagnetAsync("magnet:?xt=urn:btih:" + EmbeddedHash, new AddTorrentOptions(), ct));
@@ -126,8 +126,8 @@ public sealed class DownloadClientRouterTests : IAsyncLifetime
     [Fact]
     public void Statuses_are_merged_from_every_client_newest_first()
     {
-        _embedded.Statuses = [Status(EmbeddedHash, DownloadClients.Embedded, daysAgo: 3)];
-        _qbt.Statuses = [Status(QbtHash, DownloadClients.QBittorrent, daysAgo: 1)];
+        _embedded.Torrents = [Status(EmbeddedHash, DownloadClients.Embedded, daysAgo: 3)];
+        _qbt.Torrents = [Status(QbtHash, DownloadClients.QBittorrent, daysAgo: 1)];
 
         Assert.Equal([QbtHash, EmbeddedHash], _router.GetStatuses().Select(s => s.InfoHash));
     }
@@ -198,7 +198,7 @@ public sealed class DownloadClientRouterTests : IAsyncLifetime
     private sealed class FakeClient(DownloadClientKind kind, string name) : IDownloadClientImpl
     {
         public List<string> Calls { get; } = [];
-        public IReadOnlyList<TorrentStatus> Statuses { get; set; } = [];
+        public IReadOnlyList<TorrentStatus> Torrents { get; set; } = [];
         /// <summary>When set, the first add reports an existing row for this hash, like the real clients do.</summary>
         public string? StaleHash { get; set; }
         public DownloadClientKind Kind => kind;
@@ -222,7 +222,7 @@ public sealed class DownloadClientRouterTests : IAsyncLifetime
         public Task PauseAsync(string infoHash) => Record("pause " + infoHash);
         public Task ResumeAsync(string infoHash) => Record("resume " + infoHash);
         public Task RemoveAsync(string infoHash, bool deleteData) => Record("remove " + infoHash);
-        public IReadOnlyList<TorrentStatus> GetStatuses() => Statuses;
+        public IReadOnlyList<TorrentStatus> GetStatuses() => Torrents;
 
         public async Task<IReadOnlyList<(string Path, long Length)>> GetFilesAsync(string infoHash, CancellationToken ct = default)
         {

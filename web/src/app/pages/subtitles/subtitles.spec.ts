@@ -184,7 +184,7 @@ describe('SubtitlesPage', () => {
     const events = TestBed.inject(Events);
     events.subtitlesUpdated.next({ movieId: 3 });
     events.subtitlesUpdated.next({ movieId: 3 });
-    await new Promise(r => setTimeout(r, 600));
+    await vi.waitFor(() => expect(api.wantedSubtitles).toHaveBeenCalledTimes(calls + 1), { timeout: 5000 });
     await settle(fixture);
     expect(api.wantedSubtitles).toHaveBeenCalledTimes(calls + 1); // collapsed: one refresh for both events
     expect(el.querySelector('h2')!.textContent!.replace(/\s+/g, ' ')).toContain('Wanted 1');
@@ -236,7 +236,7 @@ describe('SubtitlesPage', () => {
     button(el, 'All providers').click();
     await settle(fixture);
     const checkboxes = () => [...el.querySelectorAll<HTMLInputElement>('kr-multi-picker input[type="checkbox"]')];
-    expect(checkboxes().length).toBe(2);
+    expect(checkboxes()).toHaveLength(2);
 
     // Selecting one provider passes it to searchSubtitles.
     checkboxes()[1].click();

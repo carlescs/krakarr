@@ -19,18 +19,19 @@ export interface SortControl {
 @Component({
   selector: 'th[krSort]',
   imports: [NgTemplateOutlet],
-  host: { '[attr.aria-sort]': 'disabled() ? null : sort().ariaSort(key())' },
+  host: { '[attr.aria-sort]': 'krSortDisabled() ? null : krSortBy().ariaSort(krSort())' },
   templateUrl: './sort-header.html',
   styleUrl: './sort-header.scss',
 })
 export class SortHeader {
-  readonly key = input.required<string>({ alias: 'krSort' });
-  readonly sort = input.required<SortControl>({ alias: 'krSortBy' });
-  readonly disabled = input(false, { alias: 'krSortDisabled' });
+  readonly krSort = input.required<string>();
+  readonly krSortBy = input.required<SortControl>();
+  readonly krSortDisabled = input(false);
 
   protected readonly direction = computed(() => {
-    if (this.disabled()) return null;
-    const s = this.sort().state();
-    return s.key !== this.key() ? null : s.desc ? '↓' : '↑';
+    if (this.krSortDisabled()) return null;
+    const s = this.krSortBy().state();
+    if (s.key !== this.krSort()) return null;
+    return s.desc ? '↓' : '↑';
   });
 }

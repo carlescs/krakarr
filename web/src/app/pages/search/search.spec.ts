@@ -117,7 +117,7 @@ describe('SearchPage', () => {
     await settle(fixture);
 
     expect(text(el, '[data-summary]')).toBe('Searching indexers… 2 of 3 done');
-    expect([...el.querySelectorAll('[data-state]')].map(c => c.getAttribute('data-state'))).toEqual(['Done', 'Failed', 'Pending']);
+    expect([...el.querySelectorAll<HTMLElement>('[data-state]')].map(c => c.dataset['state'])).toEqual(['Done', 'Failed', 'Pending']);
     expect(text(el)).toContain('Waiting for Slow');
     expect(text(el, '[data-error]')).toBe('Broken: 401 Unauthorized');
     // Rows are already there, and grabbable, before the search ends.
@@ -132,7 +132,7 @@ describe('SearchPage', () => {
     await settle(fixture);
     expect(text(el, '[data-summary]')).toBe('3 indexers queried · 1 failed');
     expect(text(el)).not.toContain('Waiting for');
-    expect(el.querySelectorAll('tbody tr').length).toBe(1);
+    expect(el.querySelectorAll('tbody tr')).toHaveLength(1);
     expect(text(el, 'tbody')).toContain('Slow');
   });
 

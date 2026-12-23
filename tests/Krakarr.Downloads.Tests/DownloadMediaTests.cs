@@ -15,13 +15,13 @@ public sealed class DownloadMediaTests : IAsyncLifetime
 
     private sealed class FakeEngine : ITorrentEngine
     {
-        public List<TorrentStatus> Statuses { get; } = [];
+        public List<TorrentStatus> Torrents { get; } = [];
         public Task<Download> AddMagnetAsync(string magnetUri, AddTorrentOptions options, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<Download> AddTorrentAsync(byte[] torrentData, AddTorrentOptions options, CancellationToken ct = default) => throw new NotSupportedException();
         public Task PauseAsync(string infoHash) => Task.CompletedTask;
         public Task ResumeAsync(string infoHash) => Task.CompletedTask;
         public Task RemoveAsync(string infoHash, bool deleteData) => Task.CompletedTask;
-        public IReadOnlyList<TorrentStatus> GetStatuses() => Statuses;
+        public IReadOnlyList<TorrentStatus> GetStatuses() => Torrents;
         public Task<IReadOnlyList<(string Path, long Length)>> GetFilesAsync(string infoHash, CancellationToken ct = default) => throw new NotSupportedException();
         public void MarkImported(string infoHash) { }
         public Task<TorrentDetails?> GetDetailsAsync(string infoHash, CancellationToken ct = default) => Task.FromResult<TorrentDetails?>(null);
@@ -61,7 +61,7 @@ public sealed class DownloadMediaTests : IAsyncLifetime
         (_movieDownload, _seriesDownload, _issueDownload, _manualDownload, _notInClient) = (movieDl.Id, seriesDl.Id, issueDl.Id, manualDl.Id, oldDl.Id);
         foreach (var d in new[] { movieDl, seriesDl, manualDl })
         {
-            _engine.Statuses.Add(new TorrentStatus
+            _engine.Torrents.Add(new TorrentStatus
             {
                 Id = d.Id, InfoHash = d.InfoHash, Name = d.Name, SavePath = "/d", Category = "x", MovieId = d.MovieId, SeriesId = d.SeriesId,
             });

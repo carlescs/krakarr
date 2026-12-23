@@ -193,7 +193,7 @@ public static class DashboardEndpoints
     {
         // At most eight rows (monitored × has file × available), folded here.
         var movieGroups = await db.Movies.AsNoTracking()
-            .GroupBy(MovieReleases.WithAvailability(today, (m, available) => new { Monitored = m.Monitored, HasFile = m.MovieFileId != null, Available = available }))
+            .GroupBy(MovieReleases.WithAvailability(today, (m, available) => new { m.Monitored, HasFile = m.MovieFileId != null, Available = available }))
             .Select(g => new { g.Key, Count = g.Count() })
             .ToListAsync(ct);
         var movies = new DashboardMovieStats(

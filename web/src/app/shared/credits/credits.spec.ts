@@ -29,7 +29,7 @@ describe('CreditsView', () => {
     const fixture = TestBed.createComponent(CreditsView);
     fixture.componentRef.setInput('loading', true);
     await settle(fixture);
-    expect(fixture.nativeElement.querySelectorAll('.animate-pulse').length).toBe(8);
+    expect(fixture.nativeElement.querySelectorAll('.animate-pulse')).toHaveLength(8);
 
     fixture.componentRef.setInput('loading', false);
     await settle(fixture);

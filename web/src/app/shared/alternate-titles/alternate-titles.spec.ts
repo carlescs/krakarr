@@ -31,7 +31,7 @@ describe('AlternateTitles', () => {
     expect(text(el)).toContain('El viaje de Chihiro · Spanish');
     expect(text(el)).toContain('Sen to Chihiro · scene');
     const inputs = el.querySelectorAll<HTMLInputElement>('input[aria-label="Alternate title"]');
-    expect(inputs.length).toBe(1);
+    expect(inputs).toHaveLength(1);
     expect(inputs[0].value).toBe('Chihiro');
   });
 

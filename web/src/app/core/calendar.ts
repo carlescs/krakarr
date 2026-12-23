@@ -161,7 +161,7 @@ export function episodeCode(season?: number | null, episode?: number | null): st
 /** "S01E03", or "S01E01–E08" for a run of episodes of one season. */
 export function episodeRangeLabel(entries: CalendarEntry[]): string {
   const sorted = [...entries].sort((a, b) => (a.seasonNumber ?? 0) - (b.seasonNumber ?? 0) || (a.episodeNumber ?? 0) - (b.episodeNumber ?? 0));
-  const first = sorted[0], last = sorted[sorted.length - 1];
+  const first = sorted[0], last = sorted.at(-1)!;
   if (sorted.length === 1) return episodeCode(first.seasonNumber, first.episodeNumber);
   if (first.seasonNumber === last.seasonNumber) {
     return `${episodeCode(first.seasonNumber, first.episodeNumber)}–E${String(last.episodeNumber ?? 0).padStart(2, '0')}`;
@@ -169,15 +169,19 @@ export function episodeRangeLabel(entries: CalendarEntry[]): string {
   return `${episodeCode(first.seasonNumber, first.episodeNumber)}–${episodeCode(last.seasonNumber, last.episodeNumber)}`;
 }
 
-export function matchesFilters(e: CalendarEntry, f: CalendarFilters): boolean {
-  if (e.kind === 'Movie') {
-    if (!f.movies) return false;
-    if (e.releaseType === 'Theatrical' && !f.theatrical) return false;
-    if (e.releaseType === 'Digital' && !f.digital) return false;
-    if (e.releaseType === 'Physical' && !f.physical) return false;
-  } else if (!f.series) {
-    return false;
+function matchesKind(e: CalendarEntry, f: CalendarFilters): boolean {
+  if (e.kind !== 'Movie') return f.series;
+  if (!f.movies) return false;
+  switch (e.releaseType) {
+    case 'Theatrical': return f.theatrical;
+    case 'Digital': return f.digital;
+    case 'Physical': return f.physical;
+    default: return true;
   }
+}
+
+export function matchesFilters(e: CalendarEntry, f: CalendarFilters): boolean {
+  if (!matchesKind(e, f)) return false;
   if (!f.unmonitored && !e.monitored) return false;
   if (f.status === 'downloaded' && !e.hasFile) return false;
   if (f.status === 'missing' && e.hasFile) return false;

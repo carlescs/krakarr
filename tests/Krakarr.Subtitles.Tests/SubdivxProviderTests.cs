@@ -15,7 +15,7 @@ public class SubdivxProviderTests
         public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
         public byte[] DownloadBytes { get; set; } = Encoding.UTF8.GetBytes("1\n00:00:01,000 --> 00:00:02,000\nHola.\n");
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Requests.Add(request.RequestUri!.PathAndQuery);
             LastAuth = request.Headers.Authorization?.ToString();

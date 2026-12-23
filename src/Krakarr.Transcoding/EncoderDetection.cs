@@ -52,7 +52,7 @@ public sealed class EncoderDetection(TimeProvider time, ILogger<EncoderDetection
         await _lock.WaitAsync(ct);
         try
         {
-            using var activity = KrakarrTelemetry.ActivitySource.StartActivity("transcode detect encoders");
+            using var activity = KrakarrTelemetry.StartActivity("transcode detect encoders");
             var result = await DetectCoreAsync(settings, ct);
             _cached = (Key(settings), result);
             if (activity is not null)

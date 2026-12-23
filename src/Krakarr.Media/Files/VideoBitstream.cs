@@ -6,11 +6,11 @@ namespace Krakarr.Media.Files;
 /// <summary>What the HEVC/AVC bitstream says beyond the container: bit depth, transfer characteristics (H.273) and HDR10+.</summary>
 internal sealed class VideoStreamDetails
 {
-    public int? BitDepth;
-    public ulong Transfer;
-    public bool Hdr10Plus;
+    public int? BitDepth { get; set; }
+    public ulong Transfer { get; set; }
+    public bool Hdr10Plus { get; set; }
     /// <summary>Size of the NAL unit length prefix in samples/blocks (from hvcC/avcC); 4 when unknown.</summary>
-    public int LengthSize = 4;
+    public int LengthSize { get; set; } = 4;
 }
 
 /// <summary>

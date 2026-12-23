@@ -82,7 +82,7 @@ export class TorrentDetailsDialog implements OnInit, OnDestroy {
   protected count(t: Tab) {
     const d = this.details();
     if (!d) return null;
-    return t === 'files' ? d.files.length : t === 'peers' ? d.peers.length : t === 'trackers' ? d.trackers.length : null;
+    return t === 'files' || t === 'peers' || t === 'trackers' ? d[t].length : null;
   }
 
   protected limit(bytesPerSecond?: number) {
@@ -90,10 +90,12 @@ export class TorrentDetailsDialog implements OnInit, OnDestroy {
   }
 
   protected trackerStyle(status: string) {
-    return status === 'Working' ? 'bg-emerald-500/15 text-emerald-300'
-      : status === 'Not working' ? 'bg-rose-500/15 text-rose-300'
-      : status === 'Updating' ? 'bg-amber-500/15 text-amber-300'
-      : 'bg-slate-500/15 text-slate-400';
+    switch (status) {
+      case 'Working': return 'bg-emerald-500/15 text-emerald-300';
+      case 'Not working': return 'bg-rose-500/15 text-rose-300';
+      case 'Updating': return 'bg-amber-500/15 text-amber-300';
+      default: return 'bg-slate-500/15 text-slate-400';
+    }
   }
 
   protected copy(text: string) { navigator.clipboard?.writeText(text); }
