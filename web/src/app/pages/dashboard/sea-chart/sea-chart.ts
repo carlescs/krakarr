@@ -30,6 +30,17 @@ function downloadLines(d: TorrentStatus): string[] {
   return [left, d.etaSeconds == null ? 'Waiting for peers' : `${formatDuration(d.etaSeconds)} left`];
 }
 
+/** Its movie or series, or the downloads page for a torrent of neither. */
+function linkOf(d: TorrentStatus): unknown[] {
+  if (d.movieId) return ['/movies', d.movieId];
+  if (d.seriesId) return ['/series', d.seriesId];
+  return ['/downloads'];
+}
+
+function titleOf(info: DownloadMediaInfo): string {
+  return info.episodes ? `${info.title}, ${info.episodes}` : info.title;
+}
+
 /**
  * The way into the library, drawn as a nautical chart: titles sail from Wanted through Downloading and Importing until
  * they reach land. Italic is afloat, upright is ashore, and magenta needs the user. Zones stack on narrow panels.
@@ -100,8 +111,7 @@ export class SeaChart {
 
   private ship(d: TorrentStatus, lines: string[], needsYou: boolean): Ship {
     const info = this.media().get(d.id);
-    const link = needsYou ? ['/downloads'] : d.movieId ? ['/movies', d.movieId] : d.seriesId ? ['/series', d.seriesId] : ['/downloads'];
-    const title = info ? (info.episodes ? `${info.title}, ${info.episodes}` : info.title) : d.name;
-    return { id: d.id, link, title, posterUrl: info?.posterUrl, at: Math.min(1, Math.max(0, d.progress / 100)), lines, needsYou };
+    const title = info ? titleOf(info) : d.name;
+    return { id: d.id, link: needsYou ? ['/downloads'] : linkOf(d), title, posterUrl: info?.posterUrl, at: Math.min(1, Math.max(0, d.progress / 100)), lines, needsYou };
   }
 }
