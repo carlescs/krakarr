@@ -51,8 +51,14 @@ describe('Recent', () => {
     expect(shown(el)).toBe('0');
     expect(el.querySelector('[data-page="1"]')!.hasAttribute('inert')).toBe(true);
 
+    const marker = el.querySelector<HTMLElement>('[data-pager-marker]')!;
+    expect(marker.style.transform).toBe('translateX(0rem)');
+
     dots[2].click();
     await settle(fixture);
+    // The same marker element moves, so the change of dot can animate.
+    expect(el.querySelector('[data-pager-marker]')).toBe(marker);
+    expect(marker.style.transform).toBe('translateX(3.5rem)');
     expect(shown(el)).toBe('2');
     expect(dots[2].getAttribute('aria-current')).toBe('true');
     expect(dots[0].hasAttribute('aria-current')).toBe(false);
