@@ -50,7 +50,7 @@ public sealed class TranscodeScanner(
             rules = [CustomTranscode.Rule(options)];
         }
 
-        using var activity = queue ? KrakarrTelemetry.ActivitySource.StartActivity("transcode scan") : null;
+        using var activity = queue ? KrakarrTelemetry.StartActivity("transcode scan") : null;
         activity?.SetTag("krakarr.transcode.trigger", trigger.ToString().ToLowerInvariant());
         var s = await settings.GetAsync<TranscodeSettings>(ct);
         rules ??= (await settings.GetAsync<TranscodeRuleSet>(ct)).Rules;

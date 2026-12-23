@@ -22,7 +22,7 @@ public static class WebAuthn
     /// <summary>COSE algorithm ids we accept, in order of preference.</summary>
     public const int Es256 = -7;
     public const int Rs256 = -257;
-    public static readonly int[] SupportedAlgorithms = [Es256, Rs256];
+    public static readonly IReadOnlyList<int> SupportedAlgorithms = [Es256, Rs256];
 
     /// <summary>Spec limit for credential ids.</summary>
     public const int MaxCredentialIdLength = 1023;
@@ -88,9 +88,7 @@ public static class WebAuthn
         var publicKey = ReadPublicKey(keyBytes);
 
         // Fails for unsupported algorithms or malformed keys.
-        using (CreateVerifier(publicKey))
-        {
-        }
+        CreateVerifier(publicKey).Dispose();
 
         return new AttestedCredential(credentialId, publicKey, signCount);
     }

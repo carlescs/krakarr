@@ -91,7 +91,7 @@ export class TranscodeStats implements OnInit {
     if (!s || s.timeline.length === 0) return null;
     const max = Math.max(...s.timeline.map(b => b.savedBytes));
     const bars = s.timeline.map(b => ({ ...b, height: max > 0 ? (b.savedBytes / max) * 100 : 0 }));
-    return { bars, max, monthly: s.bucket === 'month', first: s.timeline[0].start, last: s.timeline[s.timeline.length - 1].start };
+    return { bars, max, monthly: s.bucket === 'month', first: s.timeline[0].start, last: s.timeline.at(-1)!.start };
   });
   protected readonly hoveredBar = computed(() => {
     const i = this.hovered();

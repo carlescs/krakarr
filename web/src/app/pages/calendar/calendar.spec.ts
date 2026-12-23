@@ -44,6 +44,23 @@ describe('CalendarPage', () => {
     expect(el.querySelector('a[href="/movies/3"]')?.textContent).toContain('Arrival');
   });
 
+  it('selects a day of the month from the keyboard, but leaves keys on its links alone', async () => {
+    const { fixture, el } = await render('month');
+    const day = el.querySelector('a[href="/movies/3"]')!.closest<HTMLElement>('[role="button"]')!;
+    const press = async (target: Element, key: string) => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      await settle(fixture);
+    };
+    expect(day.tabIndex).toBe(0);
+
+    await press(day.querySelector('a')!, 'Enter');
+    expect(el.querySelector('[aria-label="Close day"]')).toBeNull();
+    await press(day, 'Enter');
+    expect(el.querySelector('[aria-label="Close day"]')).not.toBeNull();
+    await press(day, ' ');
+    expect(el.querySelector('[aria-label="Close day"]')).toBeNull();
+  });
+
   it('hides kinds that are toggled off and remembers it', async () => {
     const { fixture, el } = await render('agenda');
     (el.querySelector('button[aria-pressed]') as HTMLButtonElement).click(); // Series
@@ -88,7 +105,7 @@ describe('CalendarPage', () => {
     const calls = api.calendar.mock.calls.length;
     button(el, 'Next month').click();
     await settle(fixture);
-    expect(api.calendar.mock.calls.length).toBe(calls + 1);
+    expect(api.calendar.mock.calls).toHaveLength(calls + 1);
     button(el, 'Week').click();
     await settle(fixture);
     expect(button(el, 'Next week')).toBeTruthy();

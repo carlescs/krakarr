@@ -6,7 +6,7 @@ namespace Krakarr.Core.Telemetry;
 
 /// <summary>
 /// Krakarr's own traces and metrics. Modules record through these; the host exports them over OTLP when
-/// telemetry is enabled in Settings → Telemetry. With nothing listening, <see cref="ActivitySource.StartActivity(string, ActivityKind)"/>
+/// telemetry is enabled in Settings → Telemetry. With nothing listening, <see cref="StartActivity"/>
 /// returns null and instruments drop measurements, so instrumented code costs next to nothing when telemetry is off.
 /// </summary>
 /// <remarks>
@@ -21,6 +21,13 @@ public static class KrakarrTelemetry
 
     public static readonly ActivitySource ActivitySource = new(Name, Version);
     public static readonly Meter Meter = new(Name, Version);
+
+    /// <summary>
+    /// Starts a span named <paramref name="name"/> under the current one (or <paramref name="parentContext"/>); null with
+    /// nothing listening. The names show in dashboards, so callers give them rather than the compiler filling them in.
+    /// </summary>
+    public static Activity? StartActivity(string name, ActivityKind kind = ActivityKind.Internal, ActivityContext parentContext = default) =>
+        ActivitySource.StartActivity(name, kind, parentContext);
 
     // ---- Indexers ----
     public static readonly Counter<long> IndexerQueries = Meter.CreateCounter<long>(

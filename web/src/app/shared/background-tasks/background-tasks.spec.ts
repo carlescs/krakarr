@@ -45,7 +45,7 @@ describe('BackgroundTasksMenu', () => {
     expect(el.querySelector('a[href="/movies/3"]')).not.toBeNull();
 
     const bars = el.querySelectorAll<HTMLElement>('[role="progressbar"]');
-    expect(bars.length).toBe(2);
+    expect(bars).toHaveLength(2);
     expect(bars[0].getAttribute('aria-valuenow')).toBe('42');
     expect((bars[0].firstElementChild as HTMLElement).style.width).toBe('42%');
     expect(text(el)).toContain('42% · 3 min left');

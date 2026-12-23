@@ -2,7 +2,6 @@ import { TestBed } from '@angular/core/testing';
 import { Title } from '@angular/platform-browser';
 import { describe, expect, it } from 'vitest';
 import { Libraries } from '../../core/libraries';
-import { Library } from '../../core/models';
 import { mockApi, settle, setupTest, text, testLibrary } from '../../../testing/test-setup';
 import { LibraryPage } from './library';
 

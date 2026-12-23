@@ -47,7 +47,13 @@ export class SearchPage {
   });
 
   constructor() {
-    this.api.searchIndexers().then(list => this.availableIndexers.set(list)).catch(() => { /* search still queries all enabled indexers */ });
+    void this.loadIndexers();
+  }
+
+  private async loadIndexers() {
+    try {
+      this.availableIndexers.set(await this.api.searchIndexers());
+    } catch { /* search still queries all enabled indexers */ }
   }
 
   async search() {

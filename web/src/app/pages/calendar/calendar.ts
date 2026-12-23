@@ -7,7 +7,7 @@ import { debounceTime, merge } from 'rxjs';
 import { Api, errorMessage } from '../../core/api';
 import { Auth } from '../../core/auth';
 import {
-  CALENDAR_STATES as STATES, CALENDAR_STYLES as STYLES, CalendarFilters, CalendarItem, CalendarStatusFilter, CalendarView, DEFAULT_FILTERS, FeedOptions, RELEASE_LABELS,
+  CALENDAR_STATES as STATES, CALENDAR_STYLES as STYLES, CalendarFilters, CalendarItem, CalendarStatusFilter, CalendarView, DEFAULT_FILTERS, FeedOptions,
   StyleKey, addDays, buildItems, daysBetween, feedUrl, groupByDay, isCalendarView, itemState, localeFirstDayOfWeek, parseIsoDate, parsePeriodParam,
   periodParam, shiftAnchor, styleKey, toIsoDate, viewRange,
 } from '../../core/calendar';
@@ -125,11 +125,12 @@ export class CalendarPage {
   protected readonly filterSummary = computed(() => {
     const f = this.filters();
     const types = this.releaseTypes.filter(t => f[t.key]);
-    const movies = !f.movies || types.length === 0 ? null
-      : types.length === this.releaseTypes.length ? 'Movies' : `Movies (${types.map(t => STYLES[t.style].label.toLowerCase()).join(', ')})`;
+    let movies: string | null = null;
+    if (f.movies && types.length === this.releaseTypes.length) movies = 'Movies';
+    else if (f.movies && types.length > 0) movies = `Movies (${types.map(t => STYLES[t.style].label.toLowerCase()).join(', ')})`;
     const parts = [f.series ? 'Series' : null, movies].filter(Boolean);
     const what = parts.length ? parts.join(', ') : 'Nothing selected';
-    const status = f.status === 'missing' ? ' · missing' : f.status === 'downloaded' ? ' · downloaded' : '';
+    const status = f.status === 'missing' || f.status === 'downloaded' ? ` · ${f.status}` : '';
     return what + status + (f.unmonitored ? ' · incl. unmonitored' : '');
   });
   protected readonly weekdays = computed(() => {
@@ -152,14 +153,7 @@ export class CalendarPage {
 
   constructor() {
     effect(() => { void this.load(this.range(), false, this.owner()); });
-    if (this.auth.isStaff()) {
-      this.api.subscribers().then(users => {
-        this.subscribers.set(users);
-        // A stored user who no longer follows anything (or was removed) falls back to your own titles.
-        const owner = this.owner();
-        if (typeof owner === 'number' && !users.some(u => u.id === owner)) this.owner.set('me');
-      }).catch(() => { /* picker keeps Everything / My titles */ });
-    }
+    if (this.auth.isStaff()) void this.loadSubscribers();
     effect(() => this.persist());
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(params => this.applyRoute(params));
     merge(this.events.movieUpdated, this.events.seriesUpdated, this.events.historyAdded)
@@ -245,6 +239,23 @@ export class CalendarPage {
     if (this.view() === 'agenda') setTimeout(() => this.scrollToAgendaDay());
   }
 
+  private async loadSubscribers() {
+    try {
+      const users = await this.api.subscribers();
+      this.subscribers.set(users);
+      // A stored user who no longer follows anything (or was removed) falls back to your own titles.
+      const owner = this.owner();
+      if (typeof owner === 'number' && !users.some(u => u.id === owner)) this.owner.set('me');
+    } catch { /* picker keeps Everything / My titles */ }
+  }
+
+  /** Enter or space on a day selects it, like a click; keys pressed on the links inside it are theirs. */
+  protected dayKey(event: Event, day: string) {
+    if (event.target !== event.currentTarget) return;
+    event.preventDefault(); // space would scroll the page
+    this.selectDay(day);
+  }
+
   protected selectDay(day: string) { this.selectedDay.set(this.selectedDay() === day ? null : day); }
 
   protected toggle(key: 'movies' | 'series' | 'theatrical' | 'digital' | 'physical' | 'unmonitored') {
@@ -276,7 +287,8 @@ export class CalendarPage {
   protected state(item: CalendarItem) { return itemState(item, this.today); }
   protected stateText(item: CalendarItem) {
     const s = this.state(item);
-    return s === 'downloaded' ? 'text-emerald-300' : s === 'downloading' ? 'text-accent-300' : 'text-rose-300';
+    if (s === 'downloaded') return 'text-emerald-300';
+    return s === 'downloading' ? 'text-accent-300' : 'text-rose-300';
   }
 
   /** Secondary line: episode title(s) and network, or where a movie date comes from. */
@@ -286,7 +298,7 @@ export class CalendarPage {
       const what = item.entries.length === 1 ? (e.episodeTitle || 'TBA') : `${item.entries.length} episodes`;
       return e.network ? `${what} · ${e.network}` : what;
     }
-    const where = e.country ? (e.isRegionDate ? e.country : `${e.country}, earliest`) : '';
+    const where = e.country && !e.isRegionDate ? `${e.country}, earliest` : (e.country ?? '');
     const earlier = e.earliestDate ? ` · ${e.earliestCountry} ${this.shortDate(e.earliestDate)}` : '';
     return [e.year ? String(e.year) : '', where].filter(Boolean).join(' · ') + earlier;
   }

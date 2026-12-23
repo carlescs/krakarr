@@ -36,7 +36,7 @@ public class YifySubtitlesProviderTests
             </table></body></html>
             """;
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Requests.Add(request.RequestUri!.AbsolutePath);
             if (request.RequestUri.AbsolutePath == "/movie-imdb/tt0133093")

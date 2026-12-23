@@ -6,7 +6,7 @@ export interface MediaLink { kind: 'movie' | 'series'; id: number; title: string
 
 /** Lower-case words without accents or punctuation: "Amélie (2001)" → "amelie 2001". */
 export function normalizeTitle(s: string): string {
-  return s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+  return s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('&', ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
 /** Items whose title contains what the user typed; titles starting with it first. */

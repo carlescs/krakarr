@@ -104,7 +104,7 @@ public sealed class TranscodeRunner(
         if (job is null || job.Status != TranscodeJobStatus.Queued) return;
 
         // A root span: the worker's loop is not part of any request.
-        using var activity = KrakarrTelemetry.ActivitySource.StartActivity("transcode", ActivityKind.Internal, parentContext: default);
+        using var activity = KrakarrTelemetry.StartActivity("transcode", ActivityKind.Internal, parentContext: default);
         activity?.SetTag("krakarr.transcode.job", job.Id);
         activity?.SetTag("krakarr.transcode.title", job.Title);
         activity?.SetTag("krakarr.transcode.trigger", job.Trigger.ToString().ToLowerInvariant());
@@ -276,7 +276,7 @@ public sealed class TranscodeRunner(
     {
         Work? work;
         Outcome? stop;
-        using (var check = KrakarrTelemetry.ActivitySource.StartActivity("transcode check"))
+        using (var check = KrakarrTelemetry.StartActivity("transcode check"))
         {
             (work, stop) = await PrepareAsync(job, control, ct);
             check?.SetTag("krakarr.transcode.rule", job.RuleName);
@@ -424,7 +424,7 @@ public sealed class TranscodeRunner(
         ProbedFile? original;
         string? transfer;
         HdrMetadata? hdr;
-        using (var probe = KrakarrTelemetry.ActivitySource.StartActivity("transcode probe"))
+        using (var probe = KrakarrTelemetry.StartActivity("transcode probe"))
         {
             original = await ProbeAsync(w.Ffprobe, w.Source, ct);
             if (original is null)
@@ -459,7 +459,7 @@ public sealed class TranscodeRunner(
     /// <summary><see cref="AttemptAsync"/> in a span of its own, counted in <c>krakarr.transcode.attempts</c>.</summary>
     private async Task<string?> TracedAttemptAsync(Work w, EncodeAttempt attempt, EncodeSetup setup, CancellationToken ct)
     {
-        using var activity = KrakarrTelemetry.ActivitySource.StartActivity("transcode encode");
+        using var activity = KrakarrTelemetry.StartActivity("transcode encode");
         activity?.SetTag(KrakarrTelemetry.EncoderTag, attempt.Encoder.Name);
         activity?.SetTag(KrakarrTelemetry.HardwareTag, attempt.Encoder.Hardware);
         activity?.SetTag("krakarr.transcode.hardware_decode", attempt.HardwareDecode);
@@ -523,7 +523,7 @@ public sealed class TranscodeRunner(
         }
 
         tasks.Stage(TaskId(job.Id), "Checking the result");
-        using var verify = KrakarrTelemetry.ActivitySource.StartActivity("transcode verify");
+        using var verify = KrakarrTelemetry.StartActivity("transcode verify");
         var result = await ProbeAsync(w.Ffprobe, w.Scratch, ct);
         var problem = TranscodeVerification.Problem(setup.Original, result, w.Rule.Action.Codec, new FileInfo(w.Scratch).Length,
             attachmentsKept: w.Container == OutputContainer.Matroska);
@@ -537,7 +537,7 @@ public sealed class TranscodeRunner(
         var job = w.Job;
         var keepOriginal = w.Rule.Action.KeepOriginal;
         tasks.Stage(TaskId(job.Id), keepOriginal ? "Saving the re-encoded copy" : "Replacing the original");
-        using var activity = KrakarrTelemetry.ActivitySource.StartActivity("transcode swap");
+        using var activity = KrakarrTelemetry.StartActivity("transcode swap");
         activity?.SetTag("krakarr.transcode.copied", !PathsEqual(w.ScratchFolder, w.Folder));
         activity?.SetTag("krakarr.transcode.renamed", !PathsEqual(w.Target, w.Source));
         activity?.SetTag("krakarr.transcode.keep_original", keepOriginal);

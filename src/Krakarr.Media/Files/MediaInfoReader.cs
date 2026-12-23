@@ -81,9 +81,9 @@ public static class MediaInfoReader
             Span<byte> head = stackalloc byte[8];
             if (stream.ReadAtLeast(head, 8, throwOnEndOfStream: false) < 8) return MediaInfo.Empty;
             stream.Position = 0;
-            if (BinaryPrimitives.ReadUInt32BigEndian(head) == 0x1A45DFA3) return Matroska.Read(stream);
+            if (BinaryPrimitives.ReadUInt32BigEndian(head) == 0x1A45DFA3) return Matroska.ReadContainer(stream);
             var type = Encoding.ASCII.GetString(head[4..8]);
-            if (type is "ftyp" or "moov" or "wide" or "free" or "mdat" or "skip") return Mp4.Read(stream);
+            if (type is "ftyp" or "moov" or "wide" or "free" or "mdat" or "skip") return Mp4.ReadContainer(stream);
             return MediaInfo.Empty;
         }
         catch (Exception ex) when (ex is IOException or EndOfStreamException or InvalidDataException or ArgumentOutOfRangeException or ArgumentException)
@@ -184,7 +184,7 @@ public static class MediaInfoReader
         private const ulong VideoTrack = 0x01, AudioTrack = 0x02, SubtitleTrack = 0x11;
         private const ulong UnknownSize = ulong.MaxValue;
 
-        public static MediaInfo Read(Stream s)
+        public static MediaInfo ReadContainer(Stream s)
         {
             // EBML header, then the Segment.
             var (id, size) = ReadHeader(s);
@@ -410,10 +410,22 @@ public static class MediaInfoReader
         /// <summary>The fields of a TrackEntry that Krakarr reads.</summary>
         private sealed class TrackFields
         {
-            public ulong Number, Type, Channels, Width, Height, Bits, Transfer;
-            public bool Forced, HearingImpaired, Enabled = true, DolbyVision;
-            public string? Language, Bcp47, Name, Codec;
-            public byte[]? CodecPrivate;
+            public ulong Number { get; set; }
+            public ulong Type { get; set; }
+            public ulong Channels { get; set; }
+            public ulong Width { get; set; }
+            public ulong Height { get; set; }
+            public ulong Bits { get; set; }
+            public ulong Transfer { get; set; }
+            public bool Forced { get; set; }
+            public bool HearingImpaired { get; set; }
+            public bool Enabled { get; set; } = true;
+            public bool DolbyVision { get; set; }
+            public string? Language { get; set; }
+            public string? Bcp47 { get; set; }
+            public string? Name { get; set; }
+            public string? Codec { get; set; }
+            public byte[]? CodecPrivate { get; set; }
 
             /// <summary>The Matroska default language is English when the element is absent; "und" means unknown.</summary>
             public string? LanguageOrDefault
@@ -628,26 +640,28 @@ public static class MediaInfoReader
     {
         private sealed class Track
         {
-            public uint Id;
-            public string? Handler;
-            public string? Codec;
-            public string? Language;
-            public string? ExtendedLanguage;
-            public string? Name;
-            public int Width, Height, Channels;
-            public int? BitDepth;
-            public ulong Transfer;
-            public bool DolbyVision;
-            public string? AudioCodecDetail;
+            public uint Id { get; set; }
+            public string? Handler { get; set; }
+            public string? Codec { get; set; }
+            public string? Language { get; set; }
+            public string? ExtendedLanguage { get; set; }
+            public string? Name { get; set; }
+            public int Width { get; set; }
+            public int Height { get; set; }
+            public int Channels { get; set; }
+            public int? BitDepth { get; set; }
+            public ulong Transfer { get; set; }
+            public bool DolbyVision { get; set; }
+            public string? AudioCodecDetail { get; set; }
             /// <summary>The hvcC/avcC record, parsed into <see cref="Stream"/> once the track is read.</summary>
-            public byte[]? Config;
-            public VideoStreamDetails? Stream;
+            public byte[]? Config { get; set; }
+            public VideoStreamDetails? Stream { get; set; }
             /// <summary>File offset of the first chunk (stco/co64): where the first sample starts.</summary>
-            public long? FirstChunk;
+            public long? FirstChunk { get; set; }
             public List<uint> ChapterRefs { get; } = [];
         }
 
-        public static MediaInfo Read(Stream s)
+        public static MediaInfo ReadContainer(Stream s)
         {
             var moov = Boxes(s, 0, s.Length).FirstOrDefault(b => b.Type == "moov");
             if (moov.Type is null) return MediaInfo.Empty;

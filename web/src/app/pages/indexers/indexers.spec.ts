@@ -51,7 +51,7 @@ describe('IndexersPage', () => {
     await settle(fixture);
     expect(api.indexerCapabilities).toHaveBeenCalledWith(expect.objectContaining({ id: 3 }));
     expect(text(el)).toContain('3 categories from the indexer.');
-    expect(el.querySelectorAll('kr-category-picker').length).toBe(2);
+    expect(el.querySelectorAll('kr-category-picker')).toHaveLength(2);
 
     button(el, 'Test').click();
     await settle(fixture);

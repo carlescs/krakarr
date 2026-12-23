@@ -238,8 +238,7 @@ export class SeriesDetailPage implements OnInit {
 
   /** Seasons that have files, for queuing one season's re-encode. */
   protected readonly fileSeasons = computed(() => (this.series()?.seasons ?? []).filter(x => x.episodeFileCount > 0).map(x => x.seasonNumber).sort((a, b) => a - b));
-  protected readonly seasonsDesc = computed(() => [...(this.series()?.seasons ?? [])].sort((a, b) =>
-    a.seasonNumber === 0 ? 1 : b.seasonNumber === 0 ? -1 : b.seasonNumber - a.seasonNumber));
+  protected readonly seasonsDesc = computed(() => [...(this.series()?.seasons ?? [])].sort((a, b) => b.seasonNumber - a.seasonNumber));
   protected readonly profileName = computed(() => this.profiles().find(p => p.id === this.series()?.qualityProfileId)?.name ?? '');
 
   constructor() {
@@ -325,7 +324,7 @@ export class SeriesDetailPage implements OnInit {
       this.editNumbering = s.numbering ?? 'Library';
       this.editLanguages = s.languages ? [...s.languages] : null;
       this.jellyfin.watch(s.episodeFileCount > 0 ? `${id}:${s.episodeFileCount}` : null, () => this.api.seriesJellyfinLink(id));
-      this.loadPlayStatus(id, s.episodeFileCount > 0 ? `${id}:${s.episodeFileCount}` : null);
+      void this.loadPlayStatus(id, s.episodeFileCount > 0 ? `${id}:${s.episodeFileCount}` : null);
       if (!this.expandedInitialised) {
         // Open the latest regular season by default.
         const latest = Math.max(0, ...s.seasons.map(x => x.seasonNumber));

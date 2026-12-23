@@ -88,7 +88,7 @@ export class IndexersPage implements OnInit {
     return `Failed ${s.failures} time${s.failures === 1 ? '' : 's'} in a row: ${s.lastError}. A successful test or search clears this.`;
   }
 
-  protected parseCats(v: string) { return v.split(',').map(s => parseInt(s.trim(), 10)).filter(n => !isNaN(n)); }
+  protected parseCats(v: string) { return v.split(',').map(s => parseInt(s.trim(), 10)).filter(n => !Number.isNaN(n)); }
 
   edit(i: Indexer | null) {
     this.test.set(null);
@@ -133,7 +133,7 @@ export class IndexersPage implements OnInit {
       const result = await this.api.testIndexer(f);
       this.test.set(result);
       if (result.success && result.capabilities) this.applyCategories(f, result.capabilities.categories);
-      if (result.success && f.id) this.loadStatus(); // a successful test ends the indexer's backoff
+      if (result.success && f.id) void this.loadStatus(); // a successful test ends the indexer's backoff
     }
     catch (e) { this.test.set({ success: false, message: errorMessage(e) }); }
     finally { this.testing.set(false); }

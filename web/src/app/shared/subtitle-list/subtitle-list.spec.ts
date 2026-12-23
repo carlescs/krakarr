@@ -82,7 +82,7 @@ describe('SubtitleList', () => {
     fixture.componentInstance.changed.subscribe(changed);
     await settle(fixture);
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelectorAll('[aria-label="Delete subtitle"]').length).toBe(1);
+    expect(el.querySelectorAll('[aria-label="Delete subtitle"]')).toHaveLength(1);
 
     button(el, 'Delete subtitle').click();
     await settle(fixture);
@@ -104,7 +104,7 @@ describe('SubtitleList', () => {
     expect(el.querySelector('[data-synced]')?.getAttribute('title')).toBe('Synced with alass against the audio');
     expect(el.querySelector('[data-sync-failed]')?.getAttribute('title')).toBe('Sync failed: no reference');
     expect(text(el)).toContain('Manual');
-    expect(el.querySelectorAll('[aria-label="Subtitle timing"]').length).toBe(2);
+    expect(el.querySelectorAll('[aria-label="Subtitle timing"]')).toHaveLength(2);
 
     button(el, 'Subtitle timing').click();
     await settle(fixture);

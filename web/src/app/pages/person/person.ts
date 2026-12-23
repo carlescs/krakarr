@@ -46,7 +46,8 @@ export function creditItem(c: PersonCredit): DiscoverItem {
 export function departments(credits: PersonCredit[], knownFor?: string): string[] {
   const counts = new Map<string, number>();
   for (const c of credits) counts.set(c.department, (counts.get(c.department) ?? 0) + 1);
-  return [...counts.keys()].sort((a, b) => (a === knownFor ? -1 : b === knownFor ? 1 : (counts.get(b)! - counts.get(a)!) || a.localeCompare(b)));
+  const known = (department: string) => (department === knownFor ? 1 : 0);
+  return [...counts.keys()].sort((a, b) => known(b) - known(a) || counts.get(b)! - counts.get(a)! || a.localeCompare(b));
 }
 
 /** Age in whole years at a date (today, or the day they died). */
@@ -137,11 +138,10 @@ export class PersonPage {
   /** Links every credit of the added title to its new library id. */
   protected markAdded(d: DiscoverItem) {
     this.selected.set(null);
-    const libraryId = d.kind === 'movie' ? d.item.movieId : d.item.seriesId;
+    const added = d.kind === 'movie' ? { movieId: d.item.movieId } : { seriesId: d.item.seriesId };
     this.person.update(p => p && {
       ...p,
-      credits: p.credits.map(c => c.kind !== d.kind || c.tmdbId !== d.item.tmdbId ? c
-        : d.kind === 'movie' ? { ...c, movieId: libraryId } : { ...c, seriesId: libraryId }),
+      credits: p.credits.map(c => (c.kind === d.kind && c.tmdbId === d.item.tmdbId ? { ...c, ...added } : c)),
     });
   }
 

@@ -219,6 +219,13 @@ public sealed class TranscodeApiTests(KrakarrFactory factory) : IClassFixture<Kr
             return page.GetProperty("items").EnumerateArray().Select(j => j.GetProperty("id").GetInt32()).ToArray();
         }
 
+        async Task<int[]> SelectableIds(string status)
+        {
+            var ids = await client.GetFromJsonAsync<int[]>($"/api/v1/transcoding/jobs/ids?status={status}&movieId={movieId}", ct);
+            Assert.NotNull(ids);
+            return ids;
+        }
+
         // Two waiting jobs are cancelled (and stay in the history); a finished one is removed; unknown ids are ignored.
         var response = await client.PostAsJsonAsync("/api/v1/transcoding/jobs/bulk/delete", new { ids = new[] { queuedIds[0], queuedIds[1], failedId, 987_654 } }, ct);
         response.EnsureSuccessStatusCode();
@@ -229,8 +236,8 @@ public sealed class TranscodeApiTests(KrakarrFactory factory) : IClassFixture<Kr
         Assert.Equal([keptId], await Ids("active"));
         Assert.Equal([doneId, queuedIds[1], queuedIds[0]], await Ids("history"));
         // The ids endpoint lists every job of a list in the same order, for "Select all" across pages.
-        Assert.Equal([keptId], await client.GetFromJsonAsync<int[]>($"/api/v1/transcoding/jobs/ids?status=active&movieId={movieId}", ct));
-        Assert.Equal([doneId, queuedIds[1], queuedIds[0]], await client.GetFromJsonAsync<int[]>($"/api/v1/transcoding/jobs/ids?status=history&movieId={movieId}", ct));
+        Assert.Equal([keptId], await SelectableIds("active"));
+        Assert.Equal([doneId, queuedIds[1], queuedIds[0]], await SelectableIds("history"));
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/v1/transcoding/jobs/ids?status=other", ct)).StatusCode);
 
         // Cancels the last one too, so no job of this test stays waiting.

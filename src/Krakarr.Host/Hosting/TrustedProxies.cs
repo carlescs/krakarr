@@ -77,8 +77,8 @@ public static class TrustedProxies
                 if (!IsTrusted(options, remote) && Interlocked.Exchange(ref warned, 1) == 0)
                 {
                     context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Krakarr.Host.TrustedProxies").LogWarning(
-                        "Ignoring X-Forwarded-* headers from untrusted address {Remote}. If this is your reverse proxy, add it to Krakarr__TrustedProxies (e.g. {Remote} or its network in CIDR form)",
-                        remote, remote);
+                        "Ignoring X-Forwarded-* headers from untrusted address {Remote}. If this is your reverse proxy, add that address, or its network in CIDR form, to Krakarr__TrustedProxies",
+                        remote);
                 }
             }
 

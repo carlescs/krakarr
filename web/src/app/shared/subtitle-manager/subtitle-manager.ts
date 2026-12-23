@@ -91,8 +91,20 @@ export class SubtitleManager implements OnInit {
   async ngOnInit() {
     this.events.subtitlesUpdated.pipe(auditTime(RELOAD_DELAY_MS), takeUntilDestroyed(this.destroyRef)).subscribe(() => void this.loadFiles());
     await Promise.all([this.languages.load().catch(() => { /* Optional catalogue: until it loads, codes show instead of names; the next load retries. */ }), this.loadFiles()]);
-    const initial = this.language() ?? (this.missing().length > 0 ? SEARCH_MISSING : this.wanted().length > 0 ? SEARCH_WANTED : '');
+    const initial = this.language() ?? this.defaultScope();
     if (initial) await this.searchIn(initial);
+  }
+
+  /** What to search on opening: the missing languages, else all wanted ones, else nothing. */
+  private defaultScope(): string {
+    if (this.missing().length > 0) return SEARCH_MISSING;
+    return this.wanted().length > 0 ? SEARCH_WANTED : '';
+  }
+
+  /** The languages a scope asks the API for; undefined means all wanted ones. */
+  private languagesOf(scope: string): string | string[] | undefined {
+    if (scope === SEARCH_MISSING) return this.missing();
+    return scope === SEARCH_WANTED ? undefined : scope;
   }
 
   protected names(codes: readonly string[]) { return codes.map(c => this.languages.name(c)).join(', '); }
@@ -117,7 +129,7 @@ export class SubtitleManager implements OnInit {
   async search() {
     const scope = this.scope();
     if (!scope) return;
-    const languages = scope === SEARCH_MISSING ? this.missing() : scope === SEARCH_WANTED ? undefined : scope;
+    const languages = this.languagesOf(scope);
     const generation = ++this.generation;
     this.searching.set(true);
     try {

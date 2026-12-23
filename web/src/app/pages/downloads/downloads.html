@@ -147,17 +147,17 @@
   <kr-modal title="Add torrent" (closed)="addOpen.set(false)">
     <div class="space-y-4">
       <div>
-        <label class="label">Magnet link</label>
-        <textarea class="input font-mono" rows="3" [ngModel]="magnet()" (ngModelChange)="magnet.set($event)" placeholder="magnet:?xt=urn:btih:…"></textarea>
+        <label class="label" for="downloads-magnet-link">Magnet link</label>
+        <textarea id="downloads-magnet-link" class="input font-mono" rows="3" [ngModel]="magnet()" (ngModelChange)="magnet.set($event)" placeholder="magnet:?xt=urn:btih:…"></textarea>
       </div>
       <div class="text-center text-xs uppercase tracking-wide text-slate-500">or</div>
       <div>
-        <label class="label">Torrent file</label>
-        <input type="file" accept=".torrent,application/x-bittorrent" class="block w-full text-sm text-slate-400 file:mr-3 file:rounded-lg file:border-0 file:bg-surface-700 file:px-3 file:py-2 file:text-slate-100"
+        <label class="label" for="downloads-torrent-file">Torrent file</label>
+        <input id="downloads-torrent-file" type="file" accept=".torrent,application/x-bittorrent" class="block w-full text-sm text-slate-400 file:mr-3 file:rounded-lg file:border-0 file:bg-surface-700 file:px-3 file:py-2 file:text-slate-100"
                (change)="file.set($any($event.target).files?.[0] ?? null)" />
       </div>
       <kr-media-link-picker [hint]="addHint()" [link]="link()" (linkChange)="setLink($event)" />
-      <div><label class="label">Category</label><input class="input" [(ngModel)]="category" /></div>
+      <div><label class="label" for="downloads-category">Category</label><input id="downloads-category" class="input" [(ngModel)]="category" /></div>
     </div>
     <ng-container footer>
       <button class="btn-ghost" (click)="addOpen.set(false)">Cancel</button>

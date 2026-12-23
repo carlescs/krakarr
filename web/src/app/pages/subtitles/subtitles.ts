@@ -102,7 +102,8 @@ export class SubtitlesPage implements OnInit {
   protected count(filter: WantedFilter): number | null {
     const page = this.cache.meta();
     if (!page) return null;
-    return filter === 'searching' ? page.searching : filter === 'notFound' ? page.notFound : page.libraryTotal;
+    if (filter === 'searching') return page.searching;
+    return filter === 'notFound' ? page.notFound : page.libraryTotal;
   }
 
   private readonly viewportWidth = signal(typeof window !== 'undefined' ? window.innerWidth : 1024);

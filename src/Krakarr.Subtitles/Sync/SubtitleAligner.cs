@@ -21,7 +21,7 @@ public sealed record Alignment(double OffsetMs, double Ratio, int Matched, int T
 public static class SubtitleAligner
 {
     /// <summary>Framerate conversions to try: none, PAL speed-up (25 ↔ 23.976/24) and 24 ↔ 23.976.</summary>
-    public static readonly double[] Ratios =
+    public static readonly IReadOnlyList<double> Ratios =
     [
         1, 25 / 23.976, 23.976 / 25, 25.0 / 24, 24.0 / 25, 24 / 23.976, 23.976 / 24,
     ];

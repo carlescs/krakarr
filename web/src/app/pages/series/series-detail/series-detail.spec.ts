@@ -301,7 +301,7 @@ describe('SeriesDetailPage', () => {
     const root = fixture.nativeElement as HTMLElement;
 
     const buttons = root.querySelectorAll<HTMLButtonElement>('[data-reencode-episode]');
-    expect(buttons.length).toBe(1); // only the episode with a file
+    expect(buttons).toHaveLength(1); // only the episode with a file
     buttons[0].click();
     await settle(fixture);
     expect(api.queueTranscode).toHaveBeenCalledWith({ episodeFileId: 10 });

@@ -56,7 +56,8 @@ export class BulkActions {
   protected readonly count = computed(() => this.selection().count());
 
   protected noun(n: number) {
-    return this.mediaType() === 'Movie' ? (n === 1 ? 'movie' : 'movies') : 'series';
+    if (this.mediaType() !== 'Movie') return 'series';
+    return n === 1 ? 'movie' : 'movies';
   }
 
   protected follow(subscribed: boolean) {

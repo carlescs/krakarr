@@ -49,7 +49,8 @@ const HEIGHTS = ['short', 'medium', 'tall'];
 
 /** "Two thirds, tall". */
 export function sizeLabel(p: { w: number; h: number }): string {
-  return `${WIDTH_NAMES[p.w] ?? `${p.w} units`}, ${HEIGHTS[p.h - 1]}`;
+  const width = WIDTH_NAMES[p.w] ?? `${p.w} units`;
+  return `${width}, ${HEIGHTS[p.h - 1]}`;
 }
 
 /** Units each size of layouts saved before panels had a height spanned. */

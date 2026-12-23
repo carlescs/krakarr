@@ -131,13 +131,12 @@ public sealed class SeriesImportTests : IAsyncLifetime
         _root.Delete(true);
     }
 
-    private string WriteFile(string relative, int bytes = 2048)
+    private void WriteFile(string relative, int bytes = 2048)
     {
         var path = Path.Combine(_root.FullName, "downloads", relative);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllBytes(path, new byte[bytes]);
         _engine.Files.Add((path, bytes));
-        return path;
     }
 
     private async Task<Download> AddDownloadAsync(string name, int qualityId)

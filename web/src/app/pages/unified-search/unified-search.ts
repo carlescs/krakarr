@@ -93,7 +93,7 @@ export class UnifiedSearchPage {
 
   constructor() {
     inject(DestroyRef).onDestroy(() => clearTimeout(this.liveTimer));
-    // `autofocus` only applies on a full page load, not when the router (e.g. the top bar's search button) brings us here.
+    // Ready to type, also when the router (e.g. the top bar's search button) brings us here.
     afterNextRender(() => { if (!this.q()) this.termInput()?.nativeElement.focus(); });
     // URL → state: on first load, and on back/forward.
     effect(() => {

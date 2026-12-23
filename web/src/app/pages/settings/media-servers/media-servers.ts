@@ -67,7 +67,7 @@ export class MediaServerSettings implements OnInit {
       this.stored.set(new Set(stored));
       this.enabled.set(stored);
       // Fill the user pickers of the servers already set up; failures just leave them to the "Load users" button.
-      for (const s of ['jellyfin', 'emby'] as const) if (stored.includes(s)) this.loadUsers(s, true);
+      for (const s of ['jellyfin', 'emby'] as const) if (stored.includes(s)) void this.loadUsers(s, true);
     } catch (e) {
       this.toasts.error(errorMessage(e));
     }
@@ -109,10 +109,12 @@ export class MediaServerSettings implements OnInit {
       } finally {
         this.removing.set(null);
       }
+    } else if (server === 'jellyfin') {
+      this.jellyfin.set(blankJellyfin());
+    } else if (server === 'emby') {
+      this.emby.set(blankEmby());
     } else {
-      if (server === 'jellyfin') this.jellyfin.set(blankJellyfin());
-      else if (server === 'emby') this.emby.set(blankEmby());
-      else this.plex.set(blankPlex());
+      this.plex.set(blankPlex());
     }
     this.enabled.update(list => list.filter(s => s !== server));
     this.results.update(r => ({ ...r, [server]: undefined }));
@@ -147,15 +149,21 @@ export class MediaServerSettings implements OnInit {
     this.testing.set(server);
     let result: MediaServerTestResult;
     try {
-      result = server === 'jellyfin' ? await this.api.testJellyfin(this.jellyfin()!)
-        : server === 'emby' ? await this.api.testEmby(this.emby()!)
-        : await this.api.testPlex(this.plex()!);
+      result = await this.runTest(server);
     } catch (e) {
       result = { success: false, message: errorMessage(e) };
     } finally {
       this.testing.set(null);
     }
     this.results.update(r => ({ ...r, [server]: result }));
+  }
+
+  private runTest(server: Server): Promise<MediaServerTestResult> {
+    switch (server) {
+      case 'jellyfin': return this.api.testJellyfin(this.jellyfin()!);
+      case 'emby': return this.api.testEmby(this.emby()!);
+      case 'plex': return this.api.testPlex(this.plex()!);
+    }
   }
 
   /** Lists the server's users for the play status picker; `quiet` keeps a failure out of sight (page load). */
@@ -192,7 +200,7 @@ export class MediaServerSettings implements OnInit {
   private normalize<T extends { pathMappings?: PathMapping[] }>(s: T): T { return { ...s, pathMappings: s.pathMappings ?? [] }; }
 
   private isSet(server: Server) {
-    const s = server === 'jellyfin' ? this.jellyfin() : server === 'emby' ? this.emby() : this.plex();
+    const s = { jellyfin: this.jellyfin, emby: this.emby, plex: this.plex }[server]();
     return !!s?.url?.trim();
   }
 }

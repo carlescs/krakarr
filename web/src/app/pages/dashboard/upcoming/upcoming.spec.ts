@@ -38,7 +38,7 @@ describe('Upcoming', () => {
 
     expect(api.calendar).toHaveBeenCalledWith(day(0), day(UPCOMING_DAYS - 1));
     const days = el.querySelectorAll('[data-day]');
-    expect(days.length).toBe(2); // the unmonitored movie is left out
+    expect(days).toHaveLength(2); // the unmonitored movie is left out
     expect(text(days[0] as HTMLElement, '[data-day-name]')).toBe('Today');
     // Episodes of a series on the same day are grouped.
     expect(text(days[0] as HTMLElement)).toContain('S02E01–E02');
@@ -54,7 +54,7 @@ describe('Upcoming', () => {
     const fixture = TestBed.createComponent(Upcoming);
     await settle(fixture);
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelectorAll('[data-list="upcoming"] a').length).toBe(UPCOMING_LIMIT);
+    expect(el.querySelectorAll('[data-list="upcoming"] a')).toHaveLength(UPCOMING_LIMIT);
     expect(text(el, '[data-section="upcoming"]')).toContain('and 3 more on the calendar');
   });
 
@@ -64,7 +64,7 @@ describe('Upcoming', () => {
     fixture.componentRef.setInput('rows', 1);
     await settle(fixture);
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelectorAll('[data-day]').length).toBe(1);
+    expect(el.querySelectorAll('[data-day]')).toHaveLength(1);
     expect(text(el, '[data-section="upcoming"]')).toContain('and 1 more on the calendar');
   });
 

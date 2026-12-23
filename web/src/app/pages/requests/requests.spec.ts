@@ -107,7 +107,7 @@ describe('RequestsPage', () => {
     // Without IntersectionObserver the end of the list counts as in view, so the second page follows.
     expect(api.requests).toHaveBeenCalledWith('Pending', 2, {});
     expect(text(el)).toContain('Dune');
-    expect(el.querySelectorAll('li').length).toBe(2); // the overlap shows once
+    expect(el.querySelectorAll('li')).toHaveLength(2); // the overlap shows once
     expect(text(el)).not.toContain('Next');
 
     vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);

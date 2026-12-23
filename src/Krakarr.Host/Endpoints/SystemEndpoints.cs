@@ -25,7 +25,7 @@ public static class SystemEndpoints
             Runtime = RuntimeInformation.FrameworkDescription,
             Os = RuntimeInformation.OSDescription,
             IsDocker = Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") == "true",
-            ConfigDirectory = paths.ConfigDirectory,
+            paths.ConfigDirectory,
             DownloadDirectory = paths.DefaultDownloadDirectory,
             DatabaseProvider = db.Value.Provider,
             env.EnvironmentName,

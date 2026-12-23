@@ -12,9 +12,9 @@ public abstract class ReleaseNotificationTests
 {
     private static readonly DateOnly Today = new(2031, 5, 10);
     /// <summary>Follows every seeded title except "Not Followed"; set by <see cref="SeedAsync"/>.</summary>
-    private static int _followerId;
+    private const string Follower = "release-follower";
     /// <summary>Follows nothing.</summary>
-    private static int _otherId;
+    private const string Bystander = "release-bystander";
 
     private readonly KrakarrFactory _factory;
 
@@ -67,11 +67,10 @@ public abstract class ReleaseNotificationTests
         notFollowedShow.Episodes.Add(new Episode { SeasonNumber = 1, EpisodeNumber = 1, AirDate = Today });
         db.Series.AddRange(show, other, unmonitored, notFollowedShow);
 
-        var follower = new User { Username = "release-follower", PasswordHash = "x" };
-        var bystander = new User { Username = "release-bystander", PasswordHash = "x" };
+        var follower = new User { Username = Follower, PasswordHash = "x" };
+        var bystander = new User { Username = Bystander, PasswordHash = "x" };
         db.Users.AddRange(follower, bystander);
         await db.SaveChangesAsync(ct);
-        (_followerId, _otherId) = (follower.Id, bystander.Id);
 
         foreach (var id in await db.Movies.Where(m => m.Id != notFollowed.Id).Select(m => m.Id).ToListAsync(ct))
             db.MediaSubscriptions.Add(new MediaSubscription { UserId = follower.Id, MovieId = id });
@@ -90,7 +89,9 @@ public abstract class ReleaseNotificationTests
         var metadata = await settings.GetAsync<MetadataSettings>(ct);
         await settings.SaveAsync(metadata with { ReleaseRegion = region }, ct);
         var source = new ReleaseNotificationSource(db, settings, new FixedTime(new DateTimeOffset(today.ToDateTime(new TimeOnly(20, 0)), TimeSpan.Zero)));
-        return await source.GetAsync(new NotificationContext(follower ? _followerId : _otherId, UserRole.User), ct);
+        var username = follower ? Follower : Bystander;
+        var userId = await db.Users.Where(u => u.Username == username).Select(u => u.Id).SingleAsync(ct);
+        return await source.GetAsync(new NotificationContext(userId, UserRole.User), ct);
     }
 
     [Fact]

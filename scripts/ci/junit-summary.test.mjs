@@ -63,7 +63,7 @@ test('summary lists totals and failures', () => {
   const md = summarize('Backend tests', parseJUnit(XUNIT), 1);
   assert.match(md, /^### ❌ Backend tests/);
   assert.match(md, /\*\*1\*\* passed, \*\*1\*\* failed, \*\*1\*\* skipped \(3 tests in 1 report, 0\.0 s\)/);
-  assert.match(md, /\| `A\.Tests\.T\.Fails` \| Assert\.Equal\(\) Failure: Strings differ Expected: "a <b> & c" Actual:   "x" \|/);
+  assert.match(md, /\| `A\.Tests\.T\.Fails` \| Assert\.Equal\(\) Failure: Strings differ Expected: "a <b> & c" Actual: {3}"x" \|/);
   assert.match(summarize('Frontend tests', parseJUnit(VITEST).slice(1), 1), /^### ✅ Frontend tests/);
   assert.match(summarize('None', [], 0), /No test reports were found/);
 });

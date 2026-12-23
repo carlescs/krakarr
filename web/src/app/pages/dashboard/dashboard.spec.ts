@@ -83,7 +83,7 @@ describe('DashboardPage', () => {
     const el = fixture.nativeElement as HTMLElement;
 
     expect(text(el, '[data-stat="active"]')).toBe(String(TOP_DOWNLOADS + 2));
-    expect(el.querySelectorAll('[data-list="active-downloads"] li').length).toBe(TOP_DOWNLOADS);
+    expect(el.querySelectorAll('[data-list="active-downloads"] li')).toHaveLength(TOP_DOWNLOADS);
     // Fastest first.
     expect(text(el, '[data-list="active-downloads"] li')).toContain(`Torrent ${TOP_DOWNLOADS + 2}`);
     expect(text(el, '[data-section="downloads"]')).toContain('and 2 more');
@@ -193,7 +193,7 @@ describe('DashboardPage', () => {
       const { api, fixture, el } = await render([], { saveDashboardLayout: async (panels: never) => ({ panels }) });
       await click(fixture, el, '[data-action="customize"]');
       // While editing every panel is placed, re-encoding included, so it can be arranged before it is turned on.
-      expect(el.querySelectorAll('[data-panel-toolbar]').length).toBe(PANELS.length);
+      expect(el.querySelectorAll('[data-panel-toolbar]')).toHaveLength(PANELS.length);
       expect(panel(el, 'transcoding').classList).not.toContain('hidden');
       expect(text(panel(el, 'activity'), '[data-size-label]')).toBe('One third, short');
 
@@ -368,7 +368,7 @@ describe('DashboardPage', () => {
       const { el, fixture } = await render(at('downloads', 2));
       TestBed.inject(Events).downloads.set(busy());
       await settle(fixture);
-      expect(el.querySelectorAll('[data-list="active-downloads"] li').length).toBe(2);
+      expect(el.querySelectorAll('[data-list="active-downloads"] li')).toHaveLength(2);
       expect(text(el, '[data-section="downloads"]')).toContain('and 2 more');
     });
 

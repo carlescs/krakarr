@@ -219,6 +219,7 @@ public sealed class ScheduledTaskRunner : BackgroundService, IScheduledTaskManag
         }
 
         var started = DateTimeOffset.UtcNow;
+        var startedAt = Stopwatch.GetTimestamp();
         state.LastRun = started;
         state.NextRun = state.Interval is { } i ? started + i : null;
         await PublishAsync(state);
@@ -226,7 +227,7 @@ public sealed class ScheduledTaskRunner : BackgroundService, IScheduledTaskManag
         // Tasks that poll every few seconds (imports) would be an empty root span each time; their real work
         // (an import) starts its own span. Every run still counts in the duration histogram.
         using var activity = manual || state.Interval is null || state.Interval >= TracedTaskInterval
-            ? KrakarrTelemetry.ActivitySource.StartActivity($"task {state.Id}", ActivityKind.Internal, parentContext: default)
+            ? KrakarrTelemetry.StartActivity($"task {state.Id}")
             : null;
         activity?.SetTag(KrakarrTelemetry.TaskTag, state.Id);
         activity?.SetTag("krakarr.task.manual", manual);
@@ -253,7 +254,7 @@ public sealed class ScheduledTaskRunner : BackgroundService, IScheduledTaskManag
         }
         finally
         {
-            state.LastDuration = DateTimeOffset.UtcNow - started;
+            state.LastDuration = Stopwatch.GetElapsedTime(startedAt);
             KrakarrTelemetry.TaskDuration.Record(state.LastDuration.Value.TotalSeconds,
                 new KeyValuePair<string, object?>(KrakarrTelemetry.TaskTag, state.Id),
                 new KeyValuePair<string, object?>(KrakarrTelemetry.OutcomeTag, outcome));

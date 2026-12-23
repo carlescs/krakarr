@@ -48,7 +48,11 @@ function queryMovies(list: MovieListItem[], q: MovieListQuery = {}, activeDownlo
   } else if (q.sort === 'imdb') {
     result = [...result].sort((a, b) => (a.imdbRating == null ? 1 : 0) - (b.imdbRating == null ? 1 : 0) || ((a.imdbRating ?? 0) - (b.imdbRating ?? 0)) * dir);
   } else if (q.sort === 'status') {
-    const rank = (m: MovieListItem) => (m.hasFile ? 3 : m.downloadProgress != null ? 2 : !m.monitored ? 1 : 0);
+    const rank = (m: MovieListItem) => {
+      if (m.hasFile) return 3;
+      if (m.downloadProgress != null) return 2;
+      return m.monitored ? 0 : 1;
+    };
     result = [...result].sort((a, b) => (rank(a) - rank(b)) * dir);
   } else if (q.desc) {
     result = [...result].reverse();

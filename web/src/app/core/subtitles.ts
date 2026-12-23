@@ -15,7 +15,8 @@ export function subtitleLabel(s: SubtitleFile): string {
 
 /** Where a subtitle comes from, for tooltips and the detailed list. */
 export function subtitleSource(s: SubtitleFile): string {
-  return isEmbedded(s) ? 'Inside the video file' : s.provider === 'disk' || !s.provider ? 'On disk' : s.provider;
+  if (isEmbedded(s)) return 'Inside the video file';
+  return s.provider === 'disk' || !s.provider ? 'On disk' : s.provider;
 }
 
 /**

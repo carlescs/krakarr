@@ -42,7 +42,7 @@ describe('KeywordSearchPage', () => {
     button(el, 'Search').click();
     await settle(fixture);
     expect(api.lookupKeywords).toHaveBeenCalledWith('time travel');
-    expect(el.querySelectorAll('[data-testid="suggestions"] button').length).toBe(2);
+    expect(el.querySelectorAll('[data-testid="suggestions"] button')).toHaveLength(2);
 
     button(el, 'time travel').click();
     await settle(fixture);
@@ -79,7 +79,7 @@ describe('KeywordSearchPage', () => {
     button(el, 'Remove time travel').click();
     await settle(fixture);
     expect(api.moviesByKeywords).toHaveBeenLastCalledWith([9882], 1);
-    expect(el.querySelectorAll('[data-testid="selected"]').length).toBe(1);
+    expect(el.querySelectorAll('[data-testid="selected"]')).toHaveLength(1);
   });
 
   it('restores keywords from the URL, resolving their names, and filters by media', async () => {
@@ -95,7 +95,7 @@ describe('KeywordSearchPage', () => {
     expect(text(el, '[data-testid="selected"]')).toContain('heist');
     expect(api.moviesByKeywords).not.toHaveBeenCalled();
     expect(api.seriesByKeywords).toHaveBeenCalledWith([10051], 1);
-    expect(el.querySelectorAll('kr-media-card').length).toBe(1);
+    expect(el.querySelectorAll('kr-media-card')).toHaveLength(1);
 
     button(el, 'Movies').click();
     await settle(fixture);
@@ -118,7 +118,7 @@ describe('KeywordSearchPage', () => {
     expect(api.moviesByKeywords).toHaveBeenCalledWith([10051], 2);
     expect(api.moviesByKeywords).toHaveBeenCalledTimes(2);
     expect(api.seriesByKeywords).toHaveBeenCalledTimes(1);
-    expect(el.querySelectorAll('kr-media-card').length).toBe(4);
+    expect(el.querySelectorAll('kr-media-card')).toHaveLength(4);
     expect(text(el)).not.toContain('Load more');
   });
 
@@ -140,13 +140,13 @@ describe('KeywordSearchPage', () => {
     const { fixture, el } = await create({ keywords: '10051' });
     expect(api.moviesByKeywords).toHaveBeenCalledTimes(2);
     expect(text(el)).toContain('TMDB rate limit');
-    expect(el.querySelectorAll('kr-media-card').length).toBe(2);
+    expect(el.querySelectorAll('kr-media-card')).toHaveLength(2);
 
     fail = false;
     button(el, 'Retry').click();
     await settle(fixture);
     expect(api.moviesByKeywords).toHaveBeenCalledTimes(3);
-    expect(el.querySelectorAll('kr-media-card').length).toBe(4);
+    expect(el.querySelectorAll('kr-media-card')).toHaveLength(4);
     expect(text(el)).not.toContain('TMDB rate limit');
   });
 

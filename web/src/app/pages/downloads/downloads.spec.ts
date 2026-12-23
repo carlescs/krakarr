@@ -66,7 +66,7 @@ describe('DownloadsPage', () => {
     expect(text(el)).toContain('Import failed: no video files');
     expect(text(el)).toContain('No longer in the download client.');
     // Only the download still in the client can be imported again.
-    expect(el.querySelectorAll('button[title="Try the import again"]').length).toBe(1);
+    expect(el.querySelectorAll('button[title="Try the import again"]')).toHaveLength(1);
 
     button(el, 'Retry import').click();
     await settle(fixture);

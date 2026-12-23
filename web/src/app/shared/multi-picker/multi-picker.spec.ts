@@ -45,7 +45,7 @@ describe('MultiPicker', () => {
     expect(el.querySelector('[role="group"]')).not.toBeNull();
 
     const checkboxes = () => [...el.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
-    expect(checkboxes().length).toBe(3);
+    expect(checkboxes()).toHaveLength(3);
 
     // Selecting one option shows its name on the trigger.
     checkboxes()[0].click();

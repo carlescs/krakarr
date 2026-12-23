@@ -47,7 +47,7 @@ describe('UnifiedSearchPage', () => {
     expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { q: 'matrix', type: null } }));
     expect([...el.querySelectorAll('[role="tab"]')].map(t => text(t as HTMLElement))).toEqual(['All', 'Movies2', 'Series1', 'People1', 'Keywords1']);
     expect([...el.querySelectorAll('kr-media-row h2')].map(h => h.textContent)).toEqual(['Movies', 'Series']);
-    expect(el.querySelectorAll('kr-media-card').length).toBe(3);
+    expect(el.querySelectorAll('kr-media-card')).toHaveLength(3);
     expect(el.querySelector('a[href="/people/6384"]')?.textContent).toContain('Keanu Reeves');
     expect(el.querySelector('a[href="/keywords?keywords=4379"]')?.textContent).toContain('time travel');
   });
@@ -57,7 +57,7 @@ describe('UnifiedSearchPage', () => {
     await search('matrix');
     await tab('Movies');
     expect(navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParams: { q: 'matrix', type: 'movies' } }));
-    expect(el.querySelectorAll('[data-testid="title-result"]').length).toBe(2);
+    expect(el.querySelectorAll('[data-testid="title-result"]')).toHaveLength(2);
     expect(text(el, '[data-testid="title-result"] .text-xs')).toBe('Matrix'); // original title
     expect(el.querySelector('a.btn-secondary[href="/movies/9"]')?.textContent).toContain('In library');
 
@@ -146,7 +146,7 @@ describe('UnifiedSearchPage', () => {
     expect(api.lookupMovies).toHaveBeenCalledTimes(1);
     expect(api.lookupMovies).toHaveBeenCalledWith('mat');
     expect(navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParams: { q: 'mat', type: null }, replaceUrl: true }));
-    expect(el.querySelectorAll('kr-media-card').length).toBe(3);
+    expect(el.querySelectorAll('kr-media-card')).toHaveLength(3);
 
     await typeAndWait('', 0); // clearing goes back to the start
     expect(text(el)).toContain('Search TMDB for something to add');
@@ -163,7 +163,7 @@ describe('UnifiedSearchPage', () => {
 
     await search('heat');
     const list = el.querySelector('[data-testid="title-result"]')!.parentElement!;
-    expect(el.querySelectorAll('[data-testid="title-result"]').length).toBe(2);
+    expect(el.querySelectorAll('[data-testid="title-result"]')).toHaveLength(2);
     expect(list.classList).toContain('kr-results-pending');
 
     answer([{ tmdbId: 949, title: 'Heat', year: 1995 }]);

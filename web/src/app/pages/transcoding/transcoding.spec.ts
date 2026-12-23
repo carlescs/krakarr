@@ -108,8 +108,9 @@ describe('TranscodingPage', () => {
     expect(() => button(el, 'Scan library')).toThrow();
 
     api.transcodeStatus.mockResolvedValue(status({ inWindow: false, windowStart: '01:00', windowEnd: '06:00' }));
+    const calls = api.transcodeStatus.mock.calls.length;
     TestBed.inject(Events).transcodeQueueUpdated.next();
-    await new Promise(resolve => setTimeout(resolve, 350));
+    await vi.waitFor(() => expect(api.transcodeStatus.mock.calls.length).toBeGreaterThan(calls), { timeout: 5000 });
     await settle(fixture);
     expect(text(el)).toContain('Waiting for the window (01:00–06:00)');
   });

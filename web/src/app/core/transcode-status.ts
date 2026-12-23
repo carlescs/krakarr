@@ -14,5 +14,6 @@ export function transcodeStatusClass(status: TranscodeJobStatus): string { retur
 
 /** A re-encoding job's status as shown to people ("Done", "Not worth it", …). */
 export function transcodeStatusLabel(status: TranscodeJobStatus): string {
-  return status === 'Succeeded' ? 'Done' : status === 'Skipped' ? 'Not worth it' : status;
+  if (status === 'Succeeded') return 'Done';
+  return status === 'Skipped' ? 'Not worth it' : status;
 }

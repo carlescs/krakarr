@@ -43,6 +43,7 @@ export class SubtitleResults {
   protected languageName(code: string) { return this.languages.name(code); }
 
   protected scoreClass(score: number) {
-    return score >= 80 ? 'bg-emerald-500/15 text-emerald-300' : score >= 60 ? 'bg-amber-500/15 text-amber-300' : 'bg-rose-500/15 text-rose-300';
+    if (score >= 80) return 'bg-emerald-500/15 text-emerald-300';
+    return score >= 60 ? 'bg-amber-500/15 text-amber-300' : 'bg-rose-500/15 text-rose-300';
   }
 }

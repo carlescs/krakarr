@@ -12,7 +12,9 @@ public sealed class ScheduledTaskRunnerTests
 {
     private sealed class Probe
     {
-        public int Runs;
+        private int _runs;
+        public int Runs => _runs;
+        public void CountRun() => Interlocked.Increment(ref _runs);
         public TaskCompletionSource Ran { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource? Gate { get; set; }
         public TimeSpan? Interval { get; set; } = TimeSpan.FromHours(1);
@@ -34,7 +36,7 @@ public sealed class ScheduledTaskRunnerTests
 
         public async Task ExecuteAsync(CancellationToken cancellationToken)
         {
-            Interlocked.Increment(ref probe.Runs);
+            probe.CountRun();
             if (probe.Gate is { } gate) await gate.Task.WaitAsync(cancellationToken);
             probe.Ran.TrySetResult();
         }

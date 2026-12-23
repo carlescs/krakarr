@@ -38,7 +38,7 @@ public sealed record TranscodeStatisticsDto(
 /// </summary>
 public sealed class TranscodeStatistics(KrakarrDbContext db, TimeProvider time)
 {
-    public static readonly int[] Periods = [7, 30, 90, 365];
+    public static readonly IReadOnlyList<int> Periods = [7, 30, 90, 365];
     /// <summary>Periods up to this many days get a bar per day; longer ones (and all time) one per month.</summary>
     public const int DailyUpTo = 90;
     private static readonly TimeSpan MaxOffset = TimeSpan.FromHours(14);

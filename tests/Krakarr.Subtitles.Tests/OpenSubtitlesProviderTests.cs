@@ -19,10 +19,10 @@ public class OpenSubtitlesProviderTests
         /// <summary>When set, every request is answered with 429 and this Retry-After.</summary>
         public TimeSpan? RateLimited { get; set; }
 
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var url = request.RequestUri!.ToString();
-            var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(ct);
+            var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
             Requests.Add((request.Method, url, body, request.Headers.Authorization?.Parameter,
                 request.Headers.TryGetValues("Api-Key", out var k) ? k.First() : null));
 

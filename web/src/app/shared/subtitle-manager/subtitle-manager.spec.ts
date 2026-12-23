@@ -35,15 +35,15 @@ describe('SubtitleManager', () => {
     expect(text(el, '[data-current]')).toContain('Spanish · missing');
     expect(api.subtitleCandidates).toHaveBeenCalledWith({ movieFileId: 4 }, ['es', 'it']);
     expect(text(el)).toContain('Podnapisi timed out');
-    expect(el.querySelectorAll('[data-result]').length).toBe(3);
-    expect(el.querySelectorAll('[data-top-pick]').length).toBe(2);
+    expect(el.querySelectorAll('[data-result]')).toHaveLength(3);
+    expect(el.querySelectorAll('[data-top-pick]')).toHaveLength(2);
     expect(text(el, '[data-top-picks]')).toContain('Top pick found for Spanish, Italian');
     expect(text(el, '[data-top-picks]')).toContain('minimum score of 70');
 
     // Results can be narrowed to one of the searched languages.
     button(el, 'Italian 1').click();
     await settle(fixture);
-    expect(el.querySelectorAll('[data-result]').length).toBe(1);
+    expect(el.querySelectorAll('[data-result]')).toHaveLength(1);
   });
 
   it('downloads a result picked by hand and shows it as downloaded', async () => {
@@ -168,7 +168,7 @@ describe('SubtitleManager', () => {
     const el = fixture.nativeElement as HTMLElement;
     const rows = () => [...el.querySelectorAll('[data-subtitle]')].map(r => text(r as HTMLElement));
     expect(rows()).toEqual([expect.stringContaining('English (forced)'), 'SpanishEmbeddedAlien.mkv']);
-    expect(el.querySelectorAll('[aria-label="Delete subtitle"]').length).toBe(1);
+    expect(el.querySelectorAll('[aria-label="Delete subtitle"]')).toHaveLength(1);
     // Nothing wanted: no automatic search, the language has to be picked.
     expect(api.subtitleCandidates).not.toHaveBeenCalled();
     expect(text(el)).toContain('Pick a language to search the providers');

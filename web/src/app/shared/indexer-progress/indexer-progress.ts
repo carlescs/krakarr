@@ -51,10 +51,7 @@ export class IndexerProgress {
 
   protected chipClass(s: IndexerQueryStatus): string {
     if (this.canFilter(s)) {
-      const selected = this.isSelected(s);
-      return 'cursor-pointer transition-colors ' + (selected
-        ? 'bg-emerald-500/30 text-emerald-100 ring-1 ring-emerald-400'
-        : (this.selected()?.size ? 'bg-surface-700 text-slate-400 hover:text-slate-200' : 'bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'));
+      return 'cursor-pointer transition-colors ' + this.filterChipClass(s);
     }
     switch (s.state) {
       case 'Done': return 'bg-emerald-500/10 text-emerald-300';
@@ -64,10 +61,21 @@ export class IndexerProgress {
     }
   }
 
+  /** Colours of a chip that filters: selected, not selected while others are, or no filter at all. */
+  private filterChipClass(s: IndexerQueryStatus): string {
+    if (this.isSelected(s)) return 'bg-emerald-500/30 text-emerald-100 ring-1 ring-emerald-400';
+    return this.selected()?.size ? 'bg-surface-700 text-slate-400 hover:text-slate-200' : 'bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20';
+  }
+
+  private filterHint(s: IndexerQueryStatus): string {
+    if (!this.canFilter(s)) return '';
+    return this.isSelected(s) ? ' · click to stop filtering by it' : ' · click to filter by it';
+  }
+
   protected chipTitle(s: IndexerQueryStatus): string {
     const took = s.seconds != null ? ` in ${s.seconds.toFixed(1)} s` : '';
     switch (s.state) {
-      case 'Done': return `${s.releases ?? 0} result(s)${took}` + (this.canFilter(s) ? (this.isSelected(s) ? ' · click to stop filtering by it' : ' · click to filter by it') : '');
+      case 'Done': return `${s.releases ?? 0} result(s)${took}${this.filterHint(s)}`;
       case 'Failed': return `Failed${took}: ${s.message ?? 'unknown error'}`;
       case 'Skipped': return s.message ?? 'Skipped after failing';
       default: return 'Still searching…';

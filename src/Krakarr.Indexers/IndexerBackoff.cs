@@ -46,12 +46,12 @@ public sealed class IndexerBackoff(TimeProvider time, IEventHub events, IHealthM
     {
         var now = time.GetUtcNow();
         var status = _statuses.AddOrUpdate(indexerId,
-            _ => new IndexerStatus(indexerId, indexerName, 1, now + DelayFor(1), now, error),
-            (_, s) =>
+            id => new IndexerStatus(id, indexerName, 1, now + DelayFor(1), now, error),
+            (id, s) =>
             {
                 // A query that started before the indexer was disabled and failed afterwards doesn't count twice.
                 var failures = s.DisabledUntil > now ? s.Failures : s.Failures + 1;
-                return new IndexerStatus(indexerId, indexerName, failures, now + DelayFor(failures), now, error);
+                return new IndexerStatus(id, indexerName, failures, now + DelayFor(failures), now, error);
             });
         logger.LogWarning("Indexer {Indexer} failed {Failures} time(s) in a row; skipping it until {Until:u}",
             indexerName, status.Failures, status.DisabledUntil);

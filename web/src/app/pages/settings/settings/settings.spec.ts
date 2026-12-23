@@ -113,7 +113,7 @@ describe('SettingsPage', () => {
     const api = setupTest({
       providers: routed,
       api: mockApi({
-        settings: async (section: string) => (section === 'telemetry' ? { ...settings } : section === 'languages' ? { preferred: [] } : {}),
+        settings: async (section: string) => ({ telemetry: { ...settings }, languages: { preferred: [] } })[section] ?? {},
         rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
         telemetryStatus: async () => status,
         saveSettings: async (_: string, value: unknown) => value,
@@ -169,7 +169,7 @@ describe('SettingsPage', () => {
     const api = setupTest({
       providers: routed,
       api: mockApi({
-        settings: async (section: string) => (section === 'subtitles' ? { ...subtitles } : section === 'languages' ? { preferred: [] } : {}),
+        settings: async (section: string) => ({ subtitles: { ...subtitles }, languages: { preferred: [] } })[section] ?? {},
         subtitleLanguages: async () => [{ code: 'en', name: 'English' }],
         subtitleProviders: async () => mockProviders,
         rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
@@ -202,7 +202,7 @@ describe('SettingsPage', () => {
     const api = setupTest({
       providers: routed,
       api: mockApi({
-        settings: async (section: string) => (section === 'subtitles' ? { ...subtitles } : section === 'languages' ? { preferred: [] } : {}),
+        settings: async (section: string) => ({ subtitles: { ...subtitles }, languages: { preferred: [] } })[section] ?? {},
         subtitleLanguages: async () => [{ code: 'en', name: 'English' }],
         subtitleProviders: async () => mockProviders,
         rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
@@ -236,7 +236,8 @@ describe('SettingsPage', () => {
     const api = setupTest({
       providers: routed,
       api: mockApi({
-        settings: async (section: string) => (section === 'downloads' ? { client: 'Embedded', qBittorrent: {} } : section === 'automation' ? { rssSyncIntervalMinutes: 15 } : section === 'languages' ? { preferred: [] } : {}),
+        settings: async (section: string) =>
+          ({ downloads: { client: 'Embedded', qBittorrent: {} }, automation: { rssSyncIntervalMinutes: 15 }, languages: { preferred: [] } })[section] ?? {},
         rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
         saveSettings: async (_: string, value: unknown) => value,
       }),
@@ -295,7 +296,7 @@ describe('SettingsPage', () => {
     const api = setupTest({
       providers: routed,
       api: mockApi({
-        settings: async (section: string) => (section === 'media' ? { ...media } : section === 'languages' ? { preferred: [] } : {}),
+        settings: async (section: string) => ({ media: { ...media }, languages: { preferred: [] } })[section] ?? {},
         qualityProfiles: async () => [],
         qualities: async () => [],
         systemStatus: async () => ({}),

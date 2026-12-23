@@ -57,7 +57,7 @@ describe('BackgroundTasks', () => {
     const api = { backgroundTasks: vi.fn(async () => [task('a', 'Running', { message: 'Looking for a reference' }), task('b', 'Succeeded', { percent: 100 })]) };
     const { tasks, events } = setup(api);
     tasks.start();
-    await vi.waitFor(() => expect(tasks.items().length).toBe(2));
+    await vi.waitFor(() => expect(tasks.items()).toHaveLength(2));
 
     events.backgroundTaskProgress.next({ id: 'a', percent: 42, message: 'Syncing with alass', remainingSeconds: 95 });
     events.backgroundTaskProgress.next({ id: 'b', percent: 10, message: 'late' });
