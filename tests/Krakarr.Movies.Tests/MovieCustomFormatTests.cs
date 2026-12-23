@@ -27,7 +27,7 @@ public class MovieCustomFormatTests
     private static ReleaseInfo Release(string title, int seeders = 10) => new() { Title = title, Guid = title, Size = 8L << 30, Seeders = seeders };
 
     private static ReleaseDecision Eval(QualityProfile profile, string title, Quality? existing = null, int existingScore = 0) =>
-        MovieDecisionEngine.Evaluate(Matrix, profile, existing, Release(title), formats: Formats, existingFormatScore: existingScore);
+        MovieDecisionEngine.Evaluate(Matrix, profile, existing, Release(title), new(Formats: Formats), existingFormatScore: existingScore);
 
     [Fact]
     public void Scores_matched_formats()
@@ -58,7 +58,7 @@ public class MovieCustomFormatTests
             Release("The.Matrix.1999.1080p.WEB-DL.DDP5.1.Atmos.x265-STREAM", seeders: 500),
             Release("The.Matrix.1999.1080p.BluRay.Atmos.x264-ATMOS", seeders: 1),
             Release("The.Matrix.1999.1080p.BluRay.x265-TINY", seeders: 1),
-        ], formats: Formats);
+        ], new(Formats: Formats));
 
         Assert.Equal(["ATMOS", "TINY", "PLAIN", "STREAM"], ranked.Select(d => d.Parsed.ReleaseGroup));
     }

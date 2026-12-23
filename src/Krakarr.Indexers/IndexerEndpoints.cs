@@ -21,6 +21,11 @@ public sealed record ProwlarrImportResult(int Added, int Updated);
 
 public sealed record SearchResultDto(ReleaseInfo Release, string Quality, string? ParsedTitle, int? ParsedYear);
 
+/// <summary>The manual search's query string.</summary>
+/// <param name="IndexerIds">Comma-separated ids of the indexers to search; null = all enabled ones.</param>
+public sealed record IndexerSearchQuery(
+    string? Query, SearchType? Type, string? ImdbId, int? TmdbId, int? TvdbId, int? Season, int? Episode, string? IndexerIds);
+
 /// <summary>An enabled indexer that manual search can target.</summary>
 public sealed record SearchIndexerDto(int Id, string Name);
 
@@ -224,14 +229,13 @@ public static class IndexerEndpoints
             .ToListAsync(ct);
 
     private static async Task<IResult> SearchAsync(
-        string? query, SearchType? type, string? imdbId, int? tmdbId, int? tvdbId, int? season, int? episode, string? indexerIds,
-        HttpRequest request, IIndexerSearchService search, CancellationToken ct)
+        [AsParameters] IndexerSearchQuery query, HttpRequest request, IIndexerSearchService search, CancellationToken ct)
     {
         List<int>? ids = null;
-        if (!string.IsNullOrWhiteSpace(indexerIds))
+        if (!string.IsNullOrWhiteSpace(query.IndexerIds))
         {
             ids = [];
-            foreach (var part in indexerIds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            foreach (var part in query.IndexerIds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
                 if (!int.TryParse(part, out var id))
                     return Results.ValidationProblem(new Dictionary<string, string[]> { ["indexerIds"] = ["Indexer ids must be integers"] });
@@ -241,13 +245,13 @@ public static class IndexerEndpoints
 
         var criteria = new SearchCriteria
         {
-            Type = type ?? SearchType.Generic,
-            Query = query,
-            ImdbId = imdbId,
-            TmdbId = tmdbId,
-            TvdbId = tvdbId,
-            Season = season,
-            Episode = episode,
+            Type = query.Type ?? SearchType.Generic,
+            Query = query.Query,
+            ImdbId = query.ImdbId,
+            TmdbId = query.TmdbId,
+            TvdbId = query.TvdbId,
+            Season = query.Season,
+            Episode = query.Episode,
         };
 
         if (SearchStream.Requested(request))

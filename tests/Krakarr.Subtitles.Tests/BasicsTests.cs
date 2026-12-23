@@ -71,11 +71,11 @@ public class SubtitleScorerTests
         ReleaseName = "The.Office.S02E03.720p.WEB-DL.DD5.1.H.264-NTb",
     };
 
-    private static SubtitleCandidate C(string release, string lang = "en", bool hi = false, bool hash = false, bool byId = true,
+    private static SubtitleCandidate C(string release, bool hi = false, bool hash = false,
         int? season = null, int? episode = null, bool ai = false, int downloads = 0) => new()
     {
-        Provider = "test", Payload = release, Language = lang, ReleaseNames = [release], HearingImpaired = hi, HashMatch = hash,
-        MatchedById = byId, SeasonNumber = season, EpisodeNumber = episode, AiTranslated = ai, Downloads = downloads,
+        Provider = "test", Payload = release, Language = "en", ReleaseNames = [release], HearingImpaired = hi, HashMatch = hash,
+        MatchedById = true, SeasonNumber = season, EpisodeNumber = episode, AiTranslated = ai, Downloads = downloads,
     };
 
     [Fact]

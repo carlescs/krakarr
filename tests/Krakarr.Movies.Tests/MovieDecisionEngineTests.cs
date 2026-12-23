@@ -59,9 +59,9 @@ public class MovieDecisionEngineTests
             new BlockedRelease("The.Matrix.1999.1080p.BluRay.x264-FAKE", null, "Tracker A"),
             new BlockedRelease("The.Matrix.1999.1080p.WEB-DL.x264-ANY", null, null),
         ]);
-        Assert.True(MovieDecisionEngine.Evaluate(Matrix, Hd1080, null, Release("The.Matrix.1999.1080p.BluRay.x264-SPARKS"), blocklist: blocklist).Approved);
+        Assert.True(MovieDecisionEngine.Evaluate(Matrix, Hd1080, null, Release("The.Matrix.1999.1080p.BluRay.x264-SPARKS"), new(Blocklist: blocklist)).Approved);
 
-        ReleaseDecision Eval(ReleaseInfo r) => MovieDecisionEngine.Evaluate(Matrix, Hd1080, null, r, blocklist: blocklist);
+        ReleaseDecision Eval(ReleaseInfo r) => MovieDecisionEngine.Evaluate(Matrix, Hd1080, null, r, new(Blocklist: blocklist));
         // Same hash under a new name.
         Assert.Contains("Release is blocklisted", Eval(Release("The.Matrix.1999.1080p.BluRay.x264-GRP") with { InfoHash = "abcdef0123" }).Rejections);
         // Same title from the same indexer (case-insensitive), but not from another indexer.
@@ -72,7 +72,7 @@ public class MovieDecisionEngineTests
         // Everything else is untouched, and the blocklisted release ranks below approved ones.
         var ranked = MovieDecisionEngine.Evaluate(Matrix, Hd1080, null,
             [Release("The.Matrix.1999.1080p.BluRay.x264-FAKE", seeders: 500) with { IndexerName = "Tracker A" }, Release("The.Matrix.1999.1080p.WEB-DL.x264-GRP")],
-            blocklist: blocklist);
+            new(Blocklist: blocklist));
         Assert.Equal("The.Matrix.1999.1080p.WEB-DL.x264-GRP", ranked[0].Release.Title);
         Assert.True(ranked[0].Approved);
     }
@@ -146,20 +146,20 @@ public class MovieDecisionEngineTests
     [Fact]
     public void Rejects_releases_in_unwanted_languages()
     {
-        var french = MovieDecisionEngine.Evaluate(Matrix, Hd1080, null, Release("The.Matrix.1999.FRENCH.1080p.BluRay.x264-GRP"), ["en"]);
+        var french = MovieDecisionEngine.Evaluate(Matrix, Hd1080, null, Release("The.Matrix.1999.FRENCH.1080p.BluRay.x264-GRP"), new(["en"]));
         Assert.False(french.Approved);
         Assert.Contains(french.Rejections, r => r.StartsWith("Language not wanted"));
 
         // Any language when none are configured.
-        Assert.True(MovieDecisionEngine.Evaluate(Matrix, Hd1080, null, Release("The.Matrix.1999.FRENCH.1080p.BluRay.x264-GRP"), []).Approved);
+        Assert.True(MovieDecisionEngine.Evaluate(Matrix, Hd1080, null, Release("The.Matrix.1999.FRENCH.1080p.BluRay.x264-GRP"), new([])).Approved);
     }
 
     [Fact]
     public void Indexer_default_language_applies_to_untagged_releases()
     {
         var release = Release("The.Matrix.1999.1080p.BluRay.x264-GRP") with { IndexerLanguage = "es" };
-        Assert.True(MovieDecisionEngine.Evaluate(Matrix, Hd1080, null, release, ["es"]).Approved);
-        Assert.False(MovieDecisionEngine.Evaluate(Matrix, Hd1080, null, release, ["en"]).Approved);
+        Assert.True(MovieDecisionEngine.Evaluate(Matrix, Hd1080, null, release, new(["es"])).Approved);
+        Assert.False(MovieDecisionEngine.Evaluate(Matrix, Hd1080, null, release, new(["en"])).Approved);
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public class MovieDecisionEngineTests
     {
         var decisions = MovieDecisionEngine.Evaluate(Matrix, Hd1080, null,
             [Release("The.Matrix.1999.1080p.BluRay.x264-GRP"), Release("The.Matrix.1999.SPANISH.1080p.WEB-DL.x264-GRP")],
-            ["es", "en"]);
+            new(["es", "en"]));
         Assert.All(decisions, d => Assert.True(d.Approved));
         Assert.Equal(["es"], decisions[0].Languages);
     }

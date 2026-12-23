@@ -12,7 +12,7 @@ public sealed record TranscodeMatch(
     string? Codec, int Resolution, string? DynamicRange, long Size, string Rule, string Encoder, bool Hardware);
 
 /// <summary>
-/// What a scan found: matches (the first <c>limit</c> of them), and why a single file didn't match. <paramref name="CanForce"/>:
+/// What a scan found: matches (the first <see cref="TranscodeScanner.MaxPreview"/> of them), and why a single file didn't match. <paramref name="CanForce"/>:
 /// nothing matched, but forcing (<see cref="TranscodeTrigger.Forced"/>) would pick at least one file.
 /// </summary>
 public sealed record TranscodeScanResult(int Checked, int Matched, int Queued, IReadOnlyList<TranscodeMatch> Matches, string? Reason, bool CanForce = false);
@@ -35,14 +35,14 @@ public sealed class TranscodeScanner(
 
     /// <summary>
     /// Checks the files in <paramref name="scope"/>. With <paramref name="queue"/> the matches become jobs; otherwise
-    /// up to <paramref name="limit"/> of them are listed. <paramref name="rules"/> overrides the saved rules (preview of
+    /// up to <see cref="MaxPreview"/> of them are listed. <paramref name="rules"/> overrides the saved rules (preview of
     /// unsaved edits). Manual scans ignore the minimum age and "not worth it" marks; forced ones (<see cref="TranscodeTrigger.Forced"/>)
     /// fall back to the first rule that encodes to another codec when none matches. <paramref name="options"/> (by hand
     /// only) encodes every file in scope with those options instead of the rules (<see cref="TranscodeTrigger.Custom"/>).
     /// </summary>
     public async Task<TranscodeScanResult> ScanAsync(
         TranscodeScope scope, bool queue, TranscodeTrigger trigger = TranscodeTrigger.Manual, int? ownerId = null,
-        IReadOnlyList<TranscodeRule>? rules = null, int limit = MaxPreview, TranscodeAction? options = null, CancellationToken ct = default)
+        IReadOnlyList<TranscodeRule>? rules = null, TranscodeAction? options = null, CancellationToken ct = default)
     {
         if (options is not null)
         {
@@ -54,7 +54,7 @@ public sealed class TranscodeScanner(
         activity?.SetTag("krakarr.transcode.trigger", trigger.ToString().ToLowerInvariant());
         var s = await settings.GetAsync<TranscodeSettings>(ct);
         rules ??= (await settings.GetAsync<TranscodeRuleSet>(ct)).Rules;
-        var run = new ScanRun(scope, queue, trigger, ownerId, rules, limit, await detection.GetAsync(s, ct), time.GetUtcNow())
+        var run = new ScanRun(scope, queue, trigger, ownerId, rules, await detection.GetAsync(s, ct), time.GetUtcNow())
         {
             Options = options is null ? null : CustomTranscode.Serialize(options),
         };
@@ -118,7 +118,7 @@ public sealed class TranscodeScanner(
         }
 
         run.Matched++;
-        if (!run.Queue && run.Matches.Count >= run.Limit) return;
+        if (!run.Queue && run.Matches.Count >= MaxPreview) return;
 
         var title = await library.TitleAsync(row, ct);
         var encoder = choice.Attempts[0].Encoder;
@@ -174,7 +174,7 @@ public sealed class TranscodeScanner(
 
     /// <summary>The inputs and running totals of one scan.</summary>
     private sealed class ScanRun(
-        TranscodeScope scope, bool queue, TranscodeTrigger trigger, int? ownerId, IReadOnlyList<TranscodeRule> rules, int limit,
+        TranscodeScope scope, bool queue, TranscodeTrigger trigger, int? ownerId, IReadOnlyList<TranscodeRule> rules,
         TranscodeCapabilities capabilities, DateTimeOffset now)
     {
         public TranscodeScope Scope { get; } = scope;
@@ -186,7 +186,6 @@ public sealed class TranscodeScanner(
         public IReadOnlyList<TranscodeRule> Rules { get; } = rules;
         /// <summary>A custom run's options as stored on its jobs (its one rule is <see cref="Rules"/>[0]); null otherwise.</summary>
         public string? Options { get; init; }
-        public int Limit { get; } = limit;
         public TranscodeCapabilities Capabilities { get; } = capabilities;
         public DateTimeOffset Now { get; } = now;
         public int Checked { get; set; }

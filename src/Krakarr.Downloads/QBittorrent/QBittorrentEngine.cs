@@ -420,16 +420,20 @@ public sealed class QBittorrentEngine(
         using var pieces = await SafeAsync(() => api.GetJsonAsync($"api/v2/torrents/pieceStates?hash={id}", ct));
         using var webSeeds = await SafeAsync(() => api.GetJsonAsync($"api/v2/torrents/webseeds?hash={id}", ct));
 
-        return MapDetails(status, version, info.RootElement.EnumerateArray().FirstOrDefault(), props.RootElement, files.RootElement,
-            trackers.RootElement, peers?.RootElement, pieces?.RootElement, webSeeds?.RootElement);
+        return MapDetails(status, version, new(info.RootElement.EnumerateArray().FirstOrDefault(), props.RootElement, files.RootElement,
+            trackers.RootElement, peers?.RootElement, pieces?.RootElement, webSeeds?.RootElement));
     }
 
+    /// <summary>The WebUI API's answers about one torrent; the optional ones are null when the request failed.</summary>
+    public readonly record struct DetailResponses(
+        System.Text.Json.JsonElement Info, System.Text.Json.JsonElement Props, System.Text.Json.JsonElement Files,
+        System.Text.Json.JsonElement Trackers, System.Text.Json.JsonElement? Peers, System.Text.Json.JsonElement? Pieces,
+        System.Text.Json.JsonElement? WebSeeds);
+
     /// <summary>Maps qBittorrent WebUI API JSON to <see cref="TorrentDetails"/> (public for tests).</summary>
-    public static TorrentDetails MapDetails(
-        TorrentStatus status, string? version, System.Text.Json.JsonElement info, System.Text.Json.JsonElement props,
-        System.Text.Json.JsonElement files, System.Text.Json.JsonElement trackers, System.Text.Json.JsonElement? peers,
-        System.Text.Json.JsonElement? pieces, System.Text.Json.JsonElement? webSeeds)
+    public static TorrentDetails MapDetails(TorrentStatus status, string? version, DetailResponses responses)
     {
+        var (info, props, files, trackers, peers, pieces, webSeeds) = responses;
         static DateTimeOffset? Unix(long? seconds) => seconds is > 0 ? DateTimeOffset.FromUnixTimeSeconds(seconds.Value) : null;
         static long? Positive(long? v) => v is >= 0 ? v : null;
 

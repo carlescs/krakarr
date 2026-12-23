@@ -7,7 +7,7 @@ namespace Krakarr.Series.Tests;
 public class AlternateTitleAndSceneTests
 {
     private static EpisodeDecision Eval(Core.Domain.Series s, string title, SearchScope? scope = null, long sizeMb = 1500) =>
-        EpisodeDecisionEngine.Evaluate(s, Hd1080, s.Episodes, Release(title, sizeMb: sizeMb), scope, requireMonitored: false, Today);
+        EpisodeDecisionEngine.Evaluate(s, Hd1080, Release(title, sizeMb: sizeMb), scope, requireMonitored: false, Today);
 
     private static AlternateTitle Title(string title, string? language = null, AlternateTitleSource source = AlternateTitleSource.Metadata) =>
         new() { Title = title, NormalizedTitle = SeriesService.NormalizeTitle(title), Language = language, Source = source };

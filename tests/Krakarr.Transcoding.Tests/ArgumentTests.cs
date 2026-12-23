@@ -2,10 +2,11 @@ namespace Krakarr.Transcoding.Tests;
 
 public sealed class ArgumentTests
 {
+    /// <param name="hdr">Makes the source HDR10 (PQ transfer) with this metadata.</param>
     private static List<string> Build(string encoder, bool hwDecode = false, bool tenBit = true, TranscodeAction? action = null,
-        string? transfer = null, HdrMetadata? hdr = null, OutputContainer container = OutputContainer.Matroska, int threads = 0) =>
+        HdrMetadata? hdr = null, OutputContainer container = OutputContainer.Matroska, int threads = 0) =>
         FfmpegArguments.Build(new EncodeRequest("/in/a.mkv", "/out/b.mkv", EncoderCatalog.Find(encoder)!, action ?? new TranscodeAction { Codec = EncoderCatalog.Find(encoder)!.Codec },
-            hwDecode, tenBit, "/dev/dri/renderD128", threads, transfer, hdr, 1080, container));
+            hwDecode, tenBit, "/dev/dri/renderD128", threads, hdr is null ? null : "smpte2084", hdr, 1080, container));
 
     private static string Joined(List<string> args) => string.Join(' ', args);
 
@@ -100,12 +101,12 @@ public sealed class ArgumentTests
     public void Hdr_is_signalled_and_its_metadata_passed_to_software_encoders()
     {
         var hdr = new HdrMetadata(0.68, 0.32, 0.265, 0.69, 0.15, 0.06, 0.3127, 0.329, 1000, 0.0001, 1000, 400);
-        var x265 = Build("libx265", transfer: "smpte2084", hdr: hdr);
+        var x265 = Build("libx265", hdr: hdr);
         Assert.Contains("-color_primaries:v:0 bt2020 -color_trc:v:0 smpte2084 -colorspace:v:0 bt2020nc", Joined(x265));
         Assert.Equal("log-level=error:hdr10-opt=1:repeat-headers=1:hdr10=1:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400",
             Value(x265, "-x265-params"));
 
-        var svt = Build("libsvtav1", transfer: "smpte2084", hdr: hdr, threads: 2);
+        var svt = Build("libsvtav1", hdr: hdr, threads: 2);
         Assert.Equal("lp=2:mastering-display=G(0.265,0.69)B(0.15,0.06)R(0.68,0.32)WP(0.3127,0.329)L(1000,0.0001):content-light=1000,400", Value(svt, "-svtav1-params"));
     }
 

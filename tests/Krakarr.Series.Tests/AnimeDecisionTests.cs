@@ -34,7 +34,7 @@ public class AnimeDecisionTests
     }
 
     private static EpisodeDecision Eval(Core.Domain.Series s, string title, SearchScope? scope = null) =>
-        EpisodeDecisionEngine.Evaluate(s, Hd1080, s.Episodes, Release(title), scope, requireMonitored: true, Today);
+        EpisodeDecisionEngine.Evaluate(s, Hd1080, Release(title), scope, requireMonitored: true, Today);
 
     [Fact]
     public void Maps_absolute_numbers_for_anime_libraries()

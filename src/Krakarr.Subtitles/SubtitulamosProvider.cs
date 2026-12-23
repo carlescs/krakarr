@@ -130,12 +130,18 @@ public sealed partial class SubtitulamosProvider(IHttpClientFactory httpClientFa
         return null;
     }
 
+    /// <summary>The episode a page is about.</summary>
+    private sealed record PageEpisode(string ShowName, int Season, int Episode)
+    {
+        public string Tag { get; } = $"S{Season:00}E{Episode:00}";
+    }
+
     internal static List<SubtitleCandidate> ParseEpisodePage(string html, SubtitleQuery query, string showName, int season, int episode)
     {
         var wanted = query.Languages.Select(l => l.ToLowerInvariant()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var results = new List<SubtitleCandidate>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var episodeTag = $"S{season:00}E{episode:00}";
+        var page = new PageEpisode(showName, season, episode);
 
         var langMatches = LanguageHeaderPattern().Matches(html);
         for (var i = 0; i < langMatches.Count; i++)
@@ -146,7 +152,7 @@ public sealed partial class SubtitulamosProvider(IHttpClientFactory httpClientFa
 
             var start = langMatches[i].Index;
             var end = i + 1 < langMatches.Count ? langMatches[i + 1].Index : html.Length;
-            ParseLanguageSection(html[start..end], language, showName, season, episode, episodeTag, seen, results);
+            ParseLanguageSection(html[start..end], language, page, seen, results);
         }
 
         return results;
@@ -155,16 +161,13 @@ public sealed partial class SubtitulamosProvider(IHttpClientFactory httpClientFa
     private static void ParseLanguageSection(
         string section,
         string language,
-        string showName,
-        int season,
-        int episode,
-        string episodeTag,
+        PageEpisode page,
         HashSet<string> seen,
         List<SubtitleCandidate> results)
     {
         foreach (Match version in VersionContainerPattern().Matches(section))
         {
-            if (TryParseVersion(version.Value, language, showName, season, episode, episodeTag, seen) is { } candidate)
+            if (TryParseVersion(version.Value, language, page, seen) is { } candidate)
                 results.Add(candidate);
         }
     }
@@ -172,10 +175,7 @@ public sealed partial class SubtitulamosProvider(IHttpClientFactory httpClientFa
     private static SubtitleCandidate? TryParseVersion(
         string vHtml,
         string language,
-        string showName,
-        int season,
-        int episode,
-        string episodeTag,
+        PageEpisode page,
         HashSet<string> seen)
     {
         var dlMatch = DownloadLinkPattern().Match(vHtml);
@@ -188,17 +188,17 @@ public sealed partial class SubtitulamosProvider(IHttpClientFactory httpClientFa
             ? WebUtility.HtmlDecode(vm.Groups[1].Value).Trim()
             : null;
 
-        var releases = BuildReleases(showName, episodeTag, versionName);
+        var releases = BuildReleases(page.ShowName, page.Tag, versionName);
         return new SubtitleCandidate
         {
             Provider = ProviderName,
             Payload = id,
             Language = language,
             ReleaseNames = releases,
-            FileName = releases.FirstOrDefault() is { } first ? first + ".srt" : $"{showName}.{episodeTag}.srt",
-            SeasonNumber = season,
-            EpisodeNumber = episode,
-            FeatureTitle = showName,
+            FileName = releases.FirstOrDefault() is { } first ? first + ".srt" : $"{page.ShowName}.{page.Tag}.srt",
+            SeasonNumber = page.Season,
+            EpisodeNumber = page.Episode,
+            FeatureTitle = page.ShowName,
         };
     }
 

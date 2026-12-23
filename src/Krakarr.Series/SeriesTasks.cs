@@ -96,8 +96,8 @@ public sealed class SeriesRssSyncTask(
         if (series?.QualityProfile is null) return;
 
         var blocklist = await Downloads.FailedDownloads.ForSeriesAsync(db, series.Id, ct);
-        var decisions = EpisodeDecisionEngine.Evaluate(series, series.QualityProfile, series.Episodes, candidates, null, requireMonitored: true, context.Today,
-            context.Languages.For(series.Languages), context.Formats, blocklist);
+        var decisions = EpisodeDecisionEngine.Evaluate(series, series.QualityProfile, candidates, null, requireMonitored: true, context.Today,
+            new(context.Languages.For(series.Languages), context.Formats, blocklist));
         foreach (var decision in EpisodeDecisionEngine.SelectGrabs(decisions, context.Busy))
         {
             try
