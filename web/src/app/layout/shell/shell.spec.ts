@@ -26,7 +26,7 @@ describe('Shell', () => {
   it('shows admins every section', async () => {
     const { el, events } = await render('Admin');
     expect(events.start).toHaveBeenCalled();
-    expect(navLabels(el)).toEqual(['Dashboard', 'Discover', 'Movies', 'Series', 'Anime', 'Calendar', 'Requests', 'Watched', 'Subtitles', 'Re-encoding', 'Search', 'Indexers', 'Downloads', 'Activity', 'Settings']);
+    expect(navLabels(el)).toEqual(['Dashboard', 'Discover', 'Movies', 'Series', 'Anime', 'Calendar', 'Downloads', 'Requests', 'Watched', 'Subtitles', 'Re-encoding', 'Search', 'Indexers', 'Activity', 'Settings']);
     // Libraries link to their own list, with the icon they were given.
     const anime = [...el.querySelectorAll<HTMLAnchorElement>('aside nav[aria-label="Sidebar"] a')].find(a => text(a) === 'Anime')!;
     expect(anime.getAttribute('href')).toBe('/library/3');

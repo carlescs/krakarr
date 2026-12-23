@@ -10,9 +10,9 @@ export type MovieState = 'downloaded' | 'downloading' | 'missing' | 'unreleased'
 export const MOVIE_STATES: Record<MovieState, { label: string; text: string; bg: string }> = {
   downloaded: { label: 'Downloaded', text: 'text-emerald-300', bg: 'bg-emerald-500' },
   downloading: { label: 'Downloading', text: 'text-accent-300', bg: 'bg-accent-500' },
-  missing: { label: 'Missing', text: 'text-rose-300', bg: 'bg-rose-500' },
-  unreleased: { label: 'Not released', text: 'text-amber-300', bg: 'bg-amber-500' },
-  unmonitored: { label: 'Unmonitored', text: 'text-slate-400', bg: 'bg-slate-500' },
+  missing: { label: 'Missing', text: 'text-amber-300', bg: 'bg-amber-500' },
+  unreleased: { label: 'Not released', text: 'text-slate-300', bg: 'bg-slate-400' },
+  unmonitored: { label: 'Unmonitored', text: 'text-slate-500', bg: 'bg-slate-600' },
 };
 
 type MovieStateFields = Pick<MovieListItem, 'hasFile' | 'monitored'> & { isAvailable?: boolean };

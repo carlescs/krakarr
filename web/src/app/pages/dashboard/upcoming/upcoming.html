@@ -1,22 +1,22 @@
-<section class="card flex h-full flex-col overflow-hidden" data-section="upcoming">
-  <div class="flex items-center justify-between border-b border-surface-700 px-4 py-3 sm:px-5">
-    <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-400">Coming up</h2>
+<section class="panel flex h-full flex-col overflow-hidden" data-section="upcoming">
+  <div class="flex items-center justify-between pt-2.5 pb-1">
+    <h2 class="text-lg font-semibold text-white">Coming up</h2>
     <a routerLink="/calendar" class="text-xs text-accent-300 hover:text-accent-200">Calendar</a>
   </div>
 
   @if (error(); as err) {
-    <p class="px-4 py-4 text-sm text-rose-300 sm:px-5">{{ err }}</p>
+    <p class="py-4 text-sm text-rose-300">{{ err }}</p>
   } @else if (entries() === null) {
-    <p class="px-4 py-4 text-sm text-slate-500 sm:px-5">Loading…</p>
+    <p class="py-4 text-sm text-slate-500">Loading…</p>
   } @else if (days().length === 0) {
-    <p class="px-4 py-4 text-sm text-slate-500 sm:px-5">Nothing monitored airs or releases in the next two weeks.</p>
+    <p class="py-4 text-sm text-slate-500">Nothing monitored airs or releases in the next two weeks.</p>
   } @else {
     <ol class="min-h-0 flex-1 divide-y divide-surface-800 overflow-y-auto" data-list="upcoming">
       @for (day of days(); track day.date) {
         <li class="flex gap-3 px-4 py-3 sm:gap-5 sm:px-5" [attr.data-day]="day.date">
           <!-- Date column -->
           <div class="w-14 shrink-0 pt-1 text-center sm:w-16">
-            <div class="text-[11px] font-semibold uppercase tracking-wide" [class]="day.date === today ? 'text-accent-300' : 'text-slate-500'">{{ month(day.date) }}</div>
+            <div class="text-[11px] font-semibold" [class]="day.date === today ? 'text-accent-300' : 'text-slate-500'">{{ month(day.date) }}</div>
             <div class="text-2xl font-semibold leading-none tabular-nums" [class]="day.date === today ? 'text-accent-200' : 'text-white'">{{ dayNumber(day.date) }}</div>
             <div class="mt-1 truncate text-[11px]" [class]="day.date === today ? 'font-medium text-accent-300' : 'text-slate-400'" data-day-name>{{ dayName(day.date) }}</div>
           </div>

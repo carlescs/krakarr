@@ -16,7 +16,7 @@ import { Libraries, libraryIconPath, libraryRoute } from '../../core/libraries';
 import { SETTINGS_GROUPS, settingsSectionOf, settingsTitle } from '../../core/settings-nav';
 
 interface NavItem {
-  path: string; label: string; icon: string; section?: string; access?: 'staff' | 'admin';
+  path: string; label: string; icon: string; /** Starts a new group in the menu. */ divider?: boolean; access?: 'staff' | 'admin';
   /** Outline path drawn instead of `icon` (libraries choose theirs from LIBRARY_ICONS). */
   iconPath?: string;
 }
@@ -75,17 +75,17 @@ export class Shell implements OnInit, OnDestroy {
 
   private readonly allNav: NavItem[] = [
     { path: '/dashboard', label: 'Dashboard', icon: 'chart', access: 'staff' },
-    { path: '/discover', label: 'Discover', icon: 'sparkles', section: 'Library' },
+    { path: '/discover', label: 'Discover', icon: 'sparkles' },
     // The libraries (Movies, Series, Anime…) go here, in their configured order.
     { path: '/calendar', label: 'Calendar', icon: 'calendar' },
-    { path: '/requests', label: 'Requests', icon: 'inbox' },
+    { path: '/downloads', label: 'Downloads', icon: 'download', access: 'staff' },
+    { path: '/requests', label: 'Requests', icon: 'inbox', divider: true },
     { path: '/watched', label: 'Watched', icon: 'eye' },
     { path: '/subtitles', label: 'Subtitles', icon: 'cc', access: 'staff' },
     { path: '/transcoding', label: 'Re-encoding', icon: 'arrowsCompress', access: 'staff' },
-    { path: '/search', label: 'Search', icon: 'search', section: 'Sources', access: 'staff' },
+    { path: '/search', label: 'Search', icon: 'search', access: 'staff' },
     { path: '/indexers', label: 'Indexers', icon: 'server', access: 'admin' },
-    { path: '/downloads', label: 'Downloads', icon: 'download', access: 'staff' },
-    { path: '/activity', label: 'Activity', icon: 'clock', section: 'System', access: 'staff' },
+    { path: '/activity', label: 'Activity', icon: 'clock', access: 'staff' },
     { path: '/settings', label: 'Settings', icon: 'cog', access: 'admin' },
   ];
 

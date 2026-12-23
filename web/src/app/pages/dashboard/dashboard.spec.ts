@@ -41,6 +41,12 @@ function tall(): DashboardPanelLayout[] {
   return PANELS.map((p, i) => ({ id: p.id, x: 0, y: i * 3, w: 3, h: 3, hidden: false }));
 }
 
+/** A saved layout with the overview on top, downloads and activity under it. */
+const CLASSIC: DashboardPanelLayout[] = ([
+  ['overview', 0, 0, 6, 1], ['downloads', 0, 1, 4, 2], ['activity', 4, 1, 2, 1], ['users', 4, 2, 2, 1], ['transcoding', 0, 3, 6, 1],
+  ['upcoming', 0, 4, 6, 2], ['library', 0, 6, 4, 2], ['recent', 4, 6, 2, 3], ['requests', 0, 8, 4, 1], ['chart', 0, 9, 6, 3], ['needs', 0, 12, 2, 1],
+] as const).map(([id, x, y, w, h]) => ({ id, x, y, w, h, hidden: false }));
+
 describe('DashboardPage', () => {
   it('shows library, request, user and activity figures', async () => {
     const api = setupTest({
@@ -150,12 +156,15 @@ describe('DashboardPage', () => {
     it('places every panel in its default cell when nothing is saved', async () => {
       const { el } = await render([]);
       // Re-encoding is off, so the panels under it move up into its row.
-      expect(order(el)).toEqual(PANELS.map(p => p.id).filter(id => id !== 'transcoding'));
+      expect(order(el)).toEqual(PANELS.filter(p => !p.hidden && p.id !== 'transcoding').map(p => p.id));
       expect(panel(el, 'transcoding').classList).toContain('hidden');
-      expect(cell(el, 'downloads')).toBe('0,1,4,2');
-      expect(cell(el, 'upcoming')).toBe('0,3,6,2');
-      expect(panel(el, 'downloads').style.getPropertyValue('--gc')).toBe('1 / span 4');
-      expect(panel(el, 'downloads').style.getPropertyValue('--gr')).toBe('2 / span 2');
+      expect(cell(el, 'chart')).toBe('0,0,6,3');
+      expect(cell(el, 'library')).toBe('0,7,4,2');
+      expect(panel(el, 'recent').style.getPropertyValue('--gc')).toBe('1 / span 4');
+      expect(panel(el, 'recent').style.getPropertyValue('--gr')).toBe('4 / span 2');
+      // The chart draws these figures already, so they start in the tray.
+      expect(panel(el, 'overview')).toBeNull();
+      expect(panel(el, 'downloads')).toBeNull();
       expect(el.querySelector('[data-panel-toolbar]')).toBeNull();
       expect(el.querySelector('[data-resize-handle]')).toBeNull();
     });
@@ -190,7 +199,7 @@ describe('DashboardPage', () => {
     });
 
     it('edits and saves the layout', async () => {
-      const { api, fixture, el } = await render([], { saveDashboardLayout: async (panels: never) => ({ panels }) });
+      const { api, fixture, el } = await render(CLASSIC, { saveDashboardLayout: async (panels: never) => ({ panels }) });
       await click(fixture, el, '[data-action="customize"]');
       // While editing every panel is placed, re-encoding included, so it can be arranged before it is turned on.
       expect(el.querySelectorAll('[data-panel-toolbar]')).toHaveLength(PANELS.length);
@@ -268,18 +277,18 @@ describe('DashboardPage', () => {
       await click(fixture, el, '[data-action="customize"]');
       await click(fixture, el, '[data-action="reset-layout"]');
       expect(api.resetDashboardLayout).toHaveBeenCalled();
-      expect(order(el)[0]).toBe('overview');
+      expect(order(el)[0]).toBe('chart');
       expect(order(el)).toContain('library');
     });
 
     it('falls back to the default layout when it cannot be read', async () => {
       const { el } = await render([], { dashboardLayout: async () => { throw new Error('nope'); } });
-      expect(order(el)[0]).toBe('overview');
-      expect(cell(el, 'downloads')).toBe('0,1,4,2');
+      expect(order(el)[0]).toBe('chart');
+      expect(cell(el, 'recent')).toBe('0,3,4,2');
     });
 
     it('moves a panel by dragging its handle, the others making room', async () => {
-      const { api, fixture, el } = await render([], { saveDashboardLayout: async (panels: never) => ({ panels }) });
+      const { api, fixture, el } = await render(CLASSIC, { saveDashboardLayout: async (panels: never) => ({ panels }) });
       await click(fixture, el, '[data-action="customize"]');
       fakeGrid(el);
       // Activity sits in the last third (units of 150px), row 2.
@@ -327,7 +336,7 @@ describe('DashboardPage', () => {
     });
 
     it('resizes a panel by dragging its corner', async () => {
-      const { fixture, el } = await render([]);
+      const { fixture, el } = await render(CLASSIC);
       await click(fixture, el, '[data-action="customize"]');
       fakeGrid(el);
       vi.spyOn(panel(el, 'activity'), 'getBoundingClientRect').mockReturnValue({ left: 680, top: 180, width: 320, height: 160 } as DOMRect);

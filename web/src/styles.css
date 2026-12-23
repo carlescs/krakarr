@@ -1,17 +1,63 @@
 @import "tailwindcss";
+@import "@fontsource-variable/cabin/wght.css";
+@import "@fontsource-variable/cabin/wght-italic.css";
 
-@theme {
-  --color-surface-950: #090c14;
-  --color-surface-900: #0f1420;
-  --color-surface-850: #141a28;
-  --color-surface-800: #1a2132;
-  --color-surface-700: #262f45;
-  --color-surface-600: #34405b;
-  --color-accent-300: #67e8f9;
-  --color-accent-400: #22d3ee;
-  --color-accent-500: #06b6d4;
-  --color-accent-600: #0891b2;
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+/* The palette of a nautical chart. The page is open water, the sidebar and what is in the library are land. Dark is the
+   chart's night colours, `html.light` its day ones. Hues carry meaning: magenta (rose) marks what needs the user or
+   destroys something, sand (amber) is a caution, foreshore green (emerald) is safely in the library, blue (accent) is
+   water: links and things on the move. `white` and `slate-*` are the ink, so they flip with the theme. */
+@theme static {
+  --color-surface-950: #0b1d26;
+  --color-surface-900: #10262f;
+  --color-surface-850: #153039;
+  --color-surface-800: #1a3843;
+  --color-surface-700: #274b58;
+  --color-surface-600: #42697a;
+  --color-white: #f2f8f9;
+  --color-slate-100: #e6eff1;
+  --color-slate-200: #d3e1e5;
+  --color-slate-300: #b8ccd3;
+  --color-slate-400: #a0b9c2;
+  --color-slate-500: #86a3ad;
+  --color-slate-600: #4d6b77;
+  --color-accent-200: #c5e5f2;
+  --color-accent-300: #9fd3ea;
+  --color-accent-400: #7cc0dd;
+  --color-accent-500: #58abcf;
+  --color-accent-600: #3b89ab;
+  --color-rose-100: #fbe3ef;
+  --color-rose-200: #f7c6de;
+  --color-rose-300: #f2a5cb;
+  --color-rose-400: #e57db3;
+  --color-rose-500: #cf4c93;
+  --color-rose-600: #a01f68;
+  --color-rose-950: #3a1329;
+  --color-red-400: #f2a5cb;
+  --color-amber-100: #fbf0d0;
+  --color-amber-200: #f8e6b4;
+  --color-amber-300: #f0d28a;
+  --color-amber-400: #e3b955;
+  --color-amber-500: #c99a2e;
+  --color-emerald-100: #d8efdc;
+  --color-emerald-300: #9ccfa5;
+  --color-emerald-400: #7dbb88;
+  --color-emerald-500: #5a9e68;
+  --color-emerald-700: #3c7048;
+  --color-emerald-950: #16301c;
+  /* The chart itself: shallows, coastal water, land and the coastline. */
+  --color-water-1: #12313e;
+  --color-water-2: #1b4657;
+  --color-land: #373120;
+  --color-land-ink: #f3dfa6;
+  --color-coast: #cdb672;
+  /* Charts are drawn with square corners; pills and avatars stay round. */
+  --radius-xs: 1px;
+  --radius-sm: 1px;
+  --radius-md: 2px;
+  --radius-lg: 2px;
+  --radius-xl: 3px;
+  --radius-2xl: 3px;
+  --font-sans: "Cabin Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
 @layer base {
@@ -19,44 +65,50 @@
   html { color-scheme: dark; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   html.light {
     color-scheme: light;
-    --color-surface-950: #f1f5f9;
+    --color-surface-950: #f8fbfb;
     --color-surface-900: #ffffff;
-    --color-surface-850: #f8fafc;
-    --color-surface-800: #e2e8f0;
-    --color-surface-700: #cbd5e1;
-    --color-surface-600: #94a3b8;
-    --color-white: #0f172a;
-    --color-slate-100: #0f172a;
-    --color-slate-200: #1e293b;
-    --color-slate-300: #334155;
-    --color-slate-400: #475569;
-    --color-slate-500: #64748b;
-    --color-slate-600: #94a3b8;
-    --color-slate-800: #e2e8f0;
-    --color-accent-200: #0e7490;
-    --color-accent-300: #0e7490;
-    --color-accent-400: #0891b2;
-    --color-accent-500: #06b6d4;
-    --color-accent-600: #0e7490;
-    --color-amber-100: #78350f;
-    --color-amber-200: #92400e;
-    --color-amber-300: #b45309;
-    --color-amber-400: #d97706;
-    --color-emerald-100: #064e3b;
-    --color-emerald-300: #047857;
-    --color-emerald-400: #059669;
-    --color-emerald-950: #d1fae5;
+    --color-surface-850: #eef6f9;
+    --color-surface-800: #dfedf3;
+    --color-surface-700: #c3dae5;
+    --color-surface-600: #7a9fb0;
+    --color-white: #16303c;
+    --color-slate-100: #16303c;
+    --color-slate-200: #1f3c49;
+    --color-slate-300: #2f4f5d;
+    --color-slate-400: #415f6d;
+    --color-slate-500: #506d7b;
+    --color-slate-600: #94aebb;
+    --color-slate-800: #dfedf3;
+    --color-accent-200: #0d4a66;
+    --color-accent-300: #0f5c7d;
+    --color-accent-400: #1f7fa6;
+    --color-accent-500: #3d9bc4;
+    --color-accent-600: #0f5c7d;
+    --color-rose-100: #5e0f3b;
+    --color-rose-200: #7d1751;
+    --color-rose-300: #a01f68;
+    --color-rose-400: #b93380;
+    --color-rose-500: #c23f8a;
+    --color-rose-950: #fbe3ef;
+    --color-red-400: #a01f68;
+    --color-amber-100: #4f3a05;
+    --color-amber-200: #644a08;
+    --color-amber-300: #7a590a;
+    --color-amber-400: #9a7415;
+    --color-emerald-100: #14391d;
+    --color-emerald-300: #2c6a3a;
+    --color-emerald-400: #3b8049;
+    --color-emerald-950: #dcefe0;
     --color-sky-300: #0369a1;
     --color-sky-400: #0284c7;
     --color-sky-950: #e0f2fe;
     --color-violet-300: #6d28d9;
     --color-violet-400: #7c3aed;
-    --color-rose-100: #881337;
-    --color-rose-200: #9f1239;
-    --color-rose-300: #be123c;
-    --color-rose-400: #e11d48;
-    --color-rose-950: #ffe4e6;
-    --color-red-400: #dc2626;
+    --color-water-1: #d6eaf3;
+    --color-water-2: #a9d3e8;
+    --color-land: #f3dc9c;
+    --color-land-ink: #16303c;
+    --color-coast: #16303c;
   }
   body { overscroll-behavior-y: none; }
   ::selection { background: color-mix(in oklab, var(--color-accent-500) 40%, transparent); }
@@ -67,26 +119,44 @@
   @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium transition
     disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-400;
 }
-@utility btn-primary { @apply btn bg-accent-500 text-slate-950 hover:bg-accent-400; }
-@utility btn-secondary { @apply btn bg-surface-700 text-slate-100 hover:bg-surface-600; }
+@utility btn-primary { @apply btn bg-white text-surface-950 hover:bg-slate-300; }
+@utility btn-secondary { @apply btn text-slate-100 inset-ring inset-ring-surface-600 hover:bg-surface-800; }
 @utility btn-ghost { @apply btn text-slate-300 hover:bg-surface-800 hover:text-white; }
-@utility btn-danger { @apply btn bg-rose-600/90 text-[#fff] hover:bg-rose-500; }
+@utility btn-danger { @apply btn bg-rose-600 text-[#fff] hover:brightness-115; }
 @utility btn-sm { @apply px-2.5 py-1.5 text-xs pointer-coarse:min-h-9 pointer-coarse:min-w-9; }
 
 @utility input {
   @apply w-full rounded-lg border border-surface-600 bg-surface-900 px-3 py-2 text-base text-slate-100 sm:text-sm placeholder-slate-500
     outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/30;
 }
-@utility label { @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-400; }
+@utility label { @apply mb-1.5 block text-sm font-medium text-slate-300; }
 @utility hint { @apply mt-1 text-xs text-slate-500; }
-@utility card { @apply rounded-xl border border-surface-700/70 bg-surface-900 shadow-sm; }
+@utility card { @apply rounded-xl border border-surface-700 bg-surface-900; }
 @utility badge { @apply inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-medium; }
 @utility menu-item { @apply flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-slate-200 transition hover:bg-surface-800 hover:text-white pointer-coarse:min-h-10 disabled:cursor-not-allowed disabled:opacity-50; }
-@utility page-title { @apply text-2xl font-semibold tracking-tight text-white; }
+/* A dashboard panel: a ruled section on the open page rather than a box. */
+@utility panel { @apply border-t-2 border-slate-300; }
+/* A title still on its way is set in italics, as charts letter what floats; what is on land stands upright. */
+@utility afloat { @apply italic; }
+@utility page-title { @apply text-3xl leading-tight font-semibold text-white; }
 
 @layer components {
+  /* Surfaces that stand for land (the sidebar): ink and surfaces are remixed from the land colours, so the usual utilities
+     keep working inside. */
+  .on-land {
+    --color-white: var(--color-land-ink);
+    --color-slate-100: var(--color-land-ink);
+    --color-slate-200: color-mix(in oklab, var(--color-land-ink) 94%, var(--color-land));
+    --color-slate-300: color-mix(in oklab, var(--color-land-ink) 90%, var(--color-land));
+    --color-slate-400: color-mix(in oklab, var(--color-land-ink) 85%, var(--color-land));
+    --color-slate-500: color-mix(in oklab, var(--color-land-ink) 76%, var(--color-land));
+    --color-surface-900: var(--color-land);
+    --color-surface-800: color-mix(in oklab, var(--color-land-ink) 9%, var(--color-land));
+    --color-surface-700: color-mix(in oklab, var(--color-land-ink) 22%, var(--color-land));
+    --color-surface-600: color-mix(in oklab, var(--color-land-ink) 45%, var(--color-land));
+  }
   .table { @apply w-full text-left text-sm; }
-  .table th { @apply border-b border-surface-700 px-2 py-2 sm:px-3 text-xs font-semibold uppercase tracking-wide text-slate-400; }
+  .table th { @apply border-b border-surface-700 px-2 py-2 sm:px-3 text-sm font-semibold text-slate-300; }
   .table td { @apply border-b border-surface-800 px-2 py-2.5 align-middle sm:px-3; }
   .table tbody tr { @apply transition hover:bg-surface-850; }
 }

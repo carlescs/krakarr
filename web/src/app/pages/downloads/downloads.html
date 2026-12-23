@@ -107,11 +107,18 @@
           <input type="checkbox" class="size-4 shrink-0 accent-accent-500 pointer-coarse:size-5" [attr.aria-label]="'Select ' + d.name" [checked]="checked"
                  (click)="selection.toggle(d.infoHash, $event.shiftKey)" />
           <kr-state-badge [state]="d.state" />
-          <button class="min-w-0 text-left font-medium text-slate-100 break-all hover:text-accent-300 max-sm:order-first max-sm:line-clamp-2 max-sm:basis-full sm:flex-1 sm:truncate" [title]="d.name + ' — show details'" (click)="details.set(d)">{{ d.name }}</button>
-          @if (d.movieId || d.seriesId) {
-            <!-- On phones the title gets its own line under the torrent name, so the controls stay on one row. -->
-            <div class="flex min-w-0 max-sm:-order-1 max-sm:basis-full"><ng-container *ngTemplateOutlet="mediaLink; context: { $implicit: d }" /></div>
-          }
+          <!-- The film or series leads, with the release name under it; a torrent without one shows its name alone.
+               Italic while it is on its way, upright once it has arrived. -->
+          @let info = media().get(d.id);
+          <div class="flex min-w-0 flex-col items-start max-sm:order-first max-sm:basis-full sm:flex-1">
+            @if (info) {
+              <a [routerLink]="d.movieId ? ['/movies', d.movieId] : ['/series', d.seriesId]" class="max-w-full text-lg leading-snug font-semibold text-white hover:text-accent-300 sm:truncate"
+                 [class.afloat]="!isFinished(d)" [title]="d.movieId ? 'Open the movie' : 'Open the series'" data-media-link>{{ mediaLabel(info) }}</a>
+            }
+            <button class="max-w-full text-left break-all hover:text-accent-300 max-sm:line-clamp-2 sm:truncate" [class]="info ? 'text-xs text-slate-400' : 'font-medium text-slate-100'"
+                    [title]="d.name + ' — show details'" (click)="details.set(d)">{{ d.name }}</button>
+            @if (!info && (d.movieId || d.seriesId)) { <ng-container *ngTemplateOutlet="mediaLink; context: { $implicit: d }" /> }
+          </div>
           @if (d.imported) { <span class="badge bg-emerald-500/15 text-emerald-300">Imported</span> }
           @if (multiClient()) { <span class="badge bg-surface-700 text-slate-300" title="Download client">{{ clientLabel(d.client) }}</span> }
           <span class="badge bg-surface-700 text-slate-300 max-sm:hidden">{{ d.category }}</span>
@@ -150,7 +157,7 @@
         <label class="label" for="downloads-magnet-link">Magnet link</label>
         <textarea id="downloads-magnet-link" class="input font-mono" rows="3" [ngModel]="magnet()" (ngModelChange)="magnet.set($event)" placeholder="magnet:?xt=urn:btih:…"></textarea>
       </div>
-      <div class="text-center text-xs uppercase tracking-wide text-slate-500">or</div>
+      <div class="text-center text-xs text-slate-500">or</div>
       <div>
         <label class="label" for="downloads-torrent-file">Torrent file</label>
         <input id="downloads-torrent-file" type="file" accept=".torrent,application/x-bittorrent" class="block w-full text-sm text-slate-400 file:mr-3 file:rounded-lg file:border-0 file:bg-surface-700 file:px-3 file:py-2 file:text-slate-100"

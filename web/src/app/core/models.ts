@@ -334,6 +334,7 @@ export interface DownloadMediaInfo {
   id: number; movieId?: number; seriesId?: number; title: string; year?: number;
   /** Episode codes the download should contain, e.g. "S01E01–E03" (series only). */
   episodes?: string;
+  posterUrl?: string | null;
 }
 /** A download whose automatic import failed. */
 export interface ImportIssue {

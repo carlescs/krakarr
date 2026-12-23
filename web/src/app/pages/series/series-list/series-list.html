@@ -157,9 +157,9 @@
                 }
               </div>
               <kr-progress class="mt-2" [value]="percent(s)" [color]="progressColor(s)" />
-              <div class="mt-1.5 truncate text-xs font-medium text-slate-100 group-hover:text-white sm:text-sm" [title]="s.network ? s.title + ' · ' + s.network : s.title">{{ s.title }}</div>
-              <div class="flex justify-between gap-1 text-[11px] text-slate-500 sm:text-xs">
-                <span class="truncate">{{ s.episodeFileCount }}/{{ s.episodeCount }}<span class="max-sm:hidden"> episodes</span>@if (s.imdbRating != null) { <span class="text-amber-300/80" title="IMDb rating"> · ★ {{ s.imdbRating.toFixed(1) }}</span> }</span>
+              <div class="mt-1.5 truncate text-xs font-semibold text-slate-100 group-hover:text-white sm:text-sm" [title]="s.network ? s.title + ' · ' + s.network : s.title">{{ s.title }}</div>
+              <div class="flex justify-between gap-1 text-[11px] text-slate-400 sm:text-xs" [title]="s.imdbRating != null ? 'IMDb ' + s.imdbRating.toFixed(1) : ''">
+                <span class="truncate">{{ s.episodeFileCount }} of {{ s.episodeCount }}</span>
                 @if (s.nextAiring) { <span class="whitespace-nowrap" [title]="'Next airing'">{{ s.nextAiring | date: 'MMM d' }}</span> }
                 @else { <span class="truncate">{{ s.status }}</span> }
               </div>

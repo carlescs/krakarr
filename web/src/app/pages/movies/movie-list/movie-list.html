@@ -140,6 +140,7 @@
       </cdk-virtual-scroll-viewport>
     </div>
   } @else {
+    @if (showAtSea()) { <kr-at-sea [library]="library()?.id" [version]="atSeaVersion()" (showMissing)="filter.set('missing')" /> }
     <cdk-virtual-scroll-viewport class="kr-results" [class.kr-results-pending]="refreshing()" scrollWindow [itemSize]="metrics().rowHeight" [minBufferPx]="600" [maxBufferPx]="1200">
       <div *cdkVirtualFor="let row of flatGridDataSource; trackBy: trackRow"
            class="grid w-full gap-x-3 pb-4 sm:gap-x-4"
@@ -156,8 +157,6 @@
                [attr.role]="selecting() ? 'checkbox' : null" [attr.aria-checked]="selecting() ? checked : null">
               <div class="relative overflow-hidden rounded-lg ring-1 transition group-hover:ring-accent-500" [class]="checked ? 'ring-2 ring-accent-400' : 'ring-surface-700'">
                 <kr-poster [url]="m.posterUrl" [title]="m.title" />
-                <div class="absolute inset-x-0 bottom-0 h-1"
-                     [class]="states[movieState(m, progress)].bg" [title]="statusLabel(m)"></div>
                 @if (progress != null) {
                   <div class="absolute inset-x-2 bottom-3"><kr-progress [value]="progress" /></div>
                 }
@@ -166,8 +165,8 @@
                         [class]="checked ? 'border-accent-400 bg-accent-500 text-slate-950' : 'border-[#fff]/70 bg-black/40 text-transparent'" aria-hidden="true">✓</span>
                 }
               </div>
-              <div class="mt-1.5 truncate text-xs font-medium sm:mt-2 sm:text-sm text-slate-100 group-hover:text-white">{{ m.title }}</div>
-              <div class="truncate text-[11px] text-slate-500 sm:text-xs">{{ m.year || '—' }}{{ m.quality ? ' · ' + m.quality : '' }}@if (m.imdbRating != null) { <span class="text-amber-300/80" title="IMDb rating"> · ★ {{ m.imdbRating.toFixed(1) }}</span> }</div>
+              <div class="mt-1.5 truncate text-xs font-semibold sm:mt-2 sm:text-sm text-slate-100 group-hover:text-white" [class.afloat]="!m.hasFile">{{ m.title }}</div>
+              <div class="truncate text-[11px] text-slate-400 sm:text-xs" [title]="m.imdbRating != null ? 'IMDb ' + m.imdbRating.toFixed(1) : ''" data-caption><span [class]="m.hasFile ? '' : states[movieState(m, progress)].text">{{ m.hasFile ? m.quality || 'Downloaded' : statusLabel(m) }}</span>{{ m.year ? ', ' + m.year : '' }}</div>
             </a>
           } @else {
             <div class="min-w-0" aria-hidden="true">

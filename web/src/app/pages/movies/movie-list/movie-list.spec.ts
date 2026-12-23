@@ -102,7 +102,7 @@ async function render(list: MovieListItem[], role: UserRole = 'Admin') {
   return { api, fixture, el: fixture.nativeElement as HTMLElement };
 }
 
-const titles = (el: HTMLElement) => [...el.querySelectorAll('a[href^="/movies/"] .truncate.font-medium')].map(e => e.textContent);
+const titles = (el: HTMLElement) => [...el.querySelectorAll('a[href^="/movies/"] .truncate.text-xs.font-semibold')].map(e => e.textContent);
 
 describe('MovieListPage', () => {
   afterEach(() => localStorage.clear());
@@ -111,7 +111,7 @@ describe('MovieListPage', () => {
     const { fixture, el } = await render(movies);
     expect(text(el, 'h1')).toBe('Movies 3');
     expect(titles(el)).toEqual(['Alien', 'Aliens', 'Arrival']);
-    expect(text(el.querySelector('a[href="/movies/1"]') as HTMLElement)).toContain('1979 · Bluray-1080p');
+    expect(text(el.querySelector('a[href="/movies/1"]') as HTMLElement)).toContain('Bluray-1080p, 1979');
 
     type(el, 'select', 'missing');
     await settle(fixture);
@@ -132,8 +132,8 @@ describe('MovieListPage', () => {
       movie({ id: 3, title: 'Arrival', year: 2016 }),
     ];
     const { api, fixture, el } = await render(rated);
-    expect(text(el.querySelector('a[href="/movies/1"]') as HTMLElement)).toContain('1979 · ★ 8.5');
-    expect(text(el.querySelector('a[href="/movies/3"]') as HTMLElement)).not.toContain('★');
+    expect(el.querySelector('a[href="/movies/1"] [data-caption]')!.getAttribute('title')).toBe('IMDb 8.5');
+    expect(el.querySelector('a[href="/movies/3"] [data-caption]')!.getAttribute('title')).toBe('');
 
     type(el, 'select[aria-label="Minimum IMDb rating"]', '3: 7');
     await settle(fixture);
@@ -188,6 +188,23 @@ describe('MovieListPage', () => {
     await settle(fixture);
     expect(titles(el)).toEqual(['Aliens']);
     expect(el.querySelector('kr-progress')).not.toBeNull();
+  });
+
+  it('puts what is still on its way first, until the list is narrowed', async () => {
+    const { fixture, el } = await render(movies);
+    expect(text(el, '[data-section="at-sea"]')).toContain('Aliens');
+    expect(text(el, '[data-section="at-sea"]')).not.toContain('Arrival'); // unmonitored
+    type(el, 'input[type="search"]', 'alien');
+    await settle(fixture);
+    expect(el.querySelector('[data-section="at-sea"]')).toBeNull();
+  });
+
+  it('says where a movie without a file stands instead of its quality', async () => {
+    const { el } = await render(movies);
+    const card = el.querySelector('cdk-virtual-scroll-viewport a[href="/movies/2"]') as HTMLElement;
+    expect(text(card, '[data-caption]')).toContain('Missing');
+    expect(card.querySelector('.afloat')).not.toBeNull();
+    expect(el.querySelector('cdk-virtual-scroll-viewport a[href="/movies/1"] .afloat')).toBeNull();
   });
 
   it('tells missing movies from ones not released yet', async () => {
@@ -245,7 +262,7 @@ describe('MovieListPage', () => {
     await settle(fixture);
     expect(text(el, 'kr-bulk-actions')).toContain('0 selected');
 
-    const card = () => el.querySelectorAll<HTMLElement>('a.group')[1];
+    const card = () => el.querySelectorAll<HTMLElement>('cdk-virtual-scroll-viewport a.group')[1];
     expect(card().hasAttribute('href')).toBe(false);
     card().click();
     await settle(fixture);

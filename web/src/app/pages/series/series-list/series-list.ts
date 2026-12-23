@@ -289,6 +289,6 @@ export class SeriesListPage {
 
   protected progressColor(s: SeriesListItem) {
     if (!s.monitored) return 'bg-slate-500';
-    return s.episodeFileCount >= s.episodeCount ? 'bg-emerald-500' : 'bg-rose-500';
+    return s.episodeFileCount >= s.episodeCount ? 'bg-emerald-500' : 'bg-amber-500';
   }
 }

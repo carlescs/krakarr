@@ -6,7 +6,7 @@
       <input type="checkbox" class="size-4 accent-accent-500" data-select-all aria-label="Select all jobs"
              [checked]="selection.all()" [indeterminate]="selection.count() > 0 && !selection.all()" (change)="selection.toggleAll()" />
     }
-    <h2 class="mr-auto text-sm font-semibold uppercase tracking-wide text-slate-400">
+    <h2 class="mr-auto text-lg font-semibold text-white">
       {{ status() === 'active' ? 'Queue' : 'History' }}
       @if (!loading()) { <span class="ml-1 font-normal normal-case text-slate-500">{{ total() }}</span> }
     </h2>
