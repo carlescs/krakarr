@@ -6,7 +6,7 @@ namespace Krakarr.Series.Tests;
 public class EpisodeDecisionEngineTests
 {
     private static EpisodeDecision Eval(Core.Domain.Series s, string title, SearchScope? scope = null, bool requireMonitored = true, long sizeMb = 1500) =>
-        EpisodeDecisionEngine.Evaluate(s, Hd1080, s.Episodes, Release(title, sizeMb: sizeMb), scope, requireMonitored, Today);
+        EpisodeDecisionEngine.Evaluate(s, Hd1080, Release(title, sizeMb: sizeMb), scope, requireMonitored, Today);
 
     [Fact]
     public void Maps_single_and_multi_episode_releases()
@@ -26,7 +26,7 @@ public class EpisodeDecisionEngineTests
     {
         var s = Office();
         var blocklist = new ReleaseBlocklist([new BlockedRelease("The.Office.S01.1080p.BluRay.x264-GRP", "0011aabb", null)]);
-        EpisodeDecision Eval(ReleaseInfo r) => EpisodeDecisionEngine.Evaluate(s, Hd1080, s.Episodes, r, null, true, Today, blocklist: blocklist);
+        EpisodeDecision Eval(ReleaseInfo r) => EpisodeDecisionEngine.Evaluate(s, Hd1080, r, null, true, Today, new(Blocklist: blocklist));
 
         var pack = Eval(Release("The.Office.S01.1080p.BluRay.x264-GRP", sizeMb: 6000));
         Assert.Contains("Release is blocklisted", pack.Rejections);
@@ -78,7 +78,7 @@ public class EpisodeDecisionEngineTests
     public void Matches_by_tvdb_id_even_when_title_differs()
     {
         var release = Release("Office.Show.S02E01.1080p.WEB-DL-GRP") with { TvdbId = 73244 };
-        var d = EpisodeDecisionEngine.Evaluate(Office(), Hd1080, Office().Episodes, release, null, true, Today);
+        var d = EpisodeDecisionEngine.Evaluate(Office(), Hd1080, release, null, true, Today);
         Assert.True(d.Approved, string.Join(", ", d.Rejections));
     }
 
@@ -86,7 +86,7 @@ public class EpisodeDecisionEngineTests
     public void Matches_by_tmdb_id_even_when_title_differs()
     {
         var release = Release("Office.Show.S02E01.1080p.WEB-DL-GRP") with { TmdbId = 2316 };
-        var d = EpisodeDecisionEngine.Evaluate(Office(), Hd1080, Office().Episodes, release, null, true, Today);
+        var d = EpisodeDecisionEngine.Evaluate(Office(), Hd1080, release, null, true, Today);
         Assert.True(d.Approved, string.Join(", ", d.Rejections));
     }
 
@@ -120,9 +120,9 @@ public class EpisodeDecisionEngineTests
     {
         var profile = Hd1080.with_min(500);
         var s = Office();
-        var pack = EpisodeDecisionEngine.Evaluate(s, profile, s.Episodes, Release("The.Office.S01.1080p.WEB-DL-GRP", sizeMb: 1600), null, true, Today);
+        var pack = EpisodeDecisionEngine.Evaluate(s, profile, Release("The.Office.S01.1080p.WEB-DL-GRP", sizeMb: 1600), null, true, Today);
         Assert.Contains(pack.Rejections, r => r.StartsWith("Too small"));
-        var bigPack = EpisodeDecisionEngine.Evaluate(s, profile, s.Episodes, Release("The.Office.S01.1080p.WEB-DL-GRP", sizeMb: 4000), null, true, Today);
+        var bigPack = EpisodeDecisionEngine.Evaluate(s, profile, Release("The.Office.S01.1080p.WEB-DL-GRP", sizeMb: 4000), null, true, Today);
         Assert.True(bigPack.Approved, string.Join(", ", bigPack.Rejections));
     }
 
@@ -153,7 +153,7 @@ public class EpisodeDecisionEngineTests
     public void Select_grabs_prefers_packs_and_never_overlaps()
     {
         var s = Office();
-        var ranked = EpisodeDecisionEngine.Evaluate(s, Hd1080, s.Episodes,
+        var ranked = EpisodeDecisionEngine.Evaluate(s, Hd1080,
         [
             Release("The.Office.S01E01.1080p.WEB-DL-A", seeders: 500),
             Release("The.Office.S01.1080p.WEB-DL-PACK", seeders: 5, sizeMb: 6000),
@@ -200,12 +200,12 @@ public class EpisodeDecisionEngineTests
         var s = Office();
         var releases = new[] { Release("The.Office.S01E02.1080p.WEB-DL-GRP", sizeMb: 1500), Release("The.Office.S01E02.GERMAN.1080p.WEB-DL-GRP", sizeMb: 1500) };
 
-        var germanOnly = EpisodeDecisionEngine.Evaluate(s, Hd1080, s.Episodes, releases, null, true, Today, ["de"]);
+        var germanOnly = EpisodeDecisionEngine.Evaluate(s, Hd1080, releases, null, true, Today, new(["de"]));
         Assert.True(germanOnly[0].Approved);
         Assert.Equal(["de"], germanOnly[0].Languages);
         Assert.Contains(germanOnly[1].Rejections, r => r.StartsWith("Language not wanted"));
 
-        var both = EpisodeDecisionEngine.Evaluate(s, Hd1080, s.Episodes, releases, null, true, Today, ["en", "de"]);
+        var both = EpisodeDecisionEngine.Evaluate(s, Hd1080, releases, null, true, Today, new(["en", "de"]));
         Assert.All(both, d => Assert.True(d.Approved));
         Assert.Equal(["en"], both[0].Languages);
     }

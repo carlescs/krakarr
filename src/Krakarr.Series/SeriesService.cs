@@ -522,7 +522,7 @@ public sealed class SeriesService(
         var languages = (await settings.GetAsync<LanguageSettings>(ct)).For(series.Languages);
         var formats = await FormatsAsync(ct);
         var blocklist = await FailedDownloads.ForSeriesAsync(db, series.Id, ct);
-        var decisions = EpisodeDecisionEngine.Evaluate(series, series.QualityProfile!, series.Episodes, result.Releases, scope, requireMonitored, Today, languages, formats, blocklist);
+        var decisions = EpisodeDecisionEngine.Evaluate(series, series.QualityProfile!, result.Releases, scope, requireMonitored, Today, new(languages, formats, blocklist));
         return (decisions, result.Errors, result.Indexers);
     }
 
@@ -541,7 +541,7 @@ public sealed class SeriesService(
         await db.SaveChangesAsync(ct);
 
         var events = run.EventsAsync(
-            releases => EpisodeDecisionEngine.Evaluate(series, series.QualityProfile!, series.Episodes, releases, scope, requireMonitored: false, Today, languages, formats, blocklist)
+            releases => EpisodeDecisionEngine.Evaluate(series, series.QualityProfile!, releases, scope, requireMonitored: false, Today, new(languages, formats, blocklist))
                 .Select(EpisodeReleaseDto.From).ToList(),
             row => row.Release, ct);
         await foreach (var e in events) yield return e;

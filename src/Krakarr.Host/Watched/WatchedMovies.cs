@@ -185,6 +185,10 @@ public sealed record WatchedMoviePage(bool Enabled, bool RequireApproval, int Re
 /// <summary>What an answer did: <c>Deleted</c>, <c>AwaitingApproval</c>, <c>Kept</c> or <c>Snoozed</c>.</summary>
 public sealed record WatchedMovieResult(string Outcome, DateTimeOffset? RemindAt = null);
 
+/// <summary>The services that deleting a watched movie needs, bound with [AsParameters].</summary>
+public sealed record WatchedMovieDeletionServices(KrakarrDbContext Db, ISettingsService Settings, ITorrentEngine Engine,
+    Krakarr.Core.MediaServers.IMediaServerNotifier MediaServers, IEventHub Events, TimeProvider Time);
+
 /// <summary>
 /// The answers to "you watched this movie: delete it?". Open to every user (see <c>RoleAccess</c>): requesters answer
 /// for the movies they requested, staff for every movie. With <see cref="WatchedMovieSettings.RequireApproval"/>, a
@@ -242,9 +246,10 @@ public static class WatchedMovieEndpoints
         return Results.Ok(new WatchedMoviePage(options.Enabled, options.RequireApproval, options.RemindAfterDays, rows, total));
     }
 
-    private static async Task<IResult> DeleteAsync(int id, HttpContext http, KrakarrDbContext db, ISettingsService settings, ITorrentEngine engine,
-        Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, IEventHub events, TimeProvider time, ILogger<WatchedMovie> logger, CancellationToken ct)
+    private static async Task<IResult> DeleteAsync(int id, HttpContext http, [AsParameters] WatchedMovieDeletionServices services,
+        ILogger<WatchedMovie> logger, CancellationToken ct)
     {
+        var (db, settings, engine, mediaServers, events, time) = services;
         if (await FindAsync(db, id, http, ct) is not { } watched) return Results.NotFound();
         var userId = http.User.GetUserId();
         var staff = http.User.GetRole() is UserRole.Admin or UserRole.Manager;

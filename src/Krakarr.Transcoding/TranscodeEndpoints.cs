@@ -91,6 +91,9 @@ public static class TranscodeEndpoints
     /// <summary>The history's filters (<c>outcome</c>, <c>trigger</c>, <c>hardware</c>, <c>q</c>); the queue ignores them.</summary>
     public sealed record HistoryFilter(string? Outcome, string? Trigger, bool? Hardware, string? Q);
 
+    /// <summary>Which jobs to list: <c>status</c> is active (the default) or history, optionally of one title only.</summary>
+    public sealed record JobListQuery(string? Status, int? MovieId, int? SeriesId);
+
     public static IEndpointRouteBuilder MapTranscodeEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/transcoding").WithTags("Re-encoding");
@@ -242,29 +245,28 @@ public static class TranscodeEndpoints
 
     // status: active or history. History only: sort and desc (see HistorySort); outcome (Succeeded, Failed, Skipped or
     // Cancelled), trigger (Manual, Scan, Import, Forced or Custom), hardware and q (title or file name) filter it.
-    private static async Task<IResult> ListJobsAsync(KrakarrDbContext db, BackgroundTasks tasks, string? status, int? page, int? pageSize, int? movieId, int? seriesId,
-        string? sort, bool? desc, string? outcome, string? trigger, bool? hardware, string? q, CancellationToken ct)
+    private static async Task<IResult> ListJobsAsync(KrakarrDbContext db, BackgroundTasks tasks, [AsParameters] JobListQuery jobs, [AsParameters] PageQuery page,
+        [AsParameters] SortQuery order, [AsParameters] HistoryFilter filter, CancellationToken ct)
     {
-        var size = Math.Clamp(pageSize ?? 50, 1, MaxPageSize);
-        var number = Math.Max(1, page ?? 1);
-        var list = OrderedJobs(db, status, movieId, seriesId, sort, desc, new(outcome, trigger, hardware, q));
+        var paging = page.Clamp(50, MaxPageSize);
+        var list = OrderedJobs(db, jobs, order, filter);
         if (list.Query is not { } ordered) return list.Problem!;
 
         var total = await ordered.CountAsync(ct);
-        var items = await ordered.Skip((number - 1) * size).Take(size).Select(j => new TranscodeJobDto(
+        var items = await ordered.Skip(paging.Skip).Take(paging.PageSize).Select(j => new TranscodeJobDto(
             j.Id, j.Title, j.MovieId, j.SeriesId, j.SourcePath, j.Status, j.Trigger, j.RuleName, j.Queued, j.Started, j.Finished,
             j.SourceCodec, j.TargetCodec, j.Encoder, j.Hardware, j.SourceSize, j.OutputSize, j.EncodeSeconds, j.Message, null)).ToListAsync(ct);
         return Results.Ok(new TranscodeJobPageDto(items.Select(i => i with
         {
             FileName = Path.GetFileName(i.FileName),
             Progress = i.Status == TranscodeJobStatus.Running ? TranscodeProgressRelay.Progress(tasks, i.Id) : null,
-        }).ToList(), number, size, total));
+        }).ToList(), paging.Page, paging.PageSize, total));
     }
 
-    private static async Task<IResult> ListJobIdsAsync(KrakarrDbContext db, string? status, int? movieId, int? seriesId,
-        string? sort, bool? desc, string? outcome, string? trigger, bool? hardware, string? q, CancellationToken ct)
+    private static async Task<IResult> ListJobIdsAsync(KrakarrDbContext db, [AsParameters] JobListQuery jobs, [AsParameters] SortQuery order,
+        [AsParameters] HistoryFilter filter, CancellationToken ct)
     {
-        var list = OrderedJobs(db, status, movieId, seriesId, sort, desc, new(outcome, trigger, hardware, q));
+        var list = OrderedJobs(db, jobs, order, filter);
         if (list.Query is not { } ordered) return list.Problem!;
         return Results.Ok(await ordered.Select(j => j.Id).Take(BulkLimits.MaxIds).ToListAsync(ct));
     }
@@ -318,29 +320,25 @@ public static class TranscodeEndpoints
 
     /// <summary>
     /// The jobs of a list in the order it shows them: waiting and running ones (running first, then in the order they run),
-    /// or finished ones (newest first unless <paramref name="sort"/> says otherwise, narrowed by <paramref name="filter"/>).
+    /// or finished ones (newest first unless <paramref name="order"/> says otherwise, narrowed by <paramref name="filter"/>).
     /// </summary>
-    private static JobList OrderedJobs(KrakarrDbContext db, string? status, int? movieId, int? seriesId,
-        string? sort = null, bool? desc = null, HistoryFilter? filter = null)
+    private static JobList OrderedJobs(KrakarrDbContext db, JobListQuery jobs, SortQuery order, HistoryFilter filter)
     {
         var query = db.TranscodeJobs.AsNoTracking();
-        if (movieId is { } m) query = query.Where(j => j.MovieId == m);
-        if (seriesId is { } s) query = query.Where(j => j.SeriesId == s);
-        switch (status)
+        if (jobs.MovieId is { } m) query = query.Where(j => j.MovieId == m);
+        if (jobs.SeriesId is { } s) query = query.Where(j => j.SeriesId == s);
+        switch (jobs.Status)
         {
             case null or "" or "active":
                 return new(query.Where(j => j.Status == TranscodeJobStatus.Queued || j.Status == TranscodeJobStatus.Running)
                     .OrderByDescending(j => j.Status == TranscodeJobStatus.Running).ThenBy(j => j.Position).ThenBy(j => j.Id), null);
             case "history":
                 query = query.Where(j => j.Status != TranscodeJobStatus.Queued && j.Status != TranscodeJobStatus.Running);
-                if (filter is not null)
-                {
-                    var (filtered, error) = ApplyFilter(query, filter);
-                    if (error is not null) return JobList.Invalid(error.Value.Key, error.Value.Message);
-                    query = filtered;
-                }
-
-                return HistorySort.TryApply(query, sort, desc, out var ordered) ? new(ordered, null) : JobList.Invalid("sort", HistorySort.UnknownKeyMessage(sort));
+                var (filtered, error) = ApplyFilter(query, filter);
+                if (error is not null) return JobList.Invalid(error.Value.Key, error.Value.Message);
+                return HistorySort.TryApply(filtered, order.Sort, order.Desc, out var ordered)
+                    ? new(ordered, null)
+                    : JobList.Invalid("sort", HistorySort.UnknownKeyMessage(order.Sort));
             default:
                 return JobList.Invalid("status", "Use active or history");
         }

@@ -129,7 +129,17 @@ builder.Services.AddScoped<Krakarr.Core.Notifications.INotificationSource, Healt
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddSignalR().AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddSingleton<IEventHub, SignalREventHub>();
-builder.Services.AddOpenApi();
+// Query parameters bound through [AsParameters] records would show up with the records' PascalCase property names.
+builder.Services.AddOpenApi(options => options.AddOperationTransformer((operation, _, _) =>
+{
+    foreach (var parameter in operation.Parameters?.OfType<Microsoft.OpenApi.OpenApiParameter>() ?? [])
+    {
+        if (parameter is { In: Microsoft.OpenApi.ParameterLocation.Query, Name: { } name })
+            parameter.Name = System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(name);
+    }
+
+    return Task.CompletedTask;
+}));
 builder.Services.AddProblemDetails();
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddDataProtection()

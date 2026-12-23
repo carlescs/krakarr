@@ -6,6 +6,17 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Krakarr.Data;
 
+/// <summary>How <see cref="LibraryBulkOperations.RefreshManyAsync"/> loads and refreshes one kind of library item.</summary>
+/// <param name="RescanDisk">Used instead of <paramref name="Refresh"/> once the metadata service looks down.</param>
+/// <param name="ItemLabel">What the summary calls the items, e.g. "movie(s)".</param>
+/// <param name="AfterAll">Runs once after the last item.</param>
+public sealed record BulkRefresh<TItem>(
+    Func<IServiceProvider, KrakarrDbContext, int, CancellationToken, Task<TItem?>> LoadItem,
+    Func<IServiceProvider, TItem, CancellationToken, Task> Refresh,
+    Func<IServiceProvider, TItem, CancellationToken, Task> RescanDisk,
+    string ItemLabel,
+    Func<KrakarrDbContext, CancellationToken, Task>? AfterAll = null) where TItem : class, ILibraryItem;
+
 /// <summary>Shared bulk edit/search/refresh/delete workflows for movies and series.</summary>
 public static class LibraryBulkOperations
 {
@@ -57,31 +68,24 @@ public static class LibraryBulkOperations
 
     /// <summary>Refreshes a list of library items with a metadata circuit-breaker that falls back to disk rescans.</summary>
     public static async Task<string?> RefreshManyAsync<TItem>(
-        IServiceProvider sp,
-        IReadOnlyList<int> ids,
-        Func<IServiceProvider, KrakarrDbContext, int, CancellationToken, Task<TItem?>> loadItem,
-        Func<IServiceProvider, TItem, CancellationToken, Task> refresh,
-        Func<IServiceProvider, TItem, CancellationToken, Task> rescanDisk,
-        string itemLabel,
-        CancellationToken token,
-        Func<KrakarrDbContext, CancellationToken, Task>? afterAll = null) where TItem : class, ILibraryItem
+        IServiceProvider sp, IReadOnlyList<int> ids, BulkRefresh<TItem> operation, CancellationToken token) where TItem : class, ILibraryItem
     {
         var scopedDb = sp.GetRequiredService<KrakarrDbContext>();
         var (refreshed, failures, skipMetadata) = (0, new List<string>(), false);
         foreach (var id in ids)
         {
             scopedDb.ChangeTracker.Clear();
-            var item = await loadItem(sp, scopedDb, id, token);
+            var item = await operation.LoadItem(sp, scopedDb, id, token);
             if (item is null) continue;
             if (skipMetadata)
             {
-                await rescanDisk(sp, item, token);
+                await operation.RescanDisk(sp, item, token);
                 continue;
             }
 
             try
             {
-                await refresh(sp, item, token);
+                await operation.Refresh(sp, item, token);
                 refreshed++;
             }
             catch (MetadataException ex)
@@ -91,8 +95,8 @@ public static class LibraryBulkOperations
             }
         }
 
-        if (afterAll is not null) await afterAll(scopedDb, token);
-        return BulkLimits.Summary($"Refreshed {refreshed} {itemLabel}", failures);
+        if (operation.AfterAll is { } afterAll) await afterAll(scopedDb, token);
+        return BulkLimits.Summary($"Refreshed {refreshed} {operation.ItemLabel}", failures);
     }
 
     /// <summary>Deletes each item one at a time, clearing the change tracker between items.</summary>

@@ -24,24 +24,20 @@ public sealed record ReleaseDecision
 /// <summary>Decides which releases are acceptable for a movie and ranks them.</summary>
 public static class MovieDecisionEngine
 {
+    /// <param name="criteria">Wanted languages, custom formats and blocklist (null = none of them).</param>
+    /// <param name="existingFormatScore">Custom format score of the existing file under <paramref name="profile"/>.</param>
     public static IReadOnlyList<ReleaseDecision> Evaluate(
         Movie movie,
         QualityProfile profile,
         Quality? existingFileQuality,
         IEnumerable<ReleaseInfo> releases,
-        IReadOnlyList<string>? languages = null,
-        CustomFormatSet? formats = null,
-        int existingFormatScore = 0,
-        ReleaseBlocklist? blocklist = null)
+        ReleaseCriteria? criteria = null,
+        int existingFormatScore = 0)
     {
-        var decisions = releases.Select(r => Evaluate(movie, profile, existingFileQuality, r, languages, formats, existingFormatScore, blocklist)).ToList();
+        var decisions = releases.Select(r => Evaluate(movie, profile, existingFileQuality, r, criteria, existingFormatScore)).ToList();
         return Rank(decisions);
     }
 
-    /// <param name="languages">Wanted audio languages, most preferred first; null or empty = any.</param>
-    /// <param name="formats">The library's custom formats (null = none).</param>
-    /// <param name="existingFormatScore">Custom format score of the existing file under <paramref name="profile"/>.</param>
-    /// <param name="blocklist">The movie's blocklisted releases (null = none).</param>
     /// <summary>True when the indexer tagged the release with the movie's TMDB or IMDb id.</summary>
     private static bool IdMatches(Movie movie, ReleaseInfo release) =>
         (release.TmdbId is { } tmdb && tmdb == movie.TmdbId)
@@ -76,17 +72,18 @@ public static class MovieDecisionEngine
         };
 
     public static ReleaseDecision Evaluate(Movie movie, QualityProfile profile, Quality? existingFileQuality, ReleaseInfo release,
-        IReadOnlyList<string>? languages = null, CustomFormatSet? formats = null, int existingFormatScore = 0, ReleaseBlocklist? blocklist = null)
+        ReleaseCriteria? criteria = null, int existingFormatScore = 0)
     {
+        criteria ??= ReleaseCriteria.None;
         var rejections = new List<string>();
-        var eval = ReleaseEvaluation.ParseAndScore(release, profile, languages, formats, blocklist, rejections);
+        var eval = ReleaseEvaluation.ParseAndScore(release, profile, criteria, rejections);
 
         if (!IdMatches(movie, release))
         {
             CheckIdentity(movie, eval.Parsed, rejections);
         }
 
-        eval.CheckProfileAndLanguage(release, profile, languages, rejections);
+        eval.CheckProfileAndLanguage(release, profile, criteria.Languages, rejections);
         if (release.Size > 0)
         {
             ProfileChecks.CheckSize(profile, release.Size / 1024 / 1024, "", rejections);

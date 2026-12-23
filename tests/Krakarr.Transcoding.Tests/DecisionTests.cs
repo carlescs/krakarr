@@ -7,10 +7,10 @@ public sealed class DecisionTests
     private static readonly DateTimeOffset Now = new(2026, 12, 16, 12, 0, 0, TimeSpan.Zero);
 
     private static TranscodeCandidate File(string codec = "AVC", int width = 1920, int height = 1080, string? range = null, int bitDepth = 8,
-        long sizeMb = 4000, int durationSeconds = 6000, int ageDays = 30, int libraryId = 1, int profileId = 1, string folder = "/data/movies/Dune (2021)")
-        => new($"{folder}/Dune.mkv", folder, sizeMb * 1024 * 1024,
-            new MediaInfoSummary { VideoCodec = codec, Width = width, Height = height, DynamicRange = range, BitDepth = bitDepth, DurationSeconds = durationSeconds },
-            libraryId, profileId, Now.AddDays(-ageDays));
+        long sizeMb = 4000, int ageDays = 30)
+        => new("/data/movies/Dune (2021)/Dune.mkv", "/data/movies/Dune (2021)", sizeMb * 1024 * 1024,
+            new MediaInfoSummary { VideoCodec = codec, Width = width, Height = height, DynamicRange = range, BitDepth = bitDepth, DurationSeconds = 6000 },
+            1, 1, Now.AddDays(-ageDays));
 
     private static TranscodeRule Rule(TranscodeConditions? conditions = null, TranscodeAction? action = null, string name = "rule") =>
         new() { Name = name, Conditions = conditions ?? new(), Action = action ?? new() };
@@ -121,8 +121,8 @@ public sealed class DecisionTests
     [Fact]
     public void Library_profile_root_folder_and_bit_depth()
     {
-        Assert.False(TranscodeDecisionEngine.Match(File(libraryId: 2), [Rule(new() { LibraryIds = [1] })], Now).Matched);
-        Assert.False(TranscodeDecisionEngine.Match(File(profileId: 3), [Rule(new() { QualityProfileIds = [1, 2] })], Now).Matched);
+        Assert.False(TranscodeDecisionEngine.Match(File() with { LibraryId = 2 }, [Rule(new() { LibraryIds = [1] })], Now).Matched);
+        Assert.False(TranscodeDecisionEngine.Match(File() with { QualityProfileId = 3 }, [Rule(new() { QualityProfileIds = [1, 2] })], Now).Matched);
         Assert.True(TranscodeDecisionEngine.Match(File(), [Rule(new() { RootFolders = ["/data/movies"] })], Now).Matched);
         Assert.False(TranscodeDecisionEngine.Match(File(), [Rule(new() { RootFolders = ["/data/anime"] })], Now).Matched);
         Assert.False(TranscodeDecisionEngine.Match(File(), [Rule(new() { BitDepth = 10 })], Now).Matched);

@@ -15,6 +15,9 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Krakarr.Series;
 
+/// <summary>What the series list reads from, bound with [AsParameters].</summary>
+public sealed record SeriesListServices(HttpContext Http, KrakarrDbContext Db, ITorrentEngine Engine, TimeProvider Time);
+
 public sealed record SeasonDto(int SeasonNumber, bool Monitored, int EpisodeCount, int EpisodeFileCount, int TotalEpisodeCount, long SizeOnDisk);
 
 public sealed record SeriesDto
@@ -166,32 +169,32 @@ public static class SeriesEndpoints
         return app;
     }
 
-    private static async Task<SeriesListPageDto> ListAsync(int? page, int? pageSize, string? q, string? filter, string? sort, bool? desc, double? minRating, int? library,
-        HttpContext http, KrakarrDbContext db, ITorrentEngine engine, TimeProvider time, CancellationToken ct)
+    private static async Task<SeriesListPageDto> ListAsync([AsParameters] PageQuery page, [AsParameters] LibraryListFilter filter, [AsParameters] SortQuery order,
+        [AsParameters] SeriesListServices services, CancellationToken ct)
     {
-        var currentPage = Math.Max(1, page ?? 1);
-        var size = Math.Clamp(pageSize ?? DefaultPageSize, 1, MaxPageSize);
+        var (http, db, engine, time) = services;
+        var paging = page.Clamp(DefaultPageSize, MaxPageSize);
         var today = Today(time);
         var userId = MediaSubscriptions.GetUserId(http.User);
 
-        var (filtered, isFiltered) = FilterSeries(db, q, filter, userId, today, minRating, library);
+        var (filtered, isFiltered) = FilterSeries(db, filter, userId, today);
         var total = await filtered.CountAsync(ct);
+        var library = filter.Library;
         var libraryTotal = isFiltered ? await db.Series.CountAsync(s => library == null || s.LibraryId == library, ct) : total;
 
-        var skip = (currentPage - 1) * size;
         IReadOnlyList<SeriesListItemDto> items;
-        if (skip >= total)
+        if (paging.Skip >= total)
         {
             items = [];
         }
         else
         {
             var downloading = DownloadingBySeries(engine);
-            var sortKey = sort?.ToLowerInvariant();
+            var sortKey = order.Sort?.ToLowerInvariant();
             if (sortKey is "episodes" or "nextairing")
             {
-                var rows = await SortSeriesByEpisodeStats(filtered, sortKey, desc == true, today)
-                    .Skip(skip).Take(size)
+                var rows = await SortSeriesByEpisodeStats(filtered, sortKey, order.Desc == true, today)
+                    .Skip(paging.Skip).Take(paging.PageSize)
                     .ToListAsync(ct);
                 items = rows.Select(s => new SeriesListItemDto(
                     s.Id, s.Title, s.Year, s.PosterUrl, s.Status, s.Monitored,
@@ -199,8 +202,8 @@ public static class SeriesEndpoints
             }
             else
             {
-                var list = await SortSeries(filtered, sortKey, desc == true)
-                    .Skip(skip).Take(size)
+                var list = await SortSeries(filtered, sortKey, order.Desc == true)
+                    .Skip(paging.Skip).Take(paging.PageSize)
                     .Select(s => new { s.Id, s.Title, s.Year, s.PosterUrl, s.Status, s.Monitored, s.Network, s.ImdbRating, s.RottenTomatoes })
                     .ToListAsync(ct);
                 var pageIds = list.Select(s => s.Id).ToList();
@@ -226,25 +229,25 @@ public static class SeriesEndpoints
             }
         }
 
-        return new SeriesListPageDto(items, currentPage, size, total, libraryTotal);
+        return new SeriesListPageDto(items, paging.Page, paging.PageSize, total, libraryTotal);
     }
 
-    private static async Task<List<int>> ListIdsAsync(string? q, string? filter, string? sort, bool? desc, double? minRating, int? library,
+    private static async Task<List<int>> ListIdsAsync([AsParameters] LibraryListFilter filter, [AsParameters] SortQuery order,
         HttpContext http, KrakarrDbContext db, TimeProvider time, CancellationToken ct)
     {
         var today = Today(time);
         var userId = MediaSubscriptions.GetUserId(http.User);
-        var (filtered, _) = FilterSeries(db, q, filter, userId, today, minRating, library);
-        var sortKey = sort?.ToLowerInvariant();
+        var (filtered, _) = FilterSeries(db, filter, userId, today);
+        var sortKey = order.Sort?.ToLowerInvariant();
         if (sortKey is "episodes" or "nextairing")
         {
-            return await SortSeriesByEpisodeStats(filtered, sortKey, desc == true, today)
+            return await SortSeriesByEpisodeStats(filtered, sortKey, order.Desc == true, today)
                 .Select(s => s.Id)
                 .Take(BulkLimits.MaxIds)
                 .ToListAsync(ct);
         }
 
-        return await SortSeries(filtered, sortKey, desc == true)
+        return await SortSeries(filtered, sortKey, order.Desc == true)
             .Select(s => s.Id)
             .Take(BulkLimits.MaxIds)
             .ToListAsync(ct);
@@ -449,14 +452,11 @@ public static class SeriesEndpoints
     }
 
     private static Task<string?> RefreshManyAsync(IServiceProvider sp, List<int> ids, CancellationToken token) =>
-        LibraryBulkOperations.RefreshManyAsync(
-            sp,
-            ids,
-            (s, _, id, ct) => s.GetRequiredService<SeriesService>().LoadAsync(id, ct),
-            (s, series, ct) => s.GetRequiredService<SeriesService>().RefreshAsync(series, ct),
-            (s, series, ct) => s.GetRequiredService<SeriesService>().RescanDiskAsync(series, ct),
-            "series",
-            token);
+        LibraryBulkOperations.RefreshManyAsync(sp, ids, new BulkRefresh<Core.Domain.Series>(
+            LoadItem: (s, _, id, ct) => s.GetRequiredService<SeriesService>().LoadAsync(id, ct),
+            Refresh: (s, series, ct) => s.GetRequiredService<SeriesService>().RefreshAsync(series, ct),
+            RescanDisk: (s, series, ct) => s.GetRequiredService<SeriesService>().RescanDiskAsync(series, ct),
+            ItemLabel: "series"), token);
 
     private static async Task<IResult> BulkDeleteAsync(BulkDeleteRequest req, KrakarrDbContext db, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
     {
@@ -601,7 +601,7 @@ public static class SeriesEndpoints
     {
         var series = await service.LoadAsync(id, ct);
         if (series is null) return Results.NotFound();
-        var decision = EpisodeDecisionEngine.Evaluate(series, series.QualityProfile!, series.Episodes, req.Release, null, false, Today(time));
+        var decision = EpisodeDecisionEngine.Evaluate(series, series.QualityProfile!, req.Release, null, false, Today(time));
         if (decision.Episodes.Count == 0)
         {
             return Results.Problem($"Cannot map release to episodes: {string.Join("; ", decision.Rejections)}", statusCode: 400);
@@ -686,30 +686,29 @@ public static class SeriesEndpoints
     }
 
     private static (IQueryable<Core.Domain.Series> Query, bool IsFiltered) FilterSeries(
-        KrakarrDbContext db, string? q, string? filter, int? userId, DateOnly today, double? minRating = null, int? library = null)
+        KrakarrDbContext db, LibraryListFilter filter, int? userId, DateOnly today)
     {
         IQueryable<Core.Domain.Series> query = db.Series.AsNoTracking();
         // The library is the scope of the list, not a filter: LibraryTotal counts the library's titles.
-        if (library is { } libraryId) query = query.Where(s => s.LibraryId == libraryId);
+        if (filter.Library is { } libraryId) query = query.Where(s => s.LibraryId == libraryId);
         var isFiltered = false;
 
         // Minimum IMDb rating (from OMDb): shows without a rating don't match.
-        if (minRating is > 0)
+        if (filter.MinRating is > 0 and var min)
         {
-            var min = minRating.Value;
             query = query.Where(s => s.ImdbRating != null && s.ImdbRating >= min);
             isFiltered = true;
         }
 
-        if (!string.IsNullOrWhiteSpace(q))
+        if (!string.IsNullOrWhiteSpace(filter.Q))
         {
-            var term = q.Trim().ToLowerInvariant();
+            var term = filter.Q.Trim().ToLowerInvariant();
             // The network matches too, so "netflix" lists the Netflix shows.
             query = query.Where(s => s.Title.ToLower().Contains(term) || (s.Network != null && s.Network.ToLower().Contains(term)));
             isFiltered = true;
         }
 
-        if (ApplyFilter(db, query, filter, userId, today) is { } filtered)
+        if (ApplyFilter(db, query, filter.Filter, userId, today) is { } filtered)
         {
             query = filtered;
             isFiltered = true;

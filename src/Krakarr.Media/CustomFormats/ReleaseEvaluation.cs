@@ -14,20 +14,18 @@ public readonly record struct ReleaseEvaluation(
     public static ReleaseEvaluation ParseAndScore(
         ReleaseInfo release,
         QualityProfile profile,
-        IReadOnlyList<string>? wantedLanguages,
-        CustomFormatSet? formats,
-        ReleaseBlocklist? blocklist,
+        ReleaseCriteria criteria,
         List<string> rejections)
     {
         var parsed = ReleaseParser.Parse(release.Title);
-        if (blocklist?.IsBlocked(release) == true)
+        if (criteria.Blocklist?.IsBlocked(release) == true)
         {
             rejections.Add("Release is blocklisted");
         }
 
         var releaseLanguages = ReleaseLanguages.Resolve(parsed, release);
-        var languageRank = ReleaseLanguages.PreferenceRank(releaseLanguages, wantedLanguages);
-        var matched = formats is { Count: > 0 }
+        var languageRank = ReleaseLanguages.PreferenceRank(releaseLanguages, criteria.Languages);
+        var matched = criteria.Formats is { Count: > 0 } formats
             ? formats.Match(new CustomFormatInput
             {
                 Parsed = parsed,

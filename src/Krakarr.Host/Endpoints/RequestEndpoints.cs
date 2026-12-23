@@ -71,6 +71,9 @@ public sealed record MediaRequestDto(
 
 public sealed record MediaRequestPage(IReadOnlyList<MediaRequestDto> Results, int Page, int TotalPages, int Total);
 
+/// <summary>The services that handling a request needs, bound with [AsParameters].</summary>
+public sealed record RequestServices(KrakarrDbContext Db, ICommandQueue Commands, IEventHub Events, IPushNotifier Push, TimeProvider Time);
+
 /// <summary>
 /// Seerr-style requests. Every signed-in user may request new titles, ask to download an undownloaded library
 /// movie/season/episode, or request another quality profile for a library title, and see or withdraw their own
@@ -117,7 +120,7 @@ public static class RequestEndpoints
         return app;
     }
 
-    private static async Task<IResult> ListAsync(string? status, int? page, string? sort, bool? desc, HttpContext http, KrakarrDbContext db, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> ListAsync(string? status, int? page, [AsParameters] SortQuery order, HttpContext http, KrakarrDbContext db, TimeProvider time, CancellationToken ct)
     {
         var query = Visible(db.MediaRequests.AsNoTracking(), http);
         if (!string.IsNullOrEmpty(status))
@@ -127,8 +130,8 @@ public static class RequestEndpoints
             query = query.Where(r => r.Status == s);
         }
 
-        if (!Sort.TryApply(query, sort, desc, out var ordered))
-            return Results.Problem(Sort.UnknownKeyMessage(sort), statusCode: StatusCodes.Status400BadRequest);
+        if (!Sort.TryApply(query, order.Sort, order.Desc, out var ordered))
+            return Results.Problem(Sort.UnknownKeyMessage(order.Sort), statusCode: StatusCodes.Status400BadRequest);
 
         var total = await query.CountAsync(ct);
         var totalPages = Math.Max(1, (total + PageSize - 1) / PageSize);
@@ -158,9 +161,10 @@ public static class RequestEndpoints
         return Results.Ok(await WithAvailabilityAsync(db, rows, Today(time), ct));
     }
 
-    private static async Task<IResult> CreateAsync(CreateMediaRequest req, HttpContext http, KrakarrDbContext db, ITmdbClient tmdb, ISeriesDiscovery seriesDiscovery,
-        IEventHub events, IPushNotifier push, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> CreateAsync(CreateMediaRequest req, HttpContext http, [AsParameters] RequestServices services, ITmdbClient tmdb,
+        ISeriesDiscovery seriesDiscovery, CancellationToken ct)
     {
+        var (db, _, events, push, time) = services;
         if (http.User.GetUserId() is not { } userId)
             return Results.Problem("Requests are made by user accounts, not the API key.", statusCode: StatusCodes.Status400BadRequest);
         if (!Enum.IsDefined(req.MediaType) || !Enum.IsDefined(req.Kind))
@@ -184,8 +188,7 @@ public static class RequestEndpoints
         db.MediaRequests.Add(request);
         await db.SaveChangesAsync(ct);
         await events.PublishAsync(EventNames.RequestsUpdated, null, ct);
-        push.Send(RequestPush.Created(http.User.Identity?.Name ?? "Someone", request.Title, request.Year, request.MediaType,
-            request.Kind, request.SeasonNumber, request.EpisodeNumber, request.QualityProfileName));
+        push.Send(RequestPush.Created(http.User.Identity?.Name ?? "Someone", RequestSubject.Of(request)));
         var dto = await DtoAsync(db, request.Id, Today(time), ct);
         return Results.Created($"/api/v1/requests/{request.Id}", dto);
     }
@@ -251,9 +254,10 @@ public static class RequestEndpoints
         }
     }
 
-    private static async Task<IResult> ApproveAsync(int id, ApproveMediaRequest? body, HttpContext http, KrakarrDbContext db, MovieService movies,
-        SeriesService series, ICommandQueue commands, IEventHub events, IPushNotifier push, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> ApproveAsync(int id, ApproveMediaRequest? body, HttpContext http, [AsParameters] RequestServices services,
+        MovieService movies, SeriesService series, CancellationToken ct)
     {
+        var (db, commands, events, push, time) = services;
         var req = body ?? new ApproveMediaRequest();
         var request = await db.MediaRequests.Include(r => r.QualityProfile).FirstOrDefaultAsync(r => r.Id == id, ct);
         if (request is null) return Results.NotFound();
@@ -282,7 +286,7 @@ public static class RequestEndpoints
 
             case RequestKind.Download:
             {
-                var (resolvedId, problem) = await ApproveDownloadAsync(request, req.SearchNow, processorId, now, db, commands, events, push, ct);
+                var (resolvedId, problem) = await ApproveDownloadAsync(request, req.SearchNow, processorId, now, services, ct);
                 if (problem is not null) return problem;
                 libraryId = resolvedId;
                 break;
@@ -310,17 +314,13 @@ public static class RequestEndpoints
         await db.SaveChangesAsync(ct);
         await events.PublishAsync(EventNames.RequestsUpdated, null, ct);
         if (request.ResultUnseen && !toldByAdd)
-        {
-            var profileName = request.QualityProfile?.Name ?? request.QualityProfileName;
-            push.Send(RequestPush.Result(request.RequestedById, request.Title, request.Year, approved: true, request.MediaType, libraryId, null,
-                request.Kind, request.SeasonNumber, request.EpisodeNumber, profileName));
-        }
+            push.Send(RequestPush.Result(request.RequestedById, RequestSubject.Of(request), approved: true, libraryId));
         return Results.Ok(await DtoAsync(db, request.Id, Today(time), ct));
     }
 
-    private static async Task<IResult> DeclineAsync(int id, DeclineMediaRequest? req, HttpContext http, KrakarrDbContext db, IEventHub events,
-        IPushNotifier push, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> DeclineAsync(int id, DeclineMediaRequest? req, HttpContext http, [AsParameters] RequestServices services, CancellationToken ct)
     {
+        var (db, _, events, push, time) = services;
         var request = await db.MediaRequests.Include(r => r.QualityProfile).FirstOrDefaultAsync(r => r.Id == id, ct);
         if (request is null) return Results.NotFound();
         if (request.Status != RequestStatus.Pending)
@@ -334,11 +334,7 @@ public static class RequestEndpoints
         await db.SaveChangesAsync(ct);
         await events.PublishAsync(EventNames.RequestsUpdated, null, ct);
         if (request.ResultUnseen)
-        {
-            var profileName = request.QualityProfile?.Name ?? request.QualityProfileName;
-            push.Send(RequestPush.Result(request.RequestedById, request.Title, request.Year, approved: false, request.MediaType, null, request.DeclineReason,
-                request.Kind, request.SeasonNumber, request.EpisodeNumber, profileName));
-        }
+            push.Send(RequestPush.Result(request.RequestedById, RequestSubject.Of(request), approved: false, reason: request.DeclineReason));
         return Results.Ok(await DtoAsync(db, request.Id, Today(time), ct));
     }
 
@@ -574,8 +570,9 @@ public static class RequestEndpoints
     }
 
     private static async Task<(int? LibraryId, IResult? Problem)> ApproveEpisodeDownloadAsync(Core.Domain.Series show, int seasonNumber, int episodeNumber,
-        bool searchNow, KrakarrDbContext db, ICommandQueue commands, IEventHub events, CancellationToken ct)
+        bool searchNow, RequestServices services, CancellationToken ct)
     {
+        var db = services.Db;
         var episode = await db.Episodes.FirstOrDefaultAsync(e => e.SeriesId == show.Id && e.SeasonNumber == seasonNumber && e.EpisodeNumber == episodeNumber, ct);
         if (episode is null)
             return (null, Results.Problem("This episode is no longer in the library.", statusCode: StatusCodes.Status400BadRequest));
@@ -586,14 +583,14 @@ public static class RequestEndpoints
         if (changed)
         {
             await db.SaveChangesAsync(ct);
-            await events.PublishAsync(EventNames.SeriesUpdated, new { show.Id }, ct);
+            await services.Events.PublishAsync(EventNames.SeriesUpdated, new { show.Id }, ct);
         }
 
         if (searchNow && episode.EpisodeFileId is null)
         {
             var seriesId = show.Id;
             var episodeId = episode.Id;
-            commands.Enqueue($"Search: {show.Title} S{seasonNumber:D2}E{episodeNumber:D2}",
+            services.Commands.Enqueue($"Search: {show.Title} S{seasonNumber:D2}E{episodeNumber:D2}",
                 async (sp, token) => await sp.GetRequiredService<SeriesService>().AutoSearchAsync(seriesId, null, [episodeId], token));
         }
 
@@ -617,8 +614,9 @@ public static class RequestEndpoints
 
     /// <summary>Approving a whole season also covers any pending single-episode download requests in that season.</summary>
     private static async Task ApproveCoveredEpisodeRequestsAsync(MediaRequest request, int seriesId, int seasonNumber, int? processorId,
-        DateTimeOffset now, KrakarrDbContext db, IPushNotifier push, CancellationToken ct)
+        DateTimeOffset now, RequestServices services, CancellationToken ct)
     {
+        var db = services.Db;
         var covered = await db.MediaRequests.Where(r => r.Id != request.Id && r.Kind == RequestKind.Download
             && r.Status == RequestStatus.Pending && r.SeriesId == seriesId && r.SeasonNumber == seasonNumber && r.EpisodeNumber != null).ToListAsync(ct);
         if (covered.Count == 0) return;
@@ -632,17 +630,14 @@ public static class RequestEndpoints
             c.DeclineReason = null;
             c.ResultUnseen = c.RequestedById != processorId;
             if (c.ResultUnseen)
-            {
-                push.Send(RequestPush.Result(c.RequestedById, c.Title, c.Year, approved: true, MediaType.Series, seriesId, null,
-                    RequestKind.Download, c.SeasonNumber, c.EpisodeNumber));
-            }
+                services.Push.Send(RequestPush.Result(c.RequestedById, RequestSubject.Of(c), approved: true, seriesId));
         }
     }
 
     private static async Task<(int? LibraryId, IResult? Problem)> ApproveDownloadAsync(
-        MediaRequest request, bool searchNow, int? processorId, DateTimeOffset now,
-        KrakarrDbContext db, ICommandQueue commands, IEventHub events, IPushNotifier push, CancellationToken ct)
+        MediaRequest request, bool searchNow, int? processorId, DateTimeOffset now, RequestServices services, CancellationToken ct)
     {
+        var (db, commands, events, _, _) = services;
         if (request.MediaType == MediaType.Movie) return await ApproveMovieDownloadAsync(request, searchNow, db, commands, events, ct);
 
         var show = await FindSeriesAsync(db, request, ct);
@@ -654,7 +649,7 @@ public static class RequestEndpoints
             return (null, Results.Problem("Season number is missing on this download request.", statusCode: StatusCodes.Status400BadRequest));
 
         if (request.EpisodeNumber is { } episodeNumber)
-            return await ApproveEpisodeDownloadAsync(show, seasonNumber, episodeNumber, searchNow, db, commands, events, ct);
+            return await ApproveEpisodeDownloadAsync(show, seasonNumber, episodeNumber, searchNow, services, ct);
 
         var season = await db.Seasons.FirstOrDefaultAsync(s => s.SeriesId == show.Id && s.SeasonNumber == seasonNumber, ct);
         var episodes = await db.Episodes.Where(e => e.SeriesId == show.Id && e.SeasonNumber == seasonNumber).ToListAsync(ct);
@@ -667,7 +662,7 @@ public static class RequestEndpoints
             await events.PublishAsync(EventNames.SeriesUpdated, new { show.Id }, ct);
         }
 
-        await ApproveCoveredEpisodeRequestsAsync(request, show.Id, seasonNumber, processorId, now, db, push, ct);
+        await ApproveCoveredEpisodeRequestsAsync(request, show.Id, seasonNumber, processorId, now, services, ct);
 
         if (searchNow)
         {

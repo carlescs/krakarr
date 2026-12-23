@@ -30,23 +30,19 @@ public sealed record SearchScope(int? SeasonNumber, IReadOnlySet<int>? EpisodeId
 /// <summary>Decides which releases are acceptable for a series and which episodes they cover.</summary>
 public static class EpisodeDecisionEngine
 {
-    /// <param name="episodes">All episodes of the series, with <see cref="Episode.EpisodeFile"/> loaded.</param>
+    /// <param name="series">With its episodes, and their <see cref="Episode.EpisodeFile"/>, loaded.</param>
     /// <param name="requireMonitored">Automatic searches/RSS only grab monitored episodes.</param>
-    /// <param name="languages">Wanted audio languages, most preferred first; null or empty = any.</param>
-    /// <param name="formats">The library's custom formats (null = none).</param>
-    /// <param name="blocklist">The series' blocklisted releases (null = none).</param>
+    /// <param name="criteria">Wanted languages, custom formats and blocklist (null = none of them).</param>
     public static IReadOnlyList<EpisodeDecision> Evaluate(
-        Core.Domain.Series series, QualityProfile profile, IReadOnlyCollection<Episode> episodes, IEnumerable<ReleaseInfo> releases,
-        SearchScope? scope, bool requireMonitored, DateOnly today, IReadOnlyList<string>? languages = null, CustomFormatSet? formats = null,
-        ReleaseBlocklist? blocklist = null) =>
-        Rank(releases.Select(r => Evaluate(series, profile, episodes, r, scope, requireMonitored, today, languages, formats, blocklist)));
+        Core.Domain.Series series, QualityProfile profile, IEnumerable<ReleaseInfo> releases,
+        SearchScope? scope, bool requireMonitored, DateOnly today, ReleaseCriteria? criteria = null) =>
+        Rank(releases.Select(r => Evaluate(series, profile, r, scope, requireMonitored, today, criteria)));
 
-    private static EpisodeDecision Decision(ReleaseInfo release, ParsedRelease parsed, List<Episode> mapped, List<string> rejections,
-        IReadOnlyList<string> languages, int? languageRank, IReadOnlyList<MatchedFormat> matched, int score) => new()
+    private static EpisodeDecision Decision(ReleaseInfo release, ReleaseEvaluation eval, List<Episode> mapped, List<string> rejections) => new()
     {
-        Release = release, Parsed = parsed, Episodes = mapped, Rejections = rejections,
-        Languages = languages, LanguageRank = languageRank ?? int.MaxValue,
-        CustomFormats = matched, CustomFormatScore = score,
+        Release = release, Parsed = eval.Parsed, Episodes = mapped, Rejections = rejections,
+        Languages = eval.Languages, LanguageRank = eval.LanguageRank ?? int.MaxValue,
+        CustomFormats = eval.CustomFormats, CustomFormatScore = eval.CustomFormatScore,
     };
 
     /// <summary>True when the indexer tagged the release with the series' TheTVDB or TMDB id.</summary>
@@ -157,20 +153,19 @@ public static class EpisodeDecisionEngine
     }
 
     public static EpisodeDecision Evaluate(
-        Core.Domain.Series series, QualityProfile profile, IReadOnlyCollection<Episode> episodes, ReleaseInfo release,
-        SearchScope? scope, bool requireMonitored, DateOnly today, IReadOnlyList<string>? languages = null, CustomFormatSet? formats = null,
-        ReleaseBlocklist? blocklist = null)
+        Core.Domain.Series series, QualityProfile profile, ReleaseInfo release,
+        SearchScope? scope, bool requireMonitored, DateOnly today, ReleaseCriteria? criteria = null)
     {
         var rejections = new List<string>();
-        formats ??= CustomFormatSet.Empty;
-        var eval = ReleaseEvaluation.ParseAndScore(release, profile, languages, formats, blocklist, rejections);
+        criteria ??= ReleaseCriteria.None;
+        var eval = ReleaseEvaluation.ParseAndScore(release, profile, criteria, rejections);
 
         // Anime releases often number episodes absolutely ("Show - 1071"); only series of anime libraries map them.
         var absolute = eval.Parsed.IsAbsolute && UsesAbsoluteNumbering(series);
         if (eval.Parsed.SeasonNumber is null && !absolute)
         {
             rejections.Add("Not a TV episode or season release");
-            return Decision(release, eval.Parsed, [], rejections, eval.Languages, eval.LanguageRank, eval.CustomFormats, eval.CustomFormatScore);
+            return Decision(release, eval, [], rejections);
         }
 
         // Absolute-numbered releases name no season: their episodes' seasons are checked once mapped.
@@ -180,7 +175,7 @@ public static class EpisodeDecisionEngine
             CheckIdentity(series, eval.Parsed, rejections);
         }
 
-        var mapped = MapEpisodes(eval.Parsed, episodes, absolute, season, today, rejections);
+        var mapped = MapEpisodes(eval.Parsed, series.Episodes, absolute, season, today, rejections);
 
         // Never grab episodes before their air date (an unknown date counts as not aired). Season packs already
         // leave unaired episodes out; a single-episode release for one is a fake or a leak.
@@ -194,20 +189,20 @@ public static class EpisodeDecisionEngine
             CheckScope(scope, mapped, absolute, season, rejections);
         }
 
-        eval.CheckProfileAndLanguage(release, profile, languages, rejections);
+        eval.CheckProfileAndLanguage(release, profile, criteria.Languages, rejections);
         // Size limits apply per episode.
         if (mapped.Count > 0 && release.Size > 0)
         {
             ProfileChecks.CheckSize(profile, release.Size / mapped.Count / 1024 / 1024, " per episode", rejections);
         }
 
-        CheckUpgrades(profile, formats, mapped, eval.Parsed.Quality, eval.CustomFormatScore, rejections);
+        CheckUpgrades(profile, criteria.Formats ?? CustomFormatSet.Empty, mapped, eval.Parsed.Quality, eval.CustomFormatScore, rejections);
         if (requireMonitored)
         {
             CheckMonitored(series, mapped, rejections);
         }
 
-        return Decision(release, eval.Parsed, mapped, rejections.Distinct().ToList(), eval.Languages, eval.LanguageRank, eval.CustomFormats, eval.CustomFormatScore);
+        return Decision(release, eval, mapped, rejections.Distinct().ToList());
     }
 
     /// <summary>

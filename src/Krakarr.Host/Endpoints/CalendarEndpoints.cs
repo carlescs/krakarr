@@ -48,6 +48,11 @@ public sealed record CalendarEntry
     public bool Downloading { get; init; }
 }
 
+/// <summary>The iCalendar feed's query string.</summary>
+/// <param name="ReleaseTypes">Comma-separated movie release types; null = all.</param>
+/// <param name="UserId">Only this user's titles; null = the whole library for staff, their own for plain users.</param>
+public sealed record CalendarFeedQuery(int? PastDays, int? FutureDays, bool? Movies, bool? Series, string? ReleaseTypes, bool? Unmonitored, int? UserId);
+
 public sealed class CalendarQuery
 {
     public DateOnly Start { get; init; }
@@ -355,31 +360,31 @@ public static class CalendarEndpoints
         return (id, null);
     }
 
-    private static async Task<IResult> FeedAsync(int? pastDays, int? futureDays, bool? movies, bool? series, string? releaseTypes, bool? unmonitored, int? userId,
+    private static async Task<IResult> FeedAsync([AsParameters] CalendarFeedQuery feed,
         HttpContext http, CalendarService calendar, ISettingsService settings, CancellationToken ct)
     {
         var isStaff = http.User.GetRole() is UserRole.Admin or UserRole.Manager;
-        int? subscriber = userId;
+        var subscriber = feed.UserId;
         if (!isStaff)
         {
             var callerId = http.User.GetUserId();
-            if (userId is not null && userId != callerId)
+            if (feed.UserId is not null && feed.UserId != callerId)
                 return Results.Problem("You can only see your own titles.", statusCode: StatusCodes.Status403Forbidden);
             if (callerId is null) return Results.Problem("A user account is required.", statusCode: 400);
             subscriber = callerId;
         }
 
-        var types = ParseReleaseTypes(releaseTypes);
+        var types = ParseReleaseTypes(feed.ReleaseTypes);
         if (types is null) return Results.Problem("releaseTypes must be a comma-separated list of theatrical, digital and physical", statusCode: 400);
         var today = Today();
         var entries = await calendar.GetAsync(new CalendarQuery
         {
-            Start = today.AddDays(-Math.Clamp(pastDays ?? 14, 0, 180)),
-            End = today.AddDays(Math.Clamp(futureDays ?? 90, 0, CalendarService.MaxRangeDays - 180)),
-            Movies = movies ?? true,
-            Series = series ?? true,
+            Start = today.AddDays(-Math.Clamp(feed.PastDays ?? 14, 0, 180)),
+            End = today.AddDays(Math.Clamp(feed.FutureDays ?? 90, 0, CalendarService.MaxRangeDays - 180)),
+            Movies = feed.Movies ?? true,
+            Series = feed.Series ?? true,
             ReleaseTypes = types,
-            IncludeUnmonitored = unmonitored ?? false,
+            IncludeUnmonitored = feed.Unmonitored ?? false,
             SubscriberId = subscriber,
         }, ct);
         var name = (await settings.GetAsync<GeneralSettings>(ct)).InstanceName;

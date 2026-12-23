@@ -246,6 +246,11 @@ public abstract class ApiTests
         Assert.True(paths.TryGetProperty("/api/v1/series/{id}", out _));
         Assert.True(paths.TryGetProperty("/api/v1/movies/{id}/releases", out _));
         Assert.True(paths.TryGetProperty("/api/v1/customformats/schema", out _));
+
+        // Bound through [AsParameters] records, but still documented in camelCase.
+        var history = paths.GetProperty("/api/v1/history").GetProperty("get").GetProperty("parameters").EnumerateArray();
+        Assert.Equal(["desc", "eventType", "movieId", "page", "pageSize", "q", "seriesId", "sort"],
+            history.Select(p => p.GetProperty("name").GetString()).Order(StringComparer.Ordinal));
     }
 
     [Fact]

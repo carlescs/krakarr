@@ -427,8 +427,8 @@ public sealed class SeriesImportTests : IAsyncLifetime
             var series = await check.ServiceProvider.GetRequiredService<SeriesService>().LoadAsync(1, TestContext.Current.CancellationToken);
             var blocklist = await FailedDownloads.ForSeriesAsync(db, 1, TestContext.Current.CancellationToken);
             var release = new ReleaseInfo { Title = "Test.Show.S01.1080p.WEB-DL.x264-KRK", Guid = "x", IndexerName = "Tracker", Size = 3L << 30, Seeders = 5 };
-            var decision = EpisodeDecisionEngine.Evaluate(series!, series!.QualityProfile!, series.Episodes, release, null, false,
-                new DateOnly(2026, 1, 1), blocklist: blocklist);
+            var decision = EpisodeDecisionEngine.Evaluate(series!, series!.QualityProfile!, release, null, false,
+                new DateOnly(2026, 1, 1), new(Blocklist: blocklist));
             Assert.Contains("Release is blocklisted", decision.Rejections);
         }
 

@@ -23,7 +23,7 @@ public class EpisodeCustomFormatTests
     };
 
     private static EpisodeDecision Eval(Core.Domain.Series s, QualityProfile profile, string title) =>
-        EpisodeDecisionEngine.Evaluate(s, profile, s.Episodes, Release(title), null, requireMonitored: true, Today, formats: Formats);
+        EpisodeDecisionEngine.Evaluate(s, profile, Release(title), null, requireMonitored: true, Today, new(Formats: Formats));
 
     private static Episode WithFile(Core.Domain.Series s, string sceneName, List<int>? formatIds)
     {

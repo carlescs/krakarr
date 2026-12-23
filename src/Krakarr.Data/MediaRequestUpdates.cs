@@ -30,9 +30,23 @@ public static class MediaRequestUpdates
         var now = DateTimeOffset.UtcNow;
         var changed = await matching.ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, RequestStatus.Approved).SetProperty(r => r.ProcessedAt, now)
             .SetProperty(r => r.ResultUnseen, true), ct);
-        foreach (var r in handled) push?.Send(RequestPush.Result(r.RequestedById, r.Title, r.Year, approved: true, type, libraryId, null));
+        foreach (var r in handled) push?.Send(RequestPush.Result(r.RequestedById, new RequestSubject(r.Title, r.Year, type), approved: true, libraryId));
         return changed;
     }
+}
+
+/// <summary>What a request asks for, as its push notifications name it.</summary>
+public sealed record RequestSubject(string Title, int Year, MediaType Type, RequestKind Kind = RequestKind.Add,
+    int? SeasonNumber = null, int? EpisodeNumber = null, string? QualityProfileName = null)
+{
+    public static RequestSubject Of(MediaRequest request) => new(request.Title, request.Year, request.MediaType, request.Kind,
+        request.SeasonNumber, request.EpisodeNumber, request.QualityProfile?.Name ?? request.QualityProfileName);
+
+    /// <summary>The title with its year, when known.</summary>
+    public string Name => Year > 0 ? $"{Title} ({Year})" : Title;
+
+    /// <summary>See <see cref="RequestPush.ScopeLabel"/>.</summary>
+    public string? Scope => RequestPush.ScopeLabel(Kind, SeasonNumber, EpisodeNumber, QualityProfileName);
 }
 
 /// <summary>Push notifications about requests, shared by the request endpoints and <see cref="MediaRequestUpdates"/>.</summary>
@@ -50,17 +64,15 @@ public static class RequestPush
     private static string LibraryLink(MediaType type, int id) => type == MediaType.Movie ? $"/movies/{id}" : $"/series/{id}";
 
     /// <summary>Tells <paramref name="userId"/> how their request was handled; approved ones open the library title.</summary>
-    public static PushMessage Result(int userId, string title, int year, bool approved, MediaType type, int? libraryId, string? reason,
-        RequestKind kind = RequestKind.Add, int? seasonNumber = null, int? episodeNumber = null, string? qualityProfileName = null)
+    public static PushMessage Result(int userId, RequestSubject subject, bool approved, int? libraryId = null, string? reason = null)
     {
-        var name = year > 0 ? $"{title} ({year})" : title;
-        var scope = ScopeLabel(kind, seasonNumber, episodeNumber, qualityProfileName);
+        var (name, scope) = (subject.Name, subject.Scope);
         var target = scope is null ? name : $"{name} · {scope}";
-        var link = approved && libraryId is { } id ? LibraryLink(type, id) : "/requests";
+        var link = approved && libraryId is { } id ? LibraryLink(subject.Type, id) : "/requests";
         if (!approved)
             return new PushMessage(PushKind.RequestResult, "Request declined", reason is null ? target : $"{target}: {reason}", link, UserId: userId);
 
-        var body = kind switch
+        var body = subject.Kind switch
         {
             RequestKind.Download => $"Download approved for {target}. You'll be told when it's ready to watch.",
             RequestKind.Quality when scope is not null => $"{name} was switched to {scope}.",
@@ -70,18 +82,16 @@ public static class RequestPush
         return new PushMessage(PushKind.RequestResult, "Request approved", body, link, UserId: userId);
     }
 
-    public static PushMessage Created(string username, string title, int year, MediaType type,
-        RequestKind kind = RequestKind.Add, int? seasonNumber = null, int? episodeNumber = null, string? qualityProfileName = null)
+    public static PushMessage Created(string username, RequestSubject subject)
     {
-        var name = year > 0 ? $"{title} ({year})" : title;
-        var scope = ScopeLabel(kind, seasonNumber, episodeNumber, qualityProfileName);
-        var body = kind switch
+        var (name, scope) = (subject.Name, subject.Scope);
+        var body = subject.Kind switch
         {
             RequestKind.Download when scope is not null => $"{username} requested a download for {name} · {scope}",
             RequestKind.Download => $"{username} requested a download for {name}",
             RequestKind.Quality when scope is not null => $"{username} requested {scope} quality for {name}",
             RequestKind.Quality => $"{username} requested another quality for {name}",
-            _ => $"{username} requested the {(type == MediaType.Movie ? "movie" : "series")} {name}",
+            _ => $"{username} requested the {(subject.Type == MediaType.Movie ? "movie" : "series")} {name}",
         };
         return new(PushKind.RequestCreated, "New request", body, "/requests", "requests");
     }

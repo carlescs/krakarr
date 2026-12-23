@@ -100,6 +100,17 @@ public sealed record ReleaseDecisionDto(ReleaseInfo Release, string Quality, int
 
 public sealed record GrabMovieReleaseRequest(ReleaseInfo Release);
 
+/// <summary>What the movie list endpoints read from, bound with [AsParameters].</summary>
+public sealed record MovieListServices(HttpContext Http, KrakarrDbContext Db, ITorrentEngine Engine, TimeProvider Time);
+
+/// <summary>The services that adding a movie needs, bound with [AsParameters].</summary>
+public sealed record MovieAddServices(MovieService Movies, KrakarrDbContext Db, ICommandQueue Commands, ISettingsService Settings, TimeProvider Time);
+
+/// <summary>What narrows the activity history.</summary>
+/// <param name="EventType">A <see cref="HistoryEventType"/> name.</param>
+/// <param name="Q">Text in the release or indexer name.</param>
+public sealed record HistoryListFilter(int? MovieId, int? SeriesId, string? EventType, string? Q);
+
 public static class MovieEndpoints
 {
     public const int DefaultPageSize = 60;
@@ -164,39 +175,39 @@ public static class MovieEndpoints
         return app;
     }
 
-    private static async Task<MovieListPageDto> ListAsync(int? page, int? pageSize, string? q, string? filter, string? sort, bool? desc, string? groupBy, double? minRating, int? library,
-        HttpContext http, KrakarrDbContext db, ITorrentEngine engine, TimeProvider time, CancellationToken ct)
+    private static async Task<MovieListPageDto> ListAsync([AsParameters] PageQuery page, [AsParameters] LibraryListFilter filter, [AsParameters] SortQuery order,
+        string? groupBy, [AsParameters] MovieListServices services, CancellationToken ct)
     {
+        var (http, db, engine, time) = services;
         var today = MovieService.TodayOf(time);
-        var currentPage = Math.Max(1, page ?? 1);
-        var size = Math.Clamp(pageSize ?? DefaultPageSize, 1, MaxPageSize);
+        var paging = page.Clamp(DefaultPageSize, MaxPageSize);
         var progress = ActiveProgress(engine);
         var downloadingIds = progress.Keys.ToList();
         var userId = MediaSubscriptions.GetUserId(http.User);
         var grouped = string.Equals(groupBy, "collection", StringComparison.OrdinalIgnoreCase);
 
-        var (filtered, isFiltered) = FilterMovies(db, q, filter, userId, downloadingIds, today, minRating, library);
+        var (filtered, isFiltered) = FilterMovies(db, filter, userId, downloadingIds, today);
         var total = await filtered.CountAsync(ct);
+        var library = filter.Library;
         var libraryTotal = isFiltered ? await db.Movies.CountAsync(m => library == null || m.LibraryId == library, ct) : total;
 
         // Groups describe the whole result, so only the first page (which the client reads them from) carries them.
         List<MovieCollectionGroupDto>? groups = null;
-        if (grouped && currentPage == 1)
+        if (grouped && paging.Page == 1)
         {
             groups = await LoadGroupsAsync(db, filtered, ct);
         }
 
-        var skip = (currentPage - 1) * size;
         IReadOnlyList<MovieListItemDto> items;
-        if (skip >= total)
+        if (paging.Skip >= total)
         {
             items = [];
         }
         else
         {
             // The grid only needs a handful of columns: skip overviews, paths and release dates.
-            var rows = await SortMovies(filtered, sort, desc == true, grouped, downloadingIds, today)
-                .Skip(skip).Take(size)
+            var rows = await SortMovies(filtered, order.Sort, order.Desc == true, grouped, downloadingIds, today)
+                .Skip(paging.Skip).Take(paging.PageSize)
                 .Select(MovieReleases.WithAvailability(today, (m, available) => new ListRow(
                     m.Id, m.Title, m.Year, m.PosterUrl, m.Monitored, m.CollectionId, m.MovieFile != null ? m.MovieFile.QualityId : (int?)null, m.ImdbRating, m.RottenTomatoes, available)))
                 .ToListAsync(ct);
@@ -207,27 +218,29 @@ public static class MovieEndpoints
                 m.CollectionId, m.ImdbRating, m.RottenTomatoes, m.IsAvailable)).ToList();
         }
 
-        return new MovieListPageDto(items, currentPage, size, total, libraryTotal, groups);
+        return new MovieListPageDto(items, paging.Page, paging.PageSize, total, libraryTotal, groups);
     }
 
-    private static async Task<List<int>> ListIdsAsync(string? q, string? filter, string? sort, bool? desc, string? groupBy, double? minRating, int? library,
-        HttpContext http, KrakarrDbContext db, ITorrentEngine engine, TimeProvider time, CancellationToken ct)
+    private static async Task<List<int>> ListIdsAsync([AsParameters] LibraryListFilter filter, [AsParameters] SortQuery order, string? groupBy,
+        [AsParameters] MovieListServices services, CancellationToken ct)
     {
+        var (http, db, engine, time) = services;
         var today = MovieService.TodayOf(time);
         var downloadingIds = ActiveProgress(engine).Keys.ToList();
         var userId = MediaSubscriptions.GetUserId(http.User);
         var grouped = string.Equals(groupBy, "collection", StringComparison.OrdinalIgnoreCase);
-        var (filtered, _) = FilterMovies(db, q, filter, userId, downloadingIds, today, minRating, library);
-        return await SortMovies(filtered, sort, desc == true, grouped, downloadingIds, today)
+        var (filtered, _) = FilterMovies(db, filter, userId, downloadingIds, today);
+        return await SortMovies(filtered, order.Sort, order.Desc == true, grouped, downloadingIds, today)
             .Select(m => m.Id)
             .Take(BulkLimits.MaxIds)
             .ToListAsync(ct);
     }
 
-    private static async Task<List<MovieCollectionDto>> ListCollectionsAsync(string? q, string? filter, double? minRating, int? library, HttpContext http, KrakarrDbContext db, ITorrentEngine engine, TimeProvider time, CancellationToken ct)
+    private static async Task<List<MovieCollectionDto>> ListCollectionsAsync([AsParameters] LibraryListFilter filter, [AsParameters] MovieListServices services, CancellationToken ct)
     {
+        var (http, db, engine, time) = services;
         var downloadingIds = ActiveProgress(engine).Keys.ToList();
-        var (filtered, _) = FilterMovies(db, q, filter, MediaSubscriptions.GetUserId(http.User), downloadingIds, MovieService.TodayOf(time), minRating, library);
+        var (filtered, _) = FilterMovies(db, filter, MediaSubscriptions.GetUserId(http.User), downloadingIds, MovieService.TodayOf(time));
         var counts = await filtered
             .Where(m => m.CollectionId != null)
             .GroupBy(m => m.CollectionId!.Value)
@@ -338,9 +351,9 @@ public static class MovieEndpoints
         }
     }
 
-    private static async Task<IResult> AddAsync(AddMovieRequest req, HttpContext http, MovieService movies, KrakarrDbContext db, ICommandQueue commands,
-        Krakarr.Data.ISettingsService settings, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> AddAsync(AddMovieRequest req, HttpContext http, [AsParameters] MovieAddServices services, CancellationToken ct)
     {
+        var (movies, db, commands, settings, time) = services;
         try
         {
             var movie = await movies.AddAsync(req, ct);
@@ -450,15 +463,12 @@ public static class MovieEndpoints
     }
 
     private static Task<string?> RefreshManyAsync(IServiceProvider sp, List<int> ids, CancellationToken token) =>
-        LibraryBulkOperations.RefreshManyAsync(
-            sp,
-            ids,
-            (_, scopedDb, id, ct) => scopedDb.Movies.Include(m => m.MovieFile).FirstOrDefaultAsync(m => m.Id == id, ct),
-            (s, movie, ct) => s.GetRequiredService<MovieService>().RefreshAsync(movie, ct),
-            (s, movie, ct) => s.GetRequiredService<MovieService>().RescanDiskAsync(movie, ct),
-            "movie(s)",
-            token,
-            MovieService.PruneCollectionsAsync);
+        LibraryBulkOperations.RefreshManyAsync(sp, ids, new BulkRefresh<Movie>(
+            LoadItem: (_, scopedDb, id, ct) => scopedDb.Movies.Include(m => m.MovieFile).FirstOrDefaultAsync(m => m.Id == id, ct),
+            Refresh: (s, movie, ct) => s.GetRequiredService<MovieService>().RefreshAsync(movie, ct),
+            RescanDisk: (s, movie, ct) => s.GetRequiredService<MovieService>().RescanDiskAsync(movie, ct),
+            ItemLabel: "movie(s)",
+            AfterAll: MovieService.PruneCollectionsAsync), token);
 
     private static async Task<IResult> BulkDeleteAsync(BulkDeleteRequest req, KrakarrDbContext db, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
     {
@@ -542,10 +552,11 @@ public static class MovieEndpoints
         }
     }
 
-    private static async Task<IResult> ListHistoryAsync(int? movieId, int? seriesId, int? page, int? pageSize, string? sort, bool? desc, string? eventType, string? q,
+    private static async Task<IResult> ListHistoryAsync([AsParameters] HistoryListFilter filter, [AsParameters] PageQuery page, [AsParameters] SortQuery order,
         KrakarrDbContext db, CancellationToken ct)
     {
-        var paging = PageRequest.From(page, pageSize, HistoryDefaultPageSize, HistoryMaxPageSize);
+        var (movieId, seriesId, eventType, q) = filter;
+        var paging = page.Clamp(HistoryDefaultPageSize, HistoryMaxPageSize);
         var query = db.History.AsNoTracking();
         if (movieId is { } mid) query = query.Where(h => h.MovieId == mid);
         if (seriesId is { } sid) query = query.Where(h => h.SeriesId == sid);
@@ -560,8 +571,8 @@ public static class MovieEndpoints
             var term = q.Trim().ToLowerInvariant();
             query = query.Where(h => h.SourceTitle.ToLower().Contains(term) || (h.Indexer != null && h.Indexer.ToLower().Contains(term)));
         }
-        if (!HistorySort.TryApply(query, sort, desc, out var ordered))
-            return Results.Problem(HistorySort.UnknownKeyMessage(sort), statusCode: StatusCodes.Status400BadRequest);
+        if (!HistorySort.TryApply(query, order.Sort, order.Desc, out var ordered))
+            return Results.Problem(HistorySort.UnknownKeyMessage(order.Sort), statusCode: StatusCodes.Status400BadRequest);
 
         var total = await query.CountAsync(ct);
         var items = paging.Skip >= total ? [] : await ordered.Skip(paging.Skip).Take(paging.PageSize)
@@ -619,29 +630,28 @@ public static class MovieEndpoints
             .ToDictionary(g => g.Key, g => g.Max(s => s.Progress));
 
     private static (IQueryable<Movie> Query, bool IsFiltered) FilterMovies(
-        KrakarrDbContext db, string? q, string? filter, int? userId, IReadOnlyCollection<int> downloadingIds, DateOnly today, double? minRating = null, int? library = null)
+        KrakarrDbContext db, LibraryListFilter filter, int? userId, IReadOnlyCollection<int> downloadingIds, DateOnly today)
     {
         IQueryable<Movie> query = db.Movies.AsNoTracking();
         // The library is the scope of the list, not a filter: LibraryTotal counts the library's titles.
-        if (library is { } libraryId) query = query.Where(m => m.LibraryId == libraryId);
+        if (filter.Library is { } libraryId) query = query.Where(m => m.LibraryId == libraryId);
         var isFiltered = false;
 
         // Minimum IMDb rating (from OMDb): movies without a rating don't match.
-        if (minRating is > 0)
+        if (filter.MinRating is > 0 and var min)
         {
-            var min = minRating.Value;
             query = query.Where(m => m.ImdbRating != null && m.ImdbRating >= min);
             isFiltered = true;
         }
 
-        if (!string.IsNullOrWhiteSpace(q))
+        if (!string.IsNullOrWhiteSpace(filter.Q))
         {
-            var term = q.Trim().ToLowerInvariant();
+            var term = filter.Q.Trim().ToLowerInvariant();
             query = query.Where(m => m.Title.ToLower().Contains(term) || (m.Collection != null && m.Collection.Name.ToLower().Contains(term)));
             isFiltered = true;
         }
 
-        if (ApplyFilter(db, query, filter, userId, downloadingIds, today) is { } filtered)
+        if (ApplyFilter(db, query, filter.Filter, userId, downloadingIds, today) is { } filtered)
         {
             query = filtered;
             isFiltered = true;

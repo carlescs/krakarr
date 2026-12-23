@@ -121,6 +121,10 @@ public sealed class SeriesImportService(
         public List<string> Notes { get; } = [];
     }
 
+    /// <summary>One video file to import, and what is known about it.</summary>
+    private sealed record EpisodeFileSource(List<Episode> Episodes, string Path, Quality Quality, string? ReleaseGroup, string SceneName,
+        MediaInfo MediaInfo, MediaInfoSummary? Summary);
+
     private enum FileOutcome { Imported, Skipped, Sample }
 
     /// <summary>Imports one video file of the download, noting why it was skipped if it was.</summary>
@@ -162,7 +166,7 @@ public sealed class SeriesImportService(
 
         // Keep the file's own release name when it is informative (season packs), for subtitle matching later.
         var sceneName = ReleaseParser.Parse(fileName).IsEpisode ? Path.GetFileNameWithoutExtension(fileName) : download.Name;
-        await ImportFileAsync(series, targets, path, quality, parsed.ReleaseGroup ?? downloadParsed.ReleaseGroup, sceneName, mediaInfo, summary, run.Media, download, ct);
+        await ImportFileAsync(run, new(targets, path, quality, parsed.ReleaseGroup ?? downloadParsed.ReleaseGroup, sceneName, mediaInfo, summary), ct);
         if (MediaInfoChecks.Mislabelled(summary, sceneName) is { } mislabelled) run.Notes.Add($"{fileName}: {mislabelled}");
         if (MediaInfoChecks.UnwantedAudio(summary, run.WantedLanguages) is { } audio) run.Notes.Add($"{fileName}: {audio}");
         run.Imported.AddRange(targets);
@@ -173,10 +177,10 @@ public sealed class SeriesImportService(
     private static int Runtime(Core.Domain.Series series, IReadOnlyList<Episode> episodes) =>
         episodes.Sum(e => e.Runtime > 0 ? e.Runtime : series.Runtime);
 
-    private async Task ImportFileAsync(
-        Core.Domain.Series series, List<Episode> episodes, string sourcePath, Quality quality, string? releaseGroup, string sceneName,
-        MediaInfo mediaInfo, MediaInfoSummary? summary, MediaManagementSettings media, Download download, CancellationToken ct)
+    private async Task ImportFileAsync(FileImportRun run, EpisodeFileSource source, CancellationToken ct)
     {
+        var (series, download, media) = (run.Series, run.Download, run.Media);
+        var (episodes, sourcePath, quality, releaseGroup, sceneName, mediaInfo, summary) = source;
         var season = episodes[0].SeasonNumber;
         var ext = Path.GetExtension(sourcePath);
         var fileName = media.RenameFiles
