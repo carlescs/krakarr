@@ -4,6 +4,7 @@ import { Auth, authGuard, guestGuard, roleGuard } from './core/auth';
 import { calendarRouteMatcher } from './core/calendar';
 import { Libraries, libraryRoute } from './core/libraries';
 import { MediaType } from './core/models';
+import { unsavedChangesGuard } from './core/unsaved-changes';
 import { Shell } from './layout/shell/shell';
 
 /** Staff land on the dashboard, plain users on the first library. Runs before the guards, so it may have to load the status. */
@@ -80,7 +81,7 @@ export const routes: Routes = [
       { path: 'downloads', canActivate: [roleGuard('Manager')], loadComponent: () => import('./pages/downloads/downloads').then(m => m.DownloadsPage), title: 'Downloads · Krakarr' },
       { path: 'activity', canActivate: [roleGuard('Manager')], loadComponent: () => import('./pages/activity/activity').then(m => m.ActivityPage), title: 'Activity · Krakarr' },
       { path: 'account', loadComponent: () => import('./pages/settings/account/account').then(m => m.AccountSettings), title: 'Account · Krakarr' },
-      { matcher: settingsRouteMatcher, canActivate: [roleGuard('Admin')], loadComponent: () => import('./pages/settings/settings/settings').then(m => m.SettingsPage), title: 'Settings · Krakarr' },
+      { matcher: settingsRouteMatcher, canActivate: [roleGuard('Admin')], canDeactivate: [unsavedChangesGuard], loadComponent: () => import('./pages/settings/settings/settings').then(m => m.SettingsPage), title: 'Settings · Krakarr' },
       { path: '**', loadComponent: () => import('./pages/not-found/not-found').then(m => m.NotFoundPage), title: 'Page not found · Krakarr' },
     ],
   },

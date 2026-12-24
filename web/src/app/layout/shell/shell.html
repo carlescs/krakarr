@@ -51,7 +51,10 @@
             <div class="space-y-0.5">
               @for (section of group.sections; track section.id) {
                 <a [routerLink]="['/settings', section.id]" routerLinkActive="!bg-surface-700/70 !text-white" ariaCurrentWhenActive="page" (click)="menuOpen.set(false)"
-                   class="block rounded-lg px-3 py-2.5 text-sm font-medium text-slate-400 transition hover:bg-surface-800 hover:text-slate-100 lg:py-1.5">{{ section.label }}</a>
+                   class="flex items-center rounded-lg px-3 py-2.5 text-sm font-medium text-slate-400 transition hover:bg-surface-800 hover:text-slate-100 lg:py-1.5">
+                  <span class="flex-1">{{ section.label }}</span>
+                  @if (unsavedSections().has(section.id)) { <span class="size-2 rounded-full bg-amber-400" role="img" aria-label="Unsaved changes" title="Unsaved changes"></span> }
+                </a>
               }
             </div>
           }

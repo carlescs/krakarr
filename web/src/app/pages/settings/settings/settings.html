@@ -91,7 +91,13 @@
       better quality. Leave empty to accept any language. Movies and series use this unless you set their own languages when editing them.
       Releases without a language tag count as English, or as the indexer's default language.
     </p>
-    <div class="flex justify-end"><button class="btn-primary btn-sm" (click)="saveLanguages()">Save</button></div>
+    <div class="flex items-center justify-end gap-2">
+      @if (dirty()) {
+        <output class="mr-auto text-sm text-amber-300">Unsaved changes</output>
+        <button type="button" class="btn-ghost btn-sm" (click)="discard()">Discard</button>
+      }
+      <button class="btn-primary btn-sm" (click)="saveLanguages()">Save</button>
+    </div>
   </section>
   <div class="mb-4 flex justify-end"><button class="btn-secondary btn-sm" (click)="editProfile(null)">+ Add profile</button></div>
   <div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -555,7 +561,11 @@
 <!-- Save footer: one button for everything on the tab, kept in view above the mobile tab bar. -->
 @if (saveable()) {
   <div class="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 -mx-4 mt-6 border-t border-surface-800 bg-surface-950/90 px-4 py-3 backdrop-blur sm:mx-0 lg:bottom-0">
-    <div class="flex justify-end">
+    <div class="flex items-center justify-end gap-2">
+      @if (dirty()) {
+        <output class="mr-auto text-sm text-amber-300">Unsaved changes</output>
+        <button type="button" class="btn-ghost" (click)="discard()" [disabled]="saving()">Discard</button>
+      }
       <button class="btn-primary" (click)="saveTab()" [disabled]="saving()">{{ saving() ? 'Saving…' : 'Save' }}</button>
     </div>
   </div>

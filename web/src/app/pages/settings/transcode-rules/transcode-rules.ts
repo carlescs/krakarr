@@ -1,5 +1,6 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { UnsavedChanges } from '../../../core/unsaved-changes';
 import { RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../../core/api';
 import { BytesPipe } from '../../../core/format';
@@ -70,6 +71,15 @@ export class TranscodeRules implements OnInit {
   protected readonly speeds: EncodeSpeed[] = ['Fast', 'Balanced', 'Slow'];
   protected readonly maxRules = MAX_RULES;
   protected readonly working = computed(() => this.encoders().filter(e => e.works));
+
+  constructor() {
+    const unsaved = inject(UnsavedChanges);
+    unsaved.track('reencoding-rules', () => this.dirty());
+    effect(() => {
+      this.dirty();
+      untracked(() => unsaved.check());
+    });
+  }
 
   async ngOnInit() {
     this.api.transcodePresets().then(p => this.presets.set(p)).catch(() => { /* presets are optional */ });

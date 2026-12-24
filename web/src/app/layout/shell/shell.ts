@@ -13,6 +13,7 @@ import { NotificationBell } from '../../shared/notification-bell/notification-be
 import { BackgroundTasksMenu } from '../../shared/background-tasks/background-tasks';
 import { BackgroundTasks } from '../../core/background-tasks';
 import { Libraries, libraryIconPath, libraryRoute } from '../../core/libraries';
+import { UnsavedChanges } from '../../core/unsaved-changes';
 import { SETTINGS_GROUPS, settingsSectionOf, settingsTitle } from '../../core/settings-nav';
 
 interface NavItem {
@@ -121,6 +122,8 @@ export class Shell implements OnInit, OnDestroy {
    * The settings menu slides over the main menu while a settings page is open. Its back button slides the main menu back
    * without leaving the page; going to any other page does too.
    */
+  /** Settings sections with unsaved edits, marked in the menu. */
+  protected readonly unsavedSections = inject(UnsavedChanges).sections;
   protected readonly settingsGroups = SETTINGS_GROUPS;
   protected readonly settingsMenuOpen = signal(false);
   /** The last settings section visited, so the Settings entry reopens it rather than the first section. */
