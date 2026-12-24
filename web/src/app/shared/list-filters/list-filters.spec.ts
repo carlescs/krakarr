@@ -19,7 +19,7 @@ describe('ListFilters', () => {
     const fixture = TestBed.createComponent(Host);
     const el = fixture.nativeElement as HTMLElement;
     await settle(fixture);
-    expect(el.querySelectorAll('[data-pick]').length).toBe(1);
+    expect(el.querySelectorAll('[data-pick]')).toHaveLength(1);
     expect(text(el, 'button')).toBe('Filters');
     fixture.componentInstance.active.set(2);
     await settle(fixture);

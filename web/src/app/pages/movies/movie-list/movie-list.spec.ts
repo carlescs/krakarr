@@ -300,7 +300,7 @@ describe('MovieListPage', () => {
 
   it('shows admins the setup steps when the library is empty', async () => {
     const { el } = await render([]);
-    expect([...el.querySelectorAll('kr-setup-checklist a')].length).toBe(4);
+    expect([...el.querySelectorAll('kr-setup-checklist a')]).toHaveLength(4);
   });
 
   it('guides plain users to Discover when the library is empty', async () => {
