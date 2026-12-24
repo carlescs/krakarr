@@ -1,0 +1,12 @@
+@let r = review();
+<div class="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+  <span class="min-w-0 text-sm font-medium text-slate-100 wrap-anywhere">{{ r.author }}</span>
+  @if (r.rating) { <span class="text-sm text-amber-300">★ {{ r.rating }}/10</span> }
+  @if (r.createdAt) { <span class="text-xs text-slate-500">{{ r.createdAt | date: 'mediumDate' }}</span> }
+  <a [href]="r.url" target="_blank" rel="noopener noreferrer" class="ml-auto text-xs text-accent-300 hover:text-accent-200" [attr.aria-label]="'Review by ' + r.author + ' on TMDB'">TMDB ↗</a>
+</div>
+@if (fullPage(); as page) {
+  <kr-overview class="wrap-anywhere" [text]="r.content" [moreLink]="page" [moreFragment]="anchor()" />
+} @else {
+  <p class="max-w-3xl text-sm leading-relaxed whitespace-pre-line text-slate-300 wrap-anywhere">{{ r.content }}</p>
+}

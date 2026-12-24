@@ -1,6 +1,9 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { Libraries, libraryRoute } from './libraries';
 
+/** The end of a title's reviews page (`/movies/5/reviews`), which sits below the title's own. */
+const REVIEWS = /\/reviews$/;
+
 /**
  * Where a page sits in the navigation when its address doesn't tell: movies and series belong to the library they are
  * in, and pages about titles outside the library to Discover.
@@ -18,6 +21,7 @@ export class Place {
 
   /** Path of the navigation entry `path` belongs to, or null when it isn't below one of them by itself. */
   sectionOf(path: string): string | null {
+    path = path.replace(REVIEWS, '');
     const [, kind, rest] = /^\/(movies|series)\/(.+)$/.exec(path) ?? [];
     if (!kind) return /^\/(people|keywords)(\/|$)/.test(path) ? '/discover' : null;
     if (rest.startsWith('tmdb/')) return '/discover';
@@ -32,6 +36,7 @@ export class Place {
 
   /** Where Back leads when `path` was opened directly, or null for the pages of the navigation itself. */
   parentOf(path: string): string | null {
+    if (REVIEWS.test(path)) return path.replace(REVIEWS, '');
     const title = /^\/(movies|series)\/(?!tmdb\/)/.exec(path);
     if (title) return this.sectionOf(path) ?? `/${title[1]}`;
     if (path.startsWith('/keywords')) return '/discover/search';
