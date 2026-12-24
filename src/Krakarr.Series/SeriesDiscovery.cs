@@ -82,6 +82,8 @@ public interface ISeriesDiscovery
     Task<SeriesDetails> DetailsAsync(int tmdbId, CancellationToken ct = default);
     /// <summary>Cast across all seasons plus creators; empty when the show has no TMDB match.</summary>
     Task<Credits> CreditsAsync(SeriesIds ids, CancellationToken ct = default);
+    /// <summary>TMDB user reviews, those in the metadata language first; empty when the show has no TMDB match.</summary>
+    Task<IReadOnlyList<TitleReview>> ReviewsAsync(SeriesIds ids, CancellationToken ct = default);
     /// <summary>One episode by season and episode number; null when the show or the episode isn't on TMDB.</summary>
     Task<EpisodeDetails?> EpisodeDetailsAsync(SeriesIds ids, int season, int episode, CancellationToken ct = default);
     /// <summary>One season of any TMDB show with its episodes; null when TMDB has no such season.</summary>
@@ -181,6 +183,12 @@ public sealed class TmdbSeriesDiscovery(TmdbApi api, ISettingsService settings, 
         // aggregate_credits spans every season; plain "credits" only lists the latest one.
         var show = await api.GetAsync<TvDetails>(meta, $"3/tv/{tmdbId.ToString(CultureInfo.InvariantCulture)}?append_to_response=aggregate_credits", ct);
         return TmdbCredits.Map(show.Credits, Creators(show.CreatedBy));
+    }
+
+    public async Task<IReadOnlyList<TitleReview>> ReviewsAsync(SeriesIds ids, CancellationToken ct = default)
+    {
+        var meta = await settings.GetAsync<MetadataSettings>(ct);
+        return await ResolveTmdbIdAsync(meta, ids, ct) is { } tmdbId ? await TmdbReviews.GetAsync(api, meta, "tv", tmdbId, ct) : [];
     }
 
     public async Task<EpisodeDetails?> EpisodeDetailsAsync(SeriesIds ids, int season, int episode, CancellationToken ct = default)
@@ -374,6 +382,7 @@ public static class SeriesDiscoveryEndpoints
         group.MapGet("/{id:int}/recommendations", Recommendations);
         group.MapGet("/{id:int}/similar", Similar);
         group.MapGet("/{id:int}/credits", GetCreditsAsync);
+        group.MapGet("/{id:int}/reviews", GetReviewsAsync);
 
         // TMDB details of one library episode; 204 when TMDB doesn't know the show or the episode.
         group.MapGet("/{id:int}/episodes/{episodeId:int}/details", GetEpisodeDetailsAsync);
@@ -388,6 +397,7 @@ public static class SeriesDiscoveryEndpoints
         group.MapGet("/tmdb/{tmdbId:int}/season/{season:int}/episode/{episode:int}", TmdbEpisodeAsync);
         group.MapGet("/tmdb/{tmdbId:int}/recommendations", TmdbRecommendations);
         group.MapGet("/tmdb/{tmdbId:int}/similar", TmdbSimilar);
+        group.MapGet("/tmdb/{tmdbId:int}/reviews", TmdbShowReviews);
 
         return app;
     }
@@ -439,6 +449,13 @@ public static class SeriesDiscoveryEndpoints
         var show = await db.Series.AsNoTracking().Where(s => s.Id == id).Select(s => new { s.TmdbId, s.TvdbId }).FirstOrDefaultAsync(ct);
         if (show is null) return Results.NotFound();
         return await Run(() => discovery.CreditsAsync(new SeriesIds(show.TmdbId, show.TvdbId), ct));
+    }
+
+    private static async Task<IResult> GetReviewsAsync(int id, ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct)
+    {
+        var show = await db.Series.AsNoTracking().Where(s => s.Id == id).Select(s => new { s.TmdbId, s.TvdbId }).FirstOrDefaultAsync(ct);
+        if (show is null) return Results.NotFound();
+        return await Run(() => discovery.ReviewsAsync(new SeriesIds(show.TmdbId, show.TvdbId), ct));
     }
 
     private static async Task<IResult> GetEpisodeDetailsAsync(int id, int episodeId, ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct)
@@ -502,6 +519,9 @@ public static class SeriesDiscoveryEndpoints
 
     private static Task<IResult> TmdbSimilar(int tmdbId, ISeriesDiscovery discovery, KrakarrDbContext db, CancellationToken ct) =>
         Run(async () => await MarkLibraryAsync(db, await discovery.SimilarAsync(new SeriesIds(tmdbId, null), ct), ct));
+
+    private static Task<IResult> TmdbShowReviews(int tmdbId, ISeriesDiscovery discovery, CancellationToken ct) =>
+        Run(() => discovery.ReviewsAsync(new SeriesIds(tmdbId, null), ct));
 
     public static SeriesList? ParseList(string list) => list.ToLowerInvariant() switch
     {

@@ -24,6 +24,7 @@ import { Poster } from '../../../shared/poster/poster';
 import { Overview } from '../../../shared/overview/overview';
 import { LibraryCredits } from '../../../shared/library-credits/library-credits';
 import { RelatedTitles } from '../../../shared/related-titles/related-titles';
+import { TitleReviews } from '../../../shared/title-reviews/title-reviews';
 import { SubtitleManager } from '../../../shared/subtitle-manager/subtitle-manager';
 import { SubtitleList } from '../../../shared/subtitle-list/subtitle-list';
 import { MediaInfoView } from '../../../shared/media-info/media-info';
@@ -41,7 +42,7 @@ import { TranscodePanel } from '../../../shared/transcode-panel/transcode-panel'
 
 @Component({
   selector: 'kr-movie-detail',
-  imports: [RouterLink, DeleteFilesDialog, PlayStatus, MoreMenu, MediaDownloads, ExternalLinks, OmdbFacts, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, LanguageOverride, AlternateTitles, MovieReleases, FormsModule, DatePipe, Poster, Overview, Modal, IndexerProgress, SubtitleManager, SubtitleList, MediaInfoView, SortHeader, BytesPipe, AgoPipe, TranscodePanel],
+  imports: [RouterLink, DeleteFilesDialog, PlayStatus, MoreMenu, MediaDownloads, ExternalLinks, OmdbFacts, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, TitleReviews, LanguageOverride, AlternateTitles, MovieReleases, FormsModule, DatePipe, Poster, Overview, Modal, IndexerProgress, SubtitleManager, SubtitleList, MediaInfoView, SortHeader, BytesPipe, AgoPipe, TranscodePanel],
   templateUrl: './movie-detail.html',
   styleUrl: './movie-detail.scss',
 })

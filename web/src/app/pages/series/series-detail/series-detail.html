@@ -277,8 +277,10 @@
     </section>
   }
 
-  <!-- Cast & crew, recommendations and similar titles (TMDB) -->
+  <!-- Cast & crew, reviews, recommendations and similar titles (TMDB) -->
   <kr-library-credits kind="series" [id]="s.id" (crewLoaded)="hasCrew.set($event)" />
+
+  <kr-title-reviews kind="series" [id]="s.id" />
 
   <kr-related-titles kind="series" [id]="s.id" />
 

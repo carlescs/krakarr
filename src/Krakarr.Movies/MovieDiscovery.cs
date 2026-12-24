@@ -39,6 +39,8 @@ public interface IMovieDiscovery
     /// <summary>Details with cast and key crew, for any TMDB movie.</summary>
     Task<MovieDetails> DetailsAsync(int tmdbId, CancellationToken ct = default);
     Task<Credits> CreditsAsync(int tmdbId, CancellationToken ct = default);
+    /// <summary>TMDB user reviews, those in the metadata language first.</summary>
+    Task<IReadOnlyList<TitleReview>> ReviewsAsync(int tmdbId, CancellationToken ct = default);
     /// <summary>Every movie in a TMDB collection, in the order TMDB lists them.</summary>
     Task<IReadOnlyList<MovieLookup>> CollectionPartsAsync(int collectionTmdbId, CancellationToken ct = default);
 }
@@ -121,6 +123,9 @@ public sealed class TmdbMovieDiscovery(TmdbApi api, ISettingsService settings, T
         return TmdbCredits.Map(await api.GetAsync<TmdbCreditList>(meta, $"3/movie/{tmdbId.ToString(CultureInfo.InvariantCulture)}/credits", ct));
     }
 
+    public async Task<IReadOnlyList<TitleReview>> ReviewsAsync(int tmdbId, CancellationToken ct = default) =>
+        await TmdbReviews.GetAsync(api, await settings.GetAsync<MetadataSettings>(ct), "movie", tmdbId, ct);
+
     public async Task<IReadOnlyList<MovieLookup>> CollectionPartsAsync(int collectionTmdbId, CancellationToken ct = default)
     {
         var meta = await settings.GetAsync<MetadataSettings>(ct);
@@ -194,6 +199,13 @@ public static class MovieDiscoveryEndpoints
             return await Run(() => discovery.CreditsAsync(tmdbId.Value, ct));
         });
 
+        group.MapGet("/{id:int}/reviews", async (int id, IMovieDiscovery discovery, KrakarrDbContext db, CancellationToken ct) =>
+        {
+            var tmdbId = await db.Movies.AsNoTracking().Where(m => m.Id == id).Select(m => (int?)m.TmdbId).FirstOrDefaultAsync(ct);
+            if (tmdbId is null) return Results.NotFound();
+            return await Run(() => discovery.ReviewsAsync(tmdbId.Value, ct));
+        });
+
         // Any TMDB movie, in the library or not: the detail page for titles found through discovery or a person.
         group.MapGet("/tmdb/{tmdbId:int}", (int tmdbId, IMovieDiscovery discovery, KrakarrDbContext db, CancellationToken ct) => Run(async () =>
         {
@@ -206,6 +218,9 @@ public static class MovieDiscoveryEndpoints
 
         group.MapGet("/tmdb/{tmdbId:int}/similar", (int tmdbId, IMovieDiscovery discovery, KrakarrDbContext db, CancellationToken ct) =>
             Run(async () => await MarkLibraryAsync(db, await discovery.SimilarAsync(tmdbId, ct), ct)));
+
+        group.MapGet("/tmdb/{tmdbId:int}/reviews", (int tmdbId, IMovieDiscovery discovery, CancellationToken ct) =>
+            Run(() => discovery.ReviewsAsync(tmdbId, ct)));
 
         // Movies of a library collection that are not in the library yet (from TMDB), in release order.
         group.MapGet("/collections/{id:int}/missing", async (int id, IMovieDiscovery discovery, KrakarrDbContext db, CancellationToken ct) =>

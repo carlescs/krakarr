@@ -114,6 +114,8 @@
 
   <kr-credits [cast]="p.cast" [crew]="p.crew" />
 
+  <kr-title-reviews [kind]="kind()" [id]="tmdbId()" source="tmdb" />
+
   <kr-related-titles [kind]="kind()" [id]="tmdbId()" source="tmdb" />
 
   @if (episode(); as e) {
