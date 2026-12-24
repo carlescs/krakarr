@@ -23,6 +23,7 @@ import { Poster } from '../../../shared/poster/poster';
 import { Progress } from '../../../shared/progress/progress';
 import { SortHeader } from '../../../shared/sort-header/sort-header';
 import { ViewToggle } from '../../../shared/view-toggle/view-toggle';
+import { SettingsLink } from '../../../shared/settings-link/settings-link';
 
 const VIEW_KEY = 'krakarr.series.view';
 const TABLE_ROW_HEIGHT = 44;
@@ -36,7 +37,7 @@ interface SeriesGridRow {
 @Component({
   selector: 'kr-series-list',
   host: { class: 'block' },
-  imports: [
+  imports: [SettingsLink, 
     ScrollingModule,
     KrVirtualTable,
     RouterLink,

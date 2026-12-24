@@ -17,7 +17,7 @@
 
 @if (error()) {
   <div class="card mt-6 flex flex-wrap items-center justify-between gap-3 border-rose-500/30 px-5 py-4 text-sm text-rose-300">
-    <span>{{ error() }} @if (error()!.includes('TMDB')) { — <a routerLink="/settings" class="underline">open settings</a> }</span>
+    <span>{{ error() }} @if (error()!.includes('TMDB')) { — see <kr-settings-link section="metadata" /> }</span>
     @if (items().length > 0 && page() < totalPages()) {
       <button class="btn-secondary btn-sm" (click)="load(page() + 1)">Retry</button>
     }

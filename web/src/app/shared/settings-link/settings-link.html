@@ -1,0 +1,1 @@
+@if (auth.isAdmin()) {<a [routerLink]="['/settings', section()]" class="underline">{{ label() }}</a>} @else {{{ label() }} (ask an admin)}

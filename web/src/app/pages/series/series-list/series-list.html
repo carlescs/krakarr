@@ -54,9 +54,8 @@
   <div class="card flex flex-col items-center gap-3 px-6 py-16 text-center">
     <p class="text-lg font-medium text-white">No series yet</p>
     @if (auth.isStaff()) {
-      <p class="max-w-md text-sm text-slate-400">Add a TV root folder and a TMDB API key in Settings, then add your first show.</p>
+      <p class="max-w-md text-sm text-slate-400">Add a TV root folder in <kr-settings-link section="libraries" /> and a TMDB API key in <kr-settings-link section="metadata" />, then add your first show.</p>
       <div class="mt-2 flex gap-2">
-        <a routerLink="/settings" class="btn-secondary">Settings</a>
         <a routerLink="/series/import" class="btn-secondary">Import existing</a>
         <a routerLink="/discover/search" [queryParams]="{ type: 'series' }" class="btn-primary">Add series</a>
       </div>

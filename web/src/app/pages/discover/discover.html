@@ -8,7 +8,7 @@
 
 @if (setupError()) {
   <div class="card mb-6 border-amber-500/30 px-5 py-4 text-sm text-amber-200">
-    {{ setupError() }} — recommendations come from TMDB. @if (auth.isAdmin()) { <a routerLink="/settings" class="underline">Add a TMDB API key in Settings</a>. } @else { Ask an admin to add a TMDB API key. }
+    {{ setupError() }} — recommendations come from TMDB. Add a TMDB API key in <kr-settings-link section="metadata" />.
   </div>
 }
 

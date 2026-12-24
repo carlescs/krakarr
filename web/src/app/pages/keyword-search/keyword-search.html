@@ -11,7 +11,7 @@
 
 @if (searchError()) {
   <div class="card mb-4 border-rose-500/30 px-5 py-4 text-sm text-rose-300">
-    {{ searchError() }} @if (searchError()!.includes('TMDB')) { — <a routerLink="/settings" class="underline">open settings</a> }
+    {{ searchError() }} @if (searchError()!.includes('TMDB')) { — see <kr-settings-link section="metadata" /> }
   </div>
 }
 
@@ -51,7 +51,7 @@
 
   @if (error() && items().length === 0) {
     <div class="card mb-6 border-rose-500/30 px-5 py-4 text-sm text-rose-300">
-      {{ error() }} @if (error()!.includes('TMDB')) { — <a routerLink="/settings" class="underline">open settings</a> }
+      {{ error() }} @if (error()!.includes('TMDB')) { — see <kr-settings-link section="metadata" /> }
     </div>
   }
 
@@ -61,7 +61,7 @@
 
   @if (error() && items().length > 0) {
     <div class="card mt-6 flex flex-wrap items-center justify-between gap-3 border-rose-500/30 px-5 py-4 text-sm text-rose-300">
-      <span>{{ error() }} @if (error()!.includes('TMDB')) { — <a routerLink="/settings" class="underline">open settings</a> }</span>
+      <span>{{ error() }} @if (error()!.includes('TMDB')) { — see <kr-settings-link section="metadata" /> }</span>
       @if (stalled()) { <button class="btn-secondary btn-sm" (click)="load(page() + 1)">Retry</button> }
     </div>
   }

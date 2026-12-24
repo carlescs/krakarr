@@ -20,7 +20,7 @@
 
 @if (setupError(); as e) {
   <div class="card mb-6 border-amber-500/30 px-5 py-4 text-sm text-amber-200">
-    {{ e }} — @if (auth.isAdmin()) { <a routerLink="/settings" class="underline">open settings</a> } @else { ask an admin to check the metadata settings. }
+    {{ e }} — see <kr-settings-link section="metadata" />
   </div>
 }
 

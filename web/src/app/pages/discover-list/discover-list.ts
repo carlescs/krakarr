@@ -7,12 +7,13 @@ import { DiscoverAdd } from '../../shared/discover-add/discover-add';
 import { DiscoverGrid } from '../../shared/discover-grid/discover-grid';
 import { discoverKey } from '../../shared/media-card/media-card';
 import { PosterGridSkeleton } from '../../shared/poster-grid/poster-grid';
+import { SettingsLink } from '../../shared/settings-link/settings-link';
 
 /** Full, infinitely-paged and virtualized grid of one discovery list ("See all"). */
 @Component({
   selector: 'kr-discover-list',
   host: { class: 'block' },
-  imports: [RouterLink, DiscoverGrid, DiscoverAdd, PosterGridSkeleton],
+  imports: [SettingsLink, RouterLink, DiscoverGrid, DiscoverAdd, PosterGridSkeleton],
   templateUrl: './discover-list.html',
   styleUrl: './discover-list.scss',
 })

@@ -116,7 +116,7 @@ describe('UnifiedSearchPage', () => {
   it('shows a failed lookup next to the ones that worked', async () => {
     const { el, search, tab } = await create(lookups({ lookupSeries: async () => { throw new Error('TheTVDB API key is not configured'); } }));
     await search('matrix');
-    expect(text(el)).toContain('TheTVDB API key is not configured — open settings');
+    expect(text(el)).toContain('TheTVDB API key is not configured — see Settings → Metadata');
     expect(text(el)).toContain('The Matrix');
     await tab('Series');
     expect(text(el, '.card')).toContain('TheTVDB API key is not configured');

@@ -17,6 +17,7 @@ import { BestMatchItem, SubtitleBestMatch } from '../../shared/subtitle-best-mat
 import { TableSort } from '../../core/table-sort';
 import { SortHeader } from '../../shared/sort-header/sort-header';
 import { RedundantSubtitles } from './redundant-subtitles/redundant-subtitles';
+import { SettingsLink } from '../../shared/settings-link/settings-link';
 
 /** Page tab: files missing subtitles, or downloaded subtitles a video already has embedded. */
 export type SubtitlesTab = 'wanted' | 'redundant';
@@ -41,7 +42,7 @@ function notFoundParam(filter: WantedFilter) { return filter === 'all' ? undefin
 
 @Component({
   selector: 'kr-subtitles',
-  imports: [KrVirtualTable, ScrollingModule, RouterLink, DatePipe, NgTemplateOutlet, MultiPicker, SubtitleManager, SubtitleBestMatch, SortHeader, RedundantSubtitles],
+  imports: [SettingsLink, KrVirtualTable, ScrollingModule, RouterLink, DatePipe, NgTemplateOutlet, MultiPicker, SubtitleManager, SubtitleBestMatch, SortHeader, RedundantSubtitles],
   templateUrl: './subtitles.html',
   styleUrl: './subtitles.scss',
 })

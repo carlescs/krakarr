@@ -24,6 +24,7 @@ import { Progress } from '../../../shared/progress/progress';
 import { SortHeader } from '../../../shared/sort-header/sort-header';
 import { ViewToggle } from '../../../shared/view-toggle/view-toggle';
 import { CollectionGrid } from '../collection-grid/collection-grid';
+import { SettingsLink } from '../../../shared/settings-link/settings-link';
 
 const STATUS_RANK = { missing: 0, unreleased: 1, unmonitored: 2, downloading: 3, downloaded: 4 } as const;
 
@@ -49,7 +50,7 @@ interface MovieTableRow {
 @Component({
   selector: 'kr-movie-list',
   host: { class: 'block' },
-  imports: [
+  imports: [SettingsLink, 
     ScrollingModule,
     KrVirtualTable,
     RouterLink,

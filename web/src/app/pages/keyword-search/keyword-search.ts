@@ -7,6 +7,7 @@ import { DiscoverItem, KeywordLookup } from '../../core/models';
 import { DiscoverAdd } from '../../shared/discover-add/discover-add';
 import { DiscoverGrid } from '../../shared/discover-grid/discover-grid';
 import { discoverKey } from '../../shared/media-card/media-card';
+import { SettingsLink } from '../../shared/settings-link/settings-link';
 
 export type KeywordMedia = 'all' | 'movies' | 'series';
 
@@ -26,7 +27,7 @@ export function parseKeywordIds(value: string | null | undefined): number[] {
  */
 @Component({
   selector: 'kr-keyword-search',
-  imports: [FormsModule, RouterLink, DiscoverGrid, DiscoverAdd],
+  imports: [SettingsLink, FormsModule, RouterLink, DiscoverGrid, DiscoverAdd],
   templateUrl: './keyword-search.html',
   styleUrl: './keyword-search.scss',
 })

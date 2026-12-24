@@ -10,7 +10,7 @@
 } @else if (!page()!.enabled) {
   <div class="card px-5 py-10 text-center text-sm text-slate-500">
     Asking about watched movies is turned off.
-    @if (staff()) { An admin can turn it on in Settings → Media servers. }
+    @if (staff()) { Turn it on in <kr-settings-link section="media-servers" />. }
   </div>
 } @else if (items().length === 0) {
   <div class="card px-5 py-10 text-center text-sm text-slate-500">Nothing to decide right now.</div>
