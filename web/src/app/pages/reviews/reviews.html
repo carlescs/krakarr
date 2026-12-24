@@ -1,0 +1,24 @@
+<kr-back-link class="mb-2 block" [to]="parent()" [label]="heading()?.title ?? (kind() === 'movie' ? 'Movie' : 'Series')" />
+<h1 class="page-title mb-6">
+  Reviews
+  @if (heading(); as h) { <span class="font-normal text-slate-400">of {{ h.title }}@if (h.year) { ({{ h.year }}) }</span> }
+</h1>
+
+@if (error()) {
+  <p class="text-sm text-rose-300">{{ error() }}</p>
+} @else if (reviews(); as list) {
+  @if (list.length > 0) {
+    <p class="mb-3 text-sm text-slate-500">{{ list.length }} {{ list.length === 1 ? 'review' : 'reviews' }} from TMDB</p>
+    <ul class="space-y-3">
+      @for (r of list; track r.url) {
+        <li [id]="anchor(r)" class="scroll-mt-24" data-review>
+          <kr-review-card [review]="r" [class.ring-2]="target === anchor(r)" [class.ring-accent-500]="target === anchor(r)" />
+        </li>
+      }
+    </ul>
+  } @else {
+    <p class="text-sm text-slate-500">Nobody has reviewed this title on TMDB yet.</p>
+  }
+} @else {
+  <p class="text-sm text-slate-500">Loading reviews…</p>
+}

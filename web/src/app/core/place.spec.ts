@@ -13,6 +13,8 @@ it('Place knows which navigation entry a page belongs to and where it leads back
   expect(at('/movies/5')).toEqual([null, '/movies']); // still loading
   place.setLibrary('/movies/5', 3);
   expect(at('/movies/5')).toEqual(['/library/3', '/library/3']);
+  expect(at('/movies/5/reviews')).toEqual(['/library/3', '/movies/5']);
+  expect(at('/movies/tmdb/9/reviews')).toEqual(['/discover', '/movies/tmdb/9']);
   expect(at('/movies/6')).toEqual([null, '/movies']);
   expect(at('/movies/tmdb/9')).toEqual(['/discover', '/discover']);
   expect(at('/series/import')).toEqual(['/library/2', '/library/2']);
