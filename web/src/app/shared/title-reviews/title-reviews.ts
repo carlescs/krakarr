@@ -45,15 +45,17 @@ export class TitleReviews {
     this.error.set(null);
     this.showAll.set(false);
     try {
-      const tmdb = source === 'tmdb';
-      const reviews = await (kind === 'movie'
-        ? (tmdb ? this.api.tmdbMovieReviews(id) : this.api.movieReviews(id))
-        : (tmdb ? this.api.tmdbSeriesReviews(id) : this.api.seriesReviews(id)));
+      const reviews = await this.fetch(kind, id, source);
       if (load === this.loads) this.reviews.set(reviews);
     } catch (e) {
       // A missing TMDB key is reported in Settings; hide the section rather than nag on every detail page.
       const message = errorMessage(e);
       if (load === this.loads) this.error.set(message.includes('API key') ? null : message);
     }
+  }
+
+  private fetch(kind: 'movie' | 'series', id: number, source: 'library' | 'tmdb'): Promise<TitleReview[]> {
+    if (source === 'tmdb') return kind === 'movie' ? this.api.tmdbMovieReviews(id) : this.api.tmdbSeriesReviews(id);
+    return kind === 'movie' ? this.api.movieReviews(id) : this.api.seriesReviews(id);
   }
 }
