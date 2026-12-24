@@ -11,6 +11,7 @@ import { DiscoverAdd } from '../../shared/discover-add/discover-add';
 import { Poster } from '../../shared/poster/poster';
 import { Overview } from '../../shared/overview/overview';
 import { RelatedTitles } from '../../shared/related-titles/related-titles';
+import { TitleReviews } from '../../shared/title-reviews/title-reviews';
 import { ExternalLinks } from '../../shared/external-links/external-links';
 import { OmdbFacts } from '../../shared/omdb-facts/omdb-facts';
 import { OmdbState } from '../../core/omdb';
@@ -46,7 +47,7 @@ interface Preview {
  */
 @Component({
   selector: 'kr-title-preview',
-  imports: [ExternalLinks, OmdbFacts, MovieReleases, DatePipe, RouterLink, Poster, Overview, CreditsView, RelatedTitles, DiscoverAdd, PreviewEpisodeDialog],
+  imports: [ExternalLinks, OmdbFacts, MovieReleases, DatePipe, RouterLink, Poster, Overview, CreditsView, RelatedTitles, TitleReviews, DiscoverAdd, PreviewEpisodeDialog],
   templateUrl: './title-preview.html',
   styleUrl: './title-preview.scss',
 })

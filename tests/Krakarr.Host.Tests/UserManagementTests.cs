@@ -22,6 +22,7 @@ public sealed class RoleAccessTests
     [InlineData("POST", "/api/v1/keywords/lookup", UserRole.Manager)]
     [InlineData("GET", "/api/v1/movies/tmdb/603", UserRole.User)]
     [InlineData("GET", "/api/v1/series/tmdb/1396/similar", UserRole.User)]
+    [InlineData("GET", "/api/v1/movies/3/reviews", UserRole.User)]
     [InlineData("GET", "/api/v1/qualityprofiles", UserRole.User)]
     [InlineData("GET", "/api/v1/subtitles/files", UserRole.User)]
     [InlineData("GET", "/api/v1/subtitles/wanted-languages", UserRole.User)]
