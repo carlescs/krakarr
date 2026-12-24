@@ -23,7 +23,6 @@ import { Poster } from '../../../shared/poster/poster';
 import { Progress } from '../../../shared/progress/progress';
 import { SortHeader } from '../../../shared/sort-header/sort-header';
 import { ViewToggle } from '../../../shared/view-toggle/view-toggle';
-import { AtSea } from '../at-sea/at-sea';
 import { CollectionGrid } from '../collection-grid/collection-grid';
 
 const STATUS_RANK = { missing: 0, unreleased: 1, unmonitored: 2, downloading: 3, downloaded: 4 } as const;
@@ -63,7 +62,6 @@ interface MovieTableRow {
     ViewToggle,
     SortHeader,
     CollectionGrid,
-    AtSea,
   ],
   templateUrl: './movie-list.html',
   styleUrl: './movie-list.scss',
@@ -183,12 +181,6 @@ export class MovieListPage {
     if (!live) return null;
     return [...live.keys()].sort((a, b) => a - b).join(',');
   });
-
-  /** What is still on its way comes first, until the user searches, filters or selects. */
-  protected readonly showAtSea = computed(() =>
-    this.filter() === 'all' && this.query().trim() === '' && this.minRating() == null && !this.selecting());
-  /** Changes when a movie may have joined or left the ones on their way. */
-  protected readonly atSeaVersion = computed(() => `${this.liveDownloadingKey()}/${this.libraryTotal()}`);
 
   constructor() {
     const injector = inject(Injector);

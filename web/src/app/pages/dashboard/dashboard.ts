@@ -11,9 +11,7 @@ import { DashboardRecent, DashboardStats, DownloadState, RootFolder } from '../.
 import { Poster } from '../../shared/poster/poster';
 import { Progress } from '../../shared/progress/progress';
 import { StateBadge } from '../../shared/state-badge/state-badge';
-import { NeedsYou } from './needs-you/needs-you';
 import { Recent } from './recent/recent';
-import { SeaChart } from './sea-chart/sea-chart';
 import { DashboardTranscoding } from './transcoding/transcoding';
 import { Upcoming } from './upcoming/upcoming';
 import {
@@ -42,7 +40,7 @@ export const TOP_DOWNLOADS = 5;
 
 @Component({
   selector: 'kr-dashboard',
-  imports: [NgTemplateOutlet, RouterLink, BytesPipe, SpeedPipe, DurationPipe, AgoPipe, Poster, Progress, StateBadge, NeedsYou, Recent, SeaChart, Upcoming, DashboardTranscoding],
+  imports: [NgTemplateOutlet, RouterLink, BytesPipe, SpeedPipe, DurationPipe, AgoPipe, Poster, Progress, StateBadge, Recent, Upcoming, DashboardTranscoding],
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.scss',
 })
@@ -99,7 +97,7 @@ export class DashboardPage implements OnInit {
     if (!m) return [];
     return [
       { label: 'Downloaded', value: m.downloaded, color: 'bg-emerald-500' },
-      { label: 'Missing', value: m.missing, color: 'bg-amber-500' },
+      { label: 'Missing', value: m.missing, color: 'bg-rose-500' },
       { label: 'Unmonitored', value: Math.max(0, m.total - m.downloaded - m.missing), color: 'bg-slate-600' },
     ];
   });
@@ -108,7 +106,7 @@ export class DashboardPage implements OnInit {
     if (!e) return [];
     return [
       { label: 'Downloaded', value: e.downloaded, color: 'bg-emerald-500' },
-      { label: 'Missing', value: e.missing, color: 'bg-amber-500' },
+      { label: 'Missing', value: e.missing, color: 'bg-rose-500' },
       { label: 'Not aired or unmonitored', value: Math.max(0, e.total - e.downloaded - e.missing), color: 'bg-slate-600' },
     ];
   });

@@ -4,7 +4,7 @@ export type ThemeMode = 'dark' | 'light' | 'system';
 export type ResolvedTheme = 'dark' | 'light';
 
 const STORAGE_KEY = 'krakarr.theme';
-const THEME_COLORS: Record<ResolvedTheme, string> = { dark: '#0b1d26', light: '#f8fbfb' };
+const THEME_COLORS: Record<ResolvedTheme, string> = { dark: '#090c14', light: '#f1f5f9' };
 
 function loadMode(): ThemeMode {
   try {

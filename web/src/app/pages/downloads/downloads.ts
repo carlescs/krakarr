@@ -130,7 +130,6 @@ export class DownloadsPage implements OnInit, OnDestroy {
   /** The movie/series (and episodes) of each linked download, keyed by download id. */
   protected readonly media = signal(new Map<number, DownloadMediaInfo>());
   protected readonly mediaLabel = mediaLabel;
-  protected readonly isFinished = isFinished;
   protected readonly icons = { film: ICON_FILM, tv: ICON_TV };
 
   protected readonly list = computed(() => this.events.downloads());

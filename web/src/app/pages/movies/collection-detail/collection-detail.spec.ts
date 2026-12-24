@@ -23,7 +23,7 @@ async function render(role: UserRole = 'Admin') {
 }
 
 const cardTitles = (el: HTMLElement) =>
-  [...el.querySelectorAll('a[href^="/movies/"] .truncate.font-semibold, kr-media-card .truncate.font-medium')].map(e => e.textContent?.trim());
+  [...el.querySelectorAll('a[href^="/movies/"] .truncate.font-medium, kr-media-card .truncate.font-medium')].map(e => e.textContent?.trim());
 
 describe('CollectionDetailPage', () => {
   afterEach(() => localStorage.clear());

@@ -70,7 +70,7 @@ async function render(list: SeriesListItem[], role: UserRole = 'Admin', extra: R
   return { api, fixture, el: fixture.nativeElement as HTMLElement };
 }
 
-const titles = (el: HTMLElement) => [...el.querySelectorAll('a[href^="/series/"] .truncate.text-xs.font-semibold')].map(e => e.textContent);
+const titles = (el: HTMLElement) => [...el.querySelectorAll('a[href^="/series/"] .truncate.text-xs.font-medium')].map(e => e.textContent);
 
 describe('SeriesListPage', () => {
   afterEach(() => vi.restoreAllMocks());
@@ -101,7 +101,7 @@ describe('SeriesListPage', () => {
     expect(text(el, 'h1')).toBe('Series 3');
     expect(titles(el)).toEqual(['Severance', 'Dark', 'Lost']);
     expect(text(el.querySelector('a[href="/series/1"]') as HTMLElement)).toContain('↓ 2');
-    expect(text(el.querySelector('a[href="/series/1"]') as HTMLElement)).toContain('4 of 10');
+    expect(text(el.querySelector('a[href="/series/1"]') as HTMLElement)).toContain('4/10');
   });
 
   it('filters by text and state', async () => {

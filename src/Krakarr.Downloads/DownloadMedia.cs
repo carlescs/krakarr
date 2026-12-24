@@ -10,8 +10,7 @@ namespace Krakarr.Downloads;
 /// <param name="Title">The movie or series title.</param>
 /// <param name="Year">Release year (null when unknown).</param>
 /// <param name="Episodes">Episode codes the download is expected to contain, e.g. "S01E01–E03" (series only).</param>
-/// <param name="PosterUrl">Poster of the movie or series, when it has one.</param>
-public sealed record DownloadMediaInfo(int Id, int? MovieId, int? SeriesId, string Title, int? Year, string? Episodes, string? PosterUrl = null);
+public sealed record DownloadMediaInfo(int Id, int? MovieId, int? SeriesId, string Title, int? Year, string? Episodes);
 
 /// <summary>Resolves the library items of the downloads in the clients and of failed imports.</summary>
 public sealed class DownloadMedia(KrakarrDbContext db, ITorrentEngine engine)
@@ -38,9 +37,9 @@ public sealed class DownloadMedia(KrakarrDbContext db, ITorrentEngine engine)
         var episodeIds = rows.SelectMany(r => r.EpisodeIds).Distinct().ToList();
 
         var movies = movieIds.Count == 0 ? [] : await db.Movies.AsNoTracking().Where(m => movieIds.Contains(m.Id))
-            .Select(m => new { m.Id, m.Title, m.Year, m.PosterUrl }).ToDictionaryAsync(m => m.Id, ct);
+            .Select(m => new { m.Id, m.Title, m.Year }).ToDictionaryAsync(m => m.Id, ct);
         var series = seriesIds.Count == 0 ? [] : await db.Series.AsNoTracking().Where(s => seriesIds.Contains(s.Id))
-            .Select(s => new { s.Id, s.Title, s.Year, s.PosterUrl }).ToDictionaryAsync(s => s.Id, ct);
+            .Select(s => new { s.Id, s.Title, s.Year }).ToDictionaryAsync(s => s.Id, ct);
         var episodes = episodeIds.Count == 0 ? [] : await db.Episodes.AsNoTracking().Where(e => episodeIds.Contains(e.Id))
             .Select(e => new { e.Id, e.SeasonNumber, e.EpisodeNumber }).ToDictionaryAsync(e => e.Id, e => (e.SeasonNumber, e.EpisodeNumber), ct);
 
@@ -49,12 +48,12 @@ public sealed class DownloadMedia(KrakarrDbContext db, ITorrentEngine engine)
         {
             if (r.MovieId is { } movieId && movies.TryGetValue(movieId, out var m))
             {
-                result.Add(new DownloadMediaInfo(r.Id, movieId, null, m.Title, KnownYear(m.Year), null, m.PosterUrl));
+                result.Add(new DownloadMediaInfo(r.Id, movieId, null, m.Title, KnownYear(m.Year), null));
             }
             else if (r.SeriesId is { } seriesId && series.TryGetValue(seriesId, out var s))
             {
                 var codes = EpisodeCodes(r.EpisodeIds.Where(episodes.ContainsKey).Select(id => episodes[id]));
-                result.Add(new DownloadMediaInfo(r.Id, null, seriesId, s.Title, KnownYear(s.Year), codes, s.PosterUrl));
+                result.Add(new DownloadMediaInfo(r.Id, null, seriesId, s.Title, KnownYear(s.Year), codes));
             }
         }
 

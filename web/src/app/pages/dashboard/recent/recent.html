@@ -1,6 +1,6 @@
-<section class="panel flex h-full flex-col overflow-hidden" data-section="recent">
-  <div class="flex items-center justify-between gap-3 pt-2.5 pb-1">
-    <h2 class="text-lg font-semibold text-white">Recently</h2>
+<section class="card flex h-full flex-col overflow-hidden" data-section="recent">
+  <div class="flex items-center justify-between gap-3 border-b border-surface-700 px-4 py-2.5 sm:px-5">
+    <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-400">Recently</h2>
     <div class="inline-flex rounded-lg border border-surface-700 bg-surface-900 p-0.5" role="tablist" aria-label="Recently">
       @for (t of tabs(); track t.id) {
         <button class="rounded-md px-3 py-1 text-xs font-medium transition pointer-coarse:min-h-9"
@@ -9,7 +9,7 @@
       }
     </div>
   </div>
-  <div class="min-h-0 flex-1 overflow-y-auto py-3" role="tabpanel">
+  <div class="min-h-0 flex-1 overflow-y-auto px-4 py-3 sm:px-5" role="tabpanel">
     @if (pages().length === 0) {
       <p class="text-sm text-slate-500">{{ tab() === 'imported' ? 'Nothing imported yet.' : tab() === 'added' ? 'Nothing in the library yet.' : 'Nothing from the library played yet.' }}</p>
     } @else if (rows() <= 1) {
@@ -33,7 +33,7 @@
         <div class="flex" [class.transition-transform]="dragOffset() === 0" [class.duration-300]="dragOffset() === 0"
              [style.transform]="'translateX(calc(' + -page() * 100 + '% + ' + dragOffset() + 'px))'">
           @for (p of pages(); track $index; let i = $index) {
-            <ul class="grid w-full shrink-0 grid-cols-3 content-start gap-3" [class.@2xl:grid-cols-6]="wide()" [attr.data-list]="'recently-' + tab()" [attr.data-page]="i"
+            <ul class="grid w-full shrink-0 grid-cols-3 content-start gap-3" [attr.data-list]="'recently-' + tab()" [attr.data-page]="i"
                 [attr.aria-hidden]="i !== page()" [attr.inert]="i !== page() ? '' : null"
                 aria-roledescription="slide" [attr.aria-label]="'Page ' + (i + 1) + ' of ' + pages().length">
               @for (r of p; track r.mediaType + r.id) {

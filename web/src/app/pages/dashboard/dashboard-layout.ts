@@ -1,7 +1,7 @@
 import { DashboardPanelLayout, DashboardPanelSize } from '../../core/models';
 
 /** Panels of the dashboard. Their ids are what the server stores for each user. */
-export type PanelId = 'chart' | 'needs' | 'overview' | 'downloads' | 'activity' | 'transcoding' | 'upcoming' | 'library' | 'users' | 'requests' | 'recent';
+export type PanelId = 'overview' | 'downloads' | 'activity' | 'transcoding' | 'upcoming' | 'library' | 'users' | 'requests' | 'recent';
 
 /**
  * Units across the grid on wide screens. Panels are a third, a half, two thirds or the whole of it, so a row holds three
@@ -23,22 +23,19 @@ export const MAX_ROWS = 3;
 /** A panel placed on the grid: column and row from 0, width in units and height in rows. */
 export interface GridPanel { id: string; x: number; y: number; w: number; h: number; hidden: boolean; }
 
-export interface PanelDefinition { id: PanelId; title: string; x: number; y: number; w: number; h: number; hidden?: boolean; }
+export interface PanelDefinition { id: PanelId; title: string; x: number; y: number; w: number; h: number; }
 
 /** Every panel with its default place and size: the layout of a user who never customised it. */
 export const PANELS: readonly PanelDefinition[] = [
-  { id: 'chart', title: 'On the way', x: 0, y: 0, w: 6, h: 3 },
-  { id: 'recent', title: 'Recently', x: 0, y: 3, w: 4, h: 2 },
-  { id: 'needs', title: 'Needs you', x: 4, y: 3, w: 2, h: 1 },
-  { id: 'activity', title: 'Last 7 days', x: 4, y: 4, w: 2, h: 1 },
-  { id: 'upcoming', title: 'Upcoming', x: 0, y: 5, w: 6, h: 2 },
-  { id: 'transcoding', title: 'Re-encoding', x: 0, y: 7, w: 6, h: 1 },
-  { id: 'library', title: 'Library', x: 0, y: 8, w: 4, h: 2 },
-  { id: 'users', title: 'Users', x: 4, y: 8, w: 2, h: 1 },
-  { id: 'requests', title: 'Requests', x: 4, y: 9, w: 2, h: 1 },
-  // Plain figures the chart already draws: off until someone wants them.
-  { id: 'overview', title: 'Overview', x: 0, y: 10, w: 6, h: 1, hidden: true },
-  { id: 'downloads', title: 'Downloads', x: 0, y: 11, w: 4, h: 2, hidden: true },
+  { id: 'overview', title: 'Overview', x: 0, y: 0, w: 6, h: 1 },
+  { id: 'downloads', title: 'Downloads', x: 0, y: 1, w: 4, h: 2 },
+  { id: 'activity', title: 'Last 7 days', x: 4, y: 1, w: 2, h: 1 },
+  { id: 'users', title: 'Users', x: 4, y: 2, w: 2, h: 1 },
+  { id: 'transcoding', title: 'Re-encoding', x: 0, y: 3, w: 6, h: 1 },
+  { id: 'upcoming', title: 'Upcoming', x: 0, y: 4, w: 6, h: 2 },
+  { id: 'library', title: 'Library', x: 0, y: 6, w: 4, h: 2 },
+  { id: 'recent', title: 'Recently', x: 4, y: 6, w: 2, h: 3 },
+  { id: 'requests', title: 'Requests', x: 0, y: 8, w: 4, h: 1 },
 ];
 
 const DEFINITIONS = new Map(PANELS.map(p => [p.id as string, p]));
@@ -175,7 +172,7 @@ export function visibleLayout(panels: readonly GridPanel[], exclude: ReadonlySet
 }
 
 export function defaultLayout(): GridPanel[] {
-  return compact(PANELS.map(({ id, x, y, w, h, hidden }) => ({ id, x, y, w, h, hidden: !!hidden })));
+  return compact(PANELS.map(({ id, x, y, w, h }) => ({ id, x, y, w, h, hidden: false })));
 }
 
 /**
@@ -199,7 +196,7 @@ export function normalizeLayout(saved: readonly DashboardPanelLayout[] | null | 
   if (legacy) flow(panels);
   // Panels added since the layout was saved go at the bottom.
   const end = Math.max(0, ...panels.map(p => p.y + p.h));
-  for (const def of PANELS) if (!known.some(p => p.id === def.id)) panels.push({ id: def.id, x: 0, y: end, w: def.w, h: def.h, hidden: !!def.hidden });
+  for (const def of PANELS) if (!known.some(p => p.id === def.id)) panels.push({ id: def.id, x: 0, y: end, w: def.w, h: def.h, hidden: false });
   return settle(panels);
 }
 

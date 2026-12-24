@@ -60,7 +60,7 @@ export const CALENDAR_STYLES: Record<StyleKey, { bar: string; chip: string; dot:
 export const CALENDAR_STATES: Record<ItemState, { label: string; badge: string; icon: string }> = {
   downloaded: { label: 'Downloaded', badge: 'bg-emerald-500/15 text-emerald-300', icon: '✓' },
   downloading: { label: 'Downloading', badge: 'bg-accent-500/15 text-accent-300', icon: '↓' },
-  missing: { label: 'Missing', badge: 'bg-amber-500/15 text-amber-300', icon: '!' },
+  missing: { label: 'Missing', badge: 'bg-rose-500/15 text-rose-300', icon: '!' },
   upcoming: { label: 'Upcoming', badge: 'bg-surface-700 text-slate-300', icon: '' },
   unmonitored: { label: 'Unmonitored', badge: 'bg-slate-500/15 text-slate-400', icon: '' },
 };

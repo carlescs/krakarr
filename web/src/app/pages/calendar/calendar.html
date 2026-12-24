@@ -175,7 +175,7 @@
 <!-- Month -->
 @if (view() === 'month') {
   <div class="card overflow-hidden">
-    <div class="grid grid-cols-7 border-b border-surface-700 bg-surface-850 text-center text-[11px] font-semibold text-slate-500">
+    <div class="grid grid-cols-7 border-b border-surface-700 bg-surface-850 text-center text-[11px] font-semibold uppercase tracking-wide text-slate-500">
       @for (w of weekdays(); track $index) { <div class="py-2"><span class="sm:hidden">{{ w.narrow }}</span><span class="max-sm:hidden">{{ w.short }}</span></div> }
     </div>
     <div class="grid grid-cols-7">
@@ -241,7 +241,7 @@
       @let list = byDay().get(day) ?? [];
       <section class="card min-w-0 p-3 lg:min-h-64 lg:p-2" [class.ring-1]="day === today" [class.ring-accent-500]="day === today"
                [class.max-lg:hidden]="list.length === 0 && day !== today">
-        <h2 class="mb-2 flex items-baseline gap-2 px-1 text-xs font-semibold"
+        <h2 class="mb-2 flex items-baseline gap-2 px-1 text-xs font-semibold uppercase tracking-wide"
             [class]="day === today ? 'text-accent-300' : 'text-slate-400'">
           <span>{{ weekdayName(day) }}</span><span class="text-lg font-semibold text-slate-100 lg:text-base">{{ dayNumber(day) }}</span>
         </h2>
