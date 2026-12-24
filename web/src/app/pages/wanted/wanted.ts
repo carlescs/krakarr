@@ -163,7 +163,8 @@ export class WantedPage implements OnInit {
   }
 
   protected noun(count: number): string {
-    return this.type() === 'movies' ? (count === 1 ? 'movie' : 'movies') : count === 1 ? 'episode' : 'episodes';
+    const one = this.type() === 'movies' ? 'movie' : 'episode';
+    return count === 1 ? one : `${one}s`;
   }
 
   protected searchOne(item: WantedItem) {

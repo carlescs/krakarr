@@ -169,9 +169,10 @@ public abstract class WantedTests(KrakarrFactory factory)
     public async Task Is_for_staff()
     {
         var admin = await factory.AdminClientAsync(Ct);
-        await admin.PostAsJsonAsync("/api/v1/users", new { username = "wendy", password = "password-123", role = "User" }, Ct);
+        var password = Guid.NewGuid().ToString();
+        await admin.PostAsJsonAsync("/api/v1/users", new { username = "wendy", password, role = "User" }, Ct);
         var user = factory.CreateClient(new() { HandleCookies = true });
-        (await user.PostAsJsonAsync("/api/v1/auth/login", new { username = "wendy", password = "password-123" }, Ct)).EnsureSuccessStatusCode();
+        (await user.PostAsJsonAsync("/api/v1/auth/login", new { username = "wendy", password }, Ct)).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Forbidden, (await user.GetAsync("/api/v1/wanted/missing?type=movies", Ct)).StatusCode);
     }
 }

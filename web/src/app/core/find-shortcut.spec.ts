@@ -11,11 +11,11 @@ function press(init: KeyboardEventInit, target: HTMLElement = document.body): bo
   return result;
 }
 
-function add(html: string): HTMLElement {
-  const host = document.createElement('div');
-  host.innerHTML = html;
-  document.body.append(host);
-  return host.firstElementChild as HTMLElement;
+function add(tag: string, role?: string): HTMLElement {
+  const el = document.createElement(tag);
+  if (role) el.setAttribute('role', role);
+  document.body.append(el);
+  return el;
 }
 
 describe('isFindShortcut', () => {
@@ -32,13 +32,13 @@ describe('isFindShortcut', () => {
   });
 
   it('leaves / to a field being typed in', () => {
-    const input = add('<input>');
+    const input = add('input');
     expect(press({ key: '/' }, input)).toBe(false);
     expect(press({ key: 'k', ctrlKey: true }, input)).toBe(true);
   });
 
   it('does nothing over a dialog', () => {
-    add('<div role="dialog"></div>');
+    add('div', 'dialog');
     expect(press({ key: '/' })).toBe(false);
     expect(press({ key: 'k', ctrlKey: true })).toBe(false);
   });

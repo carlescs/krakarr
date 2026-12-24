@@ -25,12 +25,18 @@ export interface LibraryHit { key: string; route: (string | number)[]; title: st
 /** How many movies, and how many series, of the library to show. */
 const LIBRARY_HITS = 12;
 
+function movieStatus(m: MovieListItem): string {
+  if (m.hasFile) return m.quality || 'Downloaded';
+  if (!m.monitored) return 'Not monitored';
+  return m.isAvailable === false ? 'Not released' : 'Missing';
+}
+
 function libraryHits(movies: MovieListItem[], series: SeriesListItem[], term: string): LibraryHit[] {
   const starts = (h: LibraryHit) => h.title.toLowerCase().replace(/^(the|an?) /, '').startsWith(term.toLowerCase().replace(/^(the|an?) /, ''));
   const hits: LibraryHit[] = [
     ...movies.map(m => ({
       key: `movie-${m.id}`, route: ['/movies', m.id], title: m.title, year: m.year, posterUrl: m.posterUrl,
-      status: m.hasFile ? m.quality || 'Downloaded' : !m.monitored ? 'Not monitored' : m.isAvailable === false ? 'Not released' : 'Missing',
+      status: movieStatus(m),
     })),
     ...series.map(s => ({
       key: `series-${s.id}`, route: ['/series', s.id], title: s.title, year: s.year, posterUrl: s.posterUrl,
