@@ -213,7 +213,10 @@ public static class DashboardEndpoints
 
         // Regular episodes only: specials are rarely wanted and would make "missing" look worse than it is.
         var weekEnd = today.AddDays(7);
-        var episodes = await db.Episodes.AsNoTracking().Where(e => e.SeasonNumber > 0).GroupBy(_ => 1)
+        // "Missing" counts what the Wanted page lists: monitored episodes of monitored series.
+        var episodes = await db.Episodes.AsNoTracking().Where(e => e.SeasonNumber > 0)
+            .Join(db.Series, e => e.SeriesId, s => s.Id, (e, s) => new { e.EpisodeFileId, e.AirDate, Monitored = e.Monitored && s.Monitored })
+            .GroupBy(_ => 1)
             .Select(g => new DashboardEpisodeStats(
                 g.Count(),
                 g.Count(e => e.EpisodeFileId != null),

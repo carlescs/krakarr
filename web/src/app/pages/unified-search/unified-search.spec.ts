@@ -12,6 +12,8 @@ const lookups = (overrides: Record<string, (...args: never[]) => unknown> = {}) 
   lookupSeries: async () => [{ tmdbId: 1396, title: 'Breaking Bad', year: 2008, network: 'AMC', status: 'Ended' }],
   lookupPeople: async () => [{ tmdbId: 6384, name: 'Keanu Reeves', knownForDepartment: 'Acting', knownFor: ['The Matrix', 'John Wick'] }],
   lookupKeywords: async () => [{ id: 4379, name: 'time travel' }],
+  movies: async () => ({ items: [], page: 1, pageSize: 12, total: 0, libraryTotal: 0 }),
+  seriesList: async () => ({ items: [], page: 1, pageSize: 12, total: 0, libraryTotal: 0 }),
   ...overrides,
 });
 
@@ -40,7 +42,7 @@ describe('UnifiedSearchPage', () => {
   it('looks up movies, series, people and keywords at once and previews them all', async () => {
     const api = lookups();
     const { el, navigate, search } = await create(api);
-    expect(text(el)).toContain('Search TMDB for something to add');
+    expect(text(el)).toContain('Search your library, or TMDB for something to add');
 
     await search(' matrix ');
     for (const lookup of [api.lookupMovies, api.lookupSeries, api.lookupPeople, api.lookupKeywords]) expect(lookup).toHaveBeenCalledWith('matrix');
@@ -50,6 +52,38 @@ describe('UnifiedSearchPage', () => {
     expect(el.querySelectorAll('kr-media-card')).toHaveLength(3);
     expect(el.querySelector('a[href="/people/6384"]')?.textContent).toContain('Keanu Reeves');
     expect(el.querySelector('a[href="/keywords?keywords=4379"]')?.textContent).toContain('time travel');
+  });
+
+  it('shows what the library already has first, even when TMDB cannot be asked', async () => {
+    const fail = async () => { throw new Error('TMDB is not configured'); };
+    const api = lookups({
+      lookupMovies: fail, lookupSeries: fail, lookupPeople: fail, lookupKeywords: fail,
+      movies: async () => ({ items: [
+        { id: 8, title: 'Animatrix', year: 2003, monitored: true, hasFile: false, isAvailable: true },
+        { id: 9, title: 'The Matrix', year: 1999, monitored: true, hasFile: true, quality: 'Bluray-1080p' },
+      ], page: 1, pageSize: 12, total: 2, libraryTotal: 90 }),
+      seriesList: async () => ({ items: [{ id: 4, title: 'Matrix Stories', year: 2020, episodeCount: 10, episodeFileCount: 8 }], page: 1, pageSize: 12, total: 1, libraryTotal: 30 }),
+    });
+    const { el, search } = await create(api);
+    await search('matrix');
+    expect(api.movies).toHaveBeenCalledWith({ q: 'matrix', pageSize: 12 });
+    // Titles that begin with the term come first, articles aside.
+    const hits = [...el.querySelectorAll<HTMLAnchorElement>('[data-section="library"] a')];
+    expect(hits.map(a => a.getAttribute('href'))).toEqual(['/movies/9', '/series/4', '/movies/8']);
+    expect(text(hits[0])).toContain('Bluray-1080p');
+    expect(text(hits[1])).toContain('8 of 10 episodes');
+    expect(text(hits[2])).toContain('Missing');
+  });
+
+  it('goes back to the search box with the find shortcut', async () => {
+    const { fixture, el } = await create(lookups(), { q: 'matrix' });
+    document.body.append(fixture.nativeElement);
+    const input = el.querySelector<HTMLInputElement>('input[name="term"]')!;
+    expect(document.activeElement).not.toBe(input);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 6]);
+    fixture.nativeElement.remove();
   });
 
   it('lists movies in full with add buttons, and marks titles in the library', async () => {
@@ -149,7 +183,7 @@ describe('UnifiedSearchPage', () => {
     expect(el.querySelectorAll('kr-media-card')).toHaveLength(3);
 
     await typeAndWait('', 0); // clearing goes back to the start
-    expect(text(el)).toContain('Search TMDB for something to add');
+    expect(text(el)).toContain('Search your library, or TMDB for something to add');
     expect(navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParams: { q: null, type: null }, replaceUrl: true }));
   });
 

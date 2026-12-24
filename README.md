@@ -208,11 +208,20 @@ TheTVDB is the series metadata source.
   profile, as *Add movie* / *Add series* do.
 - **Find titles** (the button on Discover, or *+ Add movie* / *+ Add series* on the library lists) is one search box for
   movies, series, people and keywords at once. *All* previews each kind; the *Movies*, *Series*, *People* and
-  *Keywords* tabs list one kind in full, with overviews and an *Add* (or *Request*) button for titles.
+  *Keywords* tabs list one kind in full, with overviews and an *Add* (or *Request*) button for titles. Matches in your
+  own library come first, even without a TMDB key. Press `/` or `Ctrl+K` on any page to open it.
 - **Keywords**: opening a keyword ("heist", "time travel", "based on novel"…) lists every movie and show TMDB tags
   with it, most popular first. Add more keywords to narrow it down: a title has to carry all of them.
 - **People**: clicking a cast or crew member opens their page with a short biography and every movie and show they
   worked on, grouped by department (acting, directing, writing…). Talk-show and news appearances are left out.
+
+### Wanted
+
+- **Missing:** monitored movies that are out and monitored episodes that have aired, without a file. Specials and titles
+  you don't monitor are left out.
+- **Below cutoff:** files their quality profile would still upgrade, because of the quality or the custom format score.
+- **Search & download** one title, the ones you select, or the whole list. Episodes are searched series by series, so
+  season packs are considered.
 
 ### Calendar
 
@@ -728,7 +737,7 @@ API documentation (OpenAPI) is served at `/api/openapi/v1.json`.
 
 ## Roadmap
 
-- **Series (Sonarr):** daily numbering, scene absolute numbering (TheXEM), anime naming tokens, wanted view
+- **Series (Sonarr):** daily numbering, scene absolute numbering (TheXEM), anime naming tokens
 - **Subtitles (Bazarr):** more providers (Podnapisi, Addic7ed, …), embedded subtitle detection, per-series language profiles, encoding fixes
 - **Indexers (Prowlarr):** native tracker definitions (Cardigann-style), per-indexer stats, Torznab proxy for other apps
 - **Downloads:** per-torrent limits, file selection, Usenet (NZB) support

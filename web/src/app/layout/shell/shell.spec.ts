@@ -33,13 +33,31 @@ describe('Shell', () => {
   it('shows admins every section', async () => {
     const { el, events } = await render('Admin');
     expect(events.start).toHaveBeenCalled();
-    expect(navLabels(el)).toEqual(['Dashboard', 'Discover', 'Movies', 'Series', 'Anime', 'Calendar', 'Requests', 'Watched', 'Downloads', 'Search releases', 'Activity', 'Subtitles', 'Re-encoding', 'Indexers', 'Settings']);
+    expect(navLabels(el)).toEqual(['Dashboard', 'Discover', 'Movies', 'Series', 'Anime', 'Calendar', 'Requests', 'Watched', 'Downloads', 'Wanted', 'Search releases', 'Activity', 'Subtitles', 'Re-encoding', 'Indexers', 'Settings']);
     // Libraries link to their own list, with the icon they were given.
     const anime = [...el.querySelectorAll<HTMLAnchorElement>('aside nav[aria-label="Sidebar"] a')].find(a => text(a) === 'Anime')!;
     expect(anime.getAttribute('href')).toBe('/library/3');
     expect(anime.querySelector('path')?.getAttribute('d')).toBe(libraryIconPath('torii'));
     // The phone tab bar shows the first two libraries.
     expect([...el.querySelectorAll('nav[aria-label="Primary"] a')].map(a => text(a as HTMLElement))).toEqual(['Dashboard', 'Movies', 'Series', 'Downloads']);
+  });
+
+  it('opens Find titles with / or Ctrl+K', async () => {
+    const { fixture } = await render('User');
+    const router = TestBed.inject(Router);
+    const press = async (init: KeyboardEventInit) => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+      await settle(fixture);
+    };
+    await press({ key: '/' });
+    expect(router.url).toBe('/discover/search');
+    await router.navigateByUrl('/calendar');
+    await press({ key: 'k', ctrlKey: true });
+    expect(router.url).toBe('/discover/search');
+    // On the page itself, the page answers: the term searched for stays.
+    await router.navigateByUrl('/discover/search?q=dune');
+    await press({ key: '/' });
+    expect(router.url).toBe('/discover/search?q=dune');
   });
 
   it('hides admin and staff pages from plain users', async () => {

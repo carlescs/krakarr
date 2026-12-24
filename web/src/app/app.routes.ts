@@ -80,6 +80,7 @@ export const routes: Routes = [
       { path: 'indexers', canActivate: [roleGuard('Admin')], loadComponent: () => import('./pages/indexers/indexers').then(m => m.IndexersPage), title: 'Indexers · Krakarr' },
       { path: 'search', canActivate: [roleGuard('Manager')], loadComponent: () => import('./pages/search/search').then(m => m.SearchPage), title: 'Search releases · Krakarr' },
       { path: 'downloads', canActivate: [roleGuard('Manager')], loadComponent: () => import('./pages/downloads/downloads').then(m => m.DownloadsPage), title: 'Downloads · Krakarr' },
+      { path: 'wanted', canActivate: [roleGuard('Manager')], loadComponent: () => import('./pages/wanted/wanted').then(m => m.WantedPage), title: 'Wanted · Krakarr' },
       { path: 'activity', canActivate: [roleGuard('Manager')], loadComponent: () => import('./pages/activity/activity').then(m => m.ActivityPage), title: 'Activity · Krakarr' },
       { path: 'account', loadComponent: () => import('./pages/settings/account/account').then(m => m.AccountSettings), title: 'Account · Krakarr' },
       { matcher: settingsRouteMatcher, canActivate: [roleGuard('Admin')], canDeactivate: [unsavedChangesGuard], loadComponent: () => import('./pages/settings/settings/settings').then(m => m.SettingsPage), title: 'Settings · Krakarr' },
