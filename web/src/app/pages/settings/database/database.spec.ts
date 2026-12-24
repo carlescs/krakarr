@@ -1,3 +1,4 @@
+import { UnsavedChanges } from '../../../core/unsaved-changes';
 import { Dialogs } from '../../../core/dialogs';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -69,6 +70,9 @@ describe('DatabaseSettings', () => {
     type(el, '#db-user', 'krakarr');
     type(el, '#db-password', 'secret');
     await settle(fixture);
+    const unsaved = TestBed.inject(UnsavedChanges);
+    unsaved.check();
+    expect([...unsaved.sections()]).toEqual(['database']);
 
     button(el, 'Test connection').click();
     await settle(fixture);
@@ -79,6 +83,7 @@ describe('DatabaseSettings', () => {
     button(el, 'Switch on next restart').click();
     await settle(fixture);
     expect(api.switchDatabase).toHaveBeenCalledWith({ ...target, deleteSource: false });
+    expect(unsaved.sections().size).toBe(0);
     expect(text(el, '[data-pending]')).toContain('Restart Krakarr');
     expect(text(el, '[data-pending]')).toContain('left as it was');
     expect(el.querySelector('[data-assistant]')).toBeNull();

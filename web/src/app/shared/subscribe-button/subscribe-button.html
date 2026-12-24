@@ -1,5 +1,5 @@
 <button [class]="subscribed() === false && primary() ? 'btn-primary' : 'btn-secondary'" [disabled]="busy() || subscribed() === null" (click)="toggle()"
-        [attr.aria-pressed]="subscribed()" [title]="subscribed() ? 'Stop showing it in My titles' : 'Show it in your calendar and My titles'">
+        [attr.aria-pressed]="subscribed()" [title]="subscribed() ? 'Stop showing it in your calendar and My titles' : 'Show it in your calendar and My titles. Doesn’t change what is downloaded.'">
   <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true">
     @if (subscribed()) {
       <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />

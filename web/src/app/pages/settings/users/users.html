@@ -41,7 +41,7 @@
 </div>
 
 @if (form(); as f) {
-  <kr-modal [title]="f.id ? 'Edit ' + f.username : 'Add user'" (closed)="form.set(null)">
+  <kr-modal [title]="f.id ? 'Edit ' + f.username : 'Add user'" (closed)="editor.close()">
     <form id="user-form" class="space-y-4" (ngSubmit)="save(f)">
       <div>
         <label class="label" for="user-name">Username</label>
@@ -84,7 +84,7 @@
       }
     </form>
     <ng-container footer>
-      <button class="btn-ghost" (click)="form.set(null)">Cancel</button>
+      <button class="btn-ghost" (click)="editor.close()">Cancel</button>
       <button class="btn-primary" type="submit" form="user-form" [disabled]="saving() || !f.username.trim() || (!f.id && !f.password)">Save</button>
     </ng-container>
   </kr-modal>

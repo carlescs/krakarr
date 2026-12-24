@@ -42,6 +42,16 @@ function tall(): DashboardPanelLayout[] {
 }
 
 describe('DashboardPage', () => {
+  it('starts admins off with the setup steps while the library is empty', async () => {
+    const empty = stats();
+    empty.library.movies.total = empty.library.series.total = 0;
+    setupTest({ api: mockApi({ dashboard: async () => empty, rootFolders: async () => [], calendar: async () => [], dashboardLayout: async () => ({ panels: tall() }) }) });
+    const fixture = TestBed.createComponent(DashboardPage);
+    await settle(fixture);
+    expect(fixture.nativeElement.querySelector('[data-section="setup"] a[href="/settings/libraries"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('a[href="/activity?event=DownloadFailed"]')).not.toBeNull();
+  });
+
   it('shows library, request, user and activity figures', async () => {
     const api = setupTest({
       api: mockApi({

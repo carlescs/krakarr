@@ -5,6 +5,7 @@ import {
   CustomFormat, CustomFormatApp, CustomFormatCondition, CustomFormatImportResult, CustomFormatSchema, CustomFormatSpecification, CustomFormatTestResult,
 } from '../../../core/models';
 import { Toasts } from '../../../core/toast';
+import { EditorGuard } from '../../../core/unsaved-changes';
 import { Modal } from '../../../shared/modal/modal';
 
 /** How each condition is labelled in the editor, and what its value means. */
@@ -53,6 +54,7 @@ export class CustomFormats implements OnInit {
   protected readonly loading = signal(true);
   protected readonly saving = signal(false);
   protected readonly form = signal<CustomFormat | null>(null);
+  protected readonly editor = new EditorGuard('formats', this.form);
   protected readonly confirmDelete = signal<CustomFormat | null>(null);
 
   protected readonly importOpen = signal(false);
@@ -98,7 +100,7 @@ export class CustomFormats implements OnInit {
   }
 
   edit(f: CustomFormat | null) {
-    this.form.set(f ? structuredClone(f) : { id: 0, name: '', specifications: [blankSpec()] });
+    this.editor.open(f ? structuredClone(f) : { id: 0, name: '', specifications: [blankSpec()] });
   }
 
   addSpec(f: CustomFormat) {

@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { Dialogs } from '../../../core/dialogs';
 import { button, mockApi, settle, setupTest, text, type } from '../../../../testing/test-setup';
 import { UsersSettings } from './users';
 
@@ -38,6 +39,25 @@ describe('UsersSettings', () => {
     await settle(fixture);
     expect(api.createUser).toHaveBeenCalledWith({ username: 'lee', password: newPassword, role: 'Manager', jellyfinUserId: null, embyUserId: null });
     expect(el.querySelector('#user-name')).toBeNull();
+  });
+
+  it('asks before Cancel throws edits away', async () => {
+    const confirm = vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(false);
+    setupTest({ api: mockApi({ users: async () => users }) });
+    const fixture = TestBed.createComponent(UsersSettings);
+    await settle(fixture);
+    const el = fixture.nativeElement as HTMLElement;
+    button(el, '+ Add user').click();
+    await settle(fixture);
+    type(el, '#user-name', 'lee');
+    button(el, 'Cancel').click();
+    await settle(fixture);
+    expect(el.querySelector('#user-name')).not.toBeNull();
+    confirm.mockResolvedValue(true);
+    button(el, 'Cancel').click();
+    await settle(fixture);
+    expect(el.querySelector('#user-name')).toBeNull();
+    confirm.mockRestore();
   });
 
   it('links a Jellyfin account, matching by name until one is picked', async () => {

@@ -51,11 +51,12 @@ cd web && npx ng build && npx ng test --watch=false            # frontend build 
   - Each component lives in its own folder with separate files: `foo/foo.ts`, `foo/foo.html`, `foo/foo.scss` (usually empty, styling is Tailwind) and `foo/foo.spec.ts`. `ng generate component` follows this. `core/` holds services and helpers, not components.
   - Never use the browser's `alert`/`confirm`/`prompt`: `Dialogs` (`core/dialogs.ts`) shows them as in-app dialogs and returns a promise (`if (!(await this.dialogs.confirm('Delete …?', { okLabel: 'Delete', danger: true }))) return;`). Specs stub it with `vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true)`.
   - Point at a settings section with `<kr-settings-link section="metadata" />` (`shared/settings-link`), never a plain `/settings` link: it names the section, and tells non-admins to ask an admin.
-  - A settings form registers with `UnsavedChanges.track()` (`core/unsaved-changes.ts`), comparing itself with a `SavedValues` copy, so its section is marked in the menu and leaving it asks first.
+  - A settings form registers with `UnsavedChanges.track()` (`core/unsaved-changes.ts`), comparing itself with a `SavedValues` copy, so its section is marked in the menu and leaving it asks first. A pop-up editor opens and closes through `EditorGuard` (same file), which asks before edits are lost.
   - A list's search, filters and sort live in the URL through `syncListUrl` (`core/list-url-state.ts`), and `ScrollRestoration` puts Back at the old position. Its page sets the title itself, not the route.
+  - Switch views with `<kr-tabs>` (`shared/tabs`) and wrap a list's filters in `<kr-list-filters>` (`shared/list-filters`), which moves them into a sheet on phones.
   - A page about one thing (a title, a person) names itself with `PageTitle.set()` (`core/page-title.ts`) for the browser tab and the phone's top bar. `Place` (`core/place.ts`) says which navigation entry it belongs to and where Back leads; link up with `<kr-back-link>`, which keeps the list's filters.
   - Wording: *Find titles* looks up TMDB/TheTVDB, *Search releases* lists what the indexers have, *Search & download* grabs the best release.
-  - Specs render the real template against a mocked API: `setupTest()`, `mockApi()` and `settle()` from `web/src/testing/test-setup.ts`. API methods a test doesn't stub never resolve.
+  - Specs render the real template against a mocked API: `setupTest()`, `mockApi()` and `settle()` from `web/src/testing/test-setup.ts`. API methods a test doesn't stub never resolve. Scroll a virtual list with `scrollRows()`.
 
 ## Memory usage
 

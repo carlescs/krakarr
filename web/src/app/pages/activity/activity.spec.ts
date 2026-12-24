@@ -1,16 +1,12 @@
-import { CdkVirtualScrollViewport } from '@angular/cdk/scrolling';
 import { Dialogs } from '../../core/dialogs';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { By } from '@angular/platform-browser';
+import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Events } from '../../core/events';
 import { CommandInfo } from '../../core/models';
 import { SEARCH_DEBOUNCE_MS } from '../../core/paged-list';
-import { button, mockApi, settle, setupTest, text } from '../../../testing/test-setup';
+import { button, mockApi, scrollRows, settle, setupTest, text } from '../../../testing/test-setup';
 import { ActivityPage } from './activity';
-
-const viewport = (fixture: ComponentFixture<unknown>) =>
-  fixture.debugElement.query(By.directive(CdkVirtualScrollViewport)).componentInstance as CdkVirtualScrollViewport;
 
 describe('ActivityPage', () => {
   afterEach(() => vi.restoreAllMocks());
@@ -33,6 +29,10 @@ describe('ActivityPage', () => {
     expect(el.querySelector('a[href="/series/4"]')).not.toBeNull();
     expect(text(el)).toContain('Failed');
     expect(text(el)).toContain('Stalled');
+    expect(text(el)).not.toContain('RSS sync');
+    button(el, 'Tasks').click();
+    await settle(fixture);
+    expect(TestBed.inject(Router).url).toBe('/?tab=tasks');
     expect(text(el)).toContain('RSS sync');
 
     TestBed.inject(Events).commandUpdated.next({ id: 'c2', name: 'Refresh movies', status: 'Queued', queued: '2026-01-01T00:00:00Z' } as CommandInfo);
@@ -56,11 +56,9 @@ describe('ActivityPage', () => {
     expect(text(el)).not.toContain('Page 1 of');
 
     // Scrolling further down loads the next page.
-    viewport(fixture).setRenderedRange({ start: 150, end: 160 });
-    await settle(fixture);
+    await scrollRows(fixture, 150, 160);
     expect(api.history).toHaveBeenLastCalledWith({ sort: 'date', desc: true, page: 2, pageSize: 100 });
-    viewport(fixture).setRenderedRange({ start: 0, end: 10 });
-    await settle(fixture);
+    await scrollRows(fixture, 0, 10);
 
     // A new sort goes back to the first page.
     button(el, 'Release').click();
@@ -92,11 +90,27 @@ describe('ActivityPage', () => {
     expect(text(fixture.nativeElement)).toContain('No history matches the filter.');
   });
 
+  it('starts from the filters in the URL', async () => {
+    const api = setupTest({ api: mockApi({ history: async () => ({ total: 0, items: [] }), blocklist: async () => ({ total: 0, items: [] }), commands: async () => [] }) });
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/?event=DownloadFailed&q=alien');
+    const fixture = TestBed.createComponent(ActivityPage);
+    await settle(fixture);
+    expect(api.history).toHaveBeenLastCalledWith({ sort: 'date', desc: true, eventType: 'DownloadFailed', q: 'alien', page: 1, pageSize: 100 });
+    expect((fixture.nativeElement as HTMLElement).querySelector<HTMLSelectElement>('select')!.value).toBe('DownloadFailed');
+    expect(api.blocklist).not.toHaveBeenCalled();
+    await router.navigateByUrl('/?tab=blocklist');
+    await settle(fixture);
+    expect(api.blocklist).toHaveBeenCalledTimes(1);
+  });
+
   it('shows empty states', async () => {
     setupTest({ api: mockApi({ history: async () => ({ total: 0, items: [] }), commands: async () => [] }) });
     const fixture = TestBed.createComponent(ActivityPage);
     await settle(fixture);
     expect(text(fixture.nativeElement)).toContain('No history yet.');
+    button(fixture.nativeElement, 'Tasks').click();
+    await settle(fixture);
     expect(text(fixture.nativeElement)).toContain('No recent tasks.');
   });
 
@@ -147,11 +161,9 @@ describe('ActivityPage', () => {
     expect(el.querySelector('a[href="/series/4"]')?.textContent).toContain('Dark');
     expect(text(el)).toContain('download contains executables');
 
-    viewport(fixture).setRenderedRange({ start: 120, end: 130 });
-    await settle(fixture);
+    await scrollRows(fixture, 120, 130);
     expect(api.blocklist).toHaveBeenLastCalledWith(2, 100);
-    viewport(fixture).setRenderedRange({ start: 0, end: 10 });
-    await settle(fixture);
+    await scrollRows(fixture, 0, 10);
 
     button(el, 'Remove Release.1 from the blocklist').click();
     await settle(fixture);

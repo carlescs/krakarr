@@ -1,6 +1,6 @@
 <div class="mb-6 flex flex-col gap-3">
   <div class="flex items-center gap-3">
-    <h1 class="page-title mr-auto min-w-0 truncate">{{ heading() }} <span class="ml-1 text-base font-normal text-slate-500">@if (!loading()) { {{ libraryTotal() }} }</span></h1>
+    <h1 class="page-title mr-auto min-w-0 truncate">{{ heading() }} <span class="ml-1 text-base font-normal text-slate-500">@if (!loading()) { {{ countLabel() }} }</span></h1>
     @if (auth.isStaff()) {
       <div class="flex shrink-0 gap-2">
         <a routerLink="/discover/search" [queryParams]="{ type: 'movies' }" class="btn-primary">+ Add movie</a>
@@ -12,15 +12,17 @@
       <a routerLink="/discover/search" [queryParams]="{ type: 'movies' }" class="btn-secondary shrink-0">Find titles</a>
     }
   </div>
-  <div class="flex flex-wrap items-center gap-2">
-    <div class="relative min-w-0 max-sm:basis-full sm:min-w-40 sm:max-w-72 sm:flex-1">
+  <div class="flex items-center gap-2">
+    <div class="relative min-w-0 flex-1 sm:min-w-40 sm:max-w-72">
       <svg class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-500" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
         <path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.45 4.39l3.08 3.08a.75.75 0 1 1-1.06 1.06l-3.08-3.08A7 7 0 0 1 2 9Z" clip-rule="evenodd" />
       </svg>
       <input class="input pl-9" placeholder="Filter…" aria-label="Filter movies" type="search" [ngModel]="query()" (ngModelChange)="query.set($event)" />
     </div>
-    <div class="flex min-w-0 gap-2 max-sm:basis-full">
-      <select class="input w-auto min-w-0 max-sm:flex-1" aria-label="Status" [ngModel]="filter()" (ngModelChange)="filter.set($event)">
+    <kr-list-filters [active]="activeFilters()">
+      <ng-template let-close>
+      <div class="flex min-w-0 gap-2 max-sm:flex-col">
+      <select class="input min-w-0 sm:w-auto" aria-label="Status" [ngModel]="filter()" (ngModelChange)="filter.set($event)">
         <option value="all">All</option>
         <option value="following">Following</option>
         <option value="missing">Missing</option>
@@ -29,14 +31,14 @@
         <option value="downloaded">Downloaded</option>
         <option value="unmonitored">Unmonitored</option>
       </select>
-      <select class="input w-auto min-w-0 max-sm:flex-1" aria-label="Minimum IMDb rating" title="Minimum IMDb rating (from OMDb)" [ngModel]="minRating()" (ngModelChange)="minRating.set($event)">
+      <select class="input min-w-0 sm:w-auto" aria-label="Minimum IMDb rating" title="Minimum IMDb rating (from OMDb)" [ngModel]="minRating()" (ngModelChange)="minRating.set($event)">
         <option [ngValue]="null">Any rating</option>
         @for (r of minRatings; track r) { <option [ngValue]="r">IMDb {{ r }}+</option> }
       </select>
     </div>
-    <div class="ml-auto flex items-center gap-2">
+    <div class="flex items-center gap-2 sm:ml-auto">
       @if (view() === 'grid' && grouping() === 'none' && !selecting() && libraryTotal()) {
-        <button type="button" class="btn-ghost" (click)="selecting.set(true)">Select</button>
+        <button type="button" class="btn-ghost max-sm:order-last max-sm:ml-auto" (click)="selecting.set(true); close()">Select</button>
       }
       <div class="inline-flex shrink-0 rounded-lg bg-surface-800 p-0.5" role="group" aria-label="Show">
         <button type="button" class="rounded-md px-2.5 py-1.5 pointer-coarse:min-h-9" [class]="grouping() === 'none' ? 'bg-surface-600 text-white' : 'text-slate-400 hover:text-white'"
@@ -54,6 +56,8 @@
       </div>
       <kr-view-toggle [mode]="view()" (modeChange)="setView($event)" />
     </div>
+      </ng-template>
+    </kr-list-filters>
   </div>
 </div>
 
@@ -62,7 +66,10 @@
 } @else if (libraryTotal() === 0) {
   <div class="card flex flex-col items-center gap-3 px-6 py-16 text-center">
     <p class="text-lg font-medium text-white">Your movie library is empty</p>
-    @if (auth.isStaff()) {
+    @if (auth.isAdmin()) {
+      <kr-setup-checklist class="w-full max-w-md" mediaType="Movie" />
+      <a routerLink="/movies/import" class="btn-secondary mt-1">Import existing</a>
+    } @else if (auth.isStaff()) {
       <p class="max-w-md text-sm text-slate-400">Add a root folder in <kr-settings-link section="libraries" /> and a TMDB API key in <kr-settings-link section="metadata" />, connect an indexer, then add your first movie.</p>
       <div class="mt-2 flex gap-2">
         <a routerLink="/movies/import" class="btn-secondary">Import existing</a>
@@ -155,8 +162,14 @@
                [attr.role]="selecting() ? 'checkbox' : null" [attr.aria-checked]="selecting() ? checked : null">
               <div class="relative overflow-hidden rounded-lg ring-1 transition group-hover:ring-accent-500" [class]="checked ? 'ring-2 ring-accent-400' : 'ring-surface-700'">
                 <kr-poster [url]="m.posterUrl" [title]="m.title" />
-                <div class="absolute inset-x-0 bottom-0 h-1"
-                     [class]="states[movieState(m, progress)].bg" [title]="statusLabel(m)"></div>
+                @let state = states[movieState(m, progress)];
+                <div class="absolute inset-x-0 bottom-0 h-1" [class]="state.bg" [title]="statusLabel(m)"></div>
+                @if (state.icon) {
+                  <span class="absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full text-slate-950 ring-1 ring-black/30 sm:top-2 sm:right-2 sm:size-6"
+                        [class]="state.bg" role="img" [attr.aria-label]="statusLabel(m)" [title]="statusLabel(m)" data-status-icon>
+                    <svg class="size-3 sm:size-3.5" fill="none" viewBox="0 0 24 24" stroke-width="3" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="state.icon" /></svg>
+                  </span>
+                }
                 @if (progress != null) {
                   <div class="absolute inset-x-2 bottom-3"><kr-progress [value]="progress" /></div>
                 }

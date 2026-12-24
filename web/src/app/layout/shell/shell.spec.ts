@@ -42,6 +42,15 @@ describe('Shell', () => {
     expect([...el.querySelectorAll('nav[aria-label="Primary"] a')].map(a => text(a as HTMLElement))).toEqual(['Dashboard', 'Movies', 'Series', 'Downloads']);
   });
 
+  it('skips the navigation', async () => {
+    const { el } = await render('User');
+    document.body.append(el);
+    expect(el.querySelector('a, button')).toBe(button(el, 'Skip to content')); // the first Tab stop
+    button(el, 'Skip to content').click();
+    expect(document.activeElement).toBe(el.querySelector('main'));
+    el.remove();
+  });
+
   it('opens Find titles with / or Ctrl+K', async () => {
     const { fixture } = await render('User');
     const router = TestBed.inject(Router);

@@ -1,5 +1,7 @@
+import { CdkVirtualScrollViewport } from '@angular/cdk/scrolling';
 import { EnvironmentProviders, Provider } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { Mock, vi } from 'vitest';
 import { Api } from '../app/core/api';
@@ -58,6 +60,16 @@ export async function settle(fixture: ComponentFixture<unknown>): Promise<void> 
     await new Promise(resolve => setTimeout(resolve));
     await fixture.whenStable();
   }
+}
+
+/**
+ * Scrolls a virtual list to rows `start` to `end`. The viewport measures itself on the frame after it appears, which puts
+ * the list back at the top: that frame has to pass first, or a slow run undoes the scrolling.
+ */
+export async function scrollRows(fixture: ComponentFixture<unknown>, start: number, end: number): Promise<void> {
+  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  (fixture.debugElement.query(By.directive(CdkVirtualScrollViewport)).componentInstance as CdkVirtualScrollViewport).setRenderedRange({ start, end });
+  await settle(fixture);
 }
 
 /** Types `value` into the input, select or textarea matching `selector`. */

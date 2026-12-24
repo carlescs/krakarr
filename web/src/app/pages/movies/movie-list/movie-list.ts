@@ -26,6 +26,8 @@ import { SortHeader } from '../../../shared/sort-header/sort-header';
 import { ViewToggle } from '../../../shared/view-toggle/view-toggle';
 import { CollectionGrid } from '../collection-grid/collection-grid';
 import { SettingsLink } from '../../../shared/settings-link/settings-link';
+import { ListFilters } from '../../../shared/list-filters/list-filters';
+import { SetupChecklist } from '../../../shared/setup-checklist/setup-checklist';
 
 const STATUS_RANK = { missing: 0, unreleased: 1, unmonitored: 2, downloading: 3, downloaded: 4 } as const;
 
@@ -53,6 +55,8 @@ interface MovieTableRow {
   selector: 'kr-movie-list',
   host: { class: 'block' },
   imports: [
+    SetupChecklist,
+    ListFilters,
     SettingsLink,
     ScrollingModule,
     KrVirtualTable,
@@ -87,12 +91,18 @@ export class MovieListPage implements OnInit {
   protected readonly loading = this.cache.loading;
   protected readonly total = this.cache.total;
   protected readonly libraryTotal = this.cache.libraryTotal;
+  /** "90", or "22 of 90" while a search or filter hides some. */
+  protected readonly countLabel = computed(() => {
+    const [shown, all] = [this.total(), this.libraryTotal()];
+    return this.grouping() === 'none' && shown !== all ? `${shown} of ${all}` : String(all);
+  });
   protected readonly query = signal('');
   private readonly committedQuery = signal('');
   protected readonly filter = signal<MovieFilter>('all');
   /** Minimum IMDb rating (from OMDb); null = any. */
   protected readonly minRating = signal<number | null>(null);
   protected readonly minRatings = MIN_RATINGS;
+  protected readonly activeFilters = computed(() => Number(this.filter() !== 'all') + Number(this.minRating() !== null));
   protected readonly grouping = signal<MovieGrouping>(storedGrouping());
   protected readonly view = signal<ViewMode>(storedView(VIEW_KEY));
   /** Grid selection mode: cards toggle selection instead of opening the movie. The table always has checkboxes. */

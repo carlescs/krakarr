@@ -1,13 +1,7 @@
 <section class="card flex h-full flex-col overflow-hidden" data-section="recent">
   <div class="flex items-center justify-between gap-3 border-b border-surface-700 px-4 py-2.5 sm:px-5">
     <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-400">Recently</h2>
-    <div class="inline-flex rounded-lg border border-surface-700 bg-surface-900 p-0.5" role="tablist" aria-label="Recently">
-      @for (t of tabs(); track t.id) {
-        <button class="rounded-md px-3 py-1 text-xs font-medium transition pointer-coarse:min-h-9"
-                [class]="tab() === t.id ? 'bg-surface-700 text-white' : 'text-slate-400 hover:text-slate-200'"
-                role="tab" [attr.aria-selected]="tab() === t.id" (click)="selectTab(t.id)">{{ t.label }}</button>
-      }
-    </div>
+    <kr-tabs label="Recently" small [tabs]="tabs()" [selected]="tab()" (selectedChange)="selectTab($event)" />
   </div>
   <div class="min-h-0 flex-1 overflow-y-auto px-4 py-3 sm:px-5" role="tabpanel">
     @if (pages().length === 0) {

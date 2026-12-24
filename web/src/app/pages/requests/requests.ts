@@ -8,6 +8,7 @@ import { Auth } from '../../core/auth';
 import { Events } from '../../core/events';
 import { MediaRequest, QualityProfile, RequestSortKey, RequestStatus } from '../../core/models';
 import { canDeleteRequest, requestBadge, requestDownloadScope, requestKindBadge, requestRoute } from '../../core/requests';
+import { syncListUrl } from '../../core/list-url-state';
 import { Dialogs } from '../../core/dialogs';
 import { KrScrollEnd } from '../../core/infinite-scroll';
 import { Toasts } from '../../core/toast';
@@ -15,6 +16,7 @@ import { AddMovieModal } from '../../shared/add-movie-modal/add-movie-modal';
 import { AddSeriesModal } from '../../shared/add-series-modal/add-series-modal';
 import { Modal } from '../../shared/modal/modal';
 import { Poster } from '../../shared/poster/poster';
+import { MoreMenu } from '../../shared/more-menu/more-menu';
 
 type Filter = RequestStatus | 'All';
 
@@ -24,7 +26,7 @@ type Filter = RequestStatus | 'All';
  */
 @Component({
   selector: 'kr-requests',
-  imports: [DatePipe, FormsModule, RouterLink, KrScrollEnd, Poster, Modal, AddMovieModal, AddSeriesModal],
+  imports: [MoreMenu, DatePipe, FormsModule, RouterLink, KrScrollEnd, Poster, Modal, AddMovieModal, AddSeriesModal],
   templateUrl: './requests.html',
   styleUrl: './requests.scss',
 })
@@ -74,6 +76,20 @@ export class RequestsPage implements OnInit {
   protected canApprove(r: MediaRequest) {
     if (!this.staff() || r.status === 'Approved') return false;
     return !r.kind || r.kind === 'Add' || r.libraryId != null;
+  }
+
+  constructor() {
+    const start = this.filter();
+    let ready = false;
+    syncListUrl(['status', 'sort'], params => {
+      const status = params.get('status')?.toLowerCase();
+      this.filter.set(this.filters.find(f => f.toLowerCase() === status) ?? start);
+      this.sortId.set(this.sorts.find(s => s.id === params.get('sort'))?.id ?? 'newest');
+      if (ready) this.restart(true);
+      ready = true;
+    }, () => ({
+      status: this.filter() === start ? null : this.filter().toLowerCase(), sort: this.sortId() === 'newest' ? null : this.sortId(),
+    }));
   }
 
   ngOnInit() {

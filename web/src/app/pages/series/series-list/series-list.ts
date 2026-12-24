@@ -25,6 +25,8 @@ import { Progress } from '../../../shared/progress/progress';
 import { SortHeader } from '../../../shared/sort-header/sort-header';
 import { ViewToggle } from '../../../shared/view-toggle/view-toggle';
 import { SettingsLink } from '../../../shared/settings-link/settings-link';
+import { ListFilters } from '../../../shared/list-filters/list-filters';
+import { SetupChecklist } from '../../../shared/setup-checklist/setup-checklist';
 
 const VIEW_KEY = 'krakarr.series.view';
 const FILTERS: readonly SeriesFilter[] = ['all', 'following', 'missing', 'continuing', 'ended', 'unmonitored'];
@@ -40,6 +42,8 @@ interface SeriesGridRow {
   selector: 'kr-series-list',
   host: { class: 'block' },
   imports: [
+    SetupChecklist,
+    ListFilters,
     SettingsLink,
     ScrollingModule,
     KrVirtualTable,
@@ -72,12 +76,18 @@ export class SeriesListPage implements OnInit {
   protected readonly loading = this.cache.loading;
   protected readonly total = this.cache.total;
   protected readonly libraryTotal = this.cache.libraryTotal;
+  /** "90", or "22 of 90" while a search or filter hides some. */
+  protected readonly countLabel = computed(() => {
+    const [shown, all] = [this.total(), this.libraryTotal()];
+    return shown !== all ? `${shown} of ${all}` : String(all);
+  });
   protected readonly query = signal('');
   private readonly committedQuery = signal('');
   protected readonly filter = signal<SeriesFilter>('all');
   /** Minimum IMDb rating (from OMDb); null = any. */
   protected readonly minRating = signal<number | null>(null);
   protected readonly minRatings = MIN_RATINGS;
+  protected readonly activeFilters = computed(() => Number(this.filter() !== 'all') + Number(this.minRating() !== null));
   protected readonly view = signal<ViewMode>(storedView(VIEW_KEY));
   /** Grid selection mode: cards toggle selection instead of opening the series. The table always has checkboxes. */
   protected readonly selecting = signal(false);

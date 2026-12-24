@@ -9,14 +9,7 @@
   <button class="btn-primary px-4 sm:px-6" [disabled]="searching() || !term.trim()">{{ searching() ? 'Searching…' : 'Search' }}</button>
 </form>
 
-<div class="mb-6 flex flex-wrap gap-1" role="tablist">
-  @for (t of tabs(); track t.id) {
-    <button type="button" role="tab" class="btn-sm" [class]="t.id === tab() ? 'btn-primary' : 'btn-secondary'"
-            [attr.aria-selected]="t.id === tab()" (click)="setTab(t.id)">
-      {{ t.label }}@if (t.count !== null) { <span class="ml-1 opacity-70">{{ t.count }}</span> }
-    </button>
-  }
-</div>
+<kr-tabs class="mb-6" label="Results" [tabs]="tabs()" [selected]="tab()" (selectedChange)="setTab($event)" />
 
 @if (setupError(); as e) {
   <div class="card mb-6 border-amber-500/30 px-5 py-4 text-sm text-amber-200">

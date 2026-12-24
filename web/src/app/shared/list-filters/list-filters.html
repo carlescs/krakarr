@@ -1,0 +1,15 @@
+<button type="button" class="btn-secondary shrink-0 gap-1.5 sm:hidden" (click)="open.set(true)" aria-haspopup="dialog"
+        [attr.aria-label]="active() > 0 ? 'Filters, ' + active() + ' active' : 'Filters'">
+  <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 5h18M6 12h12M10 19h4" /></svg>
+  Filters
+  @if (active() > 0) {
+    <span class="flex size-4 items-center justify-center rounded-full bg-accent-500 text-[10px] font-bold text-slate-950">{{ active() }}</span>
+  }
+</button>
+<div class="hidden min-w-0 flex-1 flex-wrap items-center gap-2 sm:flex"><ng-container [ngTemplateOutlet]="content()" [ngTemplateOutletContext]="context" /></div>
+@if (open()) {
+  <kr-modal title="Filters" (closed)="open.set(false)">
+    <div class="flex flex-col gap-4"><ng-container [ngTemplateOutlet]="content()" [ngTemplateOutletContext]="context" /></div>
+    <ng-container footer><button type="button" class="btn-primary" (click)="open.set(false)">Done</button></ng-container>
+  </kr-modal>
+}

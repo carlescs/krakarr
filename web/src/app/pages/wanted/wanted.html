@@ -6,13 +6,7 @@
 </div>
 
 <div class="mb-4 flex flex-wrap items-center gap-3">
-  <div class="inline-flex rounded-lg border border-surface-700 bg-surface-900 p-0.5" role="tablist" aria-label="Wanted">
-    @for (l of lists; track l.id) {
-      <button type="button" class="rounded-md px-3 py-1.5 text-sm font-medium transition" [title]="l.title"
-              [class]="list() === l.id ? 'bg-surface-700 text-white' : 'text-slate-400 hover:text-slate-200'"
-              role="tab" [attr.aria-selected]="list() === l.id" (click)="list.set(l.id)">{{ l.label }}</button>
-    }
-  </div>
+  <kr-tabs label="Wanted" [tabs]="lists" [selected]="list()" (selectedChange)="list.set($event)" />
   <div class="inline-flex rounded-lg border border-surface-700 bg-surface-900 p-0.5" role="radiogroup" aria-label="Show">
     @for (t of types; track t.id) {
       <button type="button" class="rounded-md px-3 py-1.5 text-sm font-medium transition"

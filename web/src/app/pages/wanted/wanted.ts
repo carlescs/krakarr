@@ -16,6 +16,7 @@ import { TableSort } from '../../core/table-sort';
 import { Toasts } from '../../core/toast';
 import { KrVirtualTable, observeContainerWidth } from '../../core/virtual-scroll';
 import { SortHeader } from '../../shared/sort-header/sort-header';
+import { Tabs } from '../../shared/tabs/tabs';
 
 /** Rows are a fixed height so the table can be virtualized; on phones the details go on a second line. */
 const ROW_HEIGHT = 44;
@@ -31,7 +32,7 @@ type ListQuery = WantedQuery & { list: WantedList };
  */
 @Component({
   selector: 'kr-wanted',
-  imports: [DatePipe, FormsModule, RouterLink, ScrollingModule, KrVirtualTable, SortHeader],
+  imports: [Tabs, DatePipe, FormsModule, RouterLink, ScrollingModule, KrVirtualTable, SortHeader],
   templateUrl: './wanted.html',
   styleUrl: './wanted.scss',
 })

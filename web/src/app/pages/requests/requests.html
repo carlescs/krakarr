@@ -1,7 +1,7 @@
 <div class="mb-4 flex flex-wrap items-center gap-3 sm:mb-6">
   <h1 class="page-title mr-auto">{{ staff() ? 'Requests' : 'My requests' }}</h1>
-  <select class="input h-9 w-auto py-1 text-sm" aria-label="Sort requests" [value]="sortId()" (change)="setSort($any($event.target).value)">
-    @for (s of sorts; track s.id) { <option [value]="s.id">{{ s.label }}</option> }
+  <select class="input h-9 w-auto py-1 text-sm" aria-label="Sort requests" (change)="setSort($any($event.target).value)">
+    @for (s of sorts; track s.id) { <option [value]="s.id" [selected]="s.id === sortId()">{{ s.label }}</option> }
   </select>
   <div class="flex gap-1 rounded-lg bg-surface-900 p-1 ring-1 ring-surface-700">
     @for (f of filters; track f) {
@@ -57,7 +57,14 @@
             <button class="btn-secondary btn-sm" (click)="startDecline(r)">Decline</button>
           }
           @if (canDelete(r)) {
-            <button class="btn-ghost btn-sm" [disabled]="busy() === r.id" (click)="remove(r)">{{ staff() ? 'Delete' : 'Withdraw' }}</button>
+            @if (staff()) {
+              <!-- In a menu: next to Decline it is easily pressed by mistake, and the requester would never hear back. -->
+              <kr-more-menu [label]="'More actions for ' + r.title">
+                <button type="button" class="menu-item text-rose-300" role="menuitem" [disabled]="busy() === r.id" (click)="remove(r)">Delete…</button>
+              </kr-more-menu>
+            } @else {
+              <button class="btn-ghost btn-sm" [disabled]="busy() === r.id" (click)="remove(r)">Withdraw</button>
+            }
           }
         </div>
       </li>

@@ -7,11 +7,15 @@ import { Api, errorMessage } from '../../core/api';
 import { Events } from '../../core/events';
 import { BlocklistItem, CommandInfo, HistoryEventType, HistoryItem, HistoryQuery, HistorySortKey } from '../../core/models';
 import { PagedListCache, PagedResponse, SEARCH_DEBOUNCE_MS, VirtualRowDataSource } from '../../core/paged-list';
+import { syncListUrl } from '../../core/list-url-state';
 import { Dialogs } from '../../core/dialogs';
 import { Toasts } from '../../core/toast';
 import { TableSort } from '../../core/table-sort';
 import { KrVirtualTable, observeContainerWidth } from '../../core/virtual-scroll';
 import { SortHeader } from '../../shared/sort-header/sort-header';
+import { TabItem, Tabs } from '../../shared/tabs/tabs';
+
+type ActivityTab = 'history' | 'blocklist' | 'tasks';
 
 type HistoryListQuery = Omit<HistoryQuery, 'movieId' | 'seriesId' | 'page' | 'pageSize'>;
 
@@ -27,7 +31,7 @@ const SM_BREAKPOINT = 640;
 
 @Component({
   selector: 'kr-activity',
-  imports: [DatePipe, RouterLink, ScrollingModule, KrVirtualTable, SortHeader],
+  imports: [Tabs, DatePipe, RouterLink, ScrollingModule, KrVirtualTable, SortHeader],
   templateUrl: './activity.html',
   styleUrl: './activity.scss',
 })
@@ -37,7 +41,10 @@ export class ActivityPage implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly toasts = inject(Toasts);
   private readonly dialogs = inject(Dialogs);
-  protected readonly tab = signal<'history' | 'blocklist'>('history');
+  protected readonly tab = signal<ActivityTab>('history');
+  protected readonly tabs: TabItem<ActivityTab>[] = [
+    { id: 'history', label: 'History' }, { id: 'blocklist', label: 'Blocklist' }, { id: 'tasks', label: 'Tasks' },
+  ];
   protected readonly eventType = signal<HistoryEventType | ''>('');
   protected readonly eventTypes: { id: HistoryEventType | ''; label: string }[] = [
     { id: '', label: 'All events' },
@@ -118,6 +125,22 @@ export class ActivityPage implements OnInit {
       this.detachBlocklist?.();
     });
 
+    syncListUrl(['tab', 'q', 'event', 'sort', 'desc'], params => {
+      this.tab.set(this.tabs.find(t => t.id === params.get('tab'))?.id ?? 'history');
+      const q = params.get('q') ?? '';
+      this.searchText.set(q);
+      this.search.set(q);
+      this.eventType.set(this.eventTypes.find(t => t.id === params.get('event'))?.id ?? '');
+      this.historySort.fromParams(params.get('sort'), params.get('desc'));
+    }, () => ({
+      tab: this.tab() === 'history' ? null : this.tab(), q: this.search() || null, event: this.eventType() || null, ...this.historySort.toParams(),
+    }));
+
+    // Loaded the first time the tab opens, then kept fresh while the page is open.
+    effect(() => {
+      if (this.tab() === 'blocklist') this.detachBlocklist ??= untracked(() => this.blocklistCache.attach());
+    });
+
     // A new sort, filter or search starts again from the top.
     effect(() => {
       if (this.historyCache.setQuery(this.historyQuery()) && typeof window !== 'undefined' && window.scrollY > 0) window.scrollTo({ top: 0 });
@@ -137,12 +160,6 @@ export class ActivityPage implements OnInit {
         const idx = list.findIndex(x => x.id === c.id);
         return idx >= 0 ? list.map(x => (x.id === c.id ? c : x)) : [c, ...list];
       }));
-  }
-
-  protected setTab(tab: 'history' | 'blocklist') {
-    this.tab.set(tab);
-    // Loaded the first time the tab opens, then kept fresh while the page is open.
-    if (tab === 'blocklist' && !this.detachBlocklist) this.detachBlocklist = this.blocklistCache.attach();
   }
 
   protected historyAt(index: number): HistoryItem | undefined { return this.historyCache.at(index); }

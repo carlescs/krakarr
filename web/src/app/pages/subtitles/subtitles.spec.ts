@@ -1,11 +1,9 @@
 import { Dialogs } from '../../core/dialogs';
-import { CdkVirtualScrollViewport } from '@angular/cdk/scrolling';
 import { TestBed } from '@angular/core/testing';
-import { By } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WantedSubtitle, WantedSubtitlePage, WantedSubtitleQuery } from '../../core/models';
-import { button, mockApi, settle, setupTest, text } from '../../../testing/test-setup';
+import { button, mockApi, scrollRows, settle, setupTest, text } from '../../../testing/test-setup';
 import { Events } from '../../core/events';
 import { SubtitlesPage } from './subtitles';
 
@@ -129,9 +127,7 @@ describe('SubtitlesPage', () => {
     expect(el.querySelector('h2')!.textContent!.replace(/\s+/g, ' ')).toContain('Wanted 130');
     expect(api.wantedSubtitles).toHaveBeenCalledTimes(1);
 
-    const viewport = fixture.debugElement.query(By.directive(CdkVirtualScrollViewport)).componentInstance as CdkVirtualScrollViewport;
-    viewport.setRenderedRange({ start: 120, end: 130 });
-    await settle(fixture);
+    await scrollRows(fixture, 120, 130);
     expect(api.wantedSubtitles).toHaveBeenLastCalledWith({ notFound: false, page: 3, pageSize: 60 });
     expect(text(el)).toContain('Dark S01E125');
 
@@ -190,14 +186,15 @@ describe('SubtitlesPage', () => {
     expect(el.querySelector('h2')!.textContent!.replace(/\s+/g, ' ')).toContain('Wanted 1');
   });
 
-  it('warns admins when no provider is configured', async () => {
+  it('shows admins only the setup prompt when no provider is configured', async () => {
     setupTest({
       api: mockApi({ settings: async () => ({ ...settings, openSubtitles: { apiKey: '' } }), subtitleLanguages: async () => [], wantedSubtitles: list }),
     });
     const fixture = TestBed.createComponent(SubtitlesPage);
     await settle(fixture);
     expect(text(fixture.nativeElement)).toContain('enabled but no provider is configured');
-    expect(button(fixture.nativeElement, 'Search all missing').disabled).toBe(true);
+    expect(text(fixture.nativeElement)).not.toContain('Search all missing');
+    expect(fixture.nativeElement.querySelector('table')).toBeNull();
   });
 
   it('is ready when SubDL is configured without OpenSubtitles', async () => {

@@ -18,13 +18,7 @@
       }
     </select>
   }
-  <div class="inline-flex rounded-lg border border-surface-700 bg-surface-900 p-0.5" role="tablist" aria-label="View">
-    @for (v of views; track v.id) {
-      <button class="rounded-md px-3 py-1.5 text-xs font-medium transition pointer-coarse:min-h-9 max-[359px]:px-2"
-              [class]="view() === v.id ? 'bg-surface-700 text-white' : 'text-slate-400 hover:text-slate-200'"
-              role="tab" [attr.aria-selected]="view() === v.id" (click)="setView(v.id)">{{ v.label }}</button>
-    }
-  </div>
+  <kr-tabs label="View" small [tabs]="views" [selected]="view()" (selectedChange)="setView($event)" />
   <button class="btn-secondary btn-sm relative gap-1.5 max-sm:ml-auto sm:hidden" (click)="filtersOpen.set(true)" [attr.aria-label]="'Filters, ' + activeFilterCount() + ' active'">
     <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 5h18M6 12h12M10 19h4" /></svg>
     <span class="max-[359px]:hidden">Filters</span>

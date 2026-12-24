@@ -1,123 +1,21 @@
 <h1 class="page-title mb-4 sm:mb-6">Activity</h1>
-<div class="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
-  <section class="card overflow-hidden">
-    <div class="flex flex-wrap items-center gap-1 border-b border-surface-700 px-4 py-2 sm:px-5" role="tablist">
-      <button type="button" role="tab" class="btn-sm" [class]="tab() === 'history' ? 'btn-primary' : 'btn-secondary'"
-              [attr.aria-selected]="tab() === 'history'" (click)="setTab('history')">History</button>
-      <button type="button" role="tab" class="btn-sm" [class]="tab() === 'blocklist' ? 'btn-primary' : 'btn-secondary'"
-              [attr.aria-selected]="tab() === 'blocklist'" (click)="setTab('blocklist')">Blocklist</button>
-      @if (tab() === 'history') {
-        <div class="ml-auto flex flex-wrap items-center gap-2">
-          <input type="search" class="input h-8 w-40 py-1 text-sm sm:w-56" placeholder="Search releases" aria-label="Search history"
-                 [value]="searchText()" (input)="setSearch($any($event.target).value)" />
-          <select class="input h-8 w-auto py-1 text-sm" aria-label="Event type" [value]="eventType()" (change)="setEventType($any($event.target).value)">
-            @for (t of eventTypes; track t.id) { <option [value]="t.id">{{ t.label }}</option> }
-          </select>
-        </div>
-      }
-      @if (tab() === 'blocklist' && blocklistTotal() > 0) {
-        <button type="button" class="btn-ghost btn-sm ml-auto text-rose-300" [disabled]="busy()" (click)="clearBlocklist()">Clear all</button>
-      }
-    </div>
-    @if (tab() === 'blocklist') {
-      @if (blocklistLoading()) {
-        <p class="px-5 py-8 text-sm text-slate-500">Loading…</p>
-      } @else if (blocklistTotal() === 0) {
-        <p class="px-5 py-8 text-sm text-slate-500">No blocklisted releases. Releases that fail to download or import land here and are never grabbed again automatically.</p>
-      } @else {
-        <cdk-virtual-scroll-viewport krVirtualTable scrollWindow [itemSize]="blocklistRowHeight()" [minBufferPx]="600" [maxBufferPx]="1200">
-          <table class="table">
-            <thead>
-              <tr>
-                <th>Release</th>
-                <th class="max-sm:hidden">Quality</th>
-                <th class="max-md:hidden">Indexer</th>
-                <th class="max-sm:hidden">Date</th>
-                <th><span class="sr-only">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr *cdkVirtualFor="let index of blocklistSource; trackBy: trackRow" [style.height.px]="blocklistRowHeight()">
-                @if (blocklistAt(index); as b) {
-                  <td class="w-full max-w-0">
-                    <span class="block truncate" [title]="b.sourceTitle">{{ b.sourceTitle }}</span>
-                    @if (b.movieId) {
-                      <a [routerLink]="['/movies', b.movieId]" class="block truncate text-xs text-accent-300 hover:underline">{{ b.mediaTitle }}</a>
-                    } @else if (b.seriesId) {
-                      <a [routerLink]="['/series', b.seriesId]" class="block truncate text-xs text-accent-300 hover:underline">{{ b.mediaTitle }}</a>
-                    }
-                    @if (b.reason) { <div class="truncate text-xs text-slate-500" [title]="b.reason">{{ b.reason }}</div> }
-                    <div class="truncate text-xs text-slate-500 sm:hidden">{{ b.date | date: 'short' }}{{ b.quality ? ' · ' + b.quality : '' }}{{ b.indexer ? ' · ' + b.indexer : '' }}</div>
-                  </td>
-                  <td class="whitespace-nowrap max-sm:hidden">{{ b.quality }}</td>
-                  <td class="text-slate-400 max-md:hidden">{{ b.indexer }}</td>
-                  <td class="whitespace-nowrap text-slate-400 max-sm:hidden">{{ b.date | date: 'short' }}</td>
-                  <td>
-                    <button type="button" class="btn-ghost btn-sm text-rose-300" [disabled]="busy()" (click)="removeEntry(b)"
-                            title="Remove from the blocklist" [attr.aria-label]="'Remove ' + b.sourceTitle + ' from the blocklist'">✕</button>
-                  </td>
-                } @else {
-                  <td colspan="5"><div class="h-4 w-48 animate-pulse rounded bg-surface-800"></div></td>
-                }
-              </tr>
-            </tbody>
-          </table>
-        </cdk-virtual-scroll-viewport>
-      }
-    } @else if (historyTotal() === 0) {
-      @if (!historyLoading()) {
-        <p class="px-5 py-8 text-sm text-slate-500">{{ historyFiltered() ? 'No history matches the filter.' : 'No history yet.' }}</p>
-      }
-    } @else {
-      <cdk-virtual-scroll-viewport krVirtualTable scrollWindow [itemSize]="historyRowHeight()" [minBufferPx]="600" [maxBufferPx]="1200">
-        <table class="table">
-          <thead>
-            <tr>
-              <th krSort="event" [krSortBy]="historySort">Event</th>
-              <th krSort="release" [krSortBy]="historySort">Release</th>
-              <th class="max-sm:hidden" krSort="quality" [krSortBy]="historySort">Quality</th>
-              <th class="max-md:hidden" krSort="indexer" [krSortBy]="historySort">Indexer</th>
-              <th class="max-sm:hidden" krSort="date" [krSortBy]="historySort">Date</th>
-              <th><span class="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr *cdkVirtualFor="let index of historySource; trackBy: trackRow" [style.height.px]="historyRowHeight()">
-              @if (historyAt(index); as h) {
-                <td>
-                  <span class="badge" [class]="h.eventType === 'Imported' ? 'bg-emerald-500/15 text-emerald-300' : h.eventType === 'Grabbed' ? 'bg-accent-500/15 text-accent-300' : h.eventType === 'SubtitleDownloaded' ? 'bg-violet-500/15 text-violet-300' : 'bg-rose-500/15 text-rose-300'">
-                    {{ h.eventType === 'DownloadFailed' ? 'Failed' : h.eventType === 'SubtitleDownloaded' ? 'Subtitle' : h.eventType }}
-                  </span>
-                </td>
-                <td class="w-full max-w-0">
-                  @if (h.movieId) {
-                    <a [routerLink]="['/movies', h.movieId]" class="block truncate hover:text-accent-300" [title]="h.sourceTitle">{{ h.sourceTitle }}</a>
-                  } @else if (h.seriesId) {
-                    <a [routerLink]="['/series', h.seriesId]" class="block truncate hover:text-accent-300" [title]="h.sourceTitle">{{ h.sourceTitle }}</a>
-                  } @else { <span class="block truncate">{{ h.sourceTitle }}</span> }
-                  @if (h.message) { <div class="truncate text-xs text-slate-500" [title]="h.message">{{ h.message }}</div> }
-                  <div class="truncate text-xs text-slate-500 sm:hidden">{{ h.date | date: 'short' }}{{ h.quality ? ' · ' + h.quality : '' }}{{ h.indexer ? ' · ' + h.indexer : '' }}</div>
-                </td>
-                <td class="whitespace-nowrap max-sm:hidden">{{ h.quality }}</td>
-                <td class="text-slate-400 max-md:hidden">{{ h.indexer }}</td>
-                <td class="whitespace-nowrap text-slate-400 max-sm:hidden">{{ h.date | date: 'short' }}</td>
-                <td>
-                  @if (canBlocklist(h)) {
-                    <button type="button" class="btn-ghost btn-sm whitespace-nowrap text-rose-300" [disabled]="busy()" (click)="blocklistRelease(h)"
-                            title="Blocklist this release" [attr.aria-label]="'Blocklist ' + h.sourceTitle">Blocklist</button>
-                  }
-                </td>
-              } @else {
-                <td colspan="6"><div class="h-4 w-48 animate-pulse rounded bg-surface-800"></div></td>
-              }
-            </tr>
-          </tbody>
-        </table>
-      </cdk-virtual-scroll-viewport>
+<section class="card overflow-hidden">
+  <div class="flex flex-wrap items-center gap-2 border-b border-surface-700 px-4 py-2 sm:px-5">
+    <kr-tabs label="Activity" small [tabs]="tabs" [selected]="tab()" (selectedChange)="tab.set($event)" />
+    @if (tab() === 'history') {
+      <div class="ml-auto flex flex-wrap items-center gap-2">
+        <input type="search" class="input h-8 w-40 py-1 text-sm sm:w-56" placeholder="Search releases" aria-label="Search history"
+               [value]="searchText()" (input)="setSearch($any($event.target).value)" />
+        <select class="input h-8 w-auto py-1 text-sm" aria-label="Event type" (change)="setEventType($any($event.target).value)">
+          @for (t of eventTypes; track t.id) { <option [value]="t.id" [selected]="t.id === eventType()">{{ t.label }}</option> }
+        </select>
+      </div>
     }
-  </section>
-  <section class="card h-fit overflow-hidden">
-    <h2 class="border-b border-surface-700 px-5 py-3 text-sm font-semibold uppercase tracking-wide text-slate-400">Tasks</h2>
+    @if (tab() === 'blocklist' && blocklistTotal() > 0) {
+      <button type="button" class="btn-ghost btn-sm ml-auto text-rose-300" [disabled]="busy()" (click)="clearBlocklist()">Clear all</button>
+    }
+  </div>
+  @if (tab() === 'tasks') {
     @if (commands().length === 0) {
       <p class="px-5 py-8 text-sm text-slate-500">No recent tasks.</p>
     }
@@ -133,5 +31,100 @@
         </li>
       }
     </ul>
-  </section>
-</div>
+  } @else if (tab() === 'blocklist') {
+    @if (blocklistLoading()) {
+      <p class="px-5 py-8 text-sm text-slate-500">Loading…</p>
+    } @else if (blocklistTotal() === 0) {
+      <p class="px-5 py-8 text-sm text-slate-500">No blocklisted releases. Releases that fail to download or import land here and are never grabbed again automatically.</p>
+    } @else {
+      <cdk-virtual-scroll-viewport krVirtualTable scrollWindow [itemSize]="blocklistRowHeight()" [minBufferPx]="600" [maxBufferPx]="1200">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Release</th>
+              <th class="max-sm:hidden">Quality</th>
+              <th class="max-md:hidden">Indexer</th>
+              <th class="max-sm:hidden">Date</th>
+              <th><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *cdkVirtualFor="let index of blocklistSource; trackBy: trackRow" [style.height.px]="blocklistRowHeight()">
+              @if (blocklistAt(index); as b) {
+                <td class="w-full max-w-0">
+                  <span class="block truncate" [title]="b.sourceTitle">{{ b.sourceTitle }}</span>
+                  @if (b.movieId) {
+                    <a [routerLink]="['/movies', b.movieId]" class="block truncate text-xs text-accent-300 hover:underline">{{ b.mediaTitle }}</a>
+                  } @else if (b.seriesId) {
+                    <a [routerLink]="['/series', b.seriesId]" class="block truncate text-xs text-accent-300 hover:underline">{{ b.mediaTitle }}</a>
+                  }
+                  @if (b.reason) { <div class="truncate text-xs text-slate-500" [title]="b.reason">{{ b.reason }}</div> }
+                  <div class="truncate text-xs text-slate-500 sm:hidden">{{ b.date | date: 'short' }}{{ b.quality ? ' · ' + b.quality : '' }}{{ b.indexer ? ' · ' + b.indexer : '' }}</div>
+                </td>
+                <td class="whitespace-nowrap max-sm:hidden">{{ b.quality }}</td>
+                <td class="text-slate-400 max-md:hidden">{{ b.indexer }}</td>
+                <td class="whitespace-nowrap text-slate-400 max-sm:hidden">{{ b.date | date: 'short' }}</td>
+                <td>
+                  <button type="button" class="btn-ghost btn-sm text-rose-300" [disabled]="busy()" (click)="removeEntry(b)"
+                          title="Remove from the blocklist" [attr.aria-label]="'Remove ' + b.sourceTitle + ' from the blocklist'">✕</button>
+                </td>
+              } @else {
+                <td colspan="5"><div class="h-4 w-48 animate-pulse rounded bg-surface-800"></div></td>
+              }
+            </tr>
+          </tbody>
+        </table>
+      </cdk-virtual-scroll-viewport>
+    }
+  } @else if (historyTotal() === 0) {
+    @if (!historyLoading()) {
+      <p class="px-5 py-8 text-sm text-slate-500">{{ historyFiltered() ? 'No history matches the filter.' : 'No history yet.' }}</p>
+    }
+  } @else {
+    <cdk-virtual-scroll-viewport krVirtualTable scrollWindow [itemSize]="historyRowHeight()" [minBufferPx]="600" [maxBufferPx]="1200">
+      <table class="table">
+        <thead>
+          <tr>
+            <th krSort="event" [krSortBy]="historySort">Event</th>
+            <th krSort="release" [krSortBy]="historySort">Release</th>
+            <th class="max-sm:hidden" krSort="quality" [krSortBy]="historySort">Quality</th>
+            <th class="max-md:hidden" krSort="indexer" [krSortBy]="historySort">Indexer</th>
+            <th class="max-sm:hidden" krSort="date" [krSortBy]="historySort">Date</th>
+            <th><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *cdkVirtualFor="let index of historySource; trackBy: trackRow" [style.height.px]="historyRowHeight()">
+            @if (historyAt(index); as h) {
+              <td>
+                <span class="badge" [class]="h.eventType === 'Imported' ? 'bg-emerald-500/15 text-emerald-300' : h.eventType === 'Grabbed' ? 'bg-accent-500/15 text-accent-300' : h.eventType === 'SubtitleDownloaded' ? 'bg-violet-500/15 text-violet-300' : 'bg-rose-500/15 text-rose-300'">
+                  {{ h.eventType === 'DownloadFailed' ? 'Failed' : h.eventType === 'SubtitleDownloaded' ? 'Subtitle' : h.eventType }}
+                </span>
+              </td>
+              <td class="w-full max-w-0">
+                @if (h.movieId) {
+                  <a [routerLink]="['/movies', h.movieId]" class="block truncate hover:text-accent-300" [title]="h.sourceTitle">{{ h.sourceTitle }}</a>
+                } @else if (h.seriesId) {
+                  <a [routerLink]="['/series', h.seriesId]" class="block truncate hover:text-accent-300" [title]="h.sourceTitle">{{ h.sourceTitle }}</a>
+                } @else { <span class="block truncate">{{ h.sourceTitle }}</span> }
+                @if (h.message) { <div class="truncate text-xs text-slate-500" [title]="h.message">{{ h.message }}</div> }
+                <div class="truncate text-xs text-slate-500 sm:hidden">{{ h.date | date: 'short' }}{{ h.quality ? ' · ' + h.quality : '' }}{{ h.indexer ? ' · ' + h.indexer : '' }}</div>
+              </td>
+              <td class="whitespace-nowrap max-sm:hidden">{{ h.quality }}</td>
+              <td class="text-slate-400 max-md:hidden">{{ h.indexer }}</td>
+              <td class="whitespace-nowrap text-slate-400 max-sm:hidden">{{ h.date | date: 'short' }}</td>
+              <td>
+                @if (canBlocklist(h)) {
+                  <button type="button" class="btn-ghost btn-sm whitespace-nowrap text-rose-300" [disabled]="busy()" (click)="blocklistRelease(h)"
+                          title="Blocklist this release" [attr.aria-label]="'Blocklist ' + h.sourceTitle">Blocklist</button>
+                }
+              </td>
+            } @else {
+              <td colspan="6"><div class="h-4 w-48 animate-pulse rounded bg-surface-800"></div></td>
+            }
+          </tr>
+        </tbody>
+      </table>
+    </cdk-virtual-scroll-viewport>
+  }
+</section>

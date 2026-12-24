@@ -6,13 +6,13 @@ import { MovieListItem } from './models';
  */
 export type MovieState = 'downloaded' | 'downloading' | 'missing' | 'unreleased' | 'unmonitored';
 
-/** Label, text colour and dot/bar colour of each state. */
-export const MOVIE_STATES: Record<MovieState, { label: string; text: string; bg: string }> = {
+/** Label, text colour, dot/bar colour and poster icon (24x24 outline path; none when there is nothing left to do) of each state. */
+export const MOVIE_STATES: Record<MovieState, { label: string; text: string; bg: string; icon?: string }> = {
   downloaded: { label: 'Downloaded', text: 'text-emerald-300', bg: 'bg-emerald-500' },
-  downloading: { label: 'Downloading', text: 'text-accent-300', bg: 'bg-accent-500' },
-  missing: { label: 'Missing', text: 'text-rose-300', bg: 'bg-rose-500' },
-  unreleased: { label: 'Not released', text: 'text-amber-300', bg: 'bg-amber-500' },
-  unmonitored: { label: 'Unmonitored', text: 'text-slate-400', bg: 'bg-slate-500' },
+  downloading: { label: 'Downloading', text: 'text-accent-300', bg: 'bg-accent-500', icon: 'M12 4.5v15m0 0 6-6m-6 6-6-6' },
+  missing: { label: 'Missing', text: 'text-rose-300', bg: 'bg-rose-500', icon: 'M12 5v9m0 4.5v.01' },
+  unreleased: { label: 'Not released', text: 'text-amber-300', bg: 'bg-amber-500', icon: 'M12 6v6l4 2' },
+  unmonitored: { label: 'Unmonitored', text: 'text-slate-400', bg: 'bg-slate-500', icon: 'M6 12h12' },
 };
 
 type MovieStateFields = Pick<MovieListItem, 'hasFile' | 'monitored'> & { isAvailable?: boolean };
