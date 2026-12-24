@@ -81,7 +81,7 @@ export const routes: Routes = [
       { path: 'activity', canActivate: [roleGuard('Manager')], loadComponent: () => import('./pages/activity/activity').then(m => m.ActivityPage), title: 'Activity · Krakarr' },
       { path: 'account', loadComponent: () => import('./pages/settings/account/account').then(m => m.AccountSettings), title: 'Account · Krakarr' },
       { matcher: settingsRouteMatcher, canActivate: [roleGuard('Admin')], loadComponent: () => import('./pages/settings/settings/settings').then(m => m.SettingsPage), title: 'Settings · Krakarr' },
+      { path: '**', loadComponent: () => import('./pages/not-found/not-found').then(m => m.NotFoundPage), title: 'Page not found · Krakarr' },
     ],
   },
-  { path: '**', redirectTo: '' },
 ];

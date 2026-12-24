@@ -1,0 +1,13 @@
+<div class="card mx-auto mt-10 max-w-md p-8 text-center" role="alert">
+  @if (notFound()) {
+    <h1 class="mb-2 text-lg font-semibold text-white">{{ what() }} not found</h1>
+    <p class="mb-4 text-sm text-slate-400">It may have been removed from the library.</p>
+  } @else {
+    <h1 class="mb-2 text-lg font-semibold text-white">Couldn't load this page</h1>
+    <p class="mb-4 text-sm text-rose-300 wrap-anywhere">{{ message() }}</p>
+  }
+  <div class="flex flex-wrap justify-center gap-2">
+    <a [routerLink]="backLink()" class="btn-secondary">{{ backLabel() }}</a>
+    @if (!notFound()) { <button type="button" class="btn-primary" (click)="retry.emit()">Try again</button> }
+  </div>
+</div>
