@@ -98,7 +98,7 @@
   @if (auth.isStaff()) {
     <ng-container footer>
       <kr-more-menu [up]="true">
-        <button class="menu-item" role="menuitem" (click)="interactive.emit()">Interactive search…</button>
+        <button class="menu-item" role="menuitem" (click)="interactive.emit()">Search releases…</button>
         @if (e.episodeFile) {
           <button class="menu-item" role="menuitem" (click)="manageSubtitles.emit(null)">Subtitles…</button>
           <button class="menu-item" role="menuitem" (click)="reencode.emit()" data-reencode>Re-encode</button>
@@ -107,7 +107,7 @@
           <button class="menu-item text-rose-300" role="menuitem" (click)="deleteFile.emit()">Delete file…</button>
         }
       </kr-more-menu>
-      <button class="btn-primary" (click)="searched.emit()" title="Search the indexers and grab the best release">Search</button>
+      <button class="btn-primary" (click)="searched.emit()" title="Search the indexers and grab the best release">Search &amp; download</button>
     </ng-container>
   } @else if (!e.episodeFile && e.downloadProgress == null) {
     <ng-container footer>

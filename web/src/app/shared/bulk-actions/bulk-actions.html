@@ -10,7 +10,7 @@
     @if (auth.isStaff()) {
       <button type="button" class="btn-secondary btn-sm" [disabled]="busy() || !count()" (click)="monitor(true)">Monitor</button>
       <button type="button" class="btn-secondary btn-sm" [disabled]="busy() || !count()" (click)="monitor(false)">Unmonitor</button>
-      <button type="button" class="btn-secondary btn-sm" [disabled]="busy() || !count()" (click)="search()">{{ mediaType() === 'Movie' ? 'Search' : 'Search missing' }}</button>
+      <button type="button" class="btn-secondary btn-sm" [disabled]="busy() || !count()" (click)="search()">{{ mediaType() === 'Movie' ? 'Search & download' : 'Search & download missing' }}</button>
       <kr-more-menu label="More bulk actions">
         <button type="button" class="menu-item" role="menuitem" [disabled]="busy() || !count()" (click)="refresh()">Refresh metadata</button>
         <button type="button" class="menu-item" role="menuitem" [disabled]="busy() || !count()" (click)="openProfile()">Change quality profile…</button>

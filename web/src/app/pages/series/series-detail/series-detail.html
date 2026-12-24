@@ -3,6 +3,7 @@
   <div class="relative -mx-4 -mt-6 mb-6 lg:-mx-8">
     @if (s.fanartUrl) { <img [src]="s.fanartUrl" alt="" class="absolute inset-0 h-full w-full object-cover opacity-20" /> }
     <div class="absolute inset-0 bg-gradient-to-t from-surface-950 via-surface-950/80 to-surface-950/40"></div>
+    @if (library(); as l) { <kr-back-link class="relative z-10 -mb-4 block px-8 pt-4" [to]="libraryRoute(l)" [label]="l.name" /> }
     <div class="relative flex flex-col gap-5 px-4 py-6 sm:flex-row sm:gap-6 sm:py-8 lg:px-8">
       <kr-poster class="w-32 shrink-0 shadow-2xl sm:w-48" [url]="s.posterUrl" [title]="s.title" />
       <div class="min-w-0 flex-1">
@@ -44,7 +45,7 @@
           @if (auth.isStaff()) {
             <button class="btn-primary" (click)="searchMissing()" title="Search for every missing monitored episode">
               <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" [attr.d]="icons.search" /></svg>
-              Search missing
+              Search &amp; download missing
             </button>
             <kr-more-menu>
               @if (s.episodeFileCount > 0) { <button class="menu-item" role="menuitem" (click)="searchSubtitles()">Search subtitles</button> }
@@ -96,10 +97,10 @@
             <span class="ml-auto text-slate-500">{{ expanded().has(season.seasonNumber) ? '▾' : '▸' }}</span>
           </button>
           @if (auth.isStaff()) {
-            <button class="btn-ghost btn-sm" title="Search season" (click)="searchSeason(season.seasonNumber)">
+            <button class="btn-ghost btn-sm" title="Search &amp; download season" (click)="searchSeason(season.seasonNumber)">
               <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" [attr.d]="icons.search" /></svg>
             </button>
-            <button class="btn-ghost btn-sm" title="Interactive search" (click)="interactive({ label: seasonLabel(season.seasonNumber), season: season.seasonNumber })">
+            <button class="btn-ghost btn-sm" title="Search releases" (click)="interactive({ label: seasonLabel(season.seasonNumber), season: season.seasonNumber })">
               <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor"><path stroke-linecap="round" [attr.d]="icons.list" /></svg>
             </button>
             @if (seasonSubtitleGaps().get(season.seasonNumber)) {
@@ -189,10 +190,10 @@
                             <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons.trash" /></svg>
                           </button>
                         }
-                        <button class="btn-ghost btn-sm" title="Automatic search" (click)="searchEpisode(e)">
+                        <button class="btn-ghost btn-sm" title="Search &amp; download" (click)="searchEpisode(e)">
                           <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" [attr.d]="icons.search" /></svg>
                         </button>
-                        <button class="btn-ghost btn-sm" title="Interactive search" (click)="interactive({ label: code(e), episodeId: e.id })">
+                        <button class="btn-ghost btn-sm" title="Search releases" (click)="interactive({ label: code(e), episodeId: e.id })">
                           <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor"><path stroke-linecap="round" [attr.d]="icons.list" /></svg>
                         </button>
                       } @else if (!e.episodeFile && e.downloadProgress == null) {
@@ -286,7 +287,7 @@
 
   <!-- Interactive search -->
   @if (releaseTarget(); as target) {
-    <kr-modal [title]="'Interactive search · ' + target.label" width="max-w-6xl" (closed)="closeReleases()">
+    <kr-modal [title]="'Search releases · ' + target.label" width="max-w-6xl" (closed)="closeReleases()">
       <kr-indexer-progress [indexers]="releaseSearch.indexers()" [searching]="searching()" [selected]="releaseSearch.selected()"
         (toggled)="releaseSearch.toggle($event)" (cleared)="releaseSearch.clearFilter()" />
       @if (releases().length === 0) {

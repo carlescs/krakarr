@@ -1,6 +1,6 @@
 import { Component, ElementRef, afterNextRender, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Api, errorMessage } from '../../core/api';
 import { interleave, movieItems, seriesItems } from '../../core/discover';
 import { DiscoverItem, KeywordLookup } from '../../core/models';
@@ -8,6 +8,7 @@ import { DiscoverAdd } from '../../shared/discover-add/discover-add';
 import { DiscoverGrid } from '../../shared/discover-grid/discover-grid';
 import { discoverKey } from '../../shared/media-card/media-card';
 import { SettingsLink } from '../../shared/settings-link/settings-link';
+import { BackLink } from '../../shared/back-link/back-link';
 
 export type KeywordMedia = 'all' | 'movies' | 'series';
 
@@ -27,7 +28,7 @@ export function parseKeywordIds(value: string | null | undefined): number[] {
  */
 @Component({
   selector: 'kr-keyword-search',
-  imports: [SettingsLink, FormsModule, RouterLink, DiscoverGrid, DiscoverAdd],
+  imports: [BackLink, SettingsLink, FormsModule, DiscoverGrid, DiscoverAdd],
   templateUrl: './keyword-search.html',
   styleUrl: './keyword-search.scss',
 })

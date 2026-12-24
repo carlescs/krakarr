@@ -68,7 +68,7 @@ describe('BulkActions', () => {
     expect(api.bulkEdit).toHaveBeenCalledWith('Series', [1, 3], { monitored: false });
     expect(api.seriesList).toHaveBeenCalled();
 
-    button(el, 'Search missing').click();
+    button(el, 'Search & download missing').click();
     await settle(fixture);
     expect(api.bulkSearch).toHaveBeenCalledWith('Series', [1, 3]);
 

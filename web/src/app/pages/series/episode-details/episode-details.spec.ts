@@ -123,7 +123,7 @@ describe('EpisodeDetailsDialog', () => {
     fixture.componentInstance.interactive.subscribe(interactive);
     const openMenu = async () => { (root.querySelector('kr-more-menu button') as HTMLButtonElement).click(); await settle(fixture); };
     await openMenu();
-    button(root, 'Interactive search').click();
+    button(root, 'Search releases').click();
     await openMenu();
     expect(interactive).toHaveBeenCalled();
     expect(button(root, 'Subtitles')).toBeTruthy();

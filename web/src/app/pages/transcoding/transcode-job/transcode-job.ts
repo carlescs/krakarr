@@ -13,6 +13,7 @@ import { Toasts } from '../../../core/toast';
 import { transcodeStatusClass, transcodeStatusLabel } from '../../../core/transcode-status';
 import { TRIGGER_LABELS, totalsView } from '../transcode-stats/transcode-stats';
 import { describeTranscodeAction } from '../../../core/transcoding';
+import { BackLink } from '../../../shared/back-link/back-link';
 
 /** One bar of a comparison chart: this job (highlighted) or a group of stored re-encodes it is set against. */
 export interface ComparisonRow {
@@ -45,7 +46,7 @@ function scale(rows: Omit<ComparisonRow, 'width'>[]): ComparisonRow[] {
  */
 @Component({
   selector: 'kr-transcode-job',
-  imports: [RouterLink, DatePipe, DecimalPipe, PercentPipe, BytesPipe, DurationPipe],
+  imports: [BackLink, RouterLink, DatePipe, DecimalPipe, PercentPipe, BytesPipe, DurationPipe],
   templateUrl: './transcode-job.html',
   styleUrl: './transcode-job.scss',
 })

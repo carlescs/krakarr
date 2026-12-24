@@ -93,7 +93,7 @@ describe('SeriesListPage', () => {
     (el.querySelector('input[aria-label="Select all"]') as HTMLInputElement).click();
     await settle(fixture);
     expect(text(el, 'kr-bulk-actions')).toContain('3 selected');
-    expect(text(el, 'kr-bulk-actions')).toContain('Search missing');
+    expect(text(el, 'kr-bulk-actions')).toContain('Search & download missing');
   });
 
   it('lists the library with episode counts and downloads', async () => {
@@ -147,7 +147,7 @@ describe('SeriesListPage', () => {
     expect(staff.el.querySelector('a[href="/discover/search?type=series"]')).not.toBeNull();
     TestBed.resetTestingModule();
     const user = await render([], 'User');
-    expect(user.el.querySelector('a[href="/discover/search?type=series"]')?.textContent).toBe('Search & request');
+    expect(user.el.querySelector('a[href="/discover/search?type=series"]')?.textContent).toBe('Find titles');
     expect(user.el.querySelector('a[href="/discover"]')).not.toBeNull();
   });
 

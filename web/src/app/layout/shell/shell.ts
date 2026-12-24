@@ -13,11 +13,15 @@ import { NotificationBell } from '../../shared/notification-bell/notification-be
 import { BackgroundTasksMenu } from '../../shared/background-tasks/background-tasks';
 import { BackgroundTasks } from '../../core/background-tasks';
 import { Libraries, libraryIconPath, libraryRoute } from '../../core/libraries';
+import { BackNavigation } from '../../core/back-navigation';
+import { PageTitle } from '../../core/page-title';
+import { Place } from '../../core/place';
+import { WatchedFeature } from '../../core/watched';
 import { UnsavedChanges } from '../../core/unsaved-changes';
 import { SETTINGS_GROUPS, settingsSectionOf, settingsTitle } from '../../core/settings-nav';
 
 interface NavItem {
-  path: string; label: string; icon: string; section?: string; access?: 'staff' | 'admin';
+  path: string; label: string; icon: string; group: string; access?: 'staff' | 'admin';
   /** Outline path drawn instead of `icon` (libraries choose theirs from LIBRARY_ICONS). */
   iconPath?: string;
 }
@@ -75,31 +79,39 @@ export class Shell implements OnInit, OnDestroy {
   private readonly userMenu = viewChild<ElementRef<HTMLElement>>('userMenu');
 
   private readonly allNav: NavItem[] = [
-    { path: '/dashboard', label: 'Dashboard', icon: 'chart', access: 'staff' },
-    { path: '/discover', label: 'Discover', icon: 'sparkles', section: 'Library' },
+    { path: '/dashboard', label: 'Dashboard', icon: 'chart', group: '', access: 'staff' },
+    { path: '/discover', label: 'Discover', icon: 'sparkles', group: 'Browse' },
     // The libraries (Movies, Series, Anime…) go here, in their configured order.
-    { path: '/calendar', label: 'Calendar', icon: 'calendar' },
-    { path: '/requests', label: 'Requests', icon: 'inbox' },
-    { path: '/watched', label: 'Watched', icon: 'eye' },
-    { path: '/subtitles', label: 'Subtitles', icon: 'cc', access: 'staff' },
-    { path: '/transcoding', label: 'Re-encoding', icon: 'arrowsCompress', access: 'staff' },
-    { path: '/search', label: 'Search', icon: 'search', section: 'Sources', access: 'staff' },
-    { path: '/indexers', label: 'Indexers', icon: 'server', access: 'admin' },
-    { path: '/downloads', label: 'Downloads', icon: 'download', access: 'staff' },
-    { path: '/activity', label: 'Activity', icon: 'clock', section: 'System', access: 'staff' },
-    { path: '/settings', label: 'Settings', icon: 'cog', access: 'admin' },
+    { path: '/calendar', label: 'Calendar', icon: 'calendar', group: 'Browse' },
+    { path: '/requests', label: 'Requests', icon: 'inbox', group: 'Requests' },
+    { path: '/watched', label: 'Watched', icon: 'eye', group: 'Requests' },
+    { path: '/downloads', label: 'Downloads', icon: 'download', group: 'Downloads', access: 'staff' },
+    { path: '/search', label: 'Search releases', icon: 'search', group: 'Downloads', access: 'staff' },
+    { path: '/activity', label: 'Activity', icon: 'clock', group: 'Downloads', access: 'staff' },
+    { path: '/subtitles', label: 'Subtitles', icon: 'cc', group: 'Maintenance', access: 'staff' },
+    { path: '/transcoding', label: 'Re-encoding', icon: 'arrowsCompress', group: 'Maintenance', access: 'staff' },
+    { path: '/indexers', label: 'Indexers', icon: 'server', group: 'Admin', access: 'admin' },
+    { path: '/settings', label: 'Settings', icon: 'cog', group: 'Admin', access: 'admin' },
   ];
 
   private readonly libraries = inject(Libraries);
   private readonly libraryNav = computed<NavItem[]>(() =>
-    this.libraries.all().map(l => ({ path: libraryRoute(l), label: l.name, icon: l.icon, iconPath: libraryIconPath(l.icon) })));
+    this.libraries.all().map(l => ({ path: libraryRoute(l), label: l.name, icon: l.icon, iconPath: libraryIconPath(l.icon), group: 'Browse' })));
+  private readonly watched = inject(WatchedFeature);
 
   /** Navigation for the signed-in role. */
   protected readonly nav = computed<NavItem[]>(() => {
-    const items = this.allNav.filter(n => !n.access || (n.access === 'admin' ? this.auth.isAdmin() : this.auth.isStaff()));
+    const items = this.allNav.filter(n =>
+      (!n.access || (n.access === 'admin' ? this.auth.isAdmin() : this.auth.isStaff())) && (n.path !== '/watched' || this.watched.enabled()));
     const at = items.findIndex(n => n.path === '/discover') + 1;
     return [...items.slice(0, at), ...this.libraryNav(), ...items.slice(at)];
   });
+  /** The sidebar's groups. One with a single entry only stands apart: a heading would just repeat it. */
+  protected readonly navGroups = computed(() =>
+    [...new Set(this.nav().map(n => n.group))].map(group => {
+      const items = this.nav().filter(n => n.group === group);
+      return { group, items, heading: items.length > 1 ? group : '' };
+    }));
 
   /** Primary destinations shown in the mobile tab bar (the first two libraries); everything else lives behind "More". */
   protected readonly tabs = computed(() => {
@@ -111,24 +123,35 @@ export class Shell implements OnInit, OnDestroy {
   private readonly url = toSignal(
     this.router.events.pipe(filter(e => e instanceof NavigationEnd), map(e => (e as NavigationEnd).urlAfterRedirects)),
     { initialValue: this.router.url });
-  protected readonly current = computed(() => this.nav().find(n => isUnder(this.url(), n.path)));
-  /** What the mobile top bar calls the page: the settings section open, else the menu entry. */
+  private readonly path = computed(() => this.url().split(/[?#]/)[0]);
+  private readonly place = inject(Place);
+  /** Path of the navigation entry the page belongs to, highlighted in the sidebar and the tab bar. */
+  protected readonly section = computed(() => {
+    const path = this.path();
+    return this.place.sectionOf(path) ?? this.nav().find(n => isUnder(path, n.path))?.path ?? null;
+  });
+  /** Pages reached from another page get a back button in the mobile top bar, leading here when opened directly. */
+  protected readonly backTo = computed(() => this.place.parentOf(this.path()) ?? (this.section() ? null : '/'));
+  private readonly pageName = inject(PageTitle).name;
+  /** What the mobile top bar calls the page: the settings section open, else the page's title. */
   protected readonly pageTitle = computed(() => {
     const section = settingsSectionOf(this.url());
-    return section ? settingsTitle(section) : this.current()?.label ?? 'Krakarr';
+    return section ? settingsTitle(section) : this.pageName() || 'Krakarr';
   });
+  protected readonly back = inject(BackNavigation);
+
+  /** Settings sections with unsaved edits, marked in the menu. */
+  protected readonly unsavedSections = inject(UnsavedChanges).sections;
 
   /**
    * The settings menu slides over the main menu while a settings page is open. Its back button slides the main menu back
    * without leaving the page; going to any other page does too.
    */
-  /** Settings sections with unsaved edits, marked in the menu. */
-  protected readonly unsavedSections = inject(UnsavedChanges).sections;
   protected readonly settingsGroups = SETTINGS_GROUPS;
   protected readonly settingsMenuOpen = signal(false);
   /** The last settings section visited, so the Settings entry reopens it rather than the first section. */
   protected readonly settingsUrl = signal('/settings');
-  protected readonly moreActive = computed(() => !this.tabs().some(t => isUnder(this.url(), t.path)));
+  protected readonly moreActive = computed(() => this.section() !== null && !this.tabs().some(t => t.path === this.section()));
 
   protected readonly activeDownloads = computed(() =>
     this.events.downloads().filter(d => d.state === 'Downloading' || d.state === 'FetchingMetadata' || d.state === 'Queued').length);
@@ -158,6 +181,7 @@ export class Shell implements OnInit, OnDestroy {
   ngOnInit() {
     void this.events.start();
     this.libraries.start();
+    void this.watched.refresh();
     this.notifications.start();
     this.backgroundTasks.start();
     this.pushNavigation.listen(this.destroyRef);

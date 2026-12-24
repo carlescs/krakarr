@@ -238,7 +238,7 @@ describe('MovieDetailPage', () => {
     expect(root.textContent).toContain('Sent to client');
 
     // Trigger autoSearch & searchSubtitles
-    button(root, 'Search').click();
+    button(root, 'Search & download').click();
     await settle(fixture);
     expect(api.searchMovie).toHaveBeenCalledWith(1);
 

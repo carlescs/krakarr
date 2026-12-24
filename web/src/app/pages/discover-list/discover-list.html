@@ -1,5 +1,5 @@
 <div class="mb-6 flex flex-wrap items-center gap-3">
-  <a routerLink="/discover" class="btn-ghost btn-sm -ml-2">← Discover</a>
+  <kr-back-link to="/discover" label="Discover" />
   <h1 class="page-title mr-auto">{{ info()?.title ?? 'Discover' }}</h1>
   <div class="flex flex-wrap gap-1">
     @for (l of lists(); track l.id) {

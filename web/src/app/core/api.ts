@@ -325,6 +325,8 @@ export class Api {
   dismissAllNotifications() { return this.delete<void>('notifications'); }
   /** Watched movies waiting for an answer: the caller's requests, or every one for staff. */
   watchedMovies() { return this.get<WatchedMoviePage>('watched'); }
+  /** Whether watched movies are asked about at all; the full list isn't needed to know. */
+  watchedEnabled() { return this.get<{ enabled: boolean }>('watched/enabled'); }
   answerWatchedMovie(id: number, action: WatchedMovieAction) { return this.post<WatchedMovieResult>(`watched/${id}/${action}`); }
 
   // Background tasks (the tasks menu in the top bar): long-running work such as subtitle syncs, the caller's own (plus automatic ones for staff).

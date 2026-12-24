@@ -5,6 +5,7 @@
       <img [src]="m.fanartUrl" alt="" class="absolute inset-0 h-full w-full object-cover opacity-20" />
     }
     <div class="absolute inset-0 bg-gradient-to-t from-surface-950 via-surface-950/80 to-surface-950/40"></div>
+    @if (library(); as l) { <kr-back-link class="relative z-10 -mb-4 block px-8 pt-4" [to]="libraryRoute(l)" [label]="l.name" /> }
     <div class="relative flex flex-col gap-5 px-4 py-6 sm:flex-row sm:gap-6 sm:py-8 lg:px-8">
       <kr-poster class="w-32 shrink-0 shadow-2xl sm:w-48" [url]="m.posterUrl" [title]="m.title" />
       <div class="min-w-0 flex-1">
@@ -44,10 +45,10 @@
           @if (auth.isStaff()) {
             <button class="btn-primary" (click)="autoSearch()" title="Search the indexers and grab the best release">
               <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" [attr.d]="icons.search" /></svg>
-              Search
+              Search &amp; download
             </button>
             <kr-more-menu>
-              <button class="menu-item" role="menuitem" (click)="interactiveSearch()">Interactive search…</button>
+              <button class="menu-item" role="menuitem" (click)="interactiveSearch()">Search releases…</button>
               <button class="menu-item" role="menuitem" (click)="refresh()">Refresh &amp; rescan</button>
               <button class="menu-item" role="menuitem" (click)="toggleMonitored()">{{ m.monitored ? 'Unmonitor' : 'Monitor' }}</button>
               <button class="menu-item" role="menuitem" (click)="editing.set(true)">Edit…</button>
@@ -171,7 +172,7 @@
 
   <!-- Interactive search -->
   @if (releasesOpen()) {
-    <kr-modal title="Interactive search" width="max-w-6xl" (closed)="closeReleases()">
+    <kr-modal title="Search releases" width="max-w-6xl" (closed)="closeReleases()">
       <kr-indexer-progress [indexers]="releaseSearch.indexers()" [searching]="searching()" [selected]="releaseSearch.selected()"
         (toggled)="releaseSearch.toggle($event)" (cleared)="releaseSearch.clearFilter()" />
       @if (releases().length === 0) {
@@ -242,7 +243,7 @@
           <select id="movie-detail-minimum-availability" class="input" [(ngModel)]="editAvailability">
             @for (o of availabilityOptions; track o.value) { <option [value]="o.value">{{ o.label }}</option> }
           </select>
-          <p class="hint">Automatic searches and RSS grabs wait until the movie reaches this point. Interactive search always works.</p>
+          <p class="hint">Automatic searches and RSS grabs wait until the movie reaches this point. <em>Search releases</em> always works.</p>
         </div>
         @if (libraries().length > 1) {
           <div>

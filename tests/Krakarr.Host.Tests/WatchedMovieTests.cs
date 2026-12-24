@@ -99,6 +99,16 @@ public abstract class WatchedMovieTests(KrakarrFactory factory)
         await client.PostAsync($"/api/v1/watched/{watchedId}/{action}", null, Ct);
 
     [Fact]
+    public async Task Tells_every_user_whether_the_feature_is_on()
+    {
+        await ConfigureAsync(enabled: false);
+        var user = await UserAsync("watcher-enabled");
+        Assert.False((await user.GetFromJsonAsync<JsonElement>("/api/v1/watched/enabled", Ct)).GetProperty("enabled").GetBoolean());
+        await ConfigureAsync();
+        Assert.True((await user.GetFromJsonAsync<JsonElement>("/api/v1/watched/enabled", Ct)).GetProperty("enabled").GetBoolean());
+    }
+
+    [Fact]
     public async Task Counts_a_requested_movie_once_its_requester_watched_it_and_others_once_the_default_account_did()
     {
         await ConfigureAsync();
