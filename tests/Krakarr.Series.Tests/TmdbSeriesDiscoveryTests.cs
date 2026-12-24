@@ -49,6 +49,7 @@ public class TmdbSeriesDiscoveryTests
                        {"episode_number":1,"name":"Pilot","overview":"Walt is diagnosed.","air_date":"2008-01-20","runtime":58,"still_path":"/pilot.jpg",
                         "vote_average":8.04,"vote_count":200}]}
                     """),
+                "/3/tv/1396/reviews" => Json("""{"page":1,"total_pages":1,"results":[{"id":"r1","author":"Walt","content":"Great."}]}"""),
                 "/3/tv/1396/similar" => Json("""{"page":1,"total_pages":1,"results":[{"id":60059,"name":"Better Call Saul","first_air_date":"2015-02-08"}]}"""),
                 _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)),
             };
@@ -188,6 +189,13 @@ public class TmdbSeriesDiscoveryTests
         Assert.Equal(8.0, pilot.Rating);
         Assert.Null(s.Episodes[1].Rating);
         Assert.Null(s.Episodes[1].StillUrl);
+    }
+
+    [Fact]
+    public async Task Reviews_resolve_the_tmdb_id_from_the_tvdb_id()
+    {
+        var reviews = await Discovery(new FakeTmdb()).ReviewsAsync(new SeriesIds(null, 81189), TestContext.Current.CancellationToken);
+        Assert.Equal("Walt", Assert.Single(reviews).Author);
     }
 
     [Fact]

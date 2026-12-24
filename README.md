@@ -201,6 +201,8 @@ TheTVDB is the series metadata source.
 - **Recommended for you** blends TMDB's recommendations for your 12 most recently added movies and shows. A title that
   several of them point at ranks higher, and titles you already have are left out.
 - **Movie and series pages** show the cast and key crew plus TMDB's *Recommendations* and *Similar* titles.
+- **Reviews** written by TMDB users are on those pages too, with their score: first the ones in your metadata language,
+  then the English ones (up to 20 of each). Titles without reviews don't show the section.
 - Titles already in the library carry a ✓ and open their page. Any other title opens a TMDB detail page (overview,
   genres, seasons, cast and crew, related titles) and has an *Add* button that asks for a root folder and quality
   profile, as *Add movie* / *Add series* do.

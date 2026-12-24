@@ -59,6 +59,16 @@ public class TmdbMovieDiscoveryTests
                 "/3/collection/2344" => Json("""
                     {"id":2344,"name":"The Matrix Collection","parts":[{"id":604,"title":"The Matrix Reloaded","release_date":"2003-05-15"},{"id":603,"title":"The Matrix","release_date":"1999-03-30","poster_path":"/m.jpg"}]}
                     """),
+                "/3/movie/603/reviews" => uri.Query.Contains("language=es-ES", StringComparison.Ordinal)
+                    ? Json("""
+                        {"page":1,"total_pages":1,"results":[{"id":"aa1","author":"Ana","author_details":{"rating":9.0},"content":"Una <em>obra maestra</em>.\r\n\r\n\r\n\r\n**Imprescindible** &amp; vigente.","created_at":"2024-03-05T10:00:00.000Z"}]}
+                        """)
+                    : Json("""
+                        {"page":1,"total_pages":1,"results":[
+                          {"id":"aa1","author":"Ana","content":"Duplicate"},
+                          {"id":"bb2","author":"","author_details":{"rating":null},"content":"I <3 it, 5 > 4."},
+                          {"id":"cc3","author":"Empty","content":"  "}]}
+                        """),
                 "/3/movie/603/recommendations" => Json("""{"page":1,"total_pages":1,"results":[{"id":604,"title":"The Matrix Reloaded","release_date":"2003-05-15"}]}"""),
                 _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)),
             };
@@ -73,10 +83,10 @@ public class TmdbMovieDiscoveryTests
         public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
 
-    private sealed class Settings(string? releaseRegion = null) : ISettingsService
+    private sealed class Settings(string? releaseRegion = null, string language = "en-US") : ISettingsService
     {
         public Task<T> GetAsync<T>(CancellationToken ct = default) where T : class, ISettingsSection, new() =>
-            Task.FromResult(new MetadataSettings { TmdbApiKey = "v3key", ReleaseRegion = releaseRegion } as T ?? new T());
+            Task.FromResult(new MetadataSettings { TmdbApiKey = "v3key", ReleaseRegion = releaseRegion, Language = language } as T ?? new T());
         public Task SaveAsync<T>(T value, CancellationToken ct = default) where T : class, ISettingsSection, new() => Task.CompletedTask;
     }
 
@@ -85,8 +95,31 @@ public class TmdbMovieDiscoveryTests
         public override DateTimeOffset GetUtcNow() => new(2026, 11, 20, 12, 0, 0, TimeSpan.Zero);
     }
 
-    private static TmdbMovieDiscovery Discovery(FakeTmdb fake, string? releaseRegion = null) =>
-        new(new TmdbApi(new Factory(fake), new ConfigurationBuilder().Build()), new Settings(releaseRegion), new FixedTime());
+    private static TmdbMovieDiscovery Discovery(FakeTmdb fake, string? releaseRegion = null, string language = "en-US") =>
+        new(new TmdbApi(new Factory(fake), new ConfigurationBuilder().Build()), new Settings(releaseRegion, language), new FixedTime());
+
+    [Fact]
+    public async Task Reviews_in_the_metadata_language_come_before_the_english_ones()
+    {
+        var reviews = await Discovery(new FakeTmdb(), language: "es-ES").ReviewsAsync(603, TestContext.Current.CancellationToken);
+
+        Assert.Equal(["Ana", "Anonymous"], reviews.Select(r => r.Author));
+        Assert.Equal("Una obra maestra.\n\nImprescindible & vigente.", reviews[0].Content);
+        Assert.Equal(9, reviews[0].Rating);
+        Assert.Equal(new DateTimeOffset(2024, 3, 5, 10, 0, 0, TimeSpan.Zero), reviews[0].CreatedAt);
+        Assert.Equal("https://www.themoviedb.org/review/aa1", reviews[0].Url);
+        Assert.Equal("I <3 it, 5 > 4.", reviews[1].Content);
+        Assert.Null(reviews[1].Rating);
+        Assert.Null(reviews[1].CreatedAt);
+    }
+
+    [Fact]
+    public async Task English_reviews_are_asked_for_once()
+    {
+        var fake = new FakeTmdb();
+        await Discovery(fake).ReviewsAsync(603, TestContext.Current.CancellationToken);
+        Assert.Single(fake.Requests);
+    }
 
     [Fact]
     public async Task Reads_a_trending_page_with_ratings()

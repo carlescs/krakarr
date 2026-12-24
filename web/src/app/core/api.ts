@@ -9,7 +9,7 @@ import type { PushDevice, PushStatus, PushTestResult, PushTopic } from './push';
 import {
   AuthStatus, AutomationSettings, BlocklistItem, BackupInfo, BackupList, BackupSettings, CommandInfo, DirectoryListing, DownloadClientSettings, DownloadClientStatus, DownloadClientTestResult, GeneralSettings, HistoryPage, HistoryQuery, Indexer, SearchIndexer,
   IndexerTestResult, ProwlarrImportResult, ProwlarrListResult, SearchStreamEvent, Language, LanguageCatalog, LanguageSettings, TorrentDetails, MovieImportCandidate, SeriesImportCandidate, ScoredSubtitle, BestSubtitleMatches, SubtitleCandidate, SubtitleCandidates, SubtitleFile, SubtitleFileRef, SubtitleProvider, SubtitleSettings, SubtitleSyncTools, RedundantSubtitlePage, TranscodeCapabilities, TranscodeExclusion, TranscodeBulkDeleteResult, TranscodeHistoryQuery, TranscodeJobDetail, TranscodeJobPage, TranscodeJobPosition, TranscodeRule, TranscodeScanResult, TranscodeScope, TranscodeSettings, TranscodeStatistics, TranscodeQueueCount, TranscodeStatus, WantedSubtitleLanguages, WantedSubtitlePage, WantedSubtitleQuery, Episode, EpisodeDetails, EpisodeNumbering, SeasonDetails, EpisodeRelease, MediaInfo, MediaType, MonitorMode, Series, SeriesListPage, SeriesListQuery, MediaManagementSettings, MetadataSettings, OrganizePreview, Movie, MovieCollectionDetails, MovieCollectionSummary, MovieFilter, MovieListPage, MovieListQuery, MovieLookup, Quality, QualityProfile, CustomFormat, CustomFormatApp, CustomFormatImportResult, CustomFormatSchema, CustomFormatTestResult,
-  Library, SaveLibrary, ReleaseDecision, ReleaseInfo, Credits, MovieDetails, SeriesDetails, PersonDetails, PersonLookup, KeywordLookup, CalendarEntry, MinimumAvailability, DiscoverPage, MovieDiscoverList, SeriesDiscoverList, RootFolder, ScheduledTaskInfo, SearchResult, SearchType, SeriesLookup, SystemStatus, TorrentStatus,
+  Library, SaveLibrary, ReleaseDecision, ReleaseInfo, Credits, TitleReview, MovieDetails, SeriesDetails, PersonDetails, PersonLookup, KeywordLookup, CalendarEntry, MinimumAvailability, DiscoverPage, MovieDiscoverList, SeriesDiscoverList, RootFolder, ScheduledTaskInfo, SearchResult, SearchType, SeriesLookup, SystemStatus, TorrentStatus,
   DashboardLayout, DashboardPanelLayout, DashboardStats, OmdbInfo, UserAccount, UserRole, JellyfinSettings, EmbySettings, PlexSettings, MediaServerTestResult, MediaServerUser, MediaServerAccounts, PlayState, RecentlyPlayed, SeriesPlayStatus, TelemetrySettings, TelemetryStatus, MediaRequest, MediaRequestPage, RequestSortKey, RequestStatus, ApproveRequestOptions, AppNotification, BackgroundTask, Subscription, SubscriptionState, Subscriber, BulkResult, UntrackedFile, BulkDownloadAction, ImportIssue, DownloadMediaInfo, HealthReport, IndexerStatus, WatchedMovieSettings, WatchedMoviePage, WatchedMovieAction, WatchedMovieResult,
   AlternateTitle, AlternateTitleInput, DatabaseDetails, DatabaseInfo, DatabaseTargetRequest, DatabaseTestResult, DatabaseSwitchStaged
 } from './models';
@@ -279,11 +279,13 @@ export class Api {
   discoverMovies(list: MovieDiscoverList, page = 1) { return this.get<DiscoverPage<MovieLookup>>(`movies/discover/${list}`, { page }); }
   moviesForYou() { return this.get<MovieLookup[]>('movies/discover/for-you'); }
   movieRecommendations(id: number) { return this.get<MovieLookup[]>(`movies/${id}/recommendations`); }
+  movieReviews(id: number) { return this.get<TitleReview[]>(`movies/${id}/reviews`); }
   similarMovies(id: number) { return this.get<MovieLookup[]>(`movies/${id}/similar`); }
   movieCredits(id: number) { return this.get<Credits>(`movies/${id}/credits`); }
   /** Any TMDB movie, whether or not it is in the library. */
   tmdbMovie(tmdbId: number) { return this.get<MovieDetails>(`movies/tmdb/${tmdbId}`); }
   tmdbMovieRecommendations(tmdbId: number) { return this.get<MovieLookup[]>(`movies/tmdb/${tmdbId}/recommendations`); }
+  tmdbMovieReviews(tmdbId: number) { return this.get<TitleReview[]>(`movies/tmdb/${tmdbId}/reviews`); }
   tmdbSimilarMovies(tmdbId: number) { return this.get<MovieLookup[]>(`movies/tmdb/${tmdbId}/similar`); }
   /** Replaces the editable fields; `languages` null = use the global default. */
   /** `libraryId` moves the movie to another movie library (its files stay); undefined keeps it. */
@@ -402,6 +404,7 @@ export class Api {
   discoverSeries(list: SeriesDiscoverList, page = 1) { return this.get<DiscoverPage<SeriesLookup>>(`series/discover/${list}`, { page }); }
   seriesForYou() { return this.get<SeriesLookup[]>('series/discover/for-you'); }
   seriesRecommendations(id: number) { return this.get<SeriesLookup[]>(`series/${id}/recommendations`); }
+  seriesReviews(id: number) { return this.get<TitleReview[]>(`series/${id}/reviews`); }
   similarSeries(id: number) { return this.get<SeriesLookup[]>(`series/${id}/similar`); }
   seriesCredits(id: number) { return this.get<Credits>(`series/${id}/credits`); }
   /** TMDB details of a library episode; null when TMDB doesn't know it. */
@@ -413,6 +416,7 @@ export class Api {
   tmdbSeason(tmdbId: number, season: number) { return this.get<SeasonDetails>(`series/tmdb/${tmdbId}/season/${season}`); }
   tmdbEpisode(tmdbId: number, season: number, episode: number) { return this.get<EpisodeDetails>(`series/tmdb/${tmdbId}/season/${season}/episode/${episode}`); }
   tmdbSeriesRecommendations(tmdbId: number) { return this.get<SeriesLookup[]>(`series/tmdb/${tmdbId}/recommendations`); }
+  tmdbSeriesReviews(tmdbId: number) { return this.get<TitleReview[]>(`series/tmdb/${tmdbId}/reviews`); }
   tmdbSimilarSeries(tmdbId: number) { return this.get<SeriesLookup[]>(`series/tmdb/${tmdbId}/similar`); }
 
   // People

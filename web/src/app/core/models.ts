@@ -223,6 +223,8 @@ export type DiscoverItem = { kind: 'movie'; item: MovieLookup } | { kind: 'serie
 export interface CastMember { tmdbId: number; name: string; character?: string; profileUrl?: string; episodes?: number; }
 export interface CrewMember { tmdbId: number; name: string; jobs: string; profileUrl?: string; }
 export interface Credits { cast: CastMember[]; crew: CrewMember[]; }
+/** A TMDB user's review; `content` is plain text. */
+export interface TitleReview { author: string; rating?: number | null; content: string; createdAt?: string | null; url: string; }
 /** Any TMDB movie, in the library or not. */
 export interface MovieDetails extends Credits {
   movie: MovieLookup; tagline?: string; releaseDate?: string;
