@@ -4,11 +4,12 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../core/api';
 import { Auth } from '../../core/auth';
 import { movieItems, seriesItems } from '../../core/discover';
-import { DiscoverItem, KeywordLookup, PersonLookup } from '../../core/models';
+import { DiscoverItem, KeywordLookup, MovieListItem, PersonLookup, SeriesListItem } from '../../core/models';
 import { DiscoverAdd } from '../../shared/discover-add/discover-add';
 import { discoverKey, detailRoute, libraryRoute } from '../../shared/media-card/media-card';
 import { MediaRow } from '../../shared/media-row/media-row';
 import { Poster } from '../../shared/poster/poster';
+import { isFindShortcut } from '../../core/find-shortcut';
 import { SettingsLink } from '../../shared/settings-link/settings-link';
 import { BackLink } from '../../shared/back-link/back-link';
 
@@ -17,6 +18,34 @@ const TABS: readonly SearchTab[] = ['all', 'movies', 'series', 'people', 'keywor
 
 /** One kind of result: null until searched, then the hits (or why the lookup failed) for `term`. */
 interface Section<T> { items: T[]; error: string | null; term: string; }
+
+/** A title of the user's own library that matches. */
+export interface LibraryHit { key: string; route: (string | number)[]; title: string; year: number; posterUrl?: string | null; status: string; }
+
+/** How many movies, and how many series, of the library to show. */
+const LIBRARY_HITS = 12;
+
+function movieStatus(m: MovieListItem): string {
+  if (m.hasFile) return m.quality || 'Downloaded';
+  if (!m.monitored) return 'Not monitored';
+  return m.isAvailable === false ? 'Not released' : 'Missing';
+}
+
+function libraryHits(movies: MovieListItem[], series: SeriesListItem[], term: string): LibraryHit[] {
+  const starts = (h: LibraryHit) => h.title.toLowerCase().replace(/^(the|an?) /, '').startsWith(term.toLowerCase().replace(/^(the|an?) /, ''));
+  const hits: LibraryHit[] = [
+    ...movies.map(m => ({
+      key: `movie-${m.id}`, route: ['/movies', m.id], title: m.title, year: m.year, posterUrl: m.posterUrl,
+      status: movieStatus(m),
+    })),
+    ...series.map(s => ({
+      key: `series-${s.id}`, route: ['/series', s.id], title: s.title, year: s.year, posterUrl: s.posterUrl,
+      status: `${s.episodeFileCount} of ${s.episodeCount} episodes`,
+    })),
+  ];
+  // Titles beginning with the term first; the sort is stable, so the rest keeps the library's order.
+  return hits.sort((a, b) => Number(starts(b)) - Number(starts(a)));
+}
 
 /** Pause in typing before the search runs by itself. Each search queries TMDB (and TheTVDB) four times. */
 export const LIVE_SEARCH_DEBOUNCE_MS = new InjectionToken<number>('LIVE_SEARCH_DEBOUNCE_MS', {
@@ -31,13 +60,14 @@ const LIVE_SEARCH_MIN_LENGTH = 2;
 const PREVIEW = 12;
 
 /**
- * One search box for everything TMDB (and TheTVDB, for series) knows: movies, series, people and keywords, looked
+ * One search box: the user's library, and everything TMDB (and TheTVDB, for series) knows: movies, series, people and keywords, looked
  * up in parallel. "All" previews each kind; the tabs list one kind in full. The term and tab live in the URL so a
  * search survives going back from a result.
  */
 @Component({
   selector: 'kr-unified-search',
   imports: [BackLink, SettingsLink, FormsModule, RouterLink, Poster, MediaRow, DiscoverAdd],
+  host: { '(document:keydown)': 'onKeydown($event)' },
   templateUrl: './unified-search.html',
   styleUrl: './unified-search.scss',
 })
@@ -61,6 +91,8 @@ export class UnifiedSearchPage {
   protected readonly tab = signal<SearchTab>('all');
   protected readonly searched = signal('');
   protected readonly searching = signal(false);
+  /** Matches in the library: from Krakarr itself, so they also show when TMDB can't be asked. */
+  protected readonly library = signal<Section<LibraryHit> | null>(null);
   protected readonly movies = signal<Section<DiscoverItem> | null>(null);
   protected readonly series = signal<Section<DiscoverItem> | null>(null);
   protected readonly people = signal<Section<PersonLookup> | null>(null);
@@ -76,7 +108,7 @@ export class UnifiedSearchPage {
 
   /** Every lookup came back empty (and none failed). */
   protected readonly nothing = computed(() => {
-    const sections = [this.movies(), this.series(), this.people(), this.keywords()];
+    const sections = [this.library(), this.movies(), this.series(), this.people(), this.keywords()];
     return sections.every(s => s && s.items.length === 0 && !s.error);
   });
 
@@ -140,6 +172,15 @@ export class UnifiedSearchPage {
     return section != null && section.term !== this.searched();
   }
 
+  /** The find shortcut on its own page: ready to type a new term over the old one. */
+  protected onKeydown(event: KeyboardEvent) {
+    if (!isFindShortcut(event)) return;
+    event.preventDefault();
+    const input = this.termInput()?.nativeElement;
+    input?.focus();
+    input?.select();
+  }
+
   protected setTab(tab: SearchTab) {
     if (tab === this.tab()) return;
     this.tab.set(tab);
@@ -183,6 +224,7 @@ export class UnifiedSearchPage {
       if (generation === this.generation) target.set(section);
     };
     await Promise.all([
+      settle(this.lookupLibrary(term), x => x, this.library),
       settle(this.api.lookupMovies(term), movieItems, this.movies),
       settle(this.api.lookupSeries(term), seriesItems, this.series),
       settle(this.api.lookupPeople(term), x => x, this.people),
@@ -191,11 +233,18 @@ export class UnifiedSearchPage {
     if (generation === this.generation) this.searching.set(false);
   }
 
+  private async lookupLibrary(term: string): Promise<LibraryHit[]> {
+    const [movies, series] = await Promise.all([
+      this.api.movies({ q: term, pageSize: LIBRARY_HITS }), this.api.seriesList({ q: term, pageSize: LIBRARY_HITS }),
+    ]);
+    return libraryHits(movies.items, series.items, term);
+  }
+
   private reset() {
     this.generation++;
     this.searched.set('');
     this.searching.set(false);
-    for (const s of [this.movies, this.series, this.people, this.keywords]) s.set(null);
+    for (const s of [this.library, this.movies, this.series, this.people, this.keywords]) s.set(null);
     this.navigate(true);
   }
 

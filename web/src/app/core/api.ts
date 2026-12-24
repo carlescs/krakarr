@@ -8,7 +8,7 @@ import type { Passkey, PasskeyCreationOptionsJson, PasskeyCredentialJson, Passke
 import type { PushDevice, PushStatus, PushTestResult, PushTopic } from './push';
 import {
   AuthStatus, AutomationSettings, BlocklistItem, BackupInfo, BackupList, BackupSettings, CommandInfo, DirectoryListing, DownloadClientSettings, DownloadClientStatus, DownloadClientTestResult, GeneralSettings, HistoryPage, HistoryQuery, Indexer, SearchIndexer,
-  IndexerTestResult, ProwlarrImportResult, ProwlarrListResult, SearchStreamEvent, Language, LanguageCatalog, LanguageSettings, TorrentDetails, MovieImportCandidate, SeriesImportCandidate, ScoredSubtitle, BestSubtitleMatches, SubtitleCandidate, SubtitleCandidates, SubtitleFile, SubtitleFileRef, SubtitleProvider, SubtitleSettings, SubtitleSyncTools, RedundantSubtitlePage, TranscodeCapabilities, TranscodeExclusion, TranscodeBulkDeleteResult, TranscodeHistoryQuery, TranscodeJobDetail, TranscodeJobPage, TranscodeJobPosition, TranscodeRule, TranscodeScanResult, TranscodeScope, TranscodeSettings, TranscodeStatistics, TranscodeQueueCount, TranscodeStatus, WantedSubtitleLanguages, WantedSubtitlePage, WantedSubtitleQuery, Episode, EpisodeDetails, EpisodeNumbering, SeasonDetails, EpisodeRelease, MediaInfo, MediaType, MonitorMode, Series, SeriesListPage, SeriesListQuery, MediaManagementSettings, MetadataSettings, OrganizePreview, Movie, MovieCollectionDetails, MovieCollectionSummary, MovieFilter, MovieListPage, MovieListQuery, MovieLookup, Quality, QualityProfile, CustomFormat, CustomFormatApp, CustomFormatImportResult, CustomFormatSchema, CustomFormatTestResult,
+  IndexerTestResult, ProwlarrImportResult, ProwlarrListResult, SearchStreamEvent, Language, LanguageCatalog, LanguageSettings, TorrentDetails, MovieImportCandidate, SeriesImportCandidate, ScoredSubtitle, BestSubtitleMatches, SubtitleCandidate, SubtitleCandidates, SubtitleFile, SubtitleFileRef, SubtitleProvider, SubtitleSettings, SubtitleSyncTools, RedundantSubtitlePage, TranscodeCapabilities, TranscodeExclusion, TranscodeBulkDeleteResult, TranscodeHistoryQuery, TranscodeJobDetail, TranscodeJobPage, TranscodeJobPosition, TranscodeRule, TranscodeScanResult, TranscodeScope, TranscodeSettings, TranscodeStatistics, TranscodeQueueCount, TranscodeStatus, WantedCounts, WantedList, WantedPage, WantedQuery, WantedType, WantedSubtitleLanguages, WantedSubtitlePage, WantedSubtitleQuery, Episode, EpisodeDetails, EpisodeNumbering, SeasonDetails, EpisodeRelease, MediaInfo, MediaType, MonitorMode, Series, SeriesListPage, SeriesListQuery, MediaManagementSettings, MetadataSettings, OrganizePreview, Movie, MovieCollectionDetails, MovieCollectionSummary, MovieFilter, MovieListPage, MovieListQuery, MovieLookup, Quality, QualityProfile, CustomFormat, CustomFormatApp, CustomFormatImportResult, CustomFormatSchema, CustomFormatTestResult,
   Library, SaveLibrary, ReleaseDecision, ReleaseInfo, Credits, TitleReview, MovieDetails, SeriesDetails, PersonDetails, PersonLookup, KeywordLookup, CalendarEntry, MinimumAvailability, DiscoverPage, MovieDiscoverList, SeriesDiscoverList, RootFolder, ScheduledTaskInfo, SearchResult, SearchType, SeriesLookup, SystemStatus, TorrentStatus,
   DashboardLayout, DashboardPanelLayout, DashboardStats, OmdbInfo, UserAccount, UserRole, JellyfinSettings, EmbySettings, PlexSettings, MediaServerTestResult, MediaServerUser, MediaServerAccounts, PlayState, RecentlyPlayed, SeriesPlayStatus, TelemetrySettings, TelemetryStatus, MediaRequest, MediaRequestPage, RequestSortKey, RequestStatus, ApproveRequestOptions, AppNotification, BackgroundTask, Subscription, SubscriptionState, Subscriber, BulkResult, UntrackedFile, BulkDownloadAction, ImportIssue, DownloadMediaInfo, HealthReport, IndexerStatus, WatchedMovieSettings, WatchedMoviePage, WatchedMovieAction, WatchedMovieResult,
   AlternateTitle, AlternateTitleInput, DatabaseDetails, DatabaseInfo, DatabaseTargetRequest, DatabaseTestResult, DatabaseSwitchStaged
@@ -487,6 +487,18 @@ export class Api {
   /** A slice of the external subtitles that duplicate an embedded track, sorted by title. */
   redundantSubtitles(query: { offset: number; limit: number }) { return this.get<RedundantSubtitlePage>('subtitles/redundant', query); }
   wantedSubtitleLanguages() { return this.get<WantedSubtitleLanguages>('subtitles/wanted-languages'); }
+  wanted(list: WantedList, query: WantedQuery & { page: number; pageSize: number }) {
+    return this.get<WantedPage>(`wanted/${list}`, query as unknown as Record<string, string | number | boolean | null | undefined>);
+  }
+  wantedIds(list: WantedList, query: WantedQuery) {
+    return this.get<number[]>(`wanted/${list}/ids`, query as unknown as Record<string, string | number | boolean | null | undefined>);
+  }
+  wantedCounts() { return this.get<WantedCounts>('wanted/counts'); }
+  /** Searches the indexers for the given wanted items (or everything matching `q`) and downloads the best releases. */
+  searchWanted(list: WantedList, type: WantedType, ids: number[] | null, q?: string) {
+    return this.post<CommandInfo>(`wanted/${list}/search?type=${type}${q ? `&q=${encodeURIComponent(q)}` : ''}`, { ids });
+  }
+
   /** One page of the files missing a wanted language, sorted on the server, with the totals per filter. */
   wantedSubtitles(query: WantedSubtitleQuery & { page: number; pageSize: number }) {
     return this.get<WantedSubtitlePage>('subtitles/wanted', query as Record<string, string | number | boolean | null | undefined>);

@@ -26,7 +26,7 @@
 
 @if (!searched()) {
   <p class="text-sm text-slate-500">
-    Search TMDB for something to {{ auth.isStaff() ? 'add' : 'request' }}, an actor or director to browse their work, or a keyword such as “time travel” to find every title tagged with it.
+    Search your library, or TMDB for something to {{ auth.isStaff() ? 'add' : 'request' }}, an actor or director to browse their work, or a keyword such as “time travel” to find every title tagged with it.
   </p>
 } @else if (!searching() && nothing()) {
   <p class="text-sm text-slate-500" animate.enter="kr-fade-in">Nothing found for “{{ searched() }}”.</p>
@@ -34,6 +34,26 @@
 
 <!-- ── All: a preview of each kind ── -->
 @if (tab() === 'all' && searched()) {
+  @if (library(); as own) {
+    @if (own.items.length > 0 || own.error) {
+      <section class="kr-results mb-8" [class.kr-results-pending]="stale(own)" data-section="library">
+        <h2 class="mb-3 text-lg font-semibold text-white">In your library</h2>
+        @if (own.error) { <p class="text-sm text-rose-300">{{ own.error }}</p> }
+        <div class="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pt-1 pb-2 [scrollbar-width:thin]">
+          @for (h of own.items; track h.key) {
+            <a [routerLink]="h.route" class="card group flex w-60 shrink-0 snap-start items-center gap-3 p-2 transition hover:border-accent-500/50" animate.enter="kr-enter" animate.leave="kr-leave" [style.--i]="$index">
+              <kr-poster class="w-12 shrink-0" [url]="h.posterUrl ?? undefined" [title]="h.title" />
+              <div class="min-w-0">
+                <div class="truncate text-sm font-medium text-slate-100 group-hover:text-accent-300" [title]="h.title">{{ h.title }}</div>
+                <div class="text-xs text-slate-500">{{ h.year || '—' }}</div>
+                <div class="truncate text-xs text-slate-400">{{ h.status }}</div>
+              </div>
+            </a>
+          }
+        </div>
+      </section>
+    }
+  }
   @for (s of [{ title: 'Movies', section: movies() }, { title: 'Series', section: series() }]; track s.title) {
     @if (!s.section || s.section.items.length > 0 || s.section.error) {
       <kr-media-row class="kr-results" [class.kr-results-pending]="stale(s.section)" [title]="s.title" [items]="s.section?.items ?? []" [loading]="!s.section" [error]="s.section?.error ?? null" />

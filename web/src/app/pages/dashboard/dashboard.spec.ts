@@ -58,6 +58,9 @@ describe('DashboardPage', () => {
     expect(text(el, '[data-stat="movies"]')).toContain('120');
     expect(text(el, '[data-stat="movies"]')).toContain('10 missing · 3 not released');
     expect(text(el, '[data-stat="episodes"]')).toContain('of 900 · 25 missing');
+    // The missing figures lead to the Wanted page, the rest of the movies card to the movies.
+    expect([...el.querySelectorAll('[data-stat="movies"] a')].map(a => a.getAttribute('href'))).toEqual(['/movies', '/wanted']);
+    expect(el.querySelector('[data-stat="episodes"] a')?.getAttribute('href')).toBe('/wanted?type=episodes');
     expect(text(el, '[data-stat="disk"]')).toContain('5.0 TB');
     expect(text(el, '[data-stat="requests"]')).toContain('2');
     expect(text(el, '[data-stat="users"]')).toContain('2 staff');

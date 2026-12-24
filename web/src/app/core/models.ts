@@ -569,6 +569,23 @@ export interface WantedSubtitle {
   /** When every provider came up empty (movie files only); the scheduled search skips the file until it is retried. */
   notFound?: string | null;
 }
+/** What the Wanted page lists: titles without a file, or with one below their quality profile's cutoff. */
+export type WantedList = 'missing' | 'cutoff';
+export type WantedType = 'movies' | 'episodes';
+export type WantedSortKey = 'title' | 'date' | 'quality';
+export interface WantedQuery { type: WantedType; q?: string; sort?: WantedSortKey; desc?: boolean; }
+/** A wanted movie or episode; `id` is the movie's or the episode's. */
+export interface WantedItem {
+  id: number; movieId?: number | null; seriesId?: number | null; title: string; year: number;
+  seasonNumber?: number | null; episodeNumber?: number | null; episodeTitle?: string | null; airDate?: string | null;
+  /** Quality of the current file and the one the profile upgrades until (cutoff list only). */
+  quality?: string | null; cutoff?: string | null;
+  /** The quality is good enough, but the custom format score isn't. */
+  scoreBelow: boolean; downloading: boolean;
+}
+export interface WantedPage { items: WantedItem[]; page: number; pageSize: number; total: number; libraryTotal: number; }
+export type WantedCounts = Record<WantedList, Record<WantedType, number>>;
+
 export type WantedSubtitleSortKey = 'type' | 'title' | 'missing';
 /** Filter and sort of the wanted list. notFound: true = only files marked "not found", false = only files still searched automatically. */
 export type WantedSubtitleQuery = { notFound?: boolean; sort?: WantedSubtitleSortKey; desc?: boolean; };

@@ -1,0 +1,106 @@
+<div class="mb-6 flex flex-wrap items-center gap-3">
+  <h1 class="page-title mr-auto">Wanted</h1>
+  <button type="button" class="btn-primary" (click)="searchAll()" [disabled]="searching() || refreshing() || total() === 0">
+    Search & download all
+  </button>
+</div>
+
+<div class="mb-4 flex flex-wrap items-center gap-3">
+  <div class="inline-flex rounded-lg border border-surface-700 bg-surface-900 p-0.5" role="tablist" aria-label="Wanted">
+    @for (l of lists; track l.id) {
+      <button type="button" class="rounded-md px-3 py-1.5 text-sm font-medium transition" [title]="l.title"
+              [class]="list() === l.id ? 'bg-surface-700 text-white' : 'text-slate-400 hover:text-slate-200'"
+              role="tab" [attr.aria-selected]="list() === l.id" (click)="list.set(l.id)">{{ l.label }}</button>
+    }
+  </div>
+  <div class="inline-flex rounded-lg border border-surface-700 bg-surface-900 p-0.5" role="radiogroup" aria-label="Show">
+    @for (t of types; track t.id) {
+      <button type="button" class="rounded-md px-3 py-1.5 text-sm font-medium transition"
+              [class]="type() === t.id ? 'bg-surface-700 text-white' : 'text-slate-400 hover:text-slate-200'"
+              role="radio" [attr.aria-checked]="type() === t.id" (click)="type.set(t.id)">
+        {{ t.label }}@if (counts(); as c) { {{ ' ' }}<span class="tabular-nums opacity-60">{{ c[list()][t.id] }}</span> }
+      </button>
+    }
+  </div>
+  <input class="input min-w-0 flex-1 max-sm:basis-full sm:ml-auto sm:max-w-64" type="search" aria-label="Filter by title" placeholder="Filter by title…"
+         [ngModel]="term()" (ngModelChange)="term.set($event)" />
+</div>
+
+@if (loading()) {
+  <p class="text-sm text-slate-500">Loading…</p>
+} @else if (total() === 0) {
+  <p class="card px-5 py-8 text-sm text-slate-500">
+    @if (term().trim()) {
+      No {{ noun(2) }} match “{{ term().trim() }}”.
+    } @else if (list() === 'missing') {
+      Nothing is missing: every monitored {{ noun(1) }} that is out has been downloaded.
+    } @else {
+      Every downloaded {{ noun(1) }} meets its quality profile's cutoff.
+    }
+  </p>
+} @else {
+  @if (selection.count() > 0) {
+    <div class="card sticky top-[calc(4rem+env(safe-area-inset-top))] z-10 mb-3 flex flex-wrap items-center gap-2 px-3 py-2 shadow-lg" role="toolbar" aria-label="Bulk actions">
+      <span class="mr-auto text-sm font-medium text-white" aria-live="polite">{{ selection.count() }} selected</span>
+      <button type="button" class="btn-primary btn-sm" [disabled]="searching()" (click)="searchSelected()">Search & download</button>
+      <button type="button" class="btn-ghost btn-sm" (click)="selection.clear()">Clear</button>
+    </div>
+  }
+  <div class="card kr-results" [class.kr-results-pending]="refreshing()">
+    <cdk-virtual-scroll-viewport krVirtualTable scrollWindow [itemSize]="rowHeight()" [minBufferPx]="600" [maxBufferPx]="1200">
+      <table class="table">
+        <thead>
+          <tr>
+            <th class="w-10">
+              <input type="checkbox" class="size-4 accent-accent-500 align-middle" aria-label="Select all"
+                     [checked]="selection.all()" [indeterminate]="selection.count() > 0 && !selection.all()" (change)="selection.toggleAll()" />
+            </th>
+            <th krSort="title" [krSortBy]="sort">Title</th>
+            <th class="max-sm:hidden" krSort="date" [krSortBy]="sort">{{ type() === 'movies' ? 'Year' : 'Aired' }}</th>
+            @if (list() === 'cutoff') { <th class="max-sm:hidden" krSort="quality" [krSortBy]="sort">Quality</th> }
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *cdkVirtualFor="let index of dataSource; trackBy: trackRow" class="[&>td]:py-1.5" [style.height.px]="rowHeight()">
+            @if (itemAt(index); as w) {
+              <td>
+                <input type="checkbox" class="size-4 accent-accent-500 align-middle" [attr.aria-label]="'Select ' + label(w)" [checked]="selection.has(w.id)"
+                       (click)="selection.toggle(w.id, $event.shiftKey)" />
+              </td>
+              <td class="w-full max-w-0">
+                <div class="flex items-center gap-2">
+                  <a class="min-w-0 truncate font-medium text-slate-100 hover:text-accent-300" [routerLink]="w.seriesId ? ['/series', w.seriesId] : ['/movies', w.movieId]"
+                     [title]="label(w)">{{ w.title }}</a>
+                  @if (w.seriesId) {
+                    <span class="shrink-0 text-slate-400">{{ code(w.seasonNumber, w.episodeNumber) }}</span>
+                    <span class="min-w-0 truncate text-slate-500 max-sm:hidden">{{ w.episodeTitle }}</span>
+                  }
+                  @if (w.downloading) { <span class="badge shrink-0 bg-accent-500/15 text-accent-300">Downloading</span> }
+                </div>
+                <div class="truncate text-xs text-slate-500 sm:hidden">
+                  {{ w.airDate ? (w.airDate | date: 'mediumDate') : w.year || '' }}@if (w.quality) { · {{ w.quality }} }
+                </div>
+              </td>
+              <td class="whitespace-nowrap text-slate-400 max-sm:hidden">{{ w.seriesId ? (w.airDate | date: 'mediumDate') : w.year || '—' }}</td>
+              @if (list() === 'cutoff') {
+                <td class="whitespace-nowrap text-slate-400 max-sm:hidden">
+                  {{ w.quality }}
+                  <span class="text-slate-500">{{ w.scoreBelow ? '· low format score' : '→ ' + w.cutoff }}</span>
+                </td>
+              }
+              <td class="whitespace-nowrap text-right">
+                <button type="button" class="btn-secondary btn-sm" [disabled]="searching() || w.downloading" [attr.aria-label]="'Search and download ' + label(w)"
+                        title="Search the indexers and download the best release" (click)="searchOne(w)">
+                  <span class="sm:hidden">Search</span><span class="max-sm:hidden">Search & download</span>
+                </button>
+              </td>
+            } @else {
+              <td colspan="5"><div class="h-4 w-48 animate-pulse rounded bg-surface-800"></div></td>
+            }
+          </tr>
+        </tbody>
+      </table>
+    </cdk-virtual-scroll-viewport>
+  </div>
+}
