@@ -2,7 +2,7 @@
 @if (krSortDisabled()) {
   <ng-container *ngTemplateOutlet="label" />
 } @else {
-  <button type="button" class="inline-flex items-center gap-1 hover:text-white" (click)="krSortBy().toggle(krSort())">
+  <button type="button" class="inline-flex items-center gap-1 uppercase tracking-wide hover:text-white" (click)="krSortBy().toggle(krSort())">
     <ng-container *ngTemplateOutlet="label" />
     <span aria-hidden="true" class="inline-block w-2" [class.invisible]="!direction()">{{ direction() ?? '↑' }}</span>
   </button>

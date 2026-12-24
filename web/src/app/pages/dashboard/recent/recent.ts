@@ -4,7 +4,7 @@ import { AgoPipe } from '../../../core/format';
 import { DashboardRecent, MediaType } from '../../../core/models';
 import { Poster } from '../../../shared/poster/poster';
 
-/** Posters on one page of the panel: two rows of three when it is tall, else one; wide panels hold six across. */
+/** Posters on one page of the panel: two rows of three when it is tall, else one. */
 export const PAGE_SIZE = 6;
 /** Titles listed, without posters, when the panel is one row tall. */
 export const COMPACT_ITEMS = 4;
@@ -32,9 +32,7 @@ export class Recent {
   /** Height of the panel in grid rows: one row lists titles, two show a row of posters, three two rows. */
   readonly rows = input(3);
   protected readonly compactItems = COMPACT_ITEMS;
-  /** The panel is at least two thirds of the page, so it fits six posters across. */
-  readonly wide = input(false);
-  private readonly pageSize = computed(() => (this.rows() >= 3 ? PAGE_SIZE : PAGE_SIZE / 2) * (this.wide() ? 2 : 1));
+  private readonly pageSize = computed(() => (this.rows() >= 3 ? PAGE_SIZE : PAGE_SIZE / 2));
 
   protected readonly tabs = computed(() => [
     { id: 'imported' as const, label: 'Imported' },

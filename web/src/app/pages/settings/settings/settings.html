@@ -1,5 +1,5 @@
 <!-- The sections are listed in the sidebar's settings menu, which replaces the main menu while a settings page is open. -->
-<p class="text-xs font-semibold text-slate-500">Settings</p>
+<p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Settings</p>
 <h1 class="page-title mb-4 sm:mb-6">{{ title() }}</h1>
 
 <!-- Media management -->
@@ -41,7 +41,7 @@
             </p>
             @for (group of tokenDocs; track group.title) {
               <div>
-                <h3 class="mb-1 text-xs font-semibold text-slate-400">{{ group.title }}</h3>
+                <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">{{ group.title }}</h3>
                 <p class="mb-2 text-xs text-slate-500">{{ group.usedIn }}</p>
                 <div class="overflow-x-auto">
                   <table class="table text-xs">
@@ -60,7 +60,7 @@
               </div>
             }
             <div>
-              <h3 class="mb-1 text-xs font-semibold text-slate-400">Rules</h3>
+              <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Rules</h3>
               <ul class="list-disc space-y-1 pl-5 text-xs text-slate-400">
                 <li>A token without a value (no release group, no year…) becomes empty, and brackets left empty by it, <span class="font-mono">[]</span> or <span class="font-mono">()</span>, are removed.</li>
                 <li><span class="font-mono">:</span> becomes <span class="font-mono">-</span>; other characters not allowed in file names (<span class="font-mono">/ \ * ? " &lt; &gt; |</span>) are dropped. Repeated spaces collapse and trailing dots are trimmed.</li>

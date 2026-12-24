@@ -24,31 +24,31 @@
   } @else {
     <div class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
       <div class="card px-4 py-3">
-        <div class="text-xs text-slate-500">Space saved</div>
+        <div class="text-xs uppercase tracking-wide text-slate-500">Space saved</div>
         <div class="mt-1 text-lg font-semibold text-white" data-saved>{{ t.saved | bytes }}</div>
         @if (t.savedShare !== null) {
           <div class="text-xs text-slate-500">{{ t.savedShare | percent: '1.0-1' }} of {{ t.sourceBytes | bytes }}</div>
         }
       </div>
       <div class="card px-4 py-3">
-        <div class="text-xs text-slate-500">Saved per day</div>
+        <div class="text-xs uppercase tracking-wide text-slate-500">Saved per day</div>
         <div class="mt-1 text-lg font-semibold tabular-nums text-white" data-per-day>{{ t.perDay === null ? '—' : (t.perDay | bytes) }}</div>
         <div class="text-xs text-slate-500">on average{{ days() === 0 ? ', since the first' : ' over the period' }}</div>
       </div>
       <div class="card px-4 py-3">
-        <div class="text-xs text-slate-500">Per file</div>
+        <div class="text-xs uppercase tracking-wide text-slate-500">Per file</div>
         <div class="mt-1 text-lg font-semibold tabular-nums text-white" data-per-file>{{ t.savedPerFile === null ? '—' : (t.savedPerFile | bytes) }}</div>
         @if (t.maxSavedBytes > 0) { <div class="text-xs text-slate-500">at most {{ t.maxSavedBytes | bytes }}</div> }
       </div>
       <div class="card px-4 py-3">
-        <div class="text-xs text-slate-500">Re-encoded</div>
+        <div class="text-xs uppercase tracking-wide text-slate-500">Re-encoded</div>
         <div class="mt-1 text-lg font-semibold tabular-nums text-white">{{ t.encoded | number }}</div>
         @if (t.encoded > 0) {
           <div class="text-xs text-slate-500">{{ t.hardwareEncodes / t.encoded | percent }} on the GPU</div>
         }
       </div>
       <div class="card px-4 py-3">
-        <div class="text-xs text-slate-500">Success rate</div>
+        <div class="text-xs uppercase tracking-wide text-slate-500">Success rate</div>
         <div class="mt-1 text-lg font-semibold tabular-nums text-white">{{ t.successRate === null ? '—' : (t.successRate | percent: '1.0-1') }}</div>
         <div class="text-xs text-slate-500">
           @if (t.failed > 0) { <span class="text-rose-300">{{ t.failed | number }} failed</span> } @else { none failed }
@@ -57,17 +57,17 @@
         </div>
       </div>
       <div class="card px-4 py-3">
-        <div class="text-xs text-slate-500">Encode time</div>
+        <div class="text-xs uppercase tracking-wide text-slate-500">Encode time</div>
         <div class="mt-1 text-lg font-semibold tabular-nums text-white">{{ t.encodeSeconds > 0 ? (t.encodeSeconds | duration) : '—' }}</div>
         @if (t.mediaSeconds > 0) { <div class="text-xs text-slate-500">for {{ t.mediaSeconds | duration }} of video</div> }
       </div>
       <div class="card px-4 py-3">
-        <div class="text-xs text-slate-500">Average speed</div>
+        <div class="text-xs uppercase tracking-wide text-slate-500">Average speed</div>
         <div class="mt-1 text-lg font-semibold tabular-nums text-white" data-speed>{{ t.speed === null ? '—' : (t.speed | number: '1.1-1') + '×' }}</div>
         <div class="text-xs text-slate-500">of realtime</div>
       </div>
       <div class="card px-4 py-3">
-        <div class="text-xs text-slate-500">Queue wait</div>
+        <div class="text-xs uppercase tracking-wide text-slate-500">Queue wait</div>
         <div class="mt-1 text-lg font-semibold tabular-nums text-white" data-wait>{{ t.averageWait === null ? '—' : (t.averageWait | duration) }}</div>
         <div class="text-xs text-slate-500">on average before a job starts</div>
       </div>
@@ -75,7 +75,7 @@
 
     @if (chart(); as c) {
       <section class="card mb-6 px-5 py-4">
-        <h2 class="mb-3 text-lg font-semibold text-white">Space saved per {{ c.monthly ? 'month' : 'day' }}</h2>
+        <h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-400">Space saved per {{ c.monthly ? 'month' : 'day' }}</h2>
         <div class="relative">
           <div class="flex items-stretch gap-2">
             <!-- One axis: the top label is the busiest bucket, the bottom the baseline. -->
@@ -120,10 +120,10 @@
 
     <div class="grid gap-6 xl:grid-cols-2">
       <section class="card overflow-hidden xl:col-span-2">
-        <h2 class="border-b border-surface-700 px-5 py-3 text-lg font-semibold text-white">By encoder</h2>
+        <h2 class="border-b border-surface-700 px-5 py-3 text-sm font-semibold uppercase tracking-wide text-slate-400">By encoder</h2>
         <div class="overflow-x-auto">
           <table class="w-full text-sm" data-encoders>
-            <thead class="text-left text-xs text-slate-500">
+            <thead class="text-left text-xs uppercase tracking-wide text-slate-500">
               <tr>
                 <th class="px-5 py-2 font-medium">Encoder</th>
                 <th class="px-3 py-2 text-right font-medium">Re-encoded</th>
@@ -157,10 +157,10 @@
       </section>
 
       <section class="card overflow-hidden">
-        <h2 class="border-b border-surface-700 px-5 py-3 text-lg font-semibold text-white">By codec</h2>
+        <h2 class="border-b border-surface-700 px-5 py-3 text-sm font-semibold uppercase tracking-wide text-slate-400">By codec</h2>
         <div class="overflow-x-auto">
           <table class="w-full text-sm" data-codecs>
-          <thead class="text-left text-xs text-slate-500">
+          <thead class="text-left text-xs uppercase tracking-wide text-slate-500">
             <tr>
               <th class="px-5 py-2 font-medium">Codec</th>
               <th class="px-3 py-2 text-right font-medium">Files</th>
@@ -187,10 +187,10 @@
       </section>
 
       <section class="card overflow-hidden">
-        <h2 class="border-b border-surface-700 px-5 py-3 text-lg font-semibold text-white">By rule</h2>
+        <h2 class="border-b border-surface-700 px-5 py-3 text-sm font-semibold uppercase tracking-wide text-slate-400">By rule</h2>
         <div class="overflow-x-auto">
           <table class="w-full text-sm" data-rules>
-          <thead class="text-left text-xs text-slate-500">
+          <thead class="text-left text-xs uppercase tracking-wide text-slate-500">
             <tr>
               <th class="px-5 py-2 font-medium">Rule</th>
               <th class="px-3 py-2 text-right font-medium">Re-encoded</th>
@@ -213,10 +213,10 @@
       </section>
 
       <section class="card overflow-hidden">
-        <h2 class="border-b border-surface-700 px-5 py-3 text-lg font-semibold text-white">By library</h2>
+        <h2 class="border-b border-surface-700 px-5 py-3 text-sm font-semibold uppercase tracking-wide text-slate-400">By library</h2>
         <div class="overflow-x-auto">
           <table class="w-full text-sm" data-libraries>
-          <thead class="text-left text-xs text-slate-500">
+          <thead class="text-left text-xs uppercase tracking-wide text-slate-500">
             <tr>
               <th class="px-5 py-2 font-medium">Library</th>
               <th class="px-3 py-2 text-right font-medium">Re-encoded</th>
@@ -239,10 +239,10 @@
       </section>
 
       <section class="card overflow-hidden">
-        <h2 class="border-b border-surface-700 px-5 py-3 text-lg font-semibold text-white">By trigger</h2>
+        <h2 class="border-b border-surface-700 px-5 py-3 text-sm font-semibold uppercase tracking-wide text-slate-400">By trigger</h2>
         <div class="overflow-x-auto">
           <table class="w-full text-sm" data-triggers>
-          <thead class="text-left text-xs text-slate-500">
+          <thead class="text-left text-xs uppercase tracking-wide text-slate-500">
             <tr>
               <th class="px-5 py-2 font-medium">Queued by</th>
               <th class="px-3 py-2 text-right font-medium">Re-encoded</th>
