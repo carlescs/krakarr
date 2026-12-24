@@ -6,21 +6,11 @@
     } @else {
       <ul class="space-y-3">
         @for (r of shown(); track r.url) {
-          <li class="card p-4" data-review>
-            <div class="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <span class="min-w-0 text-sm font-medium text-slate-100 wrap-anywhere">{{ r.author }}</span>
-              @if (r.rating) { <span class="text-sm text-amber-300">★ {{ r.rating }}/10</span> }
-              @if (r.createdAt) { <span class="text-xs text-slate-500">{{ r.createdAt | date: 'mediumDate' }}</span> }
-              <a [href]="r.url" target="_blank" rel="noopener noreferrer" class="ml-auto text-xs text-accent-300 hover:text-accent-200" [attr.aria-label]="'Review by ' + r.author + ' on TMDB'">TMDB ↗</a>
-            </div>
-            <kr-overview class="wrap-anywhere" [text]="r.content" />
-          </li>
+          <li data-review><kr-review-card [review]="r" [fullPage]="page()" /></li>
         }
       </ul>
-      @if (collapsible()) {
-        <button type="button" class="btn-ghost btn-sm mt-3" [attr.aria-expanded]="showAll()" (click)="showAll.set(!showAll())">
-          {{ showAll() ? 'Show fewer reviews' : 'Show all ' + reviews().length + ' reviews' }}
-        </button>
+      @if (reviews().length > shown().length) {
+        <a [routerLink]="page()" class="btn-ghost btn-sm mt-3">Show all {{ reviews().length }} reviews</a>
       }
     }
   </section>
