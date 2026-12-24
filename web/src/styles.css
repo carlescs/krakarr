@@ -16,6 +16,8 @@
 
 @layer base {
   html, body { height: 100%; }
+  /* Tailwind's slate-500 is too dark for small text here: this one keeps 4.5:1 on every surface up to 800. */
+  :root { --color-slate-500: #7c8ba4; }
   html { color-scheme: dark; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   html.light {
     color-scheme: light;
@@ -30,7 +32,7 @@
     --color-slate-200: #1e293b;
     --color-slate-300: #334155;
     --color-slate-400: #475569;
-    --color-slate-500: #64748b;
+    --color-slate-500: #566479;
     --color-slate-600: #94a3b8;
     --color-slate-800: #e2e8f0;
     --color-accent-200: #0e7490;

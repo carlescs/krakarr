@@ -58,7 +58,7 @@
 
 <!-- Editor -->
 @if (form(); as f) {
-  <kr-modal [title]="f.id ? 'Edit custom format' : 'New custom format'" width="max-w-3xl" (closed)="form.set(null)">
+  <kr-modal [title]="f.id ? 'Edit custom format' : 'New custom format'" width="max-w-3xl" (closed)="editor.close()">
     <div class="space-y-4">
       <div><label class="label" for="cf-name">Name</label><input id="cf-name" class="input" maxlength="100" [(ngModel)]="f.name" /></div>
       <p class="hint">
@@ -102,7 +102,7 @@
     </div>
     <ng-container footer>
       @if (f.id) { <button class="btn-danger mr-auto" (click)="confirmDelete.set(f)">Delete</button> }
-      <button class="btn-ghost" (click)="form.set(null)">Cancel</button>
+      <button class="btn-ghost" (click)="editor.close()">Cancel</button>
       <button class="btn-primary" [disabled]="saving()" (click)="save(f)">Save</button>
     </ng-container>
   </kr-modal>

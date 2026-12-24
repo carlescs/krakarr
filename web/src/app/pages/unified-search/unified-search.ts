@@ -12,6 +12,7 @@ import { Poster } from '../../shared/poster/poster';
 import { isFindShortcut } from '../../core/find-shortcut';
 import { SettingsLink } from '../../shared/settings-link/settings-link';
 import { BackLink } from '../../shared/back-link/back-link';
+import { Tabs } from '../../shared/tabs/tabs';
 
 export type SearchTab = 'all' | 'movies' | 'series' | 'people' | 'keywords';
 const TABS: readonly SearchTab[] = ['all', 'movies', 'series', 'people', 'keywords'];
@@ -66,7 +67,7 @@ const PREVIEW = 12;
  */
 @Component({
   selector: 'kr-unified-search',
-  imports: [BackLink, SettingsLink, FormsModule, RouterLink, Poster, MediaRow, DiscoverAdd],
+  imports: [Tabs, BackLink, SettingsLink, FormsModule, RouterLink, Poster, MediaRow, DiscoverAdd],
   host: { '(document:keydown)': 'onKeydown($event)' },
   templateUrl: './unified-search.html',
   styleUrl: './unified-search.scss',

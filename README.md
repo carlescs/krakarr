@@ -271,7 +271,7 @@ Nothing is moved or renamed.
 - **Movies:** the largest video file in the folder becomes the movie file (samples skipped). Its quality is read from the file name.
 - **Series:** every video file is mapped to episodes using `S01E02`/`1x02`, or an episode number inside a `Season N`/`Specials` folder.
   Multi-episode files are supported and duplicates keep the best quality. Files that can't be mapped are listed in the
-  task result (*Activity*). Season folders are detected automatically.
+  task result (*Activity → Tasks*). Season folders are detected automatically.
 - Optionally search right away for missing movies/episodes. Imported files are picked up by the subtitle search,
   and existing `video.en.srt` files are recognised.
 

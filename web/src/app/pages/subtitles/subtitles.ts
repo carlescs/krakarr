@@ -18,6 +18,7 @@ import { TableSort } from '../../core/table-sort';
 import { SortHeader } from '../../shared/sort-header/sort-header';
 import { RedundantSubtitles } from './redundant-subtitles/redundant-subtitles';
 import { SettingsLink } from '../../shared/settings-link/settings-link';
+import { Tabs } from '../../shared/tabs/tabs';
 
 /** Page tab: files missing subtitles, or downloaded subtitles a video already has embedded. */
 export type SubtitlesTab = 'wanted' | 'redundant';
@@ -42,7 +43,7 @@ function notFoundParam(filter: WantedFilter) { return filter === 'all' ? undefin
 
 @Component({
   selector: 'kr-subtitles',
-  imports: [SettingsLink, KrVirtualTable, ScrollingModule, RouterLink, DatePipe, NgTemplateOutlet, MultiPicker, SubtitleManager, SubtitleBestMatch, SortHeader, RedundantSubtitles],
+  imports: [Tabs, SettingsLink, KrVirtualTable, ScrollingModule, RouterLink, DatePipe, NgTemplateOutlet, MultiPicker, SubtitleManager, SubtitleBestMatch, SortHeader, RedundantSubtitles],
   templateUrl: './subtitles.html',
   styleUrl: './subtitles.scss',
 })
@@ -121,6 +122,8 @@ export class SubtitlesPage implements OnInit {
   /** Files to review best-match subtitles for, one dialog step per file. */
   protected readonly bestMatch = signal<BestMatchItem[] | null>(null);
   protected readonly loadingBestMatch = signal(false);
+  /** Nothing can be searched yet: the page shows how to set it up instead of a list nobody can act on. */
+  protected readonly needsSetup = computed(() => this.settings() !== null && !this.ready());
   /** Managers can't read settings; for them the server reports a missing provider when they search. */
   protected readonly ready = computed(() => {
     if (!this.auth.isAdmin()) return true;

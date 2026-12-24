@@ -1,11 +1,9 @@
 import { Dialogs } from '../../../core/dialogs';
-import { CdkVirtualScrollViewport } from '@angular/cdk/scrolling';
 import { TestBed } from '@angular/core/testing';
-import { By } from '@angular/platform-browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SeriesListItem, SeriesListPage as SeriesPageDto, SeriesListQuery, UserRole } from '../../../core/models';
 import { SEARCH_DEBOUNCE_MS } from '../../../core/paged-list';
-import { button, mockApi, settle, setupTest, text, type } from '../../../../testing/test-setup';
+import { button, mockApi, scrollRows, settle, setupTest, text, type } from '../../../../testing/test-setup';
 import { SeriesListPage } from './series-list';
 
 const show = (s: Partial<SeriesListItem>): SeriesListItem => ({
@@ -129,9 +127,7 @@ describe('SeriesListPage', () => {
     expect(api.seriesList).toHaveBeenCalledWith(expect.objectContaining({ page: 1, pageSize: 60 }));
 
     // Simulate scrolling into page 2 via CDK's rendered range.
-    const viewport = fixture.debugElement.query(By.directive(CdkVirtualScrollViewport)).componentInstance as CdkVirtualScrollViewport;
-    viewport.setRenderedRange({ start: 65, end: 85 });
-    await settle(fixture);
+    await scrollRows(fixture, 65, 85);
     expect(api.seriesList).toHaveBeenCalledWith(expect.objectContaining({ page: 2, pageSize: 60 }));
     expect([...el.querySelectorAll('tbody a')].map(a => a.textContent)).toContain('Show 070');
 

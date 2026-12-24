@@ -6,6 +6,7 @@ import { LIBRARY_ICONS, Libraries, libraryIconPath } from '../../../core/librari
 import { Library, MediaType, MonitorMode, QualityProfile, RootFolder, SaveLibrary } from '../../../core/models';
 import { Dialogs } from '../../../core/dialogs';
 import { Toasts } from '../../../core/toast';
+import { EditorGuard } from '../../../core/unsaved-changes';
 import { FolderBrowser } from '../../../shared/folder-browser/folder-browser';
 import { Modal } from '../../../shared/modal/modal';
 
@@ -60,6 +61,7 @@ export class LibrarySettings implements OnInit {
   protected readonly profiles = signal<QualityProfile[]>([]);
   protected readonly loaded = signal(false);
   protected readonly form = signal<LibraryForm | null>(null);
+  protected readonly editor = new EditorGuard('libraries', this.form);
   protected readonly saving = signal(false);
   /** Library a root folder is being added to (the folder browser is open), or 'form' for the editor's folder. */
   protected readonly browsing = signal<Library | 'form' | null>(null);
@@ -95,14 +97,14 @@ export class LibrarySettings implements OnInit {
   protected profileName(id: number | null) { return this.profiles().find(p => p.id === id)?.name ?? null; }
 
   protected create(preset?: LibraryPreset) {
-    this.form.set({
+    this.editor.open({
       id: null, folder: '', defaultQualityProfileId: null, defaultMonitor: 'All', itemCount: 0,
       ...(preset?.form ?? { name: '', mediaType: 'Series', icon: 'tv', defaultNumbering: 'Standard', categories: '' }),
     });
   }
 
   protected edit(l: Library) {
-    this.form.set({
+    this.editor.open({
       id: l.id, name: l.name, mediaType: l.mediaType, icon: l.icon, defaultNumbering: l.defaultNumbering, categories: l.searchCategories.join(', '),
       defaultQualityProfileId: l.defaultQualityProfileId, defaultMonitor: l.defaultMonitor, folder: '', itemCount: l.itemCount,
     });

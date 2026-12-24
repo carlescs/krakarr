@@ -25,7 +25,8 @@
             <span class="badge bg-rose-500/15 text-rose-300" data-missing>Missing</span>
           }
           <kr-play-status [states]="playStatus()" />
-          <span class="badge" [class]="m.monitored ? 'bg-accent-500/15 text-accent-300' : 'bg-slate-500/15 text-slate-400'">
+          <span class="badge" [class]="m.monitored ? 'bg-accent-500/15 text-accent-300' : 'bg-slate-500/15 text-slate-400'"
+                [title]="m.monitored ? 'Krakarr searches for it and downloads it automatically' : 'Krakarr doesn’t search for it by itself'">
             {{ m.monitored ? 'Monitored' : 'Unmonitored' }}
           </span>
           <span class="badge bg-surface-700 text-slate-300">{{ profileName() }}</span>
@@ -237,7 +238,7 @@
   @if (editing()) {
     <kr-modal [title]="'Edit ' + m.title" (closed)="editing.set(false)">
       <div class="space-y-4">
-        <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="editMonitored" /> Monitored</label>
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="editMonitored" /> Monitored (search and download automatically)</label>
         <div>
           <label class="label" for="movie-detail-minimum-availability">Minimum availability</label>
           <select id="movie-detail-minimum-availability" class="input" [(ngModel)]="editAvailability">

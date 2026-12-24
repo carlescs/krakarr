@@ -26,7 +26,8 @@
               {{ p.watched }}/{{ p.total }} watched{{ playStatus().length > 1 ? ' · ' + p.server : '' }}
             </span>
           }
-          <span class="badge" [class]="s.monitored ? 'bg-accent-500/15 text-accent-300' : 'bg-slate-500/15 text-slate-400'">{{ s.monitored ? 'Monitored' : 'Unmonitored' }}</span>
+          <span class="badge" [class]="s.monitored ? 'bg-accent-500/15 text-accent-300' : 'bg-slate-500/15 text-slate-400'"
+                [title]="s.monitored ? 'Krakarr searches for its monitored episodes and downloads them automatically' : 'Krakarr doesn’t search for its episodes by itself'">{{ s.monitored ? 'Monitored' : 'Unmonitored' }}</span>
           <span class="badge bg-surface-700 text-slate-300">{{ profileName() }}</span>
           <span class="badge bg-surface-700 text-slate-300" [title]="s.languages ? 'Languages set for this series' : 'Default languages'">
             {{ languages.describe(s.languages ?? languages.preferred()) }}
@@ -78,7 +79,7 @@
   <!-- Seasons -->
   <div class="space-y-3">
     @for (season of seasonsDesc(); track season.seasonNumber) {
-      <section class="card overflow-hidden">
+      <section class="card">
         <div class="flex items-center gap-2 py-2 pr-2 pl-3 sm:gap-3 sm:px-4 sm:py-3">
           @if (auth.isStaff()) {
             <button class="-m-1.5 p-1.5 text-slate-400 hover:text-white" (click)="toggleMonitorSeason(season)" [title]="season.monitored ? 'Unmonitor season' : 'Monitor season'">
@@ -110,9 +111,9 @@
               </button>
             }
             @if (season.episodeFileCount > 0) {
-              <button class="btn-ghost btn-sm text-rose-300" title="Delete season files" (click)="confirmDeleteSeasonFiles(season.seasonNumber)" data-delete-season>
-                <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" [attr.d]="icons.trash" /></svg>
-              </button>
+              <kr-more-menu [label]="'More actions for ' + seasonLabel(season.seasonNumber)">
+                <button type="button" class="menu-item text-rose-300" role="menuitem" (click)="confirmDeleteSeasonFiles(season.seasonNumber)" data-delete-season>Delete season files…</button>
+              </kr-more-menu>
             }
           } @else if (seasonHasMissing(season)) {
             @if (pendingSeasonDownloads().has(season.seasonNumber)) {
@@ -126,7 +127,7 @@
           }
         </div>
         @if (expanded().has(season.seasonNumber)) {
-          <div class="overflow-x-auto border-t border-surface-700">
+          <div class="overflow-x-auto rounded-b-xl border-t border-surface-700">
             <table class="table">
               <thead><tr><th class="w-8 sm:w-10"></th><th class="w-8 sm:w-12">#</th><th>Title</th><th class="w-32 max-md:hidden">Air date</th><th class="w-44 max-sm:hidden">Status</th><th class="w-24"></th></tr></thead>
               <tbody>
@@ -404,7 +405,7 @@
             files; run Organize to rename existing folders. Leave empty to use "{{ s.metadataTitle }}".
           </p>
         </div>
-        <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="editMonitored" /> Monitored</label>
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="editMonitored" /> Monitored (search and download automatically)</label>
         <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="editSeasonFolder" /> Use season folders</label>
         @if (libraries().length > 1) {
           <div>

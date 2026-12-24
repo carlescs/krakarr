@@ -47,7 +47,7 @@ describe('UnifiedSearchPage', () => {
     await search(' matrix ');
     for (const lookup of [api.lookupMovies, api.lookupSeries, api.lookupPeople, api.lookupKeywords]) expect(lookup).toHaveBeenCalledWith('matrix');
     expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { q: 'matrix', type: null } }));
-    expect([...el.querySelectorAll('[role="tab"]')].map(t => text(t as HTMLElement))).toEqual(['All', 'Movies2', 'Series1', 'People1', 'Keywords1']);
+    expect([...el.querySelectorAll('[role="tab"]')].map(t => text(t as HTMLElement))).toEqual(['All', 'Movies 2', 'Series 1', 'People 1', 'Keywords 1']);
     expect([...el.querySelectorAll('kr-media-row h2')].map(h => h.textContent)).toEqual(['Movies', 'Series']);
     expect(el.querySelectorAll('kr-media-card')).toHaveLength(3);
     expect(el.querySelector('a[href="/people/6384"]')?.textContent).toContain('Keanu Reeves');

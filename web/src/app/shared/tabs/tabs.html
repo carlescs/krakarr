@@ -1,0 +1,8 @@
+<div class="inline-flex max-w-full flex-wrap rounded-lg border border-surface-700 bg-surface-900 p-0.5" role="tablist" [attr.aria-label]="label()" (keydown)="onKeydown($event)">
+  @for (t of tabs(); track t.id) {
+    <button type="button" role="tab" class="rounded-md font-medium transition pointer-coarse:min-h-9 focus-visible:outline-2 focus-visible:outline-accent-400"
+            [class]="(small() ? 'px-3 py-1 text-xs max-[359px]:px-2 ' : 'px-3 py-1.5 text-sm ') + (selected() === t.id ? 'bg-surface-700 text-white' : 'text-slate-400 hover:text-slate-200')"
+            [title]="t.title ?? ''" [attr.aria-selected]="selected() === t.id" [attr.tabindex]="selected() === t.id ? 0 : -1"
+            (click)="selectedChange.emit(t.id)">{{ t.label }}@if (t.count != null) {{{ ' ' }}<span class="ml-0.5 tabular-nums opacity-70">{{ t.count }}</span> }</button>
+  }
+</div>

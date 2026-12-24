@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 import { AgoPipe } from '../../../core/format';
 import { DashboardRecent, MediaType } from '../../../core/models';
 import { Poster } from '../../../shared/poster/poster';
+import { Tabs } from '../../../shared/tabs/tabs';
 
 /** Posters on one page of the panel: two rows of three when it is tall, else one. */
 export const PAGE_SIZE = 6;
@@ -19,7 +20,7 @@ type Tab = 'imported' | 'added' | 'played';
  */
 @Component({
   selector: 'kr-recent',
-  imports: [RouterLink, AgoPipe, Poster],
+  imports: [Tabs, RouterLink, AgoPipe, Poster],
   templateUrl: './recent.html',
   styleUrl: './recent.scss',
   host: { class: 'block' },

@@ -42,6 +42,12 @@
 }
 
 @if (stats(); as s) {
+  @if (auth.isAdmin() && s.library.movies.total + s.library.series.total === 0) {
+    <section class="card mb-6 px-4 py-4 sm:px-5" data-section="setup">
+      <h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-400">Get started</h2>
+      <kr-setup-checklist class="max-w-xl" />
+    </section>
+  }
   @if (layout()) {
     @if (panels().length === 0) {
       <p class="text-sm text-slate-500">Every panel is hidden. Use Customize to show some.</p>
@@ -201,7 +207,7 @@
                     <dl class="grid gap-4 px-4 py-3 sm:px-5" [class]="h === 1 ? 'grid-cols-4' : 'grid-cols-2'">
                       <div class="min-w-0"><dt class="truncate text-xs text-slate-500">Grabbed</dt><dd class="font-semibold text-white tabular-nums" [class]="h === 1 ? 'text-lg' : 'text-xl'">{{ s.activity.grabbed }}</dd></div>
                       <div class="min-w-0"><dt class="truncate text-xs text-slate-500">Imported</dt><dd class="font-semibold text-white tabular-nums" [class]="h === 1 ? 'text-lg' : 'text-xl'">{{ s.activity.imported }}</dd></div>
-                      <div class="min-w-0"><dt class="truncate text-xs text-slate-500">Failed</dt><dd class="font-semibold tabular-nums" [class]="(h === 1 ? 'text-lg ' : 'text-xl ') + (s.activity.failed > 0 ? 'text-rose-300' : 'text-white')">{{ s.activity.failed }}</dd></div>
+                      <div class="min-w-0"><dt class="truncate text-xs text-slate-500">Failed</dt><dd class="font-semibold tabular-nums" [class]="(h === 1 ? 'text-lg ' : 'text-xl ') + (s.activity.failed > 0 ? 'text-rose-300' : 'text-white')"><a routerLink="/activity" [queryParams]="{ event: 'DownloadFailed' }" class="hover:underline" title="See the failed downloads">{{ s.activity.failed }}</a></dd></div>
                       <div class="min-w-0"><dt class="truncate text-xs text-slate-500">Subtitles</dt><dd class="font-semibold text-white tabular-nums" [class]="h === 1 ? 'text-lg' : 'text-xl'">{{ s.activity.subtitles }}</dd></div>
                     </dl>
                     @if (h > 1 && s.library.episodes.airingThisWeek > 0) {

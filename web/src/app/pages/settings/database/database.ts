@@ -5,6 +5,7 @@ import { Api, errorMessage } from '../../../core/api';
 import { BytesPipe } from '../../../core/format';
 import { DatabaseDetails, DatabaseInfo, DatabaseProvider, DatabaseTargetRequest, DatabaseTestResult } from '../../../core/models';
 import { Dialogs } from '../../../core/dialogs';
+import { SavedValues, UnsavedChanges } from '../../../core/unsaved-changes';
 import { Toasts } from '../../../core/toast';
 
 const PROVIDER_NAMES: Record<DatabaseProvider, string> = { sqlite: 'SQLite', postgres: 'PostgreSQL' };
@@ -29,6 +30,8 @@ export class DatabaseSettings implements OnInit {
   /** Loaded on its own: the page works without it if the server can't read it. */
   protected readonly details = signal<DatabaseDetails | null>(null);
   protected readonly form = signal<DatabaseTargetRequest>({ provider: 'postgres', port: 5432, file: 'krakarr.db' });
+  private readonly unsaved = inject(UnsavedChanges);
+  private readonly saved = new SavedValues<{ target: DatabaseTargetRequest }>();
   /** Result of the last connection test; cleared whenever the form changes. */
   protected readonly test = signal<DatabaseTestResult | null>(null);
   protected readonly testing = signal(false);
@@ -37,6 +40,12 @@ export class DatabaseSettings implements OnInit {
   protected readonly canSwitch = computed(() => !!this.test()?.ok && !!this.test()?.empty);
   /** Delete the current SQLite file once the copy has succeeded. Off by default: the file is the way back. */
   protected readonly deleteSource = signal(false);
+
+  constructor() {
+    this.saved.set('target', this.form());
+    // Picking a provider only shows its fields: the edits are what was typed into them.
+    this.unsaved.track('database', () => this.saved.changed('target', { ...this.form(), provider: this.saved.get('target')!.provider }));
+  }
 
   async ngOnInit() {
     this.api.databaseDetails().then(d => this.details.set(d), () => {});
@@ -106,6 +115,8 @@ export class DatabaseSettings implements OnInit {
       this.toasts.success('Switch ready. Restart Krakarr to copy the data.');
       this.test.set(null);
       this.form.update(f => ({ ...f, password: '' }));
+      this.saved.set('target', this.form());
+      this.unsaved.check();
       await this.reload();
     } catch (e) {
       this.toasts.error(errorMessage(e));

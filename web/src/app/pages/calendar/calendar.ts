@@ -16,6 +16,7 @@ import { CalendarEntry, Subscriber } from '../../core/models';
 import { Toasts } from '../../core/toast';
 import { Modal } from '../../shared/modal/modal';
 import { Poster } from '../../shared/poster/poster';
+import { Tabs } from '../../shared/tabs/tabs';
 
 const STORAGE_KEY = 'krakarr.calendar';
 
@@ -34,7 +35,7 @@ function readStored(): Stored {
 
 @Component({
   selector: 'kr-calendar',
-  imports: [FormsModule, RouterLink, NgTemplateOutlet, Modal, Poster],
+  imports: [Tabs, FormsModule, RouterLink, NgTemplateOutlet, Modal, Poster],
   templateUrl: './calendar.html',
   styleUrl: './calendar.scss',
 })

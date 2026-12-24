@@ -1,8 +1,6 @@
-import { CdkVirtualScrollViewport } from '@angular/cdk/scrolling';
 import { TestBed } from '@angular/core/testing';
-import { By } from '@angular/platform-browser';
 import { describe, expect, it } from 'vitest';
-import { button, mockApi, settle, setupTest, text } from '../../../testing/test-setup';
+import { button, mockApi, scrollRows, settle, setupTest, text } from '../../../testing/test-setup';
 import { DiscoverListPage } from './discover-list';
 
 const movie = (tmdbId: number) => ({ tmdbId, title: `Movie ${tmdbId}`, year: 2020, runtime: 0 });
@@ -48,14 +46,11 @@ describe('DiscoverListPage', () => {
     expect(renderedCount).toBeGreaterThan(0);
     expect(renderedCount).toBeLessThan(50);
 
-    const viewport = fixture.debugElement.query(By.directive(CdkVirtualScrollViewport)).componentInstance as CdkVirtualScrollViewport;
-    viewport.setRenderedRange({ start: 5, end: 10 });
-    await settle(fixture);
+    await scrollRows(fixture, 5, 10);
 
     expect(api.discoverMovies).toHaveBeenCalledTimes(2);
     expect(api.discoverMovies).toHaveBeenCalledWith('popular', 2);
-    viewport.setRenderedRange({ start: 7, end: 12 });
-    await settle(fixture);
+    await scrollRows(fixture, 7, 12);
     expect(text(el)).toContain('Movie 60');
   });
 

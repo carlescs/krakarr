@@ -1,7 +1,5 @@
-import { CdkVirtualScrollViewport } from '@angular/cdk/scrolling';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { By } from '@angular/platform-browser';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Events } from '../../../core/events';
 import {
@@ -14,7 +12,7 @@ import {
   UserRole,
 } from '../../../core/models';
 import { SEARCH_DEBOUNCE_MS } from '../../../core/paged-list';
-import { button, mockApi, settle, setupTest, text, type } from '../../../../testing/test-setup';
+import { button, mockApi, scrollRows, settle, setupTest, text, type } from '../../../../testing/test-setup';
 import { MovieListPage } from './movie-list';
 
 const movie = (m: Partial<MovieListItem>): MovieListItem => ({ id: 1, title: 'Movie', year: 2000, monitored: true, hasFile: true, ...m });
@@ -114,9 +112,14 @@ describe('MovieListPage', () => {
     expect(titles(el)).toEqual(['Alien', 'Aliens', 'Arrival']);
     expect(text(el.querySelector('a[href="/movies/1"]') as HTMLElement)).toContain('1979 · Bluray-1080p');
 
+    // A status icon on the posters of what isn't downloaded.
+    expect([...el.querySelectorAll('[data-status-icon]')].map(e => e.getAttribute('aria-label'))).toEqual(['Missing', 'Unmonitored']);
+
     type(el, 'select', 'missing');
     await settle(fixture);
     expect(titles(el)).toEqual(['Aliens']);
+    expect(text(el, 'h1')).toBe('Movies 1 of 3');
+    expect(text(el, 'kr-list-filters button')).toBe('Filters 1');
     type(el, 'select', 'unmonitored');
     await settle(fixture);
     expect(titles(el)).toEqual(['Arrival']);
@@ -271,9 +274,7 @@ describe('MovieListPage', () => {
     expect(text(el, 'h1')).toBe('Movies 140');
     expect(api.movies).toHaveBeenCalledTimes(1);
 
-    const viewport = fixture.debugElement.query(By.directive(CdkVirtualScrollViewport)).componentInstance as CdkVirtualScrollViewport;
-    viewport.setRenderedRange({ start: 70, end: 90 });
-    await settle(fixture);
+    await scrollRows(fixture, 70, 90);
     expect(api.movies).toHaveBeenCalledWith(expect.objectContaining({ page: 2, pageSize: 60 }));
     expect([...el.querySelectorAll('tbody a')].map(a => a.textContent)).toContain('Movie 075');
 
@@ -281,6 +282,25 @@ describe('MovieListPage', () => {
     await settle(fixture);
     expect(api.movieIds).toHaveBeenCalledTimes(1);
     expect(text(el, 'kr-bulk-actions')).toContain('140 selected');
+  });
+
+  it('starts selecting from the filter sheet on phones', async () => {
+    const { fixture, el } = await render(movies);
+    button(el, 'Filters').click();
+    await settle(fixture);
+    const sheet = el.querySelector<HTMLElement>('[role="dialog"]')!;
+    type(sheet, 'select', 'missing');
+    await settle(fixture);
+    expect(titles(el)).toEqual(['Aliens']);
+    button(sheet, 'Select').click();
+    await settle(fixture);
+    expect(el.querySelector('[role="dialog"]')).toBeNull();
+    expect(el.querySelector('[role="checkbox"]')).not.toBeNull();
+  });
+
+  it('shows admins the setup steps when the library is empty', async () => {
+    const { el } = await render([]);
+    expect([...el.querySelectorAll('kr-setup-checklist a')].length).toBe(4);
   });
 
   it('guides plain users to Discover when the library is empty', async () => {

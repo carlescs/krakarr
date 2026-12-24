@@ -4,6 +4,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { debounceTime, merge } from 'rxjs';
 import { Api, errorMessage } from '../../core/api';
+import { Auth } from '../../core/auth';
 import { Dialogs } from '../../core/dialogs';
 import { Events } from '../../core/events';
 import { AgoPipe, BytesPipe, DurationPipe, SpeedPipe } from '../../core/format';
@@ -18,6 +19,7 @@ import {
   GRID, GridPanel, MAX_ROWS, byPosition, cellsFor, defaultLayout, hidePanel, normalizeLayout, panelTitle, place, sameLayout,
   showPanel, sizeLabel, snapX, stepWidth, stepX, toSaved, visibleLayout, widthFor,
 } from './dashboard-layout';
+import { SetupChecklist } from '../../shared/setup-checklist/setup-checklist';
 
 /** One part of a segmented bar: its share of the whole and how it is drawn in the bar and the legend. */
 export interface Segment { label: string; value: number; color: string; }
@@ -40,12 +42,13 @@ export const TOP_DOWNLOADS = 5;
 
 @Component({
   selector: 'kr-dashboard',
-  imports: [NgTemplateOutlet, RouterLink, BytesPipe, SpeedPipe, DurationPipe, AgoPipe, Poster, Progress, StateBadge, Recent, Upcoming, DashboardTranscoding],
+  imports: [SetupChecklist, NgTemplateOutlet, RouterLink, BytesPipe, SpeedPipe, DurationPipe, AgoPipe, Poster, Progress, StateBadge, Recent, Upcoming, DashboardTranscoding],
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.scss',
 })
 export class DashboardPage implements OnInit {
   private readonly api = inject(Api);
+  protected readonly auth = inject(Auth);
   private readonly events = inject(Events);
   private readonly destroyRef = inject(DestroyRef);
   private readonly dialogs = inject(Dialogs);

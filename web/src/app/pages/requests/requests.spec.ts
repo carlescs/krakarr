@@ -1,5 +1,6 @@
 import { Dialogs } from '../../core/dialogs';
 import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MediaRequest, UserRole } from '../../core/models';
 import { button, mockApi, settle, setupTest, text, type } from '../../../testing/test-setup';
@@ -112,7 +113,9 @@ describe('RequestsPage', () => {
 
     vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     api.requests.mockClear();
-    button(el, 'Delete').click();
+    button(el, 'More actions for Arrival').click();
+    await settle(fixture);
+    button(el, 'Delete…').click();
     await settle(fixture);
     expect(api.requests).toHaveBeenCalledWith('Pending', 1, {});
     expect(api.requests).toHaveBeenCalledWith('Pending', 2, {});
@@ -125,6 +128,12 @@ describe('RequestsPage', () => {
     await settle(fixture);
     expect(api.requests).toHaveBeenLastCalledWith(undefined, 1, {});
     expect(text(el)).toContain('No requests.');
+    const router = TestBed.inject(Router);
+    expect(router.url).toBe('/?status=all');
+    await router.navigateByUrl('/?status=declined&sort=title');
+    await settle(fixture);
+    expect(api.requests).toHaveBeenLastCalledWith('Declined', 1, { sort: 'title', desc: false });
+    expect(el.querySelector<HTMLSelectElement>('select')!.value).toBe('title');
   });
 
   it('marks the results of the user\'s requests as seen', async () => {

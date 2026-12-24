@@ -25,5 +25,9 @@ describe('MovieReleases', () => {
     expect(text(el)).toContain('Earliest worldwide · no date for ES');
     expect(text(el)).toContain('Physical');
     expect(text(el)).toContain('Unknown');
+
+    fixture.componentRef.setInput('releases', [releases[2]]);
+    fixture.detectChanges();
+    expect(text(el)).toBe('');
   });
 });

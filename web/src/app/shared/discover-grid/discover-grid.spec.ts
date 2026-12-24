@@ -1,9 +1,7 @@
-import { CdkVirtualScrollViewport } from '@angular/cdk/scrolling';
 import { TestBed } from '@angular/core/testing';
-import { By } from '@angular/platform-browser';
 import { describe, expect, it } from 'vitest';
 import { movieItems } from '../../core/discover';
-import { settle, setupTest } from '../../../testing/test-setup';
+import { scrollRows, settle, setupTest } from '../../../testing/test-setup';
 import { DiscoverGrid } from './discover-grid';
 
 const items = (n: number) => movieItems(Array.from({ length: n }, (_, i) => ({ tmdbId: i + 1, title: `Movie ${i + 1}`, year: 2020, runtime: 0 })) as never);
@@ -36,9 +34,7 @@ describe('DiscoverGrid', () => {
     expect(el.querySelectorAll('kr-media-card').length).toBeLessThan(60);
     expect(requests()).toBe(0);
 
-    const viewport = fixture.debugElement.query(By.directive(CdkVirtualScrollViewport)).componentInstance as CdkVirtualScrollViewport;
-    viewport.setRenderedRange({ start: 6, end: 12 });
-    await settle(fixture);
+    await scrollRows(fixture, 6, 12);
     expect(requests()).toBe(1);
   });
 });

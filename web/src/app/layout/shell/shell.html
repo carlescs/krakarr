@@ -1,3 +1,4 @@
+<button type="button" class="btn-primary sr-only z-50 focus:not-sr-only focus:fixed focus:top-3 focus:left-3" (click)="main.focus()">Skip to content</button>
 <div class="flex min-h-full">
   <!-- Sidebar -->
   <aside class="sidebar-transition fixed inset-y-0 left-0 z-40 flex w-64 flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] lg:w-60 border-r border-surface-800 bg-surface-900/95 backdrop-blur transition-transform lg:translate-x-0"
@@ -136,7 +137,7 @@
         </div>
       </div>
     </header>
-    <main class="page-transition flex-1 pt-6 pr-[max(1rem,env(safe-area-inset-right))] pb-tabbar pl-[max(1rem,env(safe-area-inset-left))] lg:px-8 lg:pb-6">
+    <main #main tabindex="-1" class="page-transition flex-1 outline-none pt-6 pr-[max(1rem,env(safe-area-inset-right))] pb-tabbar pl-[max(1rem,env(safe-area-inset-left))] lg:px-8 lg:pb-6">
       <router-outlet />
     </main>
   </div>

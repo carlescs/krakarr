@@ -5,6 +5,7 @@ import { Api, errorMessage } from '../../../core/api';
 import { Auth } from '../../../core/auth';
 import { MediaServerAccounts, MediaServerUser, UserAccount, UserRole } from '../../../core/models';
 import { Toasts } from '../../../core/toast';
+import { EditorGuard } from '../../../core/unsaved-changes';
 import { Modal } from '../../../shared/modal/modal';
 import { TableSort } from '../../../core/table-sort';
 import { SortHeader } from '../../../shared/sort-header/sort-header';
@@ -41,6 +42,7 @@ export class UsersSettings implements OnInit {
   protected readonly loading = signal(true);
   protected readonly saving = signal(false);
   protected readonly form = signal<UserForm | null>(null);
+  protected readonly editor = new EditorGuard('users', this.form);
   protected readonly confirmDelete = signal<UserAccount | null>(null);
   /** Accounts on the media servers that are set up; servers left null aren't offered for linking. */
   protected readonly accounts = signal<MediaServerAccounts>({ jellyfin: null, emby: null });
@@ -92,7 +94,7 @@ export class UsersSettings implements OnInit {
   }
 
   edit(u: UserAccount | null) {
-    this.form.set(u
+    this.editor.open(u
       ? { id: u.id, username: u.username, role: u.role, password: '', jellyfinUserId: u.jellyfinUserId ?? null, embyUserId: u.embyUserId ?? null }
       : { id: 0, username: '', role: 'User', password: '', jellyfinUserId: null, embyUserId: null });
   }

@@ -1,10 +1,10 @@
-import { Injector, runInInjectionContext } from '@angular/core';
+import { Injector, runInInjectionContext, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setupTest } from '../../testing/test-setup';
 import { Auth } from './auth';
 import { Dialogs } from './dialogs';
-import { SavedValues, UnsavedChanges } from './unsaved-changes';
+import { EditorGuard, SavedValues, UnsavedChanges } from './unsaved-changes';
 
 function setup() {
   setupTest();
@@ -44,6 +44,44 @@ describe('UnsavedChanges', () => {
     TestBed.inject(Auth).markLoggedOut();
     expect(await unsaved.confirmLeave('/login')).toBe(true);
     expect(confirm).not.toHaveBeenCalled();
+  });
+});
+
+describe('EditorGuard', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('asks before closing or leaving an edited form', async () => {
+    const { unsaved, confirm } = setup();
+    const form = signal<{ name: string } | null>(null);
+    const editor = runInInjectionContext(TestBed.inject(Injector), () => new EditorGuard('users', form));
+    editor.open({ name: 'kim' });
+    await editor.close();
+    expect(form()).toBeNull();
+    expect(confirm).not.toHaveBeenCalled();
+
+    editor.open({ name: 'kim' });
+    form()!.name = 'lee'; // ngModel edits in place
+    await editor.close();
+    expect(form()).not.toBeNull();
+    expect(await unsaved.confirmLeave('/settings/media')).toBe(false);
+    confirm.mockResolvedValue(true);
+    await editor.close();
+    expect(form()).toBeNull();
+    expect(await unsaved.confirmLeave('/settings/media')).toBe(true);
+  });
+
+  it('watches a section together with its page', async () => {
+    const { unsaved, dirty } = setup();
+    const form = signal<{ name: string } | null>(null);
+    const editor = runInInjectionContext(TestBed.inject(Injector), () => new EditorGuard('media', form));
+    editor.open({ name: 'a' });
+    form.set({ name: 'b' });
+    unsaved.check();
+    expect([...unsaved.sections()]).toEqual(['media']);
+    form.set(null);
+    dirty.media = true;
+    unsaved.check();
+    expect([...unsaved.sections()]).toEqual(['media']);
   });
 });
 

@@ -62,7 +62,7 @@
 </div>
 
 @if (form(); as f) {
-  <kr-modal [title]="f.id === null ? 'Add library' : 'Edit ' + f.name" (closed)="form.set(null)">
+  <kr-modal [title]="f.id === null ? 'Add library' : 'Edit ' + f.name" (closed)="editor.close()">
     <div class="space-y-4">
       <div>
         <label class="label" for="library-name">Name</label>
@@ -130,7 +130,7 @@
       }
     </div>
     <ng-container footer>
-      <button class="btn-ghost" (click)="form.set(null)">Cancel</button>
+      <button class="btn-ghost" (click)="editor.close()">Cancel</button>
       <button class="btn-primary" [disabled]="saving() || !f.name.trim()" (click)="save(f)">{{ saving() ? 'Saving…' : f.id === null ? 'Add library' : 'Save' }}</button>
     </ng-container>
   </kr-modal>
