@@ -217,6 +217,10 @@ public static class WatchedMovieEndpoints
 
         group.MapGet("/", ListAsync);
 
+        // Read by every page load to know whether the navigation lists watched movies, so without querying them.
+        group.MapGet("/enabled", async (ISettingsService settings, CancellationToken ct) =>
+            new { (await settings.GetAsync<WatchedMovieSettings>(ct)).Enabled });
+
         // Delete: staff (and every requester when approval isn't required) delete the movie and its files; otherwise the
         // requester's answer waits for staff.
         group.MapPost("/{id:int}/delete", DeleteAsync);

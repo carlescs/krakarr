@@ -6,6 +6,7 @@ import { EmbySettings, JellyfinSettings, MediaServerTestResult, MediaServerUser,
 import { Dialogs } from '../../../core/dialogs';
 import { Toasts } from '../../../core/toast';
 import { SavedValues, UnsavedChanges } from '../../../core/unsaved-changes';
+import { WatchedFeature } from '../../../core/watched';
 
 type Server = 'jellyfin' | 'emby' | 'plex';
 type UserServer = 'jellyfin' | 'emby';
@@ -57,6 +58,7 @@ export class MediaServerSettings implements OnInit {
   protected readonly usersError = signal<Partial<Record<UserServer, string>>>({});
   protected readonly loadingUsers = signal<UserServer | null>(null);
 
+  private readonly watchedFeature = inject(WatchedFeature);
   private readonly unsaved = inject(UnsavedChanges);
   private readonly saved = new SavedValues<{ jellyfin: JellyfinSettings; emby: EmbySettings; plex: PlexSettings; watched: WatchedMovieSettings }>();
 
@@ -163,6 +165,7 @@ export class MediaServerSettings implements OnInit {
       ]);
       this.apply(j, e, p);
       this.watched.set({ ...defaultWatched(), ...w });
+      this.watchedFeature.enabled.set(this.watched().enabled);
       this.saved.set('watched', this.watched());
       this.stored.set(new Set(SERVERS.filter(s => this.isSet(s))));
       this.toasts.success('Settings saved');

@@ -40,10 +40,13 @@ import { DeleteFilesDialog } from '../../../shared/delete-files/delete-files';
 import { PlayStatus } from '../../../shared/play-status/play-status';
 import { QualityRequestModal } from '../../../shared/quality-request-modal/quality-request-modal';
 import { TranscodePanel } from '../../../shared/transcode-panel/transcode-panel';
+import { PageTitle } from '../../../core/page-title';
+import { Place } from '../../../core/place';
+import { BackLink } from '../../../shared/back-link/back-link';
 
 @Component({
   selector: 'kr-movie-detail',
-  imports: [LoadError, RouterLink, DeleteFilesDialog, PlayStatus, MoreMenu, MediaDownloads, ExternalLinks, OmdbFacts, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, TitleReviews, LanguageOverride, AlternateTitles, MovieReleases, FormsModule, DatePipe, Poster, Overview, Modal, IndexerProgress, SubtitleManager, SubtitleList, MediaInfoView, SortHeader, BytesPipe, AgoPipe, TranscodePanel],
+  imports: [BackLink, LoadError, RouterLink, DeleteFilesDialog, PlayStatus, MoreMenu, MediaDownloads, ExternalLinks, OmdbFacts, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, TitleReviews, LanguageOverride, AlternateTitles, MovieReleases, FormsModule, DatePipe, Poster, Overview, Modal, IndexerProgress, SubtitleManager, SubtitleList, MediaInfoView, SortHeader, BytesPipe, AgoPipe, TranscodePanel],
   templateUrl: './movie-detail.html',
   styleUrl: './movie-detail.scss',
 })
@@ -59,6 +62,10 @@ export class MovieDetailPage implements OnInit {
   /** Movie libraries, for moving the movie to another one in the edit dialog. */
   protected readonly libraries = computed(() => this.libraryList.movies());
   private readonly libraryList = inject(Libraries);
+  private readonly pageTitle = inject(PageTitle);
+  private readonly place = inject(Place);
+  protected readonly libraryRoute = libraryRoute;
+  protected readonly library = computed(() => this.libraryList.byId(this.movie()?.libraryId ?? 0));
   protected editLibraryId = 0;
   private readonly toasts = inject(Toasts);
   private readonly events = inject(Events);
@@ -190,6 +197,8 @@ export class MovieDetailPage implements OnInit {
       const m = await this.api.movie(id);
       if (id !== this.id()) return; // navigated to another movie meanwhile
       this.movie.set(m);
+      this.pageTitle.set(m.title);
+      this.place.setLibrary(`/movies/${id}`, m.libraryId);
       this.editMonitored = m.monitored;
       this.editProfileId = m.qualityProfileId;
       this.editLibraryId = m.libraryId;

@@ -1,11 +1,11 @@
 import { Component, computed, effect, inject, input, numberAttribute, signal, untracked } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { Title } from '@angular/platform-browser';
 import { Api, errorMessage } from '../../core/api';
 import { DiscoverItem, PersonCredit, PersonDetails } from '../../core/models';
 import { DiscoverAdd } from '../../shared/discover-add/discover-add';
 import { MediaCard, discoverKey } from '../../shared/media-card/media-card';
 import { ExternalLinks } from '../../shared/external-links/external-links';
+import { PageTitle } from '../../core/page-title';
 
 type MediaFilter = 'all' | 'movie' | 'series';
 export type CreditOrder = 'newest' | 'oldest' | 'title' | 'rating';
@@ -67,7 +67,7 @@ export function age(birthday: string, until: Date = new Date()): number {
 })
 export class PersonPage {
   private readonly api = inject(Api);
-  private readonly title = inject(Title);
+  private readonly title = inject(PageTitle);
 
   /** TMDB person id (route parameter). */
   readonly id = input.required({ transform: numberAttribute });
@@ -127,7 +127,7 @@ export class PersonPage {
       if (this.id() !== id) return;
       this.department.set(departments(p.credits, p.knownForDepartment)[0] ?? 'Acting');
       this.person.set(p);
-      this.title.setTitle(`${p.name} · Krakarr`);
+      this.title.set(p.name);
     } catch (e) {
       this.error.set(errorMessage(e));
     }

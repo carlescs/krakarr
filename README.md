@@ -182,9 +182,9 @@ can be configured as any other.
   Series are refreshed every 12 hours; new episodes inherit their season's monitoring.
 - **Monitoring** on add: all, future, missing, first season, latest season or none. Specials are never monitored automatically.
   Seasons and episodes can be toggled individually.
-- **Searching:** *Search missing* searches each season with wanted episodes. It prefers season packs, never grabs
+- **Searching:** *Search & download missing* searches each season with wanted episodes. It prefers season packs, never grabs
   overlapping releases, and then searches individually for episodes that are still missing. Seasons and episodes also
-  have automatic and interactive searches. Quality/size limits apply per episode, and every covered episode must
+  have an automatic search (*Search & download*) and one that lists every release to pick from (*Search releases*). Quality/size limits apply per episode, and every covered episode must
   benefit from an upgrade.
 - **Import:** each video file is matched to its episode(s) (multi-episode files included). It is renamed with
   *Settings → Media management* formats (default `{Series Title} - S{Season}E{Episode} - {Episode Title} [{Quality}]`
@@ -206,7 +206,7 @@ TheTVDB is the series metadata source.
 - Titles already in the library carry a ✓ and open their page. Any other title opens a TMDB detail page (overview,
   genres, seasons, cast and crew, related titles) and has an *Add* button that asks for a root folder and quality
   profile, as *Add movie* / *Add series* do.
-- **Search** (the button on Discover, or *+ Add movie* / *+ Add series* on the library lists) is one search box for
+- **Find titles** (the button on Discover, or *+ Add movie* / *+ Add series* on the library lists) is one search box for
   movies, series, people and keywords at once. *All* previews each kind; the *Movies*, *Series*, *People* and
   *Keywords* tabs list one kind in full, with overviews and an *Add* (or *Request*) button for titles.
 - **Keywords**: opening a keyword ("heist", "time travel", "based on novel"…) lists every movie and show TMDB tags
@@ -472,8 +472,8 @@ Krakarr keeps only their public keys.
 ### Requests
 
 Users can't add titles or trigger searches themselves, so wherever an admin or manager sees *+ Add* (Discover, a title's
-page, a person's credits, search results) they see *Request* instead. Users reach the search from Discover (*Search*) or
-*Search & request* on the library lists. On movies and series already in the library, users can also request:
+page, a person's credits, search results) they see *Request* instead. Users reach the search from *Find titles*, on Discover and
+on the library lists. On movies and series already in the library, users can also request:
 
 - **Downloads** for a movie, season or individual episode that isn't downloaded yet.
 - **Another quality profile** for a movie or series.

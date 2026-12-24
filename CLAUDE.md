@@ -53,6 +53,8 @@ cd web && npx ng build && npx ng test --watch=false            # frontend build 
   - Point at a settings section with `<kr-settings-link section="metadata" />` (`shared/settings-link`), never a plain `/settings` link: it names the section, and tells non-admins to ask an admin.
   - A settings form registers with `UnsavedChanges.track()` (`core/unsaved-changes.ts`), comparing itself with a `SavedValues` copy, so its section is marked in the menu and leaving it asks first.
   - A list's search, filters and sort live in the URL through `syncListUrl` (`core/list-url-state.ts`), and `ScrollRestoration` puts Back at the old position. Its page sets the title itself, not the route.
+  - A page about one thing (a title, a person) names itself with `PageTitle.set()` (`core/page-title.ts`) for the browser tab and the phone's top bar. `Place` (`core/place.ts`) says which navigation entry it belongs to and where Back leads; link up with `<kr-back-link>`, which keeps the list's filters.
+  - Wording: *Find titles* looks up TMDB/TheTVDB, *Search releases* lists what the indexers have, *Search & download* grabs the best release.
   - Specs render the real template against a mocked API: `setupTest()`, `mockApi()` and `settle()` from `web/src/testing/test-setup.ts`. API methods a test doesn't stub never resolve.
 
 ## Memory usage

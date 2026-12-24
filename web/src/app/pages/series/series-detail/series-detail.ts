@@ -41,6 +41,9 @@ import { QualityRequestModal } from '../../../shared/quality-request-modal/quali
 import { TranscodePanel } from '../../../shared/transcode-panel/transcode-panel';
 import { ForceTranscodeDialog, queuedMessage } from '../../../shared/force-transcode/force-transcode';
 import { CustomTranscodeDialog } from '../../../shared/custom-transcode/custom-transcode';
+import { PageTitle } from '../../../core/page-title';
+import { Place } from '../../../core/place';
+import { BackLink } from '../../../shared/back-link/back-link';
 
 const ICON_SEARCH = 'm21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z';
 const ICON_LIST = 'M8.25 6.75h12M8.25 12h12m-12 5.25h12M3.75 6.75h.007v.008H3.75V6.75Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0ZM3.75 12h.007v.008H3.75V12Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm-.375 5.25h.007v.008H3.75v-.008Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z';
@@ -73,7 +76,7 @@ export function episodeCodes(episodes: readonly Pick<Episode, 'seasonNumber' | '
 
 @Component({
   selector: 'kr-series-detail',
-  imports: [LoadError, DeleteFilesDialog, MoreMenu, MediaDownloads, RouterLink, ExternalLinks, OmdbFacts, EpisodeDetailsDialog, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, TitleReviews, LanguageOverride, AlternateTitles, FormsModule, DatePipe, NgTemplateOutlet, Poster, Overview, Progress, Modal, IndexerProgress, BytesPipe, AgoPipe, SubtitleManager, SubtitleBestMatch, SortHeader, TranscodePanel, ForceTranscodeDialog, CustomTranscodeDialog],
+  imports: [BackLink, LoadError, DeleteFilesDialog, MoreMenu, MediaDownloads, RouterLink, ExternalLinks, OmdbFacts, EpisodeDetailsDialog, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, TitleReviews, LanguageOverride, AlternateTitles, FormsModule, DatePipe, NgTemplateOutlet, Poster, Overview, Progress, Modal, IndexerProgress, BytesPipe, AgoPipe, SubtitleManager, SubtitleBestMatch, SortHeader, TranscodePanel, ForceTranscodeDialog, CustomTranscodeDialog],
   templateUrl: './series-detail.html',
   styleUrl: './series-detail.scss',
 })
@@ -88,6 +91,10 @@ export class SeriesDetailPage implements OnInit {
   /** Series libraries, for moving the series to another one in the edit dialog. */
   protected readonly libraries = computed(() => this.libraryList.series());
   private readonly libraryList = inject(Libraries);
+  private readonly pageTitle = inject(PageTitle);
+  private readonly place = inject(Place);
+  protected readonly libraryRoute = libraryRoute;
+  protected readonly library = computed(() => this.libraryList.byId(this.series()?.libraryId ?? 0));
   protected editLibraryId = 0;
   protected editNumbering: EpisodeNumbering = 'Library';
   private readonly toasts = inject(Toasts);
@@ -326,6 +333,8 @@ export class SeriesDetailPage implements OnInit {
       const [s] = await Promise.all([this.api.series(id), this.loadEpisodes(), this.loadHistory(), this.loadSubtitles()]);
       if (id !== this.id()) return; // navigated to another series meanwhile
       this.series.set(s);
+      this.pageTitle.set(s.title);
+      this.place.setLibrary(`/series/${id}`, s.libraryId);
       this.editTitle = s.title;
       this.editMonitored = s.monitored;
       this.editSeasonFolder = s.seasonFolder;

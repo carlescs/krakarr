@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, input, numberAttribute } from '@angular/core';
-import { Title } from '@angular/platform-browser';
 import { RouterLink } from '@angular/router';
 import { Libraries } from '../../core/libraries';
+import { PageTitle } from '../../core/page-title';
 import { MovieListPage } from '../movies/movie-list/movie-list';
 import { SeriesListPage } from '../series/series-list/series-list';
 
@@ -22,10 +22,10 @@ export class LibraryPage {
 
   constructor() {
     this.libraries.load().catch(() => { /* Retried by the next load: a failed fetch is not cached. */ });
-    const title = inject(Title);
+    const title = inject(PageTitle);
     effect(() => {
       const library = this.library();
-      title.setTitle(`${library?.name ?? 'Library'} · Krakarr`);
+      title.set(library?.name ?? 'Library');
       if (!library) return;
       this.libraries.browsed(library);
     });

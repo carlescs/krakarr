@@ -1,23 +1,30 @@
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { describe, expect, it, vi } from 'vitest';
 import { Events } from '../../core/events';
 import { libraryIconPath } from '../../core/libraries';
 import { Notifications } from '../../core/notifications';
 import { TorrentStatus, UserRole } from '../../core/models';
 import { button, mockApi, settle, setupTest, text, testLibrary } from '../../../testing/test-setup';
+import { PageTitle } from '../../core/page-title';
+import { Place } from '../../core/place';
 import { Shell } from './shell';
+
+@Component({ template: '' })
+class Page {}
 
 const LIBRARIES = [testLibrary(1, 'Movies', 'Movie'), testLibrary(2, 'Series', 'Series'), testLibrary(3, 'Anime', 'Series', { icon: 'torii' })];
 
-async function render(role: UserRole, api = mockApi({ libraries: async () => LIBRARIES })) {
-  setupTest({ role, api });
+async function render(role: UserRole, overrides: Parameters<typeof mockApi>[0] = {}) {
+  const api = mockApi({ libraries: async () => LIBRARIES, watchedEnabled: async () => ({ enabled: true }), ...overrides });
+  setupTest({ role, api, providers: [provideRouter([{ path: '**', component: Page }])] });
   const events = TestBed.inject(Events);
   vi.spyOn(events, 'start').mockResolvedValue();
   vi.spyOn(events, 'stop').mockResolvedValue();
   const fixture = TestBed.createComponent(Shell);
   await settle(fixture);
-  return { fixture, events, el: fixture.nativeElement as HTMLElement };
+  return { fixture, events, api, el: fixture.nativeElement as HTMLElement };
 }
 
 const navLabels = (el: HTMLElement) => [...el.querySelectorAll('aside nav[aria-label="Sidebar"] a')].map(a => text(a as HTMLElement));
@@ -26,7 +33,7 @@ describe('Shell', () => {
   it('shows admins every section', async () => {
     const { el, events } = await render('Admin');
     expect(events.start).toHaveBeenCalled();
-    expect(navLabels(el)).toEqual(['Dashboard', 'Discover', 'Movies', 'Series', 'Anime', 'Calendar', 'Requests', 'Watched', 'Subtitles', 'Re-encoding', 'Search', 'Indexers', 'Downloads', 'Activity', 'Settings']);
+    expect(navLabels(el)).toEqual(['Dashboard', 'Discover', 'Movies', 'Series', 'Anime', 'Calendar', 'Requests', 'Watched', 'Downloads', 'Search releases', 'Activity', 'Subtitles', 'Re-encoding', 'Indexers', 'Settings']);
     // Libraries link to their own list, with the icon they were given.
     const anime = [...el.querySelectorAll<HTMLAnchorElement>('aside nav[aria-label="Sidebar"] a')].find(a => text(a) === 'Anime')!;
     expect(anime.getAttribute('href')).toBe('/library/3');
@@ -42,7 +49,7 @@ describe('Shell', () => {
   });
 
   it('badges active downloads, pending requests and re-encodes', async () => {
-    const { fixture, el, events } = await render('Manager', mockApi({ libraries: async () => LIBRARIES, transcodeQueueCount: async () => ({ queued: 3, running: 2 }) }));
+    const { fixture, el, events } = await render('Manager', { transcodeQueueCount: async () => ({ queued: 3, running: 2 }) });
     events.downloads.set([
       { state: 'Downloading', downloadRate: 1024, uploadRate: 0 },
       { state: 'Seeding', downloadRate: 0, uploadRate: 2048 },
@@ -63,13 +70,12 @@ describe('Shell', () => {
   for (const role of ['Admin', 'User'] as UserRole[]) {
     it(`links ${role.toLowerCase()}s to search from the top bar`, async () => {
       const { el } = await render(role);
-      expect(el.querySelector('header a[aria-label="Search"]')?.getAttribute('href')).toBe('/discover/search');
+      expect(el.querySelector('header a[aria-label="Find titles"]')?.getAttribute('href')).toBe('/discover/search');
     });
   }
 
   it('shows Settings in the sidebar, not the account menu, and signs out', async () => {
-    const api = mockApi({ logout: async () => undefined });
-    const { fixture, el, events } = await render('Admin', api);
+    const { fixture, el, events, api } = await render('Admin', { logout: async () => undefined });
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     expect(el.querySelector('aside a[href="/settings"]')).not.toBeNull();
     (el.querySelector('header button[aria-label="Account menu"]') as HTMLButtonElement).click();
@@ -121,5 +127,35 @@ describe('Shell', () => {
     expect(text(status)).toBe('Reconnecting…');
     (status.closest('button') as HTMLButtonElement).click();
     expect(events.start).toHaveBeenCalledTimes(2);
+  });
+
+  it('lists Watched only while the feature is on, and drops the heading of a group of one', async () => {
+    const { el } = await render('User', { watchedEnabled: async () => ({ enabled: false }) });
+    expect(navLabels(el)).toEqual(['Discover', 'Movies', 'Series', 'Anime', 'Calendar', 'Requests']);
+    expect(text(el, 'aside nav[aria-label="Sidebar"]')).toBe('BrowseDiscoverMoviesSeriesAnimeCalendarRequests');
+  });
+
+  it("shows a title under its library, with its name and a back button in the phone's top bar", async () => {
+    const { fixture, el } = await render('Admin');
+    const router = TestBed.inject(Router);
+    const active = () => [...el.querySelectorAll('[aria-current="true"]')].map(a => text(a as HTMLElement));
+    const back = () => el.querySelector<HTMLButtonElement>('header button[aria-label="Back"]');
+
+    await router.navigateByUrl('/library/3?status=missing');
+    await settle(fixture);
+    expect(active()).toEqual(['Anime']);
+    expect(back()).toBeNull();
+
+    await router.navigateByUrl('/series/7');
+    TestBed.inject(Place).setLibrary('/series/7', 2);
+    TestBed.inject(PageTitle).set('Lost');
+    await settle(fixture);
+    expect(active()).toEqual(['Series', 'Series']); // the sidebar and the tab bar
+    expect(text(el, '[data-page-title]')).toBe('Lost');
+    expect(back()).not.toBeNull();
+
+    await router.navigateByUrl('/people/4');
+    await settle(fixture);
+    expect(active()).toEqual(['Discover']);
   });
 });

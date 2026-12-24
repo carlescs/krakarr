@@ -1,6 +1,5 @@
 import { Component, effect, inject, input, numberAttribute, signal, untracked } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { Title } from '@angular/platform-browser';
 import { Router, RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../core/api';
 import { Auth } from '../../core/auth';
@@ -17,6 +16,7 @@ import { OmdbFacts } from '../../shared/omdb-facts/omdb-facts';
 import { OmdbState } from '../../core/omdb';
 import { MovieReleases } from '../../shared/movie-releases/movie-releases';
 import { PreviewEpisodeDialog } from './preview-episode/preview-episode';
+import { PageTitle } from '../../core/page-title';
 
 type Kind = 'movie' | 'series';
 
@@ -54,7 +54,7 @@ interface Preview {
 export class TitlePreviewPage {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
-  private readonly title = inject(Title);
+  private readonly title = inject(PageTitle);
 
   /** Route data. */
   readonly kind = input<Kind>('movie');
@@ -105,7 +105,7 @@ export class TitlePreviewPage {
         return;
       }
       this.preview.set(preview);
-      this.title.setTitle(`${preview.title} · Krakarr`);
+      this.title.set(preview.title);
       const request = await this.api.requestFor(kind === 'movie' ? 'Movie' : 'Series', tmdbId).catch(() => null);
       if (this.kind() === kind && this.tmdbId() === tmdbId) this.openRequest.set(request);
     } catch (e) {

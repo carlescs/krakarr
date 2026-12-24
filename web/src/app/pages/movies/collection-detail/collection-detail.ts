@@ -9,6 +9,8 @@ import { MediaCard } from '../../../shared/media-card/media-card';
 import { POSTER_GRID } from '../../../shared/poster-grid/poster-grid';
 import { Poster } from '../../../shared/poster/poster';
 import { Progress } from '../../../shared/progress/progress';
+import { PageTitle } from '../../../core/page-title';
+import { BackLink } from '../../../shared/back-link/back-link';
 
 const SHOW_MISSING_KEY = 'krakarr.collections.showMissing';
 
@@ -33,11 +35,12 @@ export function collectionEntries(movies: readonly MovieListItem[], missing: rea
 /** A TMDB collection: its movies in the library and, on request, the ones still missing from it. */
 @Component({
   selector: 'kr-collection-detail',
-  imports: [RouterLink, Poster, Progress, MediaCard, DiscoverAdd],
+  imports: [BackLink, RouterLink, Poster, Progress, MediaCard, DiscoverAdd],
   templateUrl: './collection-detail.html',
   styleUrl: './collection-detail.scss',
 })
 export class CollectionDetailPage {
+  private readonly pageTitle = inject(PageTitle);
   private readonly api = inject(Api);
   private readonly events = inject(Events);
 
@@ -86,7 +89,9 @@ export class CollectionDetailPage {
   private async load(id: number) {
     try {
       const c = await this.api.movieCollection(id);
-      if (id === Number(this.id())) this.collection.set(c);
+      if (id !== Number(this.id())) return;
+      this.collection.set(c);
+      this.pageTitle.set(c.name);
     } catch (e) {
       if (id === Number(this.id())) this.error.set(errorMessage(e));
     }

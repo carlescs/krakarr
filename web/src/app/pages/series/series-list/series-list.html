@@ -5,7 +5,7 @@
       @if (auth.isStaff()) {
         <a routerLink="/discover/search" [queryParams]="{ type: 'series' }" class="btn-primary">+ Add series</a>
       } @else {
-        <a routerLink="/discover/search" [queryParams]="{ type: 'series' }" class="btn-secondary">Search &amp; request</a>
+        <a routerLink="/discover/search" [queryParams]="{ type: 'series' }" class="btn-secondary">Find titles</a>
       }
       <kr-more-menu>
         @if (auth.isStaff()) {
