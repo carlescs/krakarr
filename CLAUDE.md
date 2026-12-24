@@ -52,6 +52,7 @@ cd web && npx ng build && npx ng test --watch=false            # frontend build 
   - Never use the browser's `alert`/`confirm`/`prompt`: `Dialogs` (`core/dialogs.ts`) shows them as in-app dialogs and returns a promise (`if (!(await this.dialogs.confirm('Delete …?', { okLabel: 'Delete', danger: true }))) return;`). Specs stub it with `vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true)`.
   - Point at a settings section with `<kr-settings-link section="metadata" />` (`shared/settings-link`), never a plain `/settings` link: it names the section, and tells non-admins to ask an admin.
   - A settings form registers with `UnsavedChanges.track()` (`core/unsaved-changes.ts`), comparing itself with a `SavedValues` copy, so its section is marked in the menu and leaving it asks first.
+  - A list's search, filters and sort live in the URL through `syncListUrl` (`core/list-url-state.ts`), and `ScrollRestoration` puts Back at the old position. Its page sets the title itself, not the route.
   - Specs render the real template against a mocked API: `setupTest()`, `mockApi()` and `settle()` from `web/src/testing/test-setup.ts`. API methods a test doesn't stub never resolve.
 
 ## Memory usage

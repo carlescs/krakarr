@@ -54,7 +54,8 @@ export const routes: Routes = [
       { path: 'discover', loadComponent: () => import('./pages/discover/discover').then(m => m.DiscoverPage), title: 'Discover · Krakarr' },
       { path: 'discover/search', loadComponent: () => import('./pages/unified-search/unified-search').then(m => m.UnifiedSearchPage), title: 'Search · Krakarr' },
       { path: 'discover/:media/:list', loadComponent: () => import('./pages/discover-list/discover-list').then(m => m.DiscoverListPage), title: 'Discover · Krakarr' },
-      { path: 'library/:libraryId', loadComponent: () => import('./pages/library/library').then(m => m.LibraryPage), title: 'Library · Krakarr' },
+      // No title here: the page sets the library's name, which the router would undo each time a filter changes the URL.
+      { path: 'library/:libraryId', loadComponent: () => import('./pages/library/library').then(m => m.LibraryPage) },
       { path: 'movies', pathMatch: 'full', redirectTo: firstLibrary('Movie') },
       { path: 'movies/import', canActivate: [roleGuard('Manager')], loadComponent: () => import('./pages/library-import/library-import').then(m => m.LibraryImportPage), data: { kind: 'movies' }, title: 'Import movies · Krakarr' },
       // The separate movie, series and people searches became tabs of the one search page; keep old links working.

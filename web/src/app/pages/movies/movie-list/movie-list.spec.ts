@@ -1,5 +1,6 @@
 import { CdkVirtualScrollViewport } from '@angular/cdk/scrolling';
 import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import { By } from '@angular/platform-browser';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Events } from '../../../core/events';
@@ -287,5 +288,21 @@ describe('MovieListPage', () => {
     expect(text(el)).toContain('Your movie library is empty');
     expect(el.querySelector('a[href="/discover/search?type=movies"]')?.textContent).toBe('Search & request');
     expect(el.querySelector('a[href="/discover"]')).not.toBeNull();
+  });
+
+  it('keeps its filters in the URL and starts from them', async () => {
+    const { fixture, el } = await render(movies);
+    type(el, 'select', 'missing');
+    type(el, 'input[type="search"]', 'alien');
+    await settle(fixture);
+    const router = TestBed.inject(Router);
+    expect(router.url).toBe('/?q=alien&status=missing');
+    fixture.destroy();
+
+    const again = TestBed.createComponent(MovieListPage);
+    await settle(again);
+    const el2 = again.nativeElement as HTMLElement;
+    expect(titles(el2)).toEqual(['Aliens']);
+    expect(el2.querySelector<HTMLInputElement>('input[type="search"]')!.value).toBe('alien');
   });
 });
