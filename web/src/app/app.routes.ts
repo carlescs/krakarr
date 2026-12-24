@@ -4,6 +4,7 @@ import { Auth, authGuard, guestGuard, roleGuard } from './core/auth';
 import { calendarRouteMatcher } from './core/calendar';
 import { Libraries, libraryRoute } from './core/libraries';
 import { MediaType } from './core/models';
+import { unsavedChangesGuard } from './core/unsaved-changes';
 import { Shell } from './layout/shell/shell';
 
 /** Staff land on the dashboard, plain users on the first library. Runs before the guards, so it may have to load the status. */
@@ -53,7 +54,8 @@ export const routes: Routes = [
       { path: 'discover', loadComponent: () => import('./pages/discover/discover').then(m => m.DiscoverPage), title: 'Discover · Krakarr' },
       { path: 'discover/search', loadComponent: () => import('./pages/unified-search/unified-search').then(m => m.UnifiedSearchPage), title: 'Search · Krakarr' },
       { path: 'discover/:media/:list', loadComponent: () => import('./pages/discover-list/discover-list').then(m => m.DiscoverListPage), title: 'Discover · Krakarr' },
-      { path: 'library/:libraryId', loadComponent: () => import('./pages/library/library').then(m => m.LibraryPage), title: 'Library · Krakarr' },
+      // No title here: the page sets the library's name, which the router would undo each time a filter changes the URL.
+      { path: 'library/:libraryId', loadComponent: () => import('./pages/library/library').then(m => m.LibraryPage) },
       { path: 'movies', pathMatch: 'full', redirectTo: firstLibrary('Movie') },
       { path: 'movies/import', canActivate: [roleGuard('Manager')], loadComponent: () => import('./pages/library-import/library-import').then(m => m.LibraryImportPage), data: { kind: 'movies' }, title: 'Import movies · Krakarr' },
       // The separate movie, series and people searches became tabs of the one search page; keep old links working.
@@ -80,8 +82,8 @@ export const routes: Routes = [
       { path: 'downloads', canActivate: [roleGuard('Manager')], loadComponent: () => import('./pages/downloads/downloads').then(m => m.DownloadsPage), title: 'Downloads · Krakarr' },
       { path: 'activity', canActivate: [roleGuard('Manager')], loadComponent: () => import('./pages/activity/activity').then(m => m.ActivityPage), title: 'Activity · Krakarr' },
       { path: 'account', loadComponent: () => import('./pages/settings/account/account').then(m => m.AccountSettings), title: 'Account · Krakarr' },
-      { matcher: settingsRouteMatcher, canActivate: [roleGuard('Admin')], loadComponent: () => import('./pages/settings/settings/settings').then(m => m.SettingsPage), title: 'Settings · Krakarr' },
+      { matcher: settingsRouteMatcher, canActivate: [roleGuard('Admin')], canDeactivate: [unsavedChangesGuard], loadComponent: () => import('./pages/settings/settings/settings').then(m => m.SettingsPage), title: 'Settings · Krakarr' },
+      { path: '**', loadComponent: () => import('./pages/not-found/not-found').then(m => m.NotFoundPage), title: 'Page not found · Krakarr' },
     ],
   },
-  { path: '**', redirectTo: '' },
 ];

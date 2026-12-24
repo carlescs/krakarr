@@ -5,7 +5,7 @@
 
 @if (rootFolders().length === 0) {
   <div class="card px-6 py-10 text-center text-sm text-slate-400">
-    Add a root folder of type “{{ isMovies() ? 'Movies' : 'Series' }}” in <a routerLink="/settings" class="underline">Settings → Media management</a> first.
+    Add a root folder of type “{{ isMovies() ? 'Movies' : 'Series' }}” in <kr-settings-link section="libraries" /> first.
   </div>
 } @else {
   <section class="card mb-6 grid grid-cols-1 gap-4 p-4 sm:p-5 md:grid-cols-[minmax(0,1fr)_auto]">

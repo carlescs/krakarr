@@ -3,6 +3,7 @@ import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angul
 import { RouterTestingHarness } from '@angular/router/testing';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
+import { UnsavedChanges } from '../../../core/unsaved-changes';
 import { Events } from '../../../core/events';
 import { ScheduledTaskInfo } from '../../../core/models';
 import { button, mockApi, settle, setupTest, text } from '../../../../testing/test-setup';
@@ -317,5 +318,44 @@ describe('SettingsPage', () => {
     button(el, 'Save').click();
     await settle(fixture);
     expect(api.saveSettings).toHaveBeenCalledWith('media', expect.objectContaining({ movieFileFormat: '{Movie Title} [{MediaInfo VideoCodec}]' }));
+  });
+
+  it('marks unsaved edits, keeps them across sections and discards them', async () => {
+    const media = { movieFolderFormat: '{Movie Title}', renameFiles: true };
+    const api = setupTest({
+      providers: routed,
+      api: mockApi({
+        settings: async (section: string) => ({ media: { ...media }, languages: { preferred: [] } })[section] ?? {},
+        qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}), subtitleLanguages: async () => [],
+        saveSettings: async (_: string, value: unknown) => value,
+      }),
+    });
+    const { fixture, el } = await render('/settings/media');
+    const unsaved = TestBed.inject(UnsavedChanges);
+    const input = () => el.querySelector<HTMLInputElement>('#settings-movie-folder-format')!;
+    const edit = async (value: string) => {
+      input().value = value;
+      input().dispatchEvent(new Event('input', { bubbles: true }));
+      await settle(fixture);
+    };
+    expect(text(el)).not.toContain('Unsaved changes');
+
+    await edit('Other');
+    expect(text(el)).toContain('Unsaved changes');
+    await open(fixture, 'users');
+    expect([...unsaved.sections()]).toEqual(['media']);
+    await open(fixture, 'media');
+    expect(input().value).toBe('Other');
+
+    button(el, 'Discard').click();
+    await settle(fixture);
+    expect(input().value).toBe('{Movie Title}');
+    expect(unsaved.sections().size).toBe(0);
+
+    await edit('Saved');
+    button(el, 'Save').click();
+    await settle(fixture);
+    expect(api.saveSettings).toHaveBeenCalledWith('media', expect.objectContaining({ movieFolderFormat: 'Saved' }));
+    expect(unsaved.sections().size).toBe(0);
   });
 });

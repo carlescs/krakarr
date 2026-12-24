@@ -14,6 +14,7 @@ import { Modal } from '../../shared/modal/modal';
 import { Progress } from '../../shared/progress/progress';
 import { StateBadge } from '../../shared/state-badge/state-badge';
 import { TorrentDetailsDialog } from '../../shared/torrent-details/torrent-details';
+import { SettingsLink } from '../../shared/settings-link/settings-link';
 
 // Heroicons outline paths (24x24), as in the sidebar.
 const ICON_FILM = 'M3.375 19.5h17.25M3.375 19.5A1.125 1.125 0 0 1 2.25 18.375V5.625C2.25 5.004 2.754 4.5 3.375 4.5h17.25c.621 0 1.125.504 1.125 1.125v12.75c0 .621-.504 1.125-1.125 1.125M3.375 19.5h1.5m15.75 0h-1.5M6 4.5v15m12-15v15M2.25 9h3.75m12 0h3.75M2.25 15h3.75m12 0h3.75';
@@ -114,7 +115,7 @@ function readShowSeeding(): boolean {
 
 @Component({
   selector: 'kr-downloads',
-  imports: [FormsModule, NgTemplateOutlet, RouterLink, Modal, MediaLinkPicker, Progress, StateBadge, TorrentDetailsDialog, BytesPipe, SpeedPipe, DurationPipe],
+  imports: [SettingsLink, FormsModule, NgTemplateOutlet, RouterLink, Modal, MediaLinkPicker, Progress, StateBadge, TorrentDetailsDialog, BytesPipe, SpeedPipe, DurationPipe],
   templateUrl: './downloads.html',
   styleUrl: './downloads.scss',
 })

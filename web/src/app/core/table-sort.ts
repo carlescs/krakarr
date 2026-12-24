@@ -69,6 +69,18 @@ export class TableSort<T, K extends string = string> {
     return key === null ? {} : { sort: key, desc };
   }
 
+  /** The sort as URL params (`sort`, `desc`), both null for the default order. */
+  toParams(): { sort: K | null; desc: string | null } {
+    const { key, desc } = this.state();
+    if (key === this.initial.key && desc === this.initial.desc) return { sort: null, desc: null };
+    return { sort: key, desc: desc ? 'true' : null };
+  }
+
+  /** Applies a sort read from the URL; an unknown or missing column gives the default order. */
+  fromParams(sort: string | null, desc: string | null) {
+    this.state.set(sort !== null && Object.hasOwn(this.columns, sort) ? { key: sort as K, desc: desc === 'true' } : this.initial);
+  }
+
   /** Sorts by `key`: first in its natural direction, then reversed, then back to the default order. */
   toggle(key: K) {
     const s = this.state();

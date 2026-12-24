@@ -40,4 +40,29 @@ describe('Modal', () => {
     expect(fixture.componentInstance.closed).toBe(3);
     fixture.destroy();
   });
+
+  it('takes the focus and gives it back when it closes', async () => {
+    const opener = document.body.appendChild(document.createElement('button'));
+    opener.focus();
+    const fixture = TestBed.createComponent(Host);
+    document.body.appendChild(fixture.nativeElement);
+    await settle(fixture);
+    expect(document.activeElement?.getAttribute('role')).toBe('dialog');
+    fixture.componentInstance.open.set(false);
+    await settle(fixture);
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
+  it('closes only the dialog on top with Escape', async () => {
+    const below = TestBed.createComponent(Host);
+    await settle(below);
+    const above = TestBed.createComponent(Host);
+    await settle(above);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect([below.componentInstance.closed, above.componentInstance.closed]).toEqual([0, 1]);
+    above.destroy();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(below.componentInstance.closed).toBe(1);
+  });
 });

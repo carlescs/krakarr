@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
@@ -313,5 +314,26 @@ describe('MovieDetailPage', () => {
     await settle(fixture);
     expect(api.requestDownload).toHaveBeenCalledWith('Movie', 5);
     expect(root.textContent).toContain('Download requested');
+  });
+
+  it('says when the page cannot load, and loads it on retry', async () => {
+    const api = mockApi({ movie: async () => { throw new HttpErrorResponse({ status: 404 }); } });
+    setupTest({ api });
+    const fixture = TestBed.createComponent(MovieDetailPage);
+    fixture.componentRef.setInput('id', 5);
+    await settle(fixture);
+    const el = fixture.nativeElement as HTMLElement;
+    expect(text(el, 'h1')).toBe('Movie not found');
+
+    api.movie.mockRejectedValue(new HttpErrorResponse({ status: 0 }));
+    fixture.componentRef.setInput('id', 6);
+    await settle(fixture);
+    expect(text(el, 'h1')).toBe("Couldn't load this page");
+
+    api.movie.mockReturnValue(new Promise(() => { /* still loading */ }));
+    button(el, 'Try again').click();
+    await settle(fixture);
+    expect(text(el)).toBe('Loading…');
+    expect(api.movie).toHaveBeenCalledTimes(3);
   });
 });

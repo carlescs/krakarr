@@ -97,7 +97,7 @@ describe('DiscoverListPage', () => {
 
     const el = fixture.nativeElement as HTMLElement;
     expect(api.discoverMovies).toHaveBeenCalledTimes(2);
-    expect(text(el)).toContain('TMDB rate limit — open settings');
+    expect(text(el)).toContain('TMDB rate limit — see Settings → Metadata');
 
     failPage2 = false;
     button(el, 'Retry').click();
@@ -112,6 +112,6 @@ describe('DiscoverListPage', () => {
     fixture.componentRef.setInput('media', 'movies');
     fixture.componentRef.setInput('list', 'trending');
     await settle(fixture);
-    expect(text(fixture.nativeElement)).toContain('TMDB is unreachable — open settings');
+    expect(text(fixture.nativeElement)).toContain('TMDB is unreachable — see Settings → Metadata');
   });
 });

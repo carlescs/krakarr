@@ -28,6 +28,7 @@ import { Progress } from '../../../shared/progress/progress';
 import { SubtitleManager } from '../../../shared/subtitle-manager/subtitle-manager';
 import { BestMatchItem, SubtitleBestMatch } from '../../../shared/subtitle-best-match/subtitle-best-match';
 import { SubtitleLanguages } from '../../../core/subtitles';
+import { LoadError } from '../../../shared/load-error/load-error';
 import { MoreMenu } from '../../../shared/more-menu/more-menu';
 import { SubscribeButton } from '../../../shared/subscribe-button/subscribe-button';
 import { ExternalLinks } from '../../../shared/external-links/external-links';
@@ -72,7 +73,7 @@ export function episodeCodes(episodes: readonly Pick<Episode, 'seasonNumber' | '
 
 @Component({
   selector: 'kr-series-detail',
-  imports: [DeleteFilesDialog, MoreMenu, MediaDownloads, RouterLink, ExternalLinks, OmdbFacts, EpisodeDetailsDialog, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, TitleReviews, LanguageOverride, AlternateTitles, FormsModule, DatePipe, NgTemplateOutlet, Poster, Overview, Progress, Modal, IndexerProgress, BytesPipe, AgoPipe, SubtitleManager, SubtitleBestMatch, SortHeader, TranscodePanel, ForceTranscodeDialog, CustomTranscodeDialog],
+  imports: [LoadError, DeleteFilesDialog, MoreMenu, MediaDownloads, RouterLink, ExternalLinks, OmdbFacts, EpisodeDetailsDialog, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, TitleReviews, LanguageOverride, AlternateTitles, FormsModule, DatePipe, NgTemplateOutlet, Poster, Overview, Progress, Modal, IndexerProgress, BytesPipe, AgoPipe, SubtitleManager, SubtitleBestMatch, SortHeader, TranscodePanel, ForceTranscodeDialog, CustomTranscodeDialog],
   templateUrl: './series-detail.html',
   styleUrl: './series-detail.scss',
 })
@@ -157,6 +158,8 @@ export class SeriesDetailPage implements OnInit {
   protected readonly detailEpisodeId = signal<number | null>(null);
   protected readonly detailEpisode = computed(() => this.episodes().find(e => e.id === this.detailEpisodeId()) ?? null);
   protected readonly series = signal<Series | null>(null);
+  /** Why the page couldn't load; null while loading or loaded. */
+  protected readonly loadError = signal<unknown>(null);
   /** Stored OMDb data, or what the external links fetched when the series has none yet. */
   protected readonly omdb = new OmdbState(() => this.series());
   /** The series' page on Jellyfin, once an episode is downloaded and Jellyfin has scanned it. */
@@ -283,6 +286,7 @@ export class SeriesDetailPage implements OnInit {
   /** Clears everything tied to the previous series so nothing leaks across navigations. */
   private reset() {
     this.series.set(null);
+    this.loadError.set(null);
     this.jellyfin.reset();
     this.playStatus.set([]);
     this.playStatusKey = null;
@@ -310,6 +314,11 @@ export class SeriesDetailPage implements OnInit {
     this.deleteFiles = false;
   }
 
+  protected retryLoad() {
+    this.loadError.set(null);
+    void this.load();
+  }
+
   private async load(id = this.id()) {
     try {
       void this.loadRequests(id);
@@ -333,7 +342,10 @@ export class SeriesDetailPage implements OnInit {
         this.expandedInitialised = true;
       }
     } catch (e) {
-      this.toasts.error(errorMessage(e));
+      if (id !== this.id()) return;
+      // With the page on screen a failed refresh is only worth a message.
+      if (this.series()) this.toasts.error(errorMessage(e));
+      else this.loadError.set(e);
     }
   }
 

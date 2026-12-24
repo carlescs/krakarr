@@ -9,6 +9,7 @@ import { WatchedMovie, WatchedMovieAction, WatchedMoviePage } from '../../core/m
 import { Dialogs } from '../../core/dialogs';
 import { Toasts } from '../../core/toast';
 import { Poster } from '../../shared/poster/poster';
+import { SettingsLink } from '../../shared/settings-link/settings-link';
 
 /**
  * Movies that were watched on a media server, with "delete, keep or remind me later". Requesters answer for the
@@ -17,7 +18,7 @@ import { Poster } from '../../shared/poster/poster';
  */
 @Component({
   selector: 'kr-watched',
-  imports: [DatePipe, RouterLink, Poster],
+  imports: [SettingsLink, DatePipe, RouterLink, Poster],
   templateUrl: './watched.html',
   styleUrl: './watched.scss',
 })

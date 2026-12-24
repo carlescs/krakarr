@@ -42,7 +42,7 @@ describe('DiscoverPage', () => {
     await settle(fixture);
     const el = fixture.nativeElement as HTMLElement;
     expect(text(el)).toContain('No TMDB API key configured');
-    expect(el.querySelector('a[href="/settings"]')).not.toBeNull();
+    expect(el.querySelector('a[href="/settings/metadata"]')).not.toBeNull();
     expect(el.querySelector('kr-media-row')).toBeNull();
   });
 });

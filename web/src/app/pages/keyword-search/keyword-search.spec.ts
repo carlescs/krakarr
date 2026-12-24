@@ -159,7 +159,7 @@ describe('KeywordSearchPage', () => {
       }),
     });
     const { el } = await create({ keywords: '1,2' });
-    expect(text(el)).toContain('TMDB is unreachable — open settings');
+    expect(text(el)).toContain('TMDB is unreachable — see Settings → Metadata');
   });
 
   it('says when no titles match', async () => {

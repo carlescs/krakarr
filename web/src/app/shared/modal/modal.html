@@ -1,6 +1,6 @@
 <div class="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-start sm:overflow-y-auto sm:p-4 sm:pt-[8vh]" (click)="closed.emit()">
-  <div class="card flex max-h-[calc(100dvh-env(safe-area-inset-top)-0.75rem)] w-full flex-col rounded-b-none border-b-0 sm:max-h-none sm:rounded-b-xl sm:border-b"
-       [class]="width()" (click)="$event.stopPropagation()" role="dialog" aria-modal="true" [attr.aria-label]="title()">
+  <div class="card flex outline-none max-h-[calc(100dvh-env(safe-area-inset-top)-0.75rem)] w-full flex-col rounded-b-none border-b-0 sm:max-h-none sm:rounded-b-xl sm:border-b"
+       [class]="width()" (click)="$event.stopPropagation()" #dialog cdkTrapFocus tabindex="-1" role="dialog" aria-modal="true" [attr.aria-label]="title()">
     <div class="flex shrink-0 items-center gap-3 border-b border-surface-700 py-3 pr-2 pl-4 sm:py-4 sm:pr-3 sm:pl-5">
       <h2 class="min-w-0 flex-1 truncate text-base font-semibold text-white" [title]="title()">{{ title() }}</h2>
       <button class="btn-ghost px-2.5" (click)="closed.emit()" aria-label="Close">✕</button>

@@ -62,4 +62,26 @@ describe('MoreMenu', () => {
     expect(menu().classList).toContain('right-0');
     expect(menu().classList).not.toContain('left-0');
   });
+
+  it('walks its items with the arrow keys and returns to the button', async () => {
+    TestBed.overrideComponent(Host, { set: { template: `<kr-more-menu label="Movie actions"><button>Edit</button><button disabled>Busy</button><a href="#">Delete</a></kr-more-menu>` } });
+    const fixture = TestBed.createComponent(Host);
+    const el = document.body.appendChild(fixture.nativeElement as HTMLElement);
+    await settle(fixture);
+    const press = (key: string) => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    const focused = () => document.activeElement?.textContent?.trim();
+    button(el, 'Movie actions').click();
+    await settle(fixture);
+    expect(focused()).toBe('Edit');
+    press('ArrowDown');
+    expect(focused()).toBe('Delete');
+    press('ArrowDown');
+    expect(focused()).toBe('Edit');
+    press('End');
+    expect(focused()).toBe('Delete');
+    press('Escape');
+    await settle(fixture);
+    expect(el.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(button(el, 'Movie actions'));
+  });
 });

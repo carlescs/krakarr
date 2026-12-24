@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
@@ -7,7 +8,7 @@ import { Api } from '../../../core/api';
 import { Auth } from '../../../core/auth';
 import { Events } from '../../../core/events';
 import { Toasts } from '../../../core/toast';
-import { mockApi, settle, setupTest, testLibrary } from '../../../../testing/test-setup';
+import { button, mockApi, settle, setupTest, testLibrary, text } from '../../../../testing/test-setup';
 import { SeriesDetailPage, episodeCodes } from './series-detail';
 
 describe('SeriesDetailPage', () => {
@@ -532,5 +533,26 @@ describe('SeriesDetailPage', () => {
     await page.delete();
     expect(api.deleteSeries).toHaveBeenCalledWith(1, false);
     expect(navSpy).toHaveBeenCalled();
+  });
+
+  it('says when the page cannot load, and loads it on retry', async () => {
+    const api = mockApi({ series: async () => { throw new HttpErrorResponse({ status: 404 }); } });
+    setupTest({ api });
+    const fixture = TestBed.createComponent(SeriesDetailPage);
+    fixture.componentRef.setInput('id', 5);
+    await settle(fixture);
+    const el = fixture.nativeElement as HTMLElement;
+    expect(text(el, 'h1')).toBe('Series not found');
+
+    api.series.mockRejectedValue(new HttpErrorResponse({ status: 0 }));
+    fixture.componentRef.setInput('id', 6);
+    await settle(fixture);
+    expect(text(el, 'h1')).toBe("Couldn't load this page");
+
+    api.series.mockReturnValue(new Promise(() => { /* still loading */ }));
+    button(el, 'Try again').click();
+    await settle(fixture);
+    expect(text(el)).toBe('Loading…');
+    expect(api.series).toHaveBeenCalledTimes(3);
   });
 });

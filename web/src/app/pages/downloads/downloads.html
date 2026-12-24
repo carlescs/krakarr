@@ -24,7 +24,7 @@
 
 @for (e of clientErrors(); track e.label) {
   <div class="card mb-4 border-rose-500/30 px-5 py-3 text-sm text-rose-300">
-    Cannot reach the {{ multiClient() ? e.label + ' ' : '' }}download client: {{ e.error }} — check <a routerLink="/settings" class="underline">Settings → Download client</a>.
+    Cannot reach the {{ multiClient() ? e.label + ' ' : '' }}download client: {{ e.error }} — check <kr-settings-link section="downloads" />.
   </div>
 }
 

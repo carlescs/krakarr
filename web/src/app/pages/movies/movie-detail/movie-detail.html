@@ -284,6 +284,8 @@
       </ng-container>
     </kr-modal>
   }
+} @else if (loadError(); as e) {
+  <kr-load-error what="Movie" [error]="e" backLink="/movies" backLabel="Browse movies" (retry)="retryLoad()" />
 } @else {
   <p class="text-slate-500">Loading…</p>
 }

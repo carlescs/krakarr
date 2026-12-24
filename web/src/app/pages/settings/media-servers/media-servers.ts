@@ -5,6 +5,7 @@ import { Api, errorMessage } from '../../../core/api';
 import { EmbySettings, JellyfinSettings, MediaServerTestResult, MediaServerUser, PathMapping, PlexSettings, WatchedMovieSettings } from '../../../core/models';
 import { Dialogs } from '../../../core/dialogs';
 import { Toasts } from '../../../core/toast';
+import { SavedValues, UnsavedChanges } from '../../../core/unsaved-changes';
 
 type Server = 'jellyfin' | 'emby' | 'plex';
 type UserServer = 'jellyfin' | 'emby';
@@ -56,6 +57,29 @@ export class MediaServerSettings implements OnInit {
   protected readonly usersError = signal<Partial<Record<UserServer, string>>>({});
   protected readonly loadingUsers = signal<UserServer | null>(null);
 
+  private readonly unsaved = inject(UnsavedChanges);
+  private readonly saved = new SavedValues<{ jellyfin: JellyfinSettings; emby: EmbySettings; plex: PlexSettings; watched: WatchedMovieSettings }>();
+
+  constructor() {
+    this.unsaved.track('media-servers', () => SERVERS.some(s => this.serverChanged(s)) || this.saved.changed('watched', this.watched()));
+  }
+
+  private serverChanged(server: Server): boolean {
+    switch (server) {
+      case 'jellyfin': return this.saved.changed(server, this.jellyfin());
+      case 'emby': return this.saved.changed(server, this.emby());
+      case 'plex': return this.saved.changed(server, this.plex());
+    }
+  }
+
+  /** Takes what the form shows of a server as saved. */
+  private markSaved(server: Server) {
+    const [jellyfin, emby, plex] = [this.jellyfin(), this.emby(), this.plex()];
+    if (server === 'jellyfin' && jellyfin) this.saved.set(server, jellyfin);
+    else if (server === 'emby' && emby) this.saved.set(server, emby);
+    else if (server === 'plex' && plex) this.saved.set(server, plex);
+  }
+
   async ngOnInit() {
     try {
       const [jellyfin, emby, plex, watched] = await Promise.all([
@@ -63,6 +87,7 @@ export class MediaServerSettings implements OnInit {
       ]);
       this.apply(jellyfin, emby, plex);
       this.watched.set({ ...defaultWatched(), ...watched });
+      this.saved.set('watched', this.watched());
       const stored = SERVERS.filter(s => this.isSet(s));
       this.stored.set(new Set(stored));
       this.enabled.set(stored);
@@ -116,6 +141,8 @@ export class MediaServerSettings implements OnInit {
     } else {
       this.plex.set(blankPlex());
     }
+    this.markSaved(server); // Blank again, whether it was stored or only being filled in.
+    this.unsaved.check();
     this.enabled.update(list => list.filter(s => s !== server));
     this.results.update(r => ({ ...r, [server]: undefined }));
     if (server !== 'plex') this.users.update(u => ({ ...u, [server]: undefined }));
@@ -136,12 +163,14 @@ export class MediaServerSettings implements OnInit {
       ]);
       this.apply(j, e, p);
       this.watched.set({ ...defaultWatched(), ...w });
+      this.saved.set('watched', this.watched());
       this.stored.set(new Set(SERVERS.filter(s => this.isSet(s))));
       this.toasts.success('Settings saved');
     } catch (e) {
       this.toasts.error(errorMessage(e));
     } finally {
       this.saving.set(false);
+      this.unsaved.check();
     }
   }
 
@@ -195,6 +224,7 @@ export class MediaServerSettings implements OnInit {
     this.jellyfin.set({ ...this.normalize(jellyfin), refreshLibrary: jellyfin.refreshLibrary ?? true });
     this.emby.set(this.normalize(emby));
     this.plex.set({ ...this.normalize(plex), playStatus: plex.playStatus ?? false });
+    for (const s of SERVERS) this.markSaved(s);
   }
 
   private normalize<T extends { pathMappings?: PathMapping[] }>(s: T): T { return { ...s, pathMappings: s.pathMappings ?? [] }; }

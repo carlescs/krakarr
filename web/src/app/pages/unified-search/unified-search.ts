@@ -9,6 +9,7 @@ import { DiscoverAdd } from '../../shared/discover-add/discover-add';
 import { discoverKey, detailRoute, libraryRoute } from '../../shared/media-card/media-card';
 import { MediaRow } from '../../shared/media-row/media-row';
 import { Poster } from '../../shared/poster/poster';
+import { SettingsLink } from '../../shared/settings-link/settings-link';
 
 export type SearchTab = 'all' | 'movies' | 'series' | 'people' | 'keywords';
 const TABS: readonly SearchTab[] = ['all', 'movies', 'series', 'people', 'keywords'];
@@ -35,7 +36,7 @@ const PREVIEW = 12;
  */
 @Component({
   selector: 'kr-unified-search',
-  imports: [FormsModule, RouterLink, Poster, MediaRow, DiscoverAdd],
+  imports: [SettingsLink, FormsModule, RouterLink, Poster, MediaRow, DiscoverAdd],
   templateUrl: './unified-search.html',
   styleUrl: './unified-search.scss',
 })

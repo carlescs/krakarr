@@ -5,13 +5,14 @@ import { Auth } from '../../core/auth';
 import { DiscoverListInfo, MOVIE_LISTS, SERIES_LISTS, interleave, movieItems, seriesItems } from '../../core/discover';
 import { DiscoverItem } from '../../core/models';
 import { MediaRow } from '../../shared/media-row/media-row';
+import { SettingsLink } from '../../shared/settings-link/settings-link';
 
 interface RowState { key: string; title: string; subtitle: string; link: string[]; items: DiscoverItem[]; loading: boolean; error: string | null; }
 
 /** Seerr-style discovery: personal picks from the library plus TMDB's trending, popular and upcoming lists. */
 @Component({
   selector: 'kr-discover',
-  imports: [RouterLink, MediaRow],
+  imports: [SettingsLink, RouterLink, MediaRow],
   templateUrl: './discover.html',
   styleUrl: './discover.scss',
 })

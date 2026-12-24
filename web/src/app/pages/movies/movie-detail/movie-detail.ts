@@ -28,6 +28,7 @@ import { TitleReviews } from '../../../shared/title-reviews/title-reviews';
 import { SubtitleManager } from '../../../shared/subtitle-manager/subtitle-manager';
 import { SubtitleList } from '../../../shared/subtitle-list/subtitle-list';
 import { MediaInfoView } from '../../../shared/media-info/media-info';
+import { LoadError } from '../../../shared/load-error/load-error';
 import { MoreMenu } from '../../../shared/more-menu/more-menu';
 import { SubscribeButton } from '../../../shared/subscribe-button/subscribe-button';
 import { ExternalLinks } from '../../../shared/external-links/external-links';
@@ -42,7 +43,7 @@ import { TranscodePanel } from '../../../shared/transcode-panel/transcode-panel'
 
 @Component({
   selector: 'kr-movie-detail',
-  imports: [RouterLink, DeleteFilesDialog, PlayStatus, MoreMenu, MediaDownloads, ExternalLinks, OmdbFacts, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, TitleReviews, LanguageOverride, AlternateTitles, MovieReleases, FormsModule, DatePipe, Poster, Overview, Modal, IndexerProgress, SubtitleManager, SubtitleList, MediaInfoView, SortHeader, BytesPipe, AgoPipe, TranscodePanel],
+  imports: [LoadError, RouterLink, DeleteFilesDialog, PlayStatus, MoreMenu, MediaDownloads, ExternalLinks, OmdbFacts, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, TitleReviews, LanguageOverride, AlternateTitles, MovieReleases, FormsModule, DatePipe, Poster, Overview, Modal, IndexerProgress, SubtitleManager, SubtitleList, MediaInfoView, SortHeader, BytesPipe, AgoPipe, TranscodePanel],
   templateUrl: './movie-detail.html',
   styleUrl: './movie-detail.scss',
 })
@@ -65,6 +66,8 @@ export class MovieDetailPage implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly movie = signal<Movie | null>(null);
+  /** Why the page couldn't load; null while loading or loaded. */
+  protected readonly loadError = signal<unknown>(null);
   /** Stored OMDb data, or what the external links fetched when the movie has none yet. */
   protected readonly omdb = new OmdbState(() => this.movie());
   protected readonly history = signal<HistoryItem[]>([]);
@@ -158,6 +161,7 @@ export class MovieDetailPage implements OnInit {
   /** Clears everything tied to the previous movie so nothing leaks across navigations. */
   private reset() {
     this.movie.set(null);
+    this.loadError.set(null);
     this.history.set([]);
     this.subtitles.set([]);
     this.openRequests.set([]);
@@ -176,6 +180,11 @@ export class MovieDetailPage implements OnInit {
     this.deleteFiles = false;
   }
 
+  protected retryLoad() {
+    this.loadError.set(null);
+    void this.load();
+  }
+
   private async load(id = this.id()) {
     try {
       const m = await this.api.movie(id);
@@ -190,7 +199,10 @@ export class MovieDetailPage implements OnInit {
       void this.loadPlayStatus(id, m.movieFile ? `${id}:${m.movieFile.id}` : null);
       await Promise.all([this.loadHistory(), this.loadSubtitles(), this.loadRequests(id)]);
     } catch (e) {
-      this.toasts.error(errorMessage(e));
+      if (id !== this.id()) return;
+      // With the page on screen a failed refresh is only worth a message.
+      if (this.movie()) this.toasts.error(errorMessage(e));
+      else this.loadError.set(e);
     }
   }
 

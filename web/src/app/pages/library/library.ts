@@ -25,8 +25,8 @@ export class LibraryPage {
     const title = inject(Title);
     effect(() => {
       const library = this.library();
+      title.setTitle(`${library?.name ?? 'Library'} · Krakarr`);
       if (!library) return;
-      title.setTitle(`${library.name} · Krakarr`);
       this.libraries.browsed(library);
     });
   }

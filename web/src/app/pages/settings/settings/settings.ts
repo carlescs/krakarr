@@ -27,6 +27,7 @@ import { SETTINGS_SECTIONS, SettingsTab, settingsTitle } from '../../../core/set
 import { TranscodeSettingsForm } from '../transcode-settings/transcode-settings';
 import { TranscodeRules } from '../transcode-rules/transcode-rules';
 import { TranscodeEncoders } from '../transcode-encoders/transcode-encoders';
+import { SavedValues, UnsavedChanges } from '../../../core/unsaved-changes';
 
 interface TokenDoc { token: string; description: string; example: string; }
 
@@ -97,6 +98,13 @@ type Tab = SettingsTab;
   selector: 'kr-settings',
   imports: [RouterLink, LanguagePicker, FormsModule, Modal, UsersSettings, LibrarySettings, HealthSettings, BackupSettingsPanel, DatabaseSettings, MediaServerSettings, SortHeader, CustomFormats, TranscodeSettingsForm, TranscodeRules, TranscodeEncoders],
   templateUrl: './settings.html',
+  host: {
+    // After the forms' own handlers, as events bubble up to the page.
+    '(input)': 'unsaved.check()',
+    '(change)': 'unsaved.check()',
+    '(click)': 'unsaved.check()',
+    '(window:beforeunload)': 'onBeforeUnload($event)',
+  },
   styleUrl: './settings.scss',
 })
 export class SettingsPage implements OnInit {
@@ -148,6 +156,10 @@ export class SettingsPage implements OnInit {
       default: return false;
     }
   });
+  protected readonly unsaved = inject(UnsavedChanges);
+  private readonly saved = new SavedValues<SettingsMap>();
+  /** The footer's section has edits. */
+  protected readonly dirty = computed(() => this.unsaved.sections().has(this.tab()));
   /** Wait after saving before reading the status: the server restarts the exporters in the background. */
   telemetryStatusDelayMs = 1500;
   protected readonly languages = signal<Language[]>([]);
@@ -185,6 +197,17 @@ export class SettingsPage implements OnInit {
   /** Ticks so relative times ("in 4m") stay current. */
   private readonly now = signal(Date.now());
 
+  constructor() {
+    // These forms belong to the page, so their edits stay while other sections are open.
+    const kept = { keptAcrossSections: true };
+    this.unsaved.track('media', () => this.saved.changed('media', this.media()), kept);
+    this.unsaved.track('downloads', () => this.saved.changed('downloads', this.downloads()) || this.saved.changed('automation', this.automation()), kept);
+    this.unsaved.track('metadata', () => this.saved.changed('metadata', this.metadata()), kept);
+    this.unsaved.track('telemetry', () => this.saved.changed('telemetry', this.telemetry()), kept);
+    this.unsaved.track('profiles', () => this.saved.changed('languages', { preferred: this.wantedLanguages }), kept);
+    this.unsaved.track('subtitles', () => this.subtitlesChanged(), kept);
+  }
+
   ngOnInit() {
     // Each tab has its own URL, /settings/<tab>, so sections can be linked and bookmarked.
     // The page stays alive while the tab changes (one route matches both), so unsaved edits on other tabs survive.
@@ -202,6 +225,42 @@ export class SettingsPage implements OnInit {
     void this.load();
   }
 
+  /** The browser asks before closing or reloading the tab with unsaved edits. */
+  protected onBeforeUnload(event: BeforeUnloadEvent) {
+    this.unsaved.check();
+    if (this.unsaved.sections().size > 0) event.preventDefault();
+  }
+
+  private subtitlesChanged(): boolean {
+    const current = this.subtitles();
+    const saved = this.saved.get('subtitles');
+    if (!current || !saved) return false;
+    // Providers missing from the stored settings are filled in with defaults at some point after loading: not an edit.
+    const filled = structuredClone(current);
+    this.ensureProviderEntries(filled, this.subtitleProviders());
+    this.ensureProviderEntries(saved, this.subtitleProviders());
+    const values = new SavedValues<SettingsMap>();
+    values.set('subtitles', saved);
+    return values.changed('subtitles', filled);
+  }
+
+  /** Puts the current section back to what is saved. */
+  protected discard() {
+    switch (this.tab()) {
+      case 'media': this.media.set(this.saved.get('media') ?? null); break;
+      case 'downloads':
+        this.downloads.set(this.saved.get('downloads') ?? null);
+        this.automation.set(this.saved.get('automation') ?? null);
+        this.clientTest.set(null);
+        break;
+      case 'subtitles': this.subtitles.set(this.saved.get('subtitles') ?? null); break;
+      case 'metadata': this.metadata.set(this.saved.get('metadata') ?? null); break;
+      case 'telemetry': this.telemetry.set(this.saved.get('telemetry') ?? null); break;
+      case 'profiles': this.wantedLanguages = this.saved.get('languages')?.preferred ?? []; break;
+    }
+    this.unsaved.check();
+  }
+
   private async load() {
     this.api.tasks().then(t => this.tasks.set(t), () => {});
     this.api.customFormats().then(f => this.customFormats.set(f), () => {});
@@ -216,10 +275,20 @@ export class SettingsPage implements OnInit {
     this.downloads.set(downloads);
     this.automation.set(automation);
     this.metadata.set(metadata);
+    this.saved.set('media', media);
+    this.saved.set('downloads', downloads);
+    this.saved.set('automation', automation);
+    this.saved.set('metadata', metadata);
     this.general.set(general);
     this.status.set(status);
-    this.api.settings('languages').then(l => this.wantedLanguages = l.preferred, () => {});
-    this.api.settings('telemetry').then(t => this.telemetry.set(t), () => {});
+    this.api.settings('languages').then(l => {
+      this.wantedLanguages = l.preferred;
+      this.saved.set('languages', { preferred: l.preferred });
+    }, () => {});
+    this.api.settings('telemetry').then(t => {
+      this.telemetry.set(t);
+      this.saved.set('telemetry', t);
+    }, () => {});
     this.api.telemetryStatus().then(s => this.telemetryStatus.set(s), () => {});
     this.languageCatalog.load().catch(() => { /* Optional catalogue: until it loads, codes show instead of names; the next load retries. */ });
     const [subs, langs] = await Promise.all([this.api.settings('subtitles'), this.api.subtitleLanguages()]);
@@ -234,6 +303,7 @@ export class SettingsPage implements OnInit {
       if (current) this.ensureProviderEntries(current, list);
     }, () => {});
     this.subtitles.set(subs);
+    this.saved.set('subtitles', subs);
     this.languages.set(langs);
   }
 
@@ -386,16 +456,22 @@ export class SettingsPage implements OnInit {
       this.toasts.error(errorMessage(e));
     } finally {
       this.saving.set(false);
+      this.unsaved.check();
     }
   }
 
   private async saveSection<K extends 'media' | 'downloads' | 'automation' | 'metadata' | 'subtitles'>(section: K, value: SettingsMap[K] | null) {
-    if (value) await this.api.saveSettings(section, value);
+    if (!value) return;
+    const sent = structuredClone(value); // Edits made while the request runs are still unsaved.
+    await this.api.saveSettings(section, value);
+    this.saved.set(section, sent);
   }
 
   async saveLanguages() {
     try {
       this.wantedLanguages = (await this.api.saveSettings('languages', { preferred: this.wantedLanguages })).preferred;
+      this.saved.set('languages', { preferred: this.wantedLanguages });
+      this.unsaved.check();
       await this.languageCatalog.load(true);
       this.toasts.success('Settings saved');
     } catch (e) {
@@ -413,7 +489,10 @@ export class SettingsPage implements OnInit {
   private async saveTelemetry() {
     const settings = this.telemetry();
     if (!settings) return;
-    this.telemetry.set(await this.api.saveSettings('telemetry', settings));
+    const saved = await this.api.saveSettings('telemetry', settings);
+    this.telemetry.set(saved);
+    this.saved.set('telemetry', saved);
+    this.unsaved.check();
     this.toasts.success('Settings saved');
     await new Promise(resolve => setTimeout(resolve, this.telemetryStatusDelayMs));
     this.telemetryStatus.set(await this.api.telemetryStatus());

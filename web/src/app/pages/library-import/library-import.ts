@@ -11,6 +11,7 @@ import { Modal } from '../../shared/modal/modal';
 import { Poster } from '../../shared/poster/poster';
 import { TableSort } from '../../core/table-sort';
 import { SortHeader } from '../../shared/sort-header/sort-header';
+import { SettingsLink } from '../../shared/settings-link/settings-link';
 
 type Kind = 'movies' | 'series';
 type Filter = 'all' | 'matched' | 'unmatched' | 'existing';
@@ -42,7 +43,7 @@ const CONFIDENCE_STYLE: Record<MatchConfidence, string> = {
 /** Import existing movie or series folders from a root folder, matched by folder name. */
 @Component({
   selector: 'kr-library-import',
-  imports: [FormsModule, RouterLink, Poster, Modal, SortHeader],
+  imports: [SettingsLink, FormsModule, RouterLink, Poster, Modal, SortHeader],
   templateUrl: './library-import.html',
   styleUrl: './library-import.scss',
 })

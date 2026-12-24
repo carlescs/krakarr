@@ -1,5 +1,5 @@
 import { ScrollingModule } from '@angular/cdk/scrolling';
-import { Component, DestroyRef, ElementRef, Injector, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, ElementRef, Injector, OnInit, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../../core/api';
@@ -7,6 +7,7 @@ import { Auth } from '../../../core/auth';
 import { Events } from '../../../core/events';
 import { Library, MovieQuery } from '../../../core/library';
 import { MOVIE_STATES, movieState } from '../../../core/movie-state';
+import { syncListUrl } from '../../../core/list-url-state';
 import { MIN_RATINGS, MovieFilter, MovieGrouping, MovieListItem, MovieSortKey } from '../../../core/models';
 import type { Library as LibraryInfo } from '../../../core/models';
 import { SEARCH_DEBOUNCE_MS, VirtualRowDataSource } from '../../../core/paged-list';
@@ -24,11 +25,13 @@ import { Progress } from '../../../shared/progress/progress';
 import { SortHeader } from '../../../shared/sort-header/sort-header';
 import { ViewToggle } from '../../../shared/view-toggle/view-toggle';
 import { CollectionGrid } from '../collection-grid/collection-grid';
+import { SettingsLink } from '../../../shared/settings-link/settings-link';
 
 const STATUS_RANK = { missing: 0, unreleased: 1, unmonitored: 2, downloading: 3, downloaded: 4 } as const;
 
 const GROUPING_KEY = 'krakarr.movies.groupBy';
 const VIEW_KEY = 'krakarr.movies.view';
+const FILTERS: readonly MovieFilter[] = ['all', 'following', 'missing', 'unreleased', 'downloading', 'downloaded', 'unmonitored'];
 const TABLE_ROW_HEIGHT = 44;
 
 function storedGrouping(): MovieGrouping {
@@ -50,6 +53,7 @@ interface MovieTableRow {
   selector: 'kr-movie-list',
   host: { class: 'block' },
   imports: [
+    SettingsLink,
     ScrollingModule,
     KrVirtualTable,
     RouterLink,
@@ -66,11 +70,12 @@ interface MovieTableRow {
   templateUrl: './movie-list.html',
   styleUrl: './movie-list.scss',
 })
-export class MovieListPage {
+export class MovieListPage implements OnInit {
   protected readonly auth = inject(Auth);
   protected readonly states = MOVIE_STATES;
   protected readonly movieState = movieState;
   private readonly api = inject(Api);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly events = inject(Events);
   private readonly cache = inject(Library).movies;
   /** The library whose movies are listed (null = every movie). */
@@ -184,7 +189,7 @@ export class MovieListPage {
 
   constructor() {
     const injector = inject(Injector);
-    const destroyRef = inject(DestroyRef);
+    const destroyRef = this.destroyRef;
     const host = inject(ElementRef<HTMLElement>);
     const debounceMs = inject(SEARCH_DEBOUNCE_MS);
 
@@ -202,8 +207,6 @@ export class MovieListPage {
     );
 
     void this.subscriptions.refresh();
-    this.cache.setQuery(untracked(() => this.listQuery()));
-    destroyRef.onDestroy(this.cache.attach());
     destroyRef.onDestroy(
       observeContainerWidth(host.nativeElement, (cw, vw) => {
         this.containerWidth.set(cw);
@@ -213,6 +216,21 @@ export class MovieListPage {
     destroyRef.onDestroy(() => {
       this.flatGridDataSource.destroy();
       this.tableDataSource.destroy();
+    });
+
+    syncListUrl(['q', 'status', 'rating', 'sort', 'desc'], params => {
+      const q = params.get('q') ?? '';
+      this.query.set(q);
+      this.committedQuery.set(q);
+      this.filter.set(FILTERS.find(f => f === params.get('status')) ?? 'all');
+      this.minRating.set(MIN_RATINGS.find(r => String(r) === params.get('rating')) ?? null);
+      this.sort.fromParams(params.get('sort'), params.get('desc'));
+    }, () => {
+      const [filter, rating] = [this.filter(), this.minRating()];
+      return {
+        q: this.committedQuery().trim() || null, status: filter === 'all' ? null : filter,
+        rating: rating === null ? null : String(rating), ...this.sort.toParams(),
+      };
     });
 
     effect(onCleanup => {
@@ -258,6 +276,13 @@ export class MovieListPage {
         });
       }
     });
+  }
+
+  ngOnInit() {
+    // Not in the constructor: without its library the query would differ from the cached one and drop the pages that
+    // going back to the list needs to show at once.
+    this.cache.setQuery(untracked(() => this.listQuery()));
+    this.destroyRef.onDestroy(this.cache.attach());
   }
 
   protected movieAt(index: number): MovieListItem | undefined {
