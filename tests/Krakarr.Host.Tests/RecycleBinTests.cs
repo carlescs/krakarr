@@ -17,15 +17,6 @@ public sealed class RecycleBinTests(KrakarrFactory factory) : IClassFixture<Krak
 
     public void Dispose() => Directory.Delete(_data, recursive: true);
 
-    private async Task<HttpClient> AdminAsync(CancellationToken ct)
-    {
-        var client = factory.CreateClient(new() { HandleCookies = true });
-        var status = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/status", ct);
-        var url = status.GetProperty("setupRequired").GetBoolean() ? "/api/v1/auth/setup" : "/api/v1/auth/login";
-        (await client.PostAsJsonAsync(url, new { username = "admin", password = "correct-horse", setupToken = KrakarrFactory.TestSetupToken }, ct)).EnsureSuccessStatusCode();
-        return client;
-    }
-
     private string Touch(string relative)
     {
         var path = Path.Combine(_data, relative);
@@ -41,7 +32,7 @@ public sealed class RecycleBinTests(KrakarrFactory factory) : IClassFixture<Krak
     public async Task Validates_the_setting_and_keeps_root_folders_out_of_it()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = await AdminAsync(ct);
+        var client = await factory.AdminClientAsync(ct);
         var root = Path.Combine(_data, "media", "movies");
         (await client.PostAsJsonAsync("/api/v1/rootfolders", new { path = root }, ct)).EnsureSuccessStatusCode();
 
@@ -66,7 +57,7 @@ public sealed class RecycleBinTests(KrakarrFactory factory) : IClassFixture<Krak
     public async Task Deleted_files_and_titles_go_to_the_bin_until_the_cleanup_removes_them()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = await AdminAsync(ct);
+        var client = await factory.AdminClientAsync(ct);
         var root = Path.Combine(_data, "library");
         var bin = Path.Combine(_data, "bin");
         (await client.PostAsJsonAsync("/api/v1/rootfolders", new { path = root }, ct)).EnsureSuccessStatusCode();
