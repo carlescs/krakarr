@@ -40,12 +40,41 @@ public sealed class MovieOrganizeTests(KrakarrFactory factory) : IClassFixture<K
         Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NotFound), (preview.StatusCode, organize.StatusCode));
     }
 
-    private async Task<int> AddMovieAsync(string path)
+    [Fact]
+    public async Task Previews_and_queues_a_selection_as_a_background_task()
+    {
+        var id = await AddMovieAsync("/movies/heat-bulk", tmdbId: 950);
+        var client = await factory.AdminClientAsync(Ct);
+
+        using var previewed = await client.PostAsJsonAsync("/api/v1/movies/bulk/organize/preview", new { ids = new[] { id, 999_999 } }, Ct);
+        var preview = await previewed.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal((1, 1), (preview.GetProperty("checked").GetInt32(), preview.GetProperty("files").GetInt32()));
+        Assert.Equal("Heat", Assert.Single(preview.GetProperty("items").EnumerateArray()).GetProperty("title").GetString());
+
+        using var started = await client.PostAsJsonAsync("/api/v1/movies/bulk/organize", new { ids = new[] { id }, renameFolder = true }, Ct);
+        Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
+        Assert.Equal("Organize: 1 movie(s)", (await started.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("name").GetString());
+        var tasks = await client.GetFromJsonAsync<JsonElement>("/api/v1/system/background-tasks", Ct);
+        var task = Assert.Single(tasks.EnumerateArray(), t => t.GetProperty("kind").GetString() == "organize");
+        Assert.True(task.GetProperty("canCancel").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Rejects_an_empty_selection_and_unknown_movies()
+    {
+        var client = await factory.AdminClientAsync(Ct);
+        using var empty = await client.PostAsJsonAsync("/api/v1/movies/bulk/organize", new { ids = Array.Empty<int>() }, Ct);
+        using var emptyPreview = await client.PostAsJsonAsync("/api/v1/movies/bulk/organize/preview", new { ids = Array.Empty<int>() }, Ct);
+        using var unknown = await client.PostAsJsonAsync("/api/v1/movies/bulk/organize", new { ids = new[] { 999_999 } }, Ct);
+        Assert.Equal((HttpStatusCode.BadRequest, HttpStatusCode.BadRequest, HttpStatusCode.NotFound), (empty.StatusCode, emptyPreview.StatusCode, unknown.StatusCode));
+    }
+
+    private async Task<int> AddMovieAsync(string path, int tmdbId = 949)
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
         var profile = await db.QualityProfiles.Select(p => p.Id).FirstAsync(Ct);
-        var movie = new Movie { TmdbId = 949, Title = "Heat", Year = 1995, Path = path, QualityProfileId = profile };
+        var movie = new Movie { TmdbId = tmdbId, Title = "Heat", Year = 1995, Path = path, QualityProfileId = profile };
         db.Movies.Add(movie);
         await db.SaveChangesAsync(Ct);
         var file = new MovieFile { MovieId = movie.Id, RelativePath = "heat.mkv", Size = 16, QualityId = Qualities.Bluray1080.Id };

@@ -19,6 +19,7 @@ import { Toasts } from '../../../core/toast';
 import { gridMetrics, gridSlots, observeContainerWidth, KrVirtualTable } from '../../../core/virtual-scroll';
 import { BulkActions } from '../../../shared/bulk-actions/bulk-actions';
 import { MoreMenu } from '../../../shared/more-menu/more-menu';
+import { OrganizeMoviesDialog } from '../../../shared/organize-movies/organize-movies';
 import { PosterGridSkeleton } from '../../../shared/poster-grid/poster-grid';
 import { Poster } from '../../../shared/poster/poster';
 import { Progress } from '../../../shared/progress/progress';
@@ -66,6 +67,7 @@ interface MovieTableRow {
     Progress,
     PosterGridSkeleton,
     MoreMenu,
+    OrganizeMoviesDialog,
     BulkActions,
     ViewToggle,
     SortHeader,
@@ -107,6 +109,9 @@ export class MovieListPage implements OnInit {
   protected readonly view = signal<ViewMode>(storedView(VIEW_KEY));
   /** Grid selection mode: cards toggle selection instead of opening the movie. The table always has checkboxes. */
   protected readonly selecting = signal(false);
+  protected readonly organizing = signal(false);
+  /** Every movie of the library, whatever the search and filter show. */
+  protected readonly allMovieIds = () => this.api.movieIds({ library: this.library()?.id });
   protected readonly following = this.subscriptions.movieIds;
   protected readonly tableRowHeight = TABLE_ROW_HEIGHT;
   protected readonly slots = gridSlots;

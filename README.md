@@ -142,6 +142,10 @@ Then open <http://localhost:8787>:
 first, and renaming the title's folder is optional. Subtitles next to a video move with it, and a file is never
 overwritten: one whose new name is taken is skipped, and the job's result in *Activity* says so.
 
+Movies can also be organized together: *Organize all files* in the menu of a movie library, or *Organize files* in the
+bulk actions of a selection. The renames run in the background, with their progress and a Cancel button in the tasks
+menu; cancelling stops before the next movie and keeps what was already renamed.
+
 ### Failed downloads
 
 - **Blocklist:** a release that fails is never grabbed again by RSS sync or automatic search (interactive search still
