@@ -298,6 +298,17 @@ describe('MovieListPage', () => {
     expect(el.querySelector('[role="checkbox"]')).not.toBeNull();
   });
 
+  it('organizes every movie of the library, whatever the filter shows', async () => {
+    const { api, fixture, el } = await render(movies);
+    type(el, 'select', 'missing');
+    await settle(fixture);
+    el.querySelector<HTMLButtonElement>('kr-more-menu button')!.click();
+    await settle(fixture);
+    button(el, 'Organize all files…').click();
+    await settle(fixture);
+    expect(api.moviesOrganizePreview).toHaveBeenCalledWith([1, 2, 3]);
+  });
+
   it('shows admins the setup steps when the library is empty', async () => {
     const { el } = await render([]);
     expect([...el.querySelectorAll('kr-setup-checklist a')]).toHaveLength(4);

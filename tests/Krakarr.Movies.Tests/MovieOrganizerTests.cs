@@ -193,4 +193,89 @@ public sealed class MovieOrganizerTests : IAsyncLifetime
         Assert.Equal(OldFolder, movie.Path);
         Assert.True(File.Exists(Path.Combine(OldFolder, NewName + ".mkv")));
     }
+
+    private async Task<T> WithOrganizerAsync<T>(Func<MovieOrganizer, Task<T>> action)
+    {
+        using var scope = _services.CreateScope();
+        return await action(scope.ServiceProvider.GetRequiredService<MovieOrganizer>());
+    }
+
+    /// <summary>Adds movies whose file and folder need renaming; returns their ids.</summary>
+    private async Task<List<int>> AddMoviesAsync(int count)
+    {
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        var ids = new List<int>();
+        foreach (var i in Enumerable.Range(1, count))
+        {
+            var movie = NewMovie(1000 + i, Path.Combine(_root.FullName, $"film{i}"));
+            movie.Title = $"Film {i}";
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+            var file = new MovieFile { MovieId = movie.Id, RelativePath = "film.mkv", QualityId = Qualities.Bluray1080.Id };
+            db.MovieFiles.Add(file);
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+            movie.MovieFileId = file.Id;
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+            Directory.CreateDirectory(movie.Path);
+            await File.WriteAllBytesAsync(Path.Combine(movie.Path, "film.mkv"), new byte[16], TestContext.Current.CancellationToken);
+            ids.Add(movie.Id);
+        }
+
+        return ids;
+    }
+
+    [Fact]
+    public async Task Organizes_several_movies_and_reports_the_ones_it_skips()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        List<int> ids = [_movieId, .. await AddMoviesAsync(2), 999_999]; // the last one doesn't exist
+        await File.WriteAllTextAsync(Path.Combine(_root.FullName, "film1", "Film 1 (1995) [Bluray-1080p].mkv"), "other", ct);
+
+        var preview = await WithOrganizerAsync(o => o.PreviewManyAsync(ids, ct));
+        Assert.Equal((3, 3, 3, 3), (preview.Checked, preview.Movies, preview.Folders, preview.Files));
+        Assert.Equal(["Heat", "Film 1", "Film 2"], preview.Items.Select(i => i.Title));
+        Assert.Equal((NewFolder, NewName + ".mkv"), (preview.Items[0].NewPath, preview.Items[0].File!.New));
+
+        var progress = new List<int>();
+        var result = await WithOrganizerAsync(o => o.OrganizeManyAsync(ids, renameFolder: false, progress.Add, ct));
+        Assert.Equal((2, false), (result.Organized, result.Cancelled));
+        Assert.Contains("already exists", Assert.Single(result.Problems));
+        Assert.StartsWith("Organized 2 movie(s); 1 failed: Film 1: ", result.Summary);
+        Assert.Equal(ids.Count, progress[^1]);
+        Assert.Equal(progress.Order(), progress);
+        Assert.True(File.Exists(Path.Combine(OldFolder, NewName + ".mkv")));
+        Assert.True(File.Exists(Path.Combine(_root.FullName, "film2", "Film 2 (1995) [Bluray-1080p].mkv")));
+
+        // Only folders (and the file that was skipped) are left.
+        preview = await WithOrganizerAsync(o => o.PreviewManyAsync(ids, ct));
+        Assert.Equal((3, 3, 1), (preview.Movies, preview.Folders, preview.Files));
+        await WithOrganizerAsync(o => o.OrganizeManyAsync(ids, renameFolder: true, ct: ct));
+        Assert.True(Directory.Exists(NewFolder));
+        Assert.True(File.Exists(Path.Combine(_root.FullName, "Film 2 (1995)", "Film 2 (1995) [Bluray-1080p].mkv")));
+
+        var again = await WithOrganizerAsync(o => o.OrganizeManyAsync([_movieId], renameFolder: true, ct: ct));
+        Assert.Equal("Already organized", again.Summary);
+    }
+
+    [Fact]
+    public async Task Stops_between_movies_when_cancelled()
+    {
+        var ids = await AddMoviesAsync(3);
+        using var cancel = new CancellationTokenSource();
+
+        var result = await WithOrganizerAsync(o => o.OrganizeManyAsync(ids, renameFolder: true, _ => cancel.Cancel(), cancel.Token));
+
+        Assert.Equal((1, true), (result.Organized, result.Cancelled));
+        Assert.True(File.Exists(Path.Combine(_root.FullName, "Film 1 (1995)", "Film 1 (1995) [Bluray-1080p].mkv")));
+        Assert.True(File.Exists(Path.Combine(_root.FullName, "film2", "film.mkv")));
+    }
+
+    [Fact]
+    public async Task Caps_the_changes_a_preview_lists_but_counts_them_all()
+    {
+        var ids = await AddMoviesAsync(MovieOrganizer.MaxPreviewItems + 1);
+        var preview = await WithOrganizerAsync(o => o.PreviewManyAsync(ids, TestContext.Current.CancellationToken));
+        Assert.Equal((ids.Count, MovieOrganizer.MaxPreviewItems), (preview.Movies, preview.Items.Count));
+    }
 }

@@ -160,6 +160,9 @@ public static class MovieEndpoints
         group.MapPost("/bulk/search", BulkSearchAsync);
         group.MapPost("/bulk/refresh", BulkRefreshAsync);
         group.MapPost("/bulk/delete", BulkDeleteAsync);
+        // A POST because the selection can be too long for a URL.
+        group.MapPost("/bulk/organize/preview", PreviewBulkOrganizeAsync);
+        group.MapPost("/bulk/organize", BulkOrganizeAsync);
         group.MapPost("/{id:int}/refresh", RefreshAsync);
         group.MapPost("/{id:int}/search", SearchAsync);
         // Organize: rename the existing file (and optionally the movie folder) to match the naming settings.
@@ -441,7 +444,7 @@ public static class MovieEndpoints
     private static async Task<IResult> BulkSearchAsync(BulkIdsRequest req, KrakarrDbContext db, ICommandQueue commands, CancellationToken ct)
     {
         if (BulkLimits.Clean(req.Ids) is not { } requested) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
-        var ids = await db.Movies.AsNoTracking().Where(m => requested.Contains(m.Id)).OrderBy(m => m.SortTitle).Select(m => m.Id).ToListAsync(ct);
+        var ids = await ExistingIdsAsync(db, requested, ct);
         if (ids.Count == 0) return Results.NotFound();
         var command = LibraryBulkOperations.EnqueueBulkSearch(
             commands,
@@ -459,7 +462,7 @@ public static class MovieEndpoints
     private static async Task<IResult> BulkRefreshAsync(BulkIdsRequest req, KrakarrDbContext db, ICommandQueue commands, CancellationToken ct)
     {
         if (BulkLimits.Clean(req.Ids) is not { } requested) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
-        var ids = await db.Movies.AsNoTracking().Where(m => requested.Contains(m.Id)).OrderBy(m => m.SortTitle).Select(m => m.Id).ToListAsync(ct);
+        var ids = await ExistingIdsAsync(db, requested, ct);
         if (ids.Count == 0) return Results.NotFound();
         var command = commands.Enqueue($"Refresh: {ids.Count} movie(s)", (sp, token) => RefreshManyAsync(sp, ids, token));
         return Results.Accepted(value: command);
@@ -517,6 +520,47 @@ public static class MovieEndpoints
             await sp.GetRequiredService<MovieOrganizer>().OrganizeAsync(id, renameFolder, token));
         return Results.Accepted(value: command);
     }
+
+    private static async Task<IResult> PreviewBulkOrganizeAsync(BulkIdsRequest req, KrakarrDbContext db, MovieOrganizer organizer, CancellationToken ct)
+    {
+        if (BulkLimits.Clean(req.Ids) is not { } requested) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
+        return Results.Ok(await organizer.PreviewManyAsync(await ExistingIdsAsync(db, requested, ct), ct));
+    }
+
+    private static async Task<IResult> BulkOrganizeAsync(BulkMovieOrganizeRequest req, HttpContext http, KrakarrDbContext db, ICommandQueue commands,
+        BackgroundTasks tasks, CancellationToken ct)
+    {
+        if (BulkLimits.Clean(req.Ids) is not { } requested) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
+        var ids = await ExistingIdsAsync(db, requested, ct);
+        if (ids.Count == 0) return Results.NotFound();
+
+        var taskId = $"movies.organize.{Guid.NewGuid():N}";
+        var cancel = tasks.Queue(taskId, "organize", $"Organize {ids.Count} movie(s)", link: null, MediaSubscriptions.GetUserId(http.User));
+        var command = commands.Enqueue($"Organize: {ids.Count} movie(s)", async (sp, token) =>
+        {
+            if (cancel.IsCancellationRequested) return BackgroundTasks.CancelledMessage; // cancelled while queued
+            tasks.Stage(taskId, "Renaming files…");
+            try
+            {
+                using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, cancel);
+                var result = await sp.GetRequiredService<MovieOrganizer>().OrganizeManyAsync(
+                    ids, req.RenameFolder, looked => tasks.Report(taskId, 100.0 * looked / ids.Count), stop.Token);
+                var message = result.Cancelled ? $"{BackgroundTasks.CancelledMessage}: {result.Summary}" : result.Summary;
+                tasks.Complete(taskId, success: result.Organized > 0 || result.Problems.Count == 0, message, result.Cancelled);
+                return message;
+            }
+            catch (Exception ex)
+            {
+                tasks.Complete(taskId, success: false, ex.Message);
+                throw;
+            }
+        });
+        return Results.Accepted(value: command);
+    }
+
+    /// <summary>The movies of a selection that exist, by title.</summary>
+    private static Task<List<int>> ExistingIdsAsync(KrakarrDbContext db, IReadOnlyList<int> ids, CancellationToken ct) =>
+        db.Movies.AsNoTracking().Where(m => ids.Contains(m.Id)).OrderBy(m => m.SortTitle).ThenBy(m => m.Id).Select(m => m.Id).ToListAsync(ct);
 
     private static async Task<IResult> SearchAsync(int id, KrakarrDbContext db, ICommandQueue commands, CancellationToken ct)
     {

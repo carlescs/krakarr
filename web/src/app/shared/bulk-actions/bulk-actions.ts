@@ -11,17 +11,18 @@ import { Dialogs } from '../../core/dialogs';
 import { Toasts } from '../../core/toast';
 import { Modal } from '../modal/modal';
 import { MoreMenu } from '../more-menu/more-menu';
+import { OrganizeMoviesDialog } from '../organize-movies/organize-movies';
 
 /** Searches above this many titles ask first: each one is a separate indexer search. */
 const CONFIRM_SEARCH_ABOVE = 25;
 
 /**
  * Toolbar for a multi-selection of library titles: every user follows and unfollows; staff also change monitoring,
- * quality profile and library, search, refresh and delete.
+ * quality profile and library, search, refresh, organize (movies) and delete.
  */
 @Component({
   selector: 'kr-bulk-actions',
-  imports: [FormsModule, Modal, MoreMenu],
+  imports: [FormsModule, Modal, MoreMenu, OrganizeMoviesDialog],
   templateUrl: './bulk-actions.html',
   styleUrl: './bulk-actions.scss',
 })
@@ -52,6 +53,9 @@ export class BulkActions {
   protected readonly targetLibraries = computed(() => (this.mediaType() === 'Movie' ? this.libraries.movies() : this.libraries.series()));
   protected readonly movingLibrary = signal(false);
   protected libraryId: number | null = null;
+
+  protected readonly organizing = signal(false);
+  protected readonly selectedIds = () => this.selection().selected();
 
   protected readonly count = computed(() => this.selection().count());
 
