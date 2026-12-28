@@ -36,7 +36,9 @@ public sealed class RecycleBinTests(KrakarrFactory factory) : IClassFixture<Krak
         var root = Path.Combine(_data, "media", "movies");
         (await client.PostAsJsonAsync("/api/v1/rootfolders", new { path = root }, ct)).EnsureSuccessStatusCode();
 
-        foreach (var bad in new[] { root, Path.Combine(root, "bin"), Path.Combine(root, "x", "..", "bin"), Path.Combine(_data, "media"), "relative/bin", Path.Combine(Touch("a-file"), "bin") })
+        var alias = Path.Combine(_data, "alias");
+        Directory.CreateSymbolicLink(alias, root);
+        foreach (var bad in new[] { "/", "/etc/recycle", "/data\0", Path.Combine(factory.ConfigDirectory, "bin"), Path.Combine(alias, "bin"), root, Path.Combine(root, "bin"), Path.Combine(root, "x", "..", "bin"), Path.Combine(_data, "media"), "relative/bin", Path.Combine(Touch("a-file"), "bin") })
             Assert.Equal(HttpStatusCode.BadRequest, (await SaveAsync(client, bad, 7, ct)).StatusCode);
         var bin = Path.Combine(_data, "bin");
         Assert.Equal(HttpStatusCode.BadRequest, (await SaveAsync(client, bin, -1, ct)).StatusCode);

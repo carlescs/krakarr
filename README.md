@@ -652,6 +652,10 @@ nothing changes: Krakarr keeps running on the old database and the page shows wh
   password applies at once, and a password change signs out every other session. *Settings → Account → Sign out other
   sessions* does the same without changing the password. Sign-ins also expire 30 days after the password (or passkey)
   was entered.
+- **Paths from requests are limited.** A download's save path must lie in the download directory, a root folder or, with
+  qBittorrent, its save path or path mapping (after resolving `..` and symlinks), and its category can't lead out of the
+  download directory. Downloads, root folders and the folder browser never reach the config directory or `/proc`,
+  `/sys`, `/dev`, `/etc` and `/boot`, nor can a root folder contain them (so not `/`).
 - **Hardened container.** The image never runs as root (`1000:1000`, or `user:`), and `/app` (binaries and web UI) is
   owned by root and read-only to it; Krakarr writes only to `/config`, `/data` and `/tmp`. So it needs no capabilities
   and you can lock the container down further (commented out in `docker-compose.yml`):
