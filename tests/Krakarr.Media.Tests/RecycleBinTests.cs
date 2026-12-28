@@ -68,11 +68,31 @@ public sealed class RecycleBinTests : IDisposable
         Assert.False(Directory.Exists(movie));
     }
 
+    /// <summary>A new folder only this user can open on any writable RAM disk, or null when there is none.</summary>
+    private static string? PrivateFolderOnRamDisk()
+    {
+        if (OperatingSystem.IsWindows()) return null;
+        foreach (var disk in DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Ram))
+        {
+            try
+            {
+                var path = Path.Combine(disk.Name, "krakarr-recycle-" + Guid.NewGuid().ToString("N"));
+                return Directory.CreateDirectory(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute).FullName;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Read-only or not ours: try the next one.
+            }
+        }
+
+        return null;
+    }
+
     [Fact]
     public void Moves_folders_to_another_filesystem()
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux() && Directory.Exists("/dev/shm"), "Needs a second filesystem");
-        var other = Directory.CreateDirectory(Path.Combine("/dev/shm", "krakarr-recycle-" + Guid.NewGuid().ToString("N"))).FullName;
+        var other = PrivateFolderOnRamDisk();
+        Assert.SkipWhen(other is null, "Needs a second filesystem");
         try
         {
             Touch("tv/Show/Season 01/S01E01.mkv", "one");
