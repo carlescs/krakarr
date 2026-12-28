@@ -629,14 +629,7 @@ public sealed class SeriesService(
         var errors = 0;
         var searches = 0;
 
-        // Returns how many indexers failed.
-        async Task<int> SearchAndGrabAsync(int? season, Episode? episode)
-        {
-            if (searches++ > 0 && pause > TimeSpan.Zero) await Task.Delay(pause, time, ct);
-            var (decisions, errs, _) = await SearchAsync(series, season, episode, requireMonitored: true, ct);
-            await GrabSelectionAsync(series, decisions, covered, grabbed, ct);
-            return errs.Count;
-        }
+        Task PauseAsync() => searches++ > 0 && pause > TimeSpan.Zero ? Task.Delay(pause, time, ct) : Task.CompletedTask;
 
         foreach (var season in wanted.GroupBy(e => e.SeasonNumber).OrderBy(g => g.Key))
         {
@@ -644,7 +637,10 @@ public sealed class SeriesService(
             // Single episodes are searched directly; several missing episodes trigger a season search first.
             if (seasonWanted.Count > 1 || episodeIds is null or { Count: 0 })
             {
-                errors += await SearchAndGrabAsync(season.Key, null);
+                await PauseAsync();
+                var (decisions, errs, _) = await SearchAsync(series, season.Key, null, requireMonitored: true, ct);
+                errors += errs.Count;
+                await GrabSelectionAsync(series, decisions, covered, grabbed, ct);
                 // The season search was enough for these; the rest are marked by their own search below.
                 foreach (var episode in seasonWanted.Where(e => covered.Contains(e.Id))) episode.LastSearched = series.LastSearched;
                 await db.SaveChangesAsync(ct);
@@ -652,7 +648,10 @@ public sealed class SeriesService(
 
             foreach (var episode in seasonWanted.Where(e => !covered.Contains(e.Id)).Take(20))
             {
-                errors += await SearchAndGrabAsync(null, episode);
+                await PauseAsync();
+                var (decisions, errs, _) = await SearchAsync(series, null, episode, requireMonitored: true, ct);
+                errors += errs.Count;
+                await GrabSelectionAsync(series, decisions, covered, grabbed, ct);
             }
         }
 
