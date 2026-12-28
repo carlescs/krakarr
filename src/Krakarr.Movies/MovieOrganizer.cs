@@ -48,24 +48,8 @@ public sealed class MovieOrganizer(KrakarrDbContext db, ISettingsService setting
 
         if (renameFolder && await FolderTargetAsync(movie, media, ct) is { } target)
         {
-            var oldFolder = movie.Path;
-            // A movie without a file may not have its folder on disk yet, so the database has to be asked as well.
-            var problem = await db.Movies.AnyAsync(m => m.Id != movieId && m.Path == target, ct)
-                ? $"another movie already uses {target}"
-                : ItemOrganizer.MoveFolder(oldFolder, target, subtitles);
-            if (problem is null)
-            {
-                movie.Path = target;
-                await db.SaveChangesAsync(ct);
-                logger.LogInformation("Moved movie folder {Source} to {Destination}", oldFolder, target);
-                mediaServers.PathChanged(oldFolder);
-                mediaServers.PathChanged(target);
-                done.Add($"moved folder to {target}");
-            }
-            else
-            {
-                problems.Add(problem);
-            }
+            if (await MoveFolderAsync(movie, target, subtitles, ct) is { } problem) problems.Add(problem);
+            else done.Add($"moved folder to {target}");
         }
 
         if (Plan(movie, media) is { } item)
@@ -85,9 +69,31 @@ public sealed class MovieOrganizer(KrakarrDbContext db, ISettingsService setting
 
         await eventHub.PublishAsync(EventNames.MovieUpdated, new { movie.Id }, ct);
 
+        return Summary(movie, done, problems);
+    }
+
+    private static string Summary(Movie movie, List<string> done, List<string> problems)
+    {
         if (done.Count == 0) done.Add(problems.Count == 0 ? "already organized" : "nothing renamed");
         var skipped = problems.Count > 0 ? $" · skipped: {string.Join("; ", problems)}" : string.Empty;
         return $"{movie.Title}: {string.Join(", ", done)}{skipped}";
+    }
+
+    /// <summary>Moves the movie folder and saves its new path. Returns why it could not, or null when it did.</summary>
+    private async Task<string?> MoveFolderAsync(Movie movie, string target, List<SubtitleFile> subtitles, CancellationToken ct)
+    {
+        // A movie without a file may not have its folder on disk yet, so the database has to be asked as well.
+        if (await db.Movies.AnyAsync(m => m.Id != movie.Id && m.Path == target, ct)) return $"another movie already uses {target}";
+
+        var oldFolder = movie.Path;
+        if (ItemOrganizer.MoveFolder(oldFolder, target, subtitles) is { } problem) return problem;
+
+        movie.Path = target;
+        await db.SaveChangesAsync(ct);
+        logger.LogInformation("Moved movie folder {Source} to {Destination}", oldFolder, target);
+        mediaServers.PathChanged(oldFolder);
+        mediaServers.PathChanged(target);
+        return null;
     }
 
     /// <summary>The rename the movie's file needs, or null when it has none or already matches. Pure; unit tested.</summary>
