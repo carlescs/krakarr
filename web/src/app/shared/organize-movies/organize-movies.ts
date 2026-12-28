@@ -32,7 +32,8 @@ export class OrganizeMoviesDialog implements OnInit {
   /** Movies that change with the chosen options. */
   protected readonly affected = computed(() => {
     const plan = this.plan();
-    return plan ? (this.renameFolder() ? plan.movies : plan.files) : 0;
+    if (!plan) return 0;
+    return this.renameFolder() ? plan.movies : plan.files;
   });
   protected readonly items = computed(() => (this.plan()?.items ?? []).filter(i => i.file || this.renameFolder()));
   protected readonly canOrganize = computed(() => !this.busy() && this.affected() > 0);

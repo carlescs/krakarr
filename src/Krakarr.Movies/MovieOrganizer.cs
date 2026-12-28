@@ -221,7 +221,12 @@ public sealed class MovieOrganizer(KrakarrDbContext db, ISettingsService setting
     private static string Summary(Outcome outcome)
     {
         var (title, done, problems) = outcome;
-        var result = done.Count > 0 ? string.Join(", ", done) : problems.Count == 0 ? "already organized" : "nothing renamed";
+        var result = (done.Count, problems.Count) switch
+        {
+            (0, 0) => "already organized",
+            (0, _) => "nothing renamed",
+            _ => string.Join(", ", done),
+        };
         var skipped = problems.Count > 0 ? $" · skipped: {string.Join("; ", problems)}" : string.Empty;
         return $"{title}: {result}{skipped}";
     }
