@@ -540,4 +540,37 @@ public sealed class EmbeddedTorrentEngineTests : IAsyncLifetime
         Assert.Equal(Path.Combine(customDir, "tv"), row.SavePath);
         Assert.True(Directory.Exists(row.SavePath));
     }
+
+    [Theory]
+    [InlineData("../../config")]
+    [InlineData("../config/keys")]
+    [InlineData("..")]
+    [InlineData("/tmp/krakarr-elsewhere")]
+    [InlineData("nul\0l")]
+    public async Task Category_cannot_lead_out_of_the_download_directory(string category)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await StartAndWaitReadyAsync(ct);
+        var options = new AddTorrentOptions { Category = category, Paused = true };
+
+        await Assert.ThrowsAsync<ArgumentException>(() => _engine.AddMagnetAsync($"magnet:?xt=urn:btih:{Hash1}&dn=Evil", options, ct));
+        Assert.Empty(_engine.GetStatuses());
+    }
+
+    [Fact]
+    public async Task Nested_category_and_linked_category_folder_work_but_not_a_link_into_the_config_directory()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await StartAndWaitReadyAsync(ct);
+        var otherDisk = Directory.CreateDirectory(Path.Combine(_tempRoot, "disk2")).FullName;
+        Directory.CreateSymbolicLink(Path.Combine(_paths.DefaultDownloadDirectory, "movies"), otherDisk);
+        Directory.CreateSymbolicLink(Path.Combine(_paths.DefaultDownloadDirectory, "evil"), _paths.ConfigDirectory);
+
+        var nested = await _engine.AddMagnetAsync($"magnet:?xt=urn:btih:{Hash1}&dn=A", new AddTorrentOptions { Category = "tv/anime", Paused = true }, ct);
+        Assert.Equal(Path.Combine(_paths.DefaultDownloadDirectory, "tv", "anime"), nested.SavePath);
+        await _engine.AddMagnetAsync($"magnet:?xt=urn:btih:{Hash2}&dn=B", new AddTorrentOptions { Category = "movies", Paused = true }, ct);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => _engine.AddMagnetAsync(
+            "magnet:?xt=urn:btih:1111111111111111111111111111111111111111&dn=C", new AddTorrentOptions { Category = "evil", Paused = true }, ct));
+    }
 }

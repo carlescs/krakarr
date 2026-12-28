@@ -29,6 +29,7 @@ public static class DownloadsServiceCollectionExtensions
 
         services.AddScoped<IDownloadService, DownloadService>();
         services.AddScoped<ManualDownloadLinks>();
+        services.AddScoped<SavePathGuard>();
         services.AddScoped<ImportIssues>();
         services.AddScoped<DownloadMedia>();
 

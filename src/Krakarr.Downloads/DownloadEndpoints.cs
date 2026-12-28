@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Routing;
 
 namespace Krakarr.Downloads;
 
+/// <param name="SavePath">Optional folder, inside the download directory, a root folder or the qBittorrent path mapping.</param>
 /// <param name="MovieId">Optional library movie to import the download into.</param>
 /// <param name="SeriesId">Optional library series to import the download into.</param>
 public sealed record AddMagnetRequest(string Magnet, string? Category, string? SavePath, bool Paused = false, int? MovieId = null, int? SeriesId = null);
@@ -67,10 +68,10 @@ public static class DownloadEndpoints
     private static IReadOnlyList<TorrentStatus> List(ITorrentEngine engine) =>
         engine.GetStatuses();
 
-    private static Task<IResult> AddMagnet(AddMagnetRequest req, ITorrentEngine engine, ManualDownloadLinks links, CancellationToken ct) =>
-        AddAsync(() => links.AddAsync(
+    private static Task<IResult> AddMagnet(AddMagnetRequest req, ITorrentEngine engine, ManualDownloadLinks links, SavePathGuard savePaths, CancellationToken ct) =>
+        AddAsync(async () => await links.AddAsync(
             new ManualDownloadLink(req.MovieId, req.SeriesId), req.Category,
-            new AddTorrentOptions { SavePath = req.SavePath, Paused = req.Paused },
+            new AddTorrentOptions { SavePath = await savePaths.CheckAsync(req.SavePath, ct), Paused = req.Paused },
             o => engine.AddMagnetAsync(req.Magnet, o, ct), ct));
 
     private static Task<IResult> GrabRelease(GrabReleaseRequest req, IDownloadService downloads, ManualDownloadLinks links, CancellationToken ct) =>
