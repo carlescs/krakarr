@@ -24,7 +24,7 @@ public sealed class LibraryFilesTests : IDisposable
         var subtitle = Touch("Show", "Season 01", "Show - S01E01.en.srt");
         var other = Touch("Show", "Season 02", "Show - S02E01.mkv");
 
-        Assert.Equal(video, LibraryFiles.DeleteVideo(show, Path.Combine("Season 01", "Show - S01E01.mkv")));
+        Assert.Equal(video, LibraryFiles.DeleteVideo(show, Path.Combine("Season 01", "Show - S01E01.mkv"), RecycleBin.None));
 
         Assert.False(File.Exists(video));
         Assert.False(File.Exists(subtitle));
@@ -39,8 +39,8 @@ public sealed class LibraryFilesTests : IDisposable
         var movie = Path.Combine(_root, "Movie (2000)");
         Touch("Movie (2000)", "Movie (2000).mkv");
 
-        LibraryFiles.DeleteVideo(movie, "Movie (2000).mkv");
-        LibraryFiles.DeleteVideo(movie, "Movie (2000).mkv");
+        LibraryFiles.DeleteVideo(movie, "Movie (2000).mkv", RecycleBin.None);
+        LibraryFiles.DeleteVideo(movie, "Movie (2000).mkv", RecycleBin.None);
 
         Assert.True(Directory.Exists(movie));
     }
@@ -54,7 +54,7 @@ public sealed class LibraryFilesTests : IDisposable
         var victim = Touch("Other", "file.mkv");
         Directory.CreateDirectory(Path.Combine(_root, "Movie"));
 
-        Assert.Throws<InvalidOperationException>(() => LibraryFiles.DeleteVideo(Path.Combine(_root, "Movie"), relative));
+        Assert.Throws<InvalidOperationException>(() => LibraryFiles.DeleteVideo(Path.Combine(_root, "Movie"), relative, RecycleBin.None));
         Assert.True(File.Exists(victim));
     }
 }

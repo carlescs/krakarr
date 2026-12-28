@@ -26,6 +26,10 @@ public sealed record MediaManagementSettings : ISettingsSection
     public bool UseHardlinks { get; init; } = true;
     /// <summary>Minimum file size (MB) to consider when picking the main video file of a download.</summary>
     public int MinimumVideoFileSizeMb { get; init; } = 50;
+    /// <summary>Folder that deleted and upgraded files are moved to, outside every root folder; empty = delete them right away.</summary>
+    public string? RecycleBinPath { get; init; }
+    /// <summary>Days a file stays in the recycle bin; 0 = forever.</summary>
+    public int RecycleBinCleanupDays { get; init; } = 7;
 }
 
 /// <summary>Where series, season and episode metadata comes from. Movies always use TMDB.</summary>

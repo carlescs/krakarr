@@ -52,14 +52,22 @@ public static class LibraryPaths
     public static bool CanDeleteRecursively(IEnumerable<string> roots, string path) =>
         !string.IsNullOrWhiteSpace(path) && Path.IsPathRooted(path) && roots.Any(r => MediaFolder.IsInside(r, path));
 
-    /// <summary>Deletes <paramref name="path"/> recursively if it exists and is strictly inside one of <paramref name="roots"/>. Returns an error message or null.</summary>
-    public static string? DeleteFolderIfInsideRoot(IEnumerable<string> roots, string path, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers)
+    /// <summary>Deletes <paramref name="path"/> recursively (or moves it to <paramref name="bin"/>) if it exists and is strictly inside one of <paramref name="roots"/>. Returns an error message or null.</summary>
+    public static string? DeleteFolderIfInsideRoot(IEnumerable<string> roots, string path, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, RecycleBin bin)
     {
         if (!Directory.Exists(path)) return null;
         if (!CanDeleteRecursively(roots, path))
             return $"Refusing to delete {path}: it is not inside a configured root folder";
 
-        Directory.Delete(path, recursive: true);
+        try
+        {
+            bin.RemoveFolder(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return $"Could not delete {path}: {ex.Message}";
+        }
+
         mediaServers.PathChanged(path);
         return null;
     }

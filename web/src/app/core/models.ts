@@ -392,6 +392,10 @@ export interface MovieOrganizePreview { checked: number; movies: number; folders
 export interface MediaManagementSettings {
   renameFiles: boolean; movieFolderFormat: string; movieFileFormat: string; useHardlinks: boolean; minimumVideoFileSizeMb: number;
   seriesFolderFormat: string; seasonFolderFormat: string; episodeFileFormat: string;
+  /** Folder deleted and upgraded files are moved to; empty = delete them right away. */
+  recycleBinPath?: string | null;
+  /** Days files stay in the recycle bin; 0 = forever. */
+  recycleBinCleanupDays?: number;
 }
 export type SeriesMetadataSource = 'Tmdb' | 'Tvdb';
 /** Scores and facts from OMDb (looked up by IMDb id); each is null when OMDb has none. */

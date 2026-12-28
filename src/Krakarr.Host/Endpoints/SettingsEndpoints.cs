@@ -3,6 +3,7 @@ using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Files;
 using Krakarr.Data;
+using Krakarr.Media.Files;
 using Microsoft.EntityFrameworkCore;
 
 namespace Krakarr.Host.Endpoints;
@@ -19,7 +20,9 @@ public static class SettingsEndpoints
         var paths = app.ServiceProvider.GetRequiredService<KrakarrPaths>();
         var settings = app.MapGroup("/api/v1/settings").WithTags("Settings");
         MapSection<GeneralSettings>(settings, "general", (current, incoming) => incoming with { ApiKey = current.ApiKey });
-        MapSection<MediaManagementSettings>(settings, "media");
+        MapSection<MediaManagementSettings>(settings, "media",
+            merge: (_, incoming) => incoming with { RecycleBinPath = NormalizeFolder(incoming.RecycleBinPath) },
+            validateAsync: (s, db, ct) => ValidateMediaManagementAsync(s, paths, db, ct));
         MapSection<MetadataSettings>(settings, "metadata",
             merge: (_, incoming) => incoming with { ReleaseRegion = MovieReleases.NormalizeRegion(incoming.ReleaseRegion) },
             validate: ValidateMetadata);
@@ -80,6 +83,41 @@ public static class SettingsEndpoints
         app.MapGet("/api/v1/filesystem", BrowseFileSystem).WithTags("Filesystem");
 
         return app;
+    }
+
+    /// <summary>Trimmed, without a trailing separator; null when empty. An invalid path stays as it is, for validation to refuse.</summary>
+    private static string? NormalizeFolder(string? path)
+    {
+        var trimmed = path?.Trim();
+        if (string.IsNullOrEmpty(trimmed)) return null;
+        return Path.IsPathFullyQualified(trimmed) && !trimmed.Contains('\0') ? MediaFolder.Normalize(trimmed) : trimmed;
+    }
+
+    /// <summary>One is the other or lies inside it, following symlinks.</summary>
+    private static bool Overlaps(string a, string b) => PathGuard.IsInside([a], b) || PathGuard.IsInside([b], a);
+
+    /// <summary>
+    /// The recycle bin must lie outside the root folders, or its files would be seen as library titles. It is created here, so a
+    /// path Krakarr can't use is refused now rather than when something is deleted.
+    /// </summary>
+    private static async Task<string?> ValidateMediaManagementAsync(MediaManagementSettings s, KrakarrPaths paths, KrakarrDbContext db, CancellationToken ct)
+    {
+        if (s.RecycleBinCleanupDays is < 0 or > RecycleBin.MaxCleanupDays)
+            return $"Days to keep files in the recycle bin must be between 0 (forever) and {RecycleBin.MaxCleanupDays}";
+        if (s.RecycleBinPath is not { } bin) return null;
+        if (paths.Protected.WhyNotWritable(bin) is { } problem) return $"Recycle bin not allowed: {problem}";
+        var roots = await db.RootFolders.AsNoTracking().Select(r => r.Path).ToListAsync(ct);
+        if (roots.FirstOrDefault(r => Overlaps(bin, r)) is { } root)
+            return $"The recycle bin {bin} overlaps the root folder {root}. Pick a folder outside the root folders.";
+        try
+        {
+            Directory.CreateDirectory(bin);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return $"Cannot create the recycle bin: {ex.Message}";
+        }
     }
 
     private static SubtitleSettings MergeSubtitles(SubtitleSettings current, SubtitleSettings incoming) =>
@@ -163,7 +201,7 @@ public static class SettingsEndpoints
     private static async Task<IEnumerable<RootFolderDto>> ListRootFoldersAsync(KrakarrDbContext db, CancellationToken ct) =>
         (await db.RootFolders.AsNoTracking().OrderBy(r => r.Path).ToListAsync(ct)).Select(ToDto);
 
-    private static async Task<IResult> AddRootFolderAsync(AddRootFolderRequest req, KrakarrDbContext db, KrakarrPaths paths, CancellationToken ct)
+    private static async Task<IResult> AddRootFolderAsync(AddRootFolderRequest req, KrakarrDbContext db, ISettingsService settings, KrakarrPaths paths, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(req.Path) || !Path.IsPathRooted(req.Path))
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["path"] = ["An absolute path is required"] });
@@ -174,8 +212,10 @@ public static class SettingsEndpoints
             return Results.Problem("Root folder already exists", statusCode: StatusCodes.Status409Conflict);
         // A folder inside another root folder would make the library of its titles ambiguous.
         var existing = await db.RootFolders.AsNoTracking().Select(r => r.Path).ToListAsync(ct);
-        if (existing.FirstOrDefault(r => Krakarr.Media.Files.MediaFolder.IsInside(r, path) || Krakarr.Media.Files.MediaFolder.IsInside(path, r)) is { } overlap)
+        if (existing.FirstOrDefault(r => MediaFolder.IsInside(r, path) || MediaFolder.IsInside(path, r)) is { } overlap)
             return Results.Problem($"{path} overlaps the root folder {overlap}", statusCode: StatusCodes.Status409Conflict);
+        if ((await settings.GetAsync<MediaManagementSettings>(ct)).RecycleBinPath is { Length: > 0 } bin && Overlaps(bin, path))
+            return Results.Problem($"{path} overlaps the recycle bin {bin}", statusCode: StatusCodes.Status409Conflict);
         try
         {
             Directory.CreateDirectory(path);
@@ -231,17 +271,23 @@ public static class SettingsEndpoints
         string name,
         Func<T, T, T>? merge = null,
         Func<T, T>? present = null,
-        Func<T, string?>? validate = null)
+        Func<T, string?>? validate = null,
+        Func<T, KrakarrDbContext, CancellationToken, Task<string?>>? validateAsync = null)
         where T : class, ISettingsSection, new()
     {
         present ??= v => v;
         group.MapGet($"/{name}", async (ISettingsService s, CancellationToken ct) => present(await s.GetAsync<T>(ct)));
-        group.MapPut($"/{name}", async (T input, ISettingsService s, CancellationToken ct) =>
+        group.MapPut($"/{name}", async (T input, ISettingsService s, KrakarrDbContext db, CancellationToken ct) =>
         {
             var value = merge is null ? input : merge(await s.GetAsync<T>(ct), input);
             if (validate?.Invoke(value) is { } error)
             {
                 return Results.Problem(error, statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            if (validateAsync is not null && await validateAsync(value, db, ct) is { } problem)
+            {
+                return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
             }
 
             await s.SaveAsync(value, ct);

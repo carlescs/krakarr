@@ -74,7 +74,7 @@ public sealed class TranscodeJobControl(int jobId) : IDisposable
 /// <summary>
 /// Runs one job: re-checks the file against the rules, encodes it to a scratch file (trying each attempt the encoder
 /// selection gives, so a failing GPU falls back to software once), verifies the result with ffprobe, then replaces the
-/// original atomically and updates the library (size, media info, file name, subtitle sidecars, media servers). A
+/// original atomically (keeping it in the recycle bin, if there is one) and updates the library (size, media info, file name, subtitle sidecars, media servers). A
 /// result that doesn't save enough marks the file "not worth it". Progress goes to <see cref="BackgroundTasks"/>.
 /// </summary>
 public sealed class TranscodeRunner(
@@ -566,14 +566,24 @@ public sealed class TranscodeRunner(
             return;
         }
 
+        // The bin gets the original first, so a bin that can't be used fails the job with the original still in place.
+        var renamed = !PathsEqual(w.Target, w.Source);
+        var recycled = RecycleBin.From(await settings.GetAsync<MediaManagementSettings>(ct)).Preserve(w.Row.ItemPath, w.Source);
+
         // From here on the original is replaced: don't stop half way.
-        File.Move(scratch, w.Target, overwrite: true);
-        job.TempPath = null;
-        if (!PathsEqual(w.Target, w.Source))
+        try
         {
-            File.Delete(w.Source);
-            await MoveSubtitlesAsync(w.Row, w.Source, w.Target);
+            File.Move(scratch, w.Target, overwrite: true);
+            job.TempPath = null;
+            if (renamed) File.Delete(w.Source);
         }
+        catch
+        {
+            DeleteQuietly(recycled); // the original is still in the library
+            throw;
+        }
+
+        if (renamed) await MoveSubtitlesAsync(w.Row, w.Source, w.Target);
 
         await UpdateFileAsync(w.Row, w.Target, outputSize);
         mediaServers.PathChanged(w.Folder);

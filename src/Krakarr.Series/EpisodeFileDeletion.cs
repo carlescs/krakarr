@@ -11,11 +11,11 @@ namespace Krakarr.Series;
 public static class EpisodeFileDeletion
 {
     /// <summary>
-    /// Deletes the given episode files (video plus subtitle sidecars) and unlinks their episodes, optionally unmonitoring
+    /// Deletes the given episode files (video plus subtitle sidecars, to the recycle bin if there is one) and unlinks their episodes, optionally unmonitoring
     /// them so the next search doesn't fetch them again. Files that can't be deleted stay in the library and are
     /// reported in <see cref="BulkResult.Errors"/>; unknown ids are ignored.
     /// </summary>
-    public static async Task<BulkResult> DeleteAsync(KrakarrDbContext db, IEventHub eventHub, IMediaServerNotifier mediaServers, IReadOnlyCollection<int> ids, bool unmonitor, CancellationToken ct)
+    public static async Task<BulkResult> DeleteAsync(KrakarrDbContext db, IEventHub eventHub, IMediaServerNotifier mediaServers, RecycleBin bin, IReadOnlyCollection<int> ids, bool unmonitor, CancellationToken ct)
     {
         var files = await db.EpisodeFiles.AsNoTracking()
             .Where(f => ids.Contains(f.Id))
@@ -31,7 +31,7 @@ public static class EpisodeFileDeletion
         {
             try
             {
-                LibraryFiles.DeleteVideo(folders[file.SeriesId], file.RelativePath);
+                LibraryFiles.DeleteVideo(folders[file.SeriesId], file.RelativePath, bin);
             }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
             {

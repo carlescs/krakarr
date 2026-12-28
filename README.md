@@ -146,6 +146,19 @@ Movies can also be organized together: *Organize all files* in the menu of a mov
 bulk actions of a selection. The renames run in the background, with their progress and a Cancel button in the tasks
 menu; cancelling stops before the next movie and keeps what was already renamed.
 
+### Recycle bin
+
+Set a folder under *Settings → Media management → Recycle bin folder* (e.g. `/data/recycle`) and Krakarr moves files
+there instead of deleting them: deleted movie and episode files, titles deleted with their files, and files replaced by
+an upgrade, with their subtitles, plus the originals of re-encoded files. They keep their folders below the day (UTC) they were deleted, e.g.
+`/data/recycle/2026-01-31/Movie (2000)/Movie (2000).mkv`; to restore one, move it back and rescan the title. A daily task
+deletes days older than the configured number (7 by default, 0 = never) and touches nothing else in the folder.
+
+The bin can't overlap a root folder. Keep it on the same filesystem (and mount) as the library: files are then only
+renamed, while another filesystem means copying them, which is slow for a whole series. If a file can't be moved to the
+bin, it isn't deleted. Re-encoding frees disk space only once the original leaves the bin. Deleting single subtitles
+doesn't use the bin.
+
 ### Failed downloads
 
 - **Blocklist:** a release that fails is never grabbed again by RSS sync or automatic search (interactive search still

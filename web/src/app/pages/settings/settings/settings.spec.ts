@@ -320,6 +320,31 @@ describe('SettingsPage', () => {
     expect(api.saveSettings).toHaveBeenCalledWith('media', expect.objectContaining({ movieFileFormat: '{Movie Title} [{MediaInfo VideoCodec}]' }));
   });
 
+  it('saves the recycle bin, and asks for its days only when there is one', async () => {
+    const api = setupTest({
+      providers: routed,
+      api: mockApi({
+        settings: async (section: string) => ({ media: { recycleBinPath: null, recycleBinCleanupDays: 7 }, languages: { preferred: [] } })[section] ?? {},
+        qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
+        saveSettings: async (_: string, value: unknown) => value,
+      }),
+    });
+    const { fixture, el } = await render('/settings/media');
+    const days = el.querySelector<HTMLInputElement>('#settings-recycle-bin-cleanup-days')!;
+    expect(days.value).toBe('7');
+    expect(days.disabled).toBe(true);
+
+    const path = el.querySelector<HTMLInputElement>('#settings-recycle-bin-path')!;
+    path.value = '/data/recycle';
+    path.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle(fixture);
+    expect(days.disabled).toBe(false);
+
+    button(el, 'Save').click();
+    await settle(fixture);
+    expect(api.saveSettings).toHaveBeenCalledWith('media', expect.objectContaining({ recycleBinPath: '/data/recycle', recycleBinCleanupDays: 7 }));
+  });
+
   it('marks unsaved edits, keeps them across sections and discards them', async () => {
     const media = { movieFolderFormat: '{Movie Title}', renameFiles: true };
     const api = setupTest({

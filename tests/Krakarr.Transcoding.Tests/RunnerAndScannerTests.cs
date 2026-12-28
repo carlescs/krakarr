@@ -261,6 +261,54 @@ public sealed class RunnerAndScannerTests : IAsyncLifetime
         Assert.Contains(_movieFolder, _mediaServers.Paths);
     }
 
+    [Theory]
+    [InlineData("Clip.2022.x264.mkv")] // renamed to x265
+    [InlineData("Clip.2022.mkv")] // same name, replaced in place
+    public async Task Runner_moves_the_original_to_the_recycle_bin(string fileName)
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "Shell script fake tools require Linux");
+        var ct = TestContext.Current.CancellationToken;
+        await ConfigureFakeToolsAsync(ct);
+        var (movieId, fileId, path) = await SeedMovieAsync(fileName, 2000, "AVC", ct);
+        var temp = Directory.CreateTempSubdirectory("krakarr-bin").FullName;
+        try
+        {
+            using var scope = _services.CreateScope();
+            var settings = scope.ServiceProvider.GetRequiredService<ISettingsService>();
+            var scanner = scope.ServiceProvider.GetRequiredService<TranscodeScanner>();
+            var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            async Task<TranscodeJob> EncodeAsync(string bin)
+            {
+                await settings.SaveAsync(new MediaManagementSettings { RecycleBinPath = bin }, ct);
+                await scanner.ScanAsync(new TranscodeScope(MovieId: movieId), queue: true, ct: ct);
+                var id = await db.TranscodeJobs.Where(j => j.MovieFileId == fileId).MaxAsync(j => j.Id, ct);
+                await RunJobAsync(scope.ServiceProvider, id, outBytes: "200", ct: ct);
+                return await db.TranscodeJobs.AsNoTracking().FirstAsync(j => j.Id == id, ct);
+            }
+
+            // A bin that can't be used: the job fails and the original stays.
+            var blocked = Path.Combine(temp, "a-file");
+            await File.WriteAllTextAsync(blocked, "", ct);
+            Assert.Equal(TranscodeJobStatus.Failed, (await EncodeAsync(blocked)).Status);
+            Assert.Equal(2000, new FileInfo(path).Length);
+            Assert.Single(Directory.GetFiles(_movieFolder, "*.mkv"));
+            await db.TranscodeJobs.ExecuteDeleteAsync(ct);
+            db.ChangeTracker.Clear();
+
+            var bin = Path.Combine(temp, "bin");
+            Assert.Equal(TranscodeJobStatus.Succeeded, (await EncodeAsync(bin)).Status);
+            var original = Assert.Single(Directory.GetFiles(bin, "*", SearchOption.AllDirectories));
+            Assert.Equal(fileName, Path.GetFileName(original));
+            Assert.Equal(2000, new FileInfo(original).Length);
+            Assert.Equal(200, new FileInfo(Assert.Single(Directory.GetFiles(_movieFolder, "*.mkv"))).Length);
+            Assert.Single(Directory.GetFiles(_movieFolder, "*.srt")); // subtitles stay with the new file
+        }
+        finally
+        {
+            Directory.Delete(temp, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task Runner_keeps_both_files_for_custom_run_including_hardlinks_and_collisions()
     {

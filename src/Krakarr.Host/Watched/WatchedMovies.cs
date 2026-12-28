@@ -7,6 +7,7 @@ using Krakarr.Data;
 using Krakarr.Downloads;
 using Krakarr.Host.Auth;
 using Krakarr.Host.Integrations;
+using Krakarr.Media.Files;
 using Krakarr.Movies;
 using Microsoft.EntityFrameworkCore;
 
@@ -271,7 +272,8 @@ public static class WatchedMovieEndpoints
 
         var movie = await db.Movies.Include(m => m.MovieFile).FirstOrDefaultAsync(m => m.Id == watched.MovieId, ct);
         if (movie is null) return Results.NotFound();
-        if (await MovieEndpoints.DeleteAsync(db, engine, mediaServers, movie, deleteFiles: true, ct) is { } error)
+        var bin = RecycleBin.From(await settings.GetAsync<MediaManagementSettings>(ct));
+        if (await MovieEndpoints.DeleteAsync(db, engine, mediaServers, bin, movie, deleteFiles: true, ct) is { } error)
             return Results.Problem(error, statusCode: StatusCodes.Status400BadRequest);
         await MovieService.PruneCollectionsAsync(db, ct);
         logger.LogInformation("Deleted watched movie {Title} ({Year}) for user {UserId}", movie.Title, movie.Year, userId);
