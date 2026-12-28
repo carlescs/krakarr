@@ -102,6 +102,22 @@ public sealed class RecycleBinTests : IDisposable
     }
 
     [Fact]
+    public void Preserves_a_file_that_is_about_to_be_replaced()
+    {
+        var video = Touch("movies/Movie/Movie.mkv", "original");
+        var folder = Path.GetDirectoryName(video)!;
+
+        Assert.Null(RecycleBin.None.Preserve(folder, video));
+        var kept = _bin.Preserve(folder, video);
+        Assert.True(File.Exists(video));
+        File.Move(Touch("new.mkv", "new"), video, overwrite: true);
+
+        Assert.Equal("original", File.ReadAllText(kept!));
+        Assert.Equal(["bin/2026-01-31/Movie/Movie.mkv"], Files("bin"));
+        Assert.ThrowsAny<IOException>(() => new RecycleBin(Touch("not-a-folder"), new FixedTime()).Preserve(folder, video));
+    }
+
+    [Fact]
     public void Deletes_for_good_without_a_bin()
     {
         var video = Touch("movies/Movie/Movie.mkv");

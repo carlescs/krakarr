@@ -70,10 +70,32 @@ public sealed class RecycleBin(string? folder, TimeProvider? time = null)
             return;
         }
 
-        var target = TargetFolder(itemFolder, file);
-        string Target(string suffix) => Path.Combine(target, Path.GetFileNameWithoutExtension(file) + suffix + Path.GetExtension(file));
-        Directory.CreateDirectory(target);
-        MoveFile(file, Target(FreeSuffix(suffix => !Path.Exists(Target(suffix)))));
+        MoveFile(file, FreeTarget(itemFolder, file));
+    }
+
+    /// <summary>
+    /// Puts a file that is about to be replaced in the bin while leaving it in place: a hardlink, or a copy when the bin is on
+    /// another filesystem. The caller can then swap in the new file atomically. Returns the path in the bin, or null without one;
+    /// delete it if the swap fails, as the original would otherwise count as hardlinked.
+    /// </summary>
+    /// <exception cref="IOException">The file could not be put in the bin.</exception>
+    /// <exception cref="UnauthorizedAccessException">The file could not be put in the bin.</exception>
+    public string? Preserve(string itemFolder, string file)
+    {
+        if (_folder is null) return null;
+        var target = FreeTarget(itemFolder, file);
+        if (FileTransfer.TryHardLink(file, target)) return target;
+        try
+        {
+            File.Copy(file, target, overwrite: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            IgnoreIOErrors(() => File.Delete(target)); // a copy that stopped half way
+            throw;
+        }
+
+        return target;
     }
 
     /// <summary>Removes a movie or series folder with everything in it.</summary>
@@ -142,6 +164,15 @@ public sealed class RecycleBin(string? folder, TimeProvider? time = null)
         return MediaFolder.IsInside(itemFolder, dir)
             ? Path.Combine(DayFolder(itemFolder), Path.GetRelativePath(itemFolder, dir))
             : DayFolder(itemFolder);
+    }
+
+    /// <summary>An unused path for one file of the item, in a folder that exists.</summary>
+    private string FreeTarget(string itemFolder, string file)
+    {
+        var target = TargetFolder(itemFolder, file);
+        string Target(string suffix) => Path.Combine(target, Path.GetFileNameWithoutExtension(file) + suffix + Path.GetExtension(file));
+        Directory.CreateDirectory(target);
+        return Target(FreeSuffix(suffix => !Path.Exists(Target(suffix))));
     }
 
     /// <summary>"" when that name is free, else " (2)", " (3)"… so nothing in the bin is overwritten.</summary>
