@@ -85,10 +85,13 @@ public sealed class MovieImportService(
 
         // Remove the old file if we are upgrading.
         var upgraded = movie.MovieFile is not null;
+        var bin = RecycleBin.From(media);
         if (movie.MovieFile is { } old)
         {
-            await RemoveOldFileAsync(movie, old, destination, ct);
+            await RemoveOldFileAsync(movie, old, bin, ct);
         }
+
+        bin.RemoveFile(movie.Path, destination); // a file with the new name that the library didn't know
 
         var mode = fileTransfer.Transfer(video.Value.Path, destination, media.UseHardlinks ? TransferMode.HardLink : TransferMode.Copy);
 
@@ -142,15 +145,10 @@ public sealed class MovieImportService(
         return quality == Qualities.Unknown ? ReleaseParser.ParseQuality(Path.GetFileName(videoPath)) : quality;
     }
 
-    private async Task RemoveOldFileAsync(Movie movie, MovieFile old, string destination, CancellationToken ct)
+    private async Task RemoveOldFileAsync(Movie movie, MovieFile old, RecycleBin bin, CancellationToken ct)
     {
-        var oldPath = Path.Combine(movie.Path, old.RelativePath);
-        if (File.Exists(oldPath) && !string.Equals(oldPath, destination, StringComparison.Ordinal))
-        {
-            File.Delete(oldPath);
-        }
-
-        SidecarFiles.DeleteFor(oldPath); // subtitles of the old file; rows cascade with the MovieFile
+        // Its subtitles go with it; their rows cascade with the MovieFile.
+        bin.RemoveVideo(movie.Path, Path.Combine(movie.Path, old.RelativePath));
 
         movie.MovieFileId = null;
         db.MovieFiles.Remove(old);

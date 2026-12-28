@@ -190,15 +190,11 @@ public sealed class SeriesImportService(
         var destination = Path.Combine(series.Path, relative);
 
         // Replace existing files of these episodes (upgrade).
+        var bin = RecycleBin.From(media);
         foreach (var old in episodes.Select(e => e.EpisodeFile).OfType<EpisodeFile>().DistinctBy(f => f.Id).ToList())
         {
-            var oldPath = Path.Combine(series.Path, old.RelativePath);
-            if (File.Exists(oldPath) && !string.Equals(oldPath, destination, StringComparison.Ordinal))
-            {
-                File.Delete(oldPath);
-            }
-
-            SidecarFiles.DeleteFor(oldPath); // subtitles of the old file; rows cascade with the EpisodeFile
+            // Its subtitles go with it; their rows cascade with the EpisodeFile.
+            bin.RemoveVideo(series.Path, Path.Combine(series.Path, old.RelativePath));
 
             foreach (var e in series.Episodes.Where(e => e.EpisodeFileId == old.Id))
             {
@@ -209,6 +205,7 @@ public sealed class SeriesImportService(
             db.EpisodeFiles.Remove(old);
         }
 
+        bin.RemoveFile(series.Path, destination); // a file with the new name that the library didn't know
         var mode = fileTransfer.Transfer(sourcePath, destination, media.UseHardlinks ? TransferMode.HardLink : TransferMode.Copy);
         var episodeFile = new EpisodeFile
         {
@@ -235,7 +232,7 @@ public sealed class SeriesImportService(
 
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Imported {Source} to {Destination} ({Mode})", sourcePath, destination, mode);
-        await DeleteUntrackedCopiesAsync(series, episodes, ct);
+        await DeleteUntrackedCopiesAsync(series, episodes, bin, ct);
         mediaServers.PathChanged(Path.GetDirectoryName(destination) ?? series.Path);
     }
 
@@ -244,7 +241,7 @@ public sealed class SeriesImportService(
     /// that was never linked, or a second copy a rescan skipped): the upgrade replaces them as it replaces the linked file.
     /// Only files that hold nothing but these episodes go; anything else is left for the user (series page, "Not in the library").
     /// </summary>
-    private async Task DeleteUntrackedCopiesAsync(Core.Domain.Series series, List<Episode> episodes, CancellationToken ct)
+    private async Task DeleteUntrackedCopiesAsync(Core.Domain.Series series, List<Episode> episodes, RecycleBin bin, CancellationToken ct)
     {
         var replaced = episodes.Select(e => e.Id).ToHashSet();
         var history = new List<HistoryEntry>();
@@ -253,7 +250,7 @@ public sealed class SeriesImportService(
             if (file.Episodes is not { Count: > 0 } held || !held.All(e => replaced.Contains(e.Id))) continue;
             try
             {
-                LibraryFiles.DeleteVideo(series.Path, file.RelativePath);
+                LibraryFiles.DeleteVideo(series.Path, file.RelativePath, bin);
             }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
             {

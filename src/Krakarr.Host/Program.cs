@@ -107,6 +107,7 @@ builder.Services.AddKrakarrData();
 builder.Services.AddKrakarrScheduling();
 builder.Services.AddKrakarrHealth();
 builder.Services.AddKrakarrMedia();
+builder.Services.AddScheduledTask<Krakarr.Host.Files.RecycleBinCleanupTask>();
 builder.Services.AddKrakarrIndexers();
 builder.Services.AddKrakarrDownloads();
 builder.Services.AddKrakarrMovies();

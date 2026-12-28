@@ -395,11 +395,11 @@ public static class SeriesEndpoints
         return Results.Ok(Media.Parsing.AlternateTitles.ToDtos(series.AlternateTitles));
     }
 
-    private static async Task<IResult> DeleteSeriesAsync(int id, bool? deleteFiles, KrakarrDbContext db, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
+    private static async Task<IResult> DeleteSeriesAsync(int id, bool? deleteFiles, KrakarrDbContext db, ISettingsService settings, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
     {
         var series = await db.Series.FirstOrDefaultAsync(s => s.Id == id, ct);
         if (series is null) return Results.NotFound();
-        return await DeleteAsync(db, engine, mediaServers, series, deleteFiles == true, ct) is { } error
+        return await DeleteAsync(db, engine, mediaServers, RecycleBin.From(await settings.GetAsync<MediaManagementSettings>(ct)), series, deleteFiles == true, ct) is { } error
             ? Results.Problem(error, statusCode: StatusCodes.Status400BadRequest)
             : Results.NoContent();
     }
@@ -458,14 +458,15 @@ public static class SeriesEndpoints
             RescanDisk: (s, series, ct) => s.GetRequiredService<SeriesService>().RescanDiskAsync(series, ct),
             ItemLabel: "series"), token);
 
-    private static async Task<IResult> BulkDeleteAsync(BulkDeleteRequest req, KrakarrDbContext db, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
+    private static async Task<IResult> BulkDeleteAsync(BulkDeleteRequest req, KrakarrDbContext db, ISettingsService settings, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
     {
         if (BulkLimits.Clean(req.Ids) is not { } ids) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
+        var bin = RecycleBin.From(await settings.GetAsync<MediaManagementSettings>(ct));
         var result = await LibraryBulkOperations.DeleteManyAsync(
             db,
             ids,
             (id, token) => db.Series.FirstOrDefaultAsync(x => x.Id == id, token),
-            (series, token) => DeleteAsync(db, engine, mediaServers, series, req.DeleteFiles, token),
+            (series, token) => DeleteAsync(db, engine, mediaServers, bin, series, req.DeleteFiles, token),
             ct);
         return Results.Ok(result);
     }
@@ -503,24 +504,26 @@ public static class SeriesEndpoints
             f.Episodes is { Count: > 0 } e ? SeriesService.Codes(e) : null, f.Episodes?.Select(x => x.Id).ToList() ?? [], f.Problem)).ToList());
     }
 
-    private static async Task<IResult> DeleteUntrackedFileAsync(int id, string path, KrakarrDbContext db,
+    private static async Task<IResult> DeleteUntrackedFileAsync(int id, string path, KrakarrDbContext db, ISettingsService settings,
         Krakarr.Core.Events.IEventHub eventHub, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
     {
         var series = await db.Series.AsNoTracking().Include(s => s.Episodes).FirstOrDefaultAsync(s => s.Id == id, ct);
         if (series is null) return Results.NotFound();
-        var result = await UntrackedEpisodeFiles.DeleteAsync(db, eventHub, mediaServers, series, [path], ct);
+        var bin = RecycleBin.From(await settings.GetAsync<MediaManagementSettings>(ct));
+        var result = await UntrackedEpisodeFiles.DeleteAsync(db, eventHub, mediaServers, bin, series, [path], ct);
         if (result.NotFound.Count > 0) return Results.NotFound();
         if (result.Errors.Count > 0) return Results.Problem(result.Errors[0], statusCode: StatusCodes.Status400BadRequest);
         return Results.NoContent();
     }
 
-    private static async Task<IResult> DeleteUntrackedFilesAsync(int id, DeleteUntrackedFilesRequest req, KrakarrDbContext db,
+    private static async Task<IResult> DeleteUntrackedFilesAsync(int id, DeleteUntrackedFilesRequest req, KrakarrDbContext db, ISettingsService settings,
         Krakarr.Core.Events.IEventHub eventHub, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
     {
         if (req.Paths is not { Count: > 0 and <= BulkLimits.MaxIds }) return Results.Problem("Select between 1 and " + BulkLimits.MaxIds + " files.", statusCode: 400);
         var series = await db.Series.AsNoTracking().Include(s => s.Episodes).FirstOrDefaultAsync(s => s.Id == id, ct);
         if (series is null) return Results.NotFound();
-        var result = await UntrackedEpisodeFiles.DeleteAsync(db, eventHub, mediaServers, series, req.Paths, ct);
+        var bin = RecycleBin.From(await settings.GetAsync<MediaManagementSettings>(ct));
+        var result = await UntrackedEpisodeFiles.DeleteAsync(db, eventHub, mediaServers, bin, series, req.Paths, ct);
         return Results.Ok(new BulkResult(result.Deleted,
             [.. result.NotFound.Select(p => $"{p}: not an untracked video file of this series"), .. result.Errors]));
     }
@@ -623,21 +626,23 @@ public static class SeriesEndpoints
         return updated > 0 ? Results.NoContent() : Results.NotFound();
     }
 
-    private static async Task<IResult> DeleteEpisodeFileAsync(int id, bool? unmonitor, KrakarrDbContext db, Krakarr.Core.Events.IEventHub eventHub, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
+    private static async Task<IResult> DeleteEpisodeFileAsync(int id, bool? unmonitor, KrakarrDbContext db, ISettingsService settings, Krakarr.Core.Events.IEventHub eventHub, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
     {
-        var result = await EpisodeFileDeletion.DeleteAsync(db, eventHub, mediaServers, [id], unmonitor == true, ct);
+        var bin = RecycleBin.From(await settings.GetAsync<MediaManagementSettings>(ct));
+        var result = await EpisodeFileDeletion.DeleteAsync(db, eventHub, mediaServers, bin, [id], unmonitor == true, ct);
         if (result.Errors.Count > 0) return Results.Problem(result.Errors[0], statusCode: StatusCodes.Status400BadRequest);
         return result.Affected > 0 ? Results.NoContent() : Results.NotFound();
     }
 
-    private static async Task<IResult> DeleteEpisodeFilesAsync(DeleteEpisodeFilesRequest req, KrakarrDbContext db, Krakarr.Core.Events.IEventHub eventHub, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
+    private static async Task<IResult> DeleteEpisodeFilesAsync(DeleteEpisodeFilesRequest req, KrakarrDbContext db, ISettingsService settings, Krakarr.Core.Events.IEventHub eventHub, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
     {
         if (BulkLimits.Clean(req.Ids) is not { } ids) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
-        return Results.Ok(await EpisodeFileDeletion.DeleteAsync(db, eventHub, mediaServers, ids.ToList(), req.Unmonitor, ct));
+        var bin = RecycleBin.From(await settings.GetAsync<MediaManagementSettings>(ct));
+        return Results.Ok(await EpisodeFileDeletion.DeleteAsync(db, eventHub, mediaServers, bin, ids.ToList(), req.Unmonitor, ct));
     }
 
     /// <summary>Removes a tracked series, and its folder when asked. Returns why not, or null when deleted.</summary>
-    private static async Task<string?> DeleteAsync(KrakarrDbContext db, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, Krakarr.Core.Domain.Series series, bool deleteFiles, CancellationToken ct)
+    private static async Task<string?> DeleteAsync(KrakarrDbContext db, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, RecycleBin bin, Krakarr.Core.Domain.Series series, bool deleteFiles, CancellationToken ct)
     {
         // Downloads still in progress (or finished but not imported) are useless once the title is gone: remove them
         // and their data first, so a failure leaves the title in place to retry.
@@ -648,7 +653,7 @@ public static class SeriesEndpoints
         if (deleteFiles && Directory.Exists(series.Path))
         {
             var roots = await db.RootFolders.AsNoTracking().Select(r => r.Path).ToListAsync(ct);
-            if (Krakarr.Media.Files.LibraryPaths.DeleteFolderIfInsideRoot(roots, series.Path, mediaServers) is { } folderError)
+            if (LibraryPaths.DeleteFolderIfInsideRoot(roots, series.Path, mediaServers, bin) is { } folderError)
                 return folderError;
         }
 
