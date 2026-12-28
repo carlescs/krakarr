@@ -291,6 +291,37 @@ public sealed class SeriesImportTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Upgrade_moves_the_old_file_to_the_recycle_bin_even_when_the_name_stays_the_same()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var bin = Path.Combine(_root.FullName, "bin");
+        string seriesPath;
+        using (var scope = _services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ISettingsService>().SaveAsync(
+                new MediaManagementSettings { MinimumVideoFileSizeMb = 0, EpisodeFileFormat = "S{Season}E{Episode}", RecycleBinPath = bin }, ct);
+            seriesPath = (await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().Series.SingleAsync(ct)).Path;
+        }
+
+        // On disk but unknown to the library: the first import takes its name.
+        var seasonDir = Path.Combine(seriesPath, "Season 01");
+        Directory.CreateDirectory(seasonDir);
+        await File.WriteAllBytesAsync(Path.Combine(seasonDir, "S01E01.mkv"), new byte[1024], ct);
+
+        WriteFile("Test.Show.S01E01.1080p.WEB-DL.x264-KRK.mkv", 2048);
+        await AddDownloadAsync("Test.Show.S01E01.1080p.WEB-DL.x264-KRK", Qualities.WebDl1080.Id);
+        await RunImportAsync();
+        _engine.Files.Clear();
+        WriteFile("Test.Show.S01E01.1080p.BluRay.x264-KRK.mkv", 4096);
+        await AddDownloadAsync("Test.Show.S01E01.1080p.BluRay.x264-KRK", Qualities.Bluray1080.Id);
+        await RunImportAsync();
+
+        Assert.Equal(4096, new FileInfo(Assert.Single(Directory.GetFiles(seasonDir))).Length);
+        var binned = Path.Combine(Assert.Single(Directory.GetDirectories(bin)), "Test Show (2021)", "Season 01");
+        Assert.Equal([1024, 2048], Directory.GetFiles(binned).Select(f => new FileInfo(f).Length).Order());
+    }
+
+    [Fact]
     public async Task Upgrade_deletes_untracked_copies_of_the_same_episode()
     {
         var ct = TestContext.Current.CancellationToken;

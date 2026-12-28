@@ -64,7 +64,7 @@ public static class UntrackedEpisodeFiles
     /// subtitle sidecars, and records each in the history. Only files <see cref="ListAsync"/> shows are deleted: never one the
     /// library tracks, nor anything outside the folder or not a video.
     /// </summary>
-    public static async Task<UntrackedDeletion> DeleteAsync(KrakarrDbContext db, IEventHub eventHub, IMediaServerNotifier mediaServers,
+    public static async Task<UntrackedDeletion> DeleteAsync(KrakarrDbContext db, IEventHub eventHub, IMediaServerNotifier mediaServers, RecycleBin bin,
         Core.Domain.Series series, IReadOnlyCollection<string> relativePaths, CancellationToken ct)
     {
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -83,7 +83,7 @@ public static class UntrackedEpisodeFiles
 
             try
             {
-                LibraryFiles.DeleteVideo(series.Path, file.RelativePath);
+                LibraryFiles.DeleteVideo(series.Path, file.RelativePath, bin);
             }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
             {

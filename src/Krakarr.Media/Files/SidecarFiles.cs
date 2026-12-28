@@ -17,20 +17,4 @@ public static class SidecarFiles
             .Where(f => IsSubtitle(f) && Path.GetFileName(f).StartsWith(baseName + ".", StringComparison.OrdinalIgnoreCase))
             .ToList();
     }
-
-    /// <summary>Deletes the subtitle files of a video (used when the video is replaced or removed).</summary>
-    public static void DeleteFor(string videoPath)
-    {
-        foreach (var file in SubtitlesFor(videoPath))
-        {
-            try
-            {
-                File.Delete(file);
-            }
-            catch (IOException)
-            {
-                // Best effort: a sidecar in use or already gone shouldn't stop the others from being deleted.
-            }
-        }
-    }
 }

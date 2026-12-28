@@ -11,13 +11,13 @@ namespace Krakarr.Movies;
 public static class MovieFileDeletion
 {
     /// <summary>
-    /// Deletes a movie file (video plus subtitle sidecars) and unlinks it from its movie, optionally unmonitoring the
+    /// Deletes a movie file (video plus subtitle sidecars, to the recycle bin if there is one) and unlinks it from its movie, optionally unmonitoring the
     /// movie so the next search doesn't fetch it again. Returns false when the file doesn't exist.
     /// </summary>
     /// <exception cref="InvalidOperationException">The file's path is outside the movie folder.</exception>
     /// <exception cref="IOException">The file could not be deleted; the library is left unchanged.</exception>
     /// <exception cref="UnauthorizedAccessException">The file could not be deleted; the library is left unchanged.</exception>
-    public static async Task<bool> DeleteAsync(KrakarrDbContext db, IEventHub eventHub, IMediaServerNotifier mediaServers, int movieFileId, bool unmonitor, CancellationToken ct)
+    public static async Task<bool> DeleteAsync(KrakarrDbContext db, IEventHub eventHub, IMediaServerNotifier mediaServers, RecycleBin bin, int movieFileId, bool unmonitor, CancellationToken ct)
     {
         var file = await db.MovieFiles.AsNoTracking()
             .Where(f => f.Id == movieFileId)
@@ -26,7 +26,7 @@ public static class MovieFileDeletion
         if (file is null) return false;
         var folder = await db.Movies.AsNoTracking().Where(m => m.Id == file.MovieId).Select(m => m.Path).FirstAsync(ct);
 
-        LibraryFiles.DeleteVideo(folder, file.RelativePath);
+        LibraryFiles.DeleteVideo(folder, file.RelativePath, bin);
         mediaServers.PathChanged(folder);
 
         await db.Movies.Where(m => m.MovieFileId == movieFileId).ExecuteUpdateAsync(s =>

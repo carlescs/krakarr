@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using Krakarr.Core.Configuration;
 using Krakarr.Core.Metadata;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Jobs;
@@ -6,6 +7,7 @@ using Krakarr.Core.Querying;
 using Krakarr.Data;
 using Krakarr.Downloads;
 using Krakarr.Indexers;
+using Krakarr.Media.Files;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -418,11 +420,11 @@ public static class MovieEndpoints
         return Results.Ok(Media.Parsing.AlternateTitles.ToDtos(movie.AlternateTitles));
     }
 
-    private static async Task<IResult> DeleteMovieAsync(int id, bool? deleteFiles, KrakarrDbContext db, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
+    private static async Task<IResult> DeleteMovieAsync(int id, bool? deleteFiles, KrakarrDbContext db, ISettingsService settings, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
     {
         var movie = await db.Movies.Include(m => m.MovieFile).FirstOrDefaultAsync(m => m.Id == id, ct);
         if (movie is null) return Results.NotFound();
-        if (await DeleteAsync(db, engine, mediaServers, movie, deleteFiles == true, ct) is { } error)
+        if (await DeleteAsync(db, engine, mediaServers, RecycleBin.From(await settings.GetAsync<MediaManagementSettings>(ct)), movie, deleteFiles == true, ct) is { } error)
             return Results.Problem(error, statusCode: StatusCodes.Status400BadRequest);
         await MovieService.PruneCollectionsAsync(db, ct);
         return Results.NoContent();
@@ -476,14 +478,15 @@ public static class MovieEndpoints
             ItemLabel: "movie(s)",
             AfterAll: MovieService.PruneCollectionsAsync), token);
 
-    private static async Task<IResult> BulkDeleteAsync(BulkDeleteRequest req, KrakarrDbContext db, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
+    private static async Task<IResult> BulkDeleteAsync(BulkDeleteRequest req, KrakarrDbContext db, ISettingsService settings, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
     {
         if (BulkLimits.Clean(req.Ids) is not { } ids) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
+        var bin = RecycleBin.From(await settings.GetAsync<MediaManagementSettings>(ct));
         var result = await LibraryBulkOperations.DeleteManyAsync(
             db,
             ids,
             (id, token) => db.Movies.Include(m => m.MovieFile).FirstOrDefaultAsync(m => m.Id == id, token),
-            (movie, token) => DeleteAsync(db, engine, mediaServers, movie, req.DeleteFiles, token),
+            (movie, token) => DeleteAsync(db, engine, mediaServers, bin, movie, req.DeleteFiles, token),
             ct,
             token => MovieService.PruneCollectionsAsync(db, token));
         return Results.Ok(result);
@@ -600,11 +603,12 @@ public static class MovieEndpoints
         }
     }
 
-    private static async Task<IResult> DeleteMovieFileAsync(int id, bool? unmonitor, KrakarrDbContext db, Krakarr.Core.Events.IEventHub eventHub, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
+    private static async Task<IResult> DeleteMovieFileAsync(int id, bool? unmonitor, KrakarrDbContext db, ISettingsService settings, Krakarr.Core.Events.IEventHub eventHub, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, CancellationToken ct)
     {
         try
         {
-            return await MovieFileDeletion.DeleteAsync(db, eventHub, mediaServers, id, unmonitor == true, ct) ? Results.NoContent() : Results.NotFound();
+            var bin = RecycleBin.From(await settings.GetAsync<MediaManagementSettings>(ct));
+            return await MovieFileDeletion.DeleteAsync(db, eventHub, mediaServers, bin, id, unmonitor == true, ct) ? Results.NoContent() : Results.NotFound();
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
@@ -652,7 +656,7 @@ public static class MovieEndpoints
     }
 
     /// <summary>Removes a tracked movie (loaded with its file), and its folder when asked. Returns why not, or null when deleted.</summary>
-    public static async Task<string?> DeleteAsync(KrakarrDbContext db, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, Movie movie, bool deleteFiles, CancellationToken ct)
+    public static async Task<string?> DeleteAsync(KrakarrDbContext db, ITorrentEngine engine, Krakarr.Core.MediaServers.IMediaServerNotifier mediaServers, RecycleBin bin, Movie movie, bool deleteFiles, CancellationToken ct)
     {
         // Downloads still in progress (or finished but not imported) are useless once the title is gone: remove them
         // and their data first, so a failure leaves the title in place to retry.
@@ -663,7 +667,7 @@ public static class MovieEndpoints
         if (deleteFiles && Directory.Exists(movie.Path))
         {
             var roots = await db.RootFolders.AsNoTracking().Select(r => r.Path).ToListAsync(ct);
-            if (Krakarr.Media.Files.LibraryPaths.DeleteFolderIfInsideRoot(roots, movie.Path, mediaServers) is { } folderError)
+            if (LibraryPaths.DeleteFolderIfInsideRoot(roots, movie.Path, mediaServers, bin) is { } folderError)
                 return folderError;
         }
 

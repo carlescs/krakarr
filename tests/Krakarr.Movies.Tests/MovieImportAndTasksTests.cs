@@ -127,7 +127,7 @@ public sealed class MovieImportAndTasksTests : IAsyncLifetime
         using var scope = _services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
         var settings = scope.ServiceProvider.GetRequiredService<ISettingsService>();
-        await settings.SaveAsync(new MediaManagementSettings { MinimumVideoFileSizeMb = 0, RenameFiles = true, UseHardlinks = false }, ct);
+        await settings.SaveAsync(new MediaManagementSettings { MinimumVideoFileSizeMb = 0, RenameFiles = true, UseHardlinks = false, RecycleBinPath = Path.Combine(_root.FullName, "bin") }, ct);
 
         var profile = new QualityProfile
         {
@@ -182,6 +182,12 @@ public sealed class MovieImportAndTasksTests : IAsyncLifetime
         reloaded = await db.Movies.AsNoTracking().Include(m => m.MovieFile).FirstAsync(m => m.Id == movie.Id, ct);
         Assert.Equal(Qualities.Bluray1080.Id, reloaded.MovieFile!.QualityId);
         Assert.True(dl2.Imported);
+
+        // The replaced file is in the recycle bin.
+        var recycled = Assert.Single(Directory.GetFiles(Path.Combine(_root.FullName, "bin"), "*", SearchOption.AllDirectories));
+        Assert.Equal(2048, new FileInfo(recycled).Length);
+        Assert.Equal("The Matrix (1999)", Path.GetFileName(Path.GetDirectoryName(recycled)));
+        Assert.Equal(4096, new FileInfo(Assert.Single(Directory.GetFiles(movieDir))).Length);
     }
 
     [Fact]
