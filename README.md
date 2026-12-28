@@ -135,6 +135,13 @@ Then open <http://localhost:8787>:
   `{MediaInfo AudioLanguages}` and `{MediaInfo Simple}`.
   The default movie and episode formats include the video codec. Re-encoding a file updates the codec in its name.
 
+### Organize files
+
+*Organize files* in the menu of a movie or series page brings files that are already in the library in line with the
+*Settings → Media management* formats, for example after a library import or a change of format. It lists every rename
+first, and renaming the title's folder is optional. Subtitles next to a video move with it, and a file is never
+overwritten: one whose new name is taken is skipped, and the job's result in *Activity* says so.
+
 ### Failed downloads
 
 - **Blocklist:** a release that fails is never grabbed again by RSS sync or automatic search (interactive search still

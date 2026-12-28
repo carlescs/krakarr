@@ -555,4 +555,33 @@ describe('SeriesDetailPage', () => {
     expect(text(el)).toBe('Loading…');
     expect(api.series).toHaveBeenCalledTimes(3);
   });
+
+  it('organizes the files from the menu after a preview', async () => {
+    const api = mockApi({
+      series: async (id: number) => ({ id, title: 'Breaking Bad', monitored: true, path: '/library/old', qualityProfileId: 1, seasons: [], numbering: 'Library' }),
+      episodes: async () => [],
+      subtitleFiles: async () => [],
+      history: async () => ({ items: [] }),
+      seriesOrganizePreview: async () => ({ path: '/library/old', newPath: '/library/Breaking Bad', files: [{ existing: 'old.mkv', new: 'new.mkv' }] }),
+      organizeSeries: async () => ({ id: 'cmd-1' }),
+    });
+    setupTest({ api });
+    const fixture = TestBed.createComponent(SeriesDetailPage);
+    fixture.componentRef.setInput('id', 5);
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    button(root, 'More').click();
+    await settle(fixture);
+    button(root, 'Organize files…').click();
+    await settle(fixture);
+    expect(api.seriesOrganizePreview).toHaveBeenCalledWith(5);
+    expect(text(root, 'kr-organize-files')).toContain('Also rename the series folder');
+    expect(text(root, 'kr-organize-files')).toContain('→ new.mkv');
+
+    button(root.querySelector('kr-organize-files')!, 'Organize').click();
+    await settle(fixture);
+    expect(api.organizeSeries).toHaveBeenCalledWith(5, true);
+    expect(root.querySelector('kr-organize-files')).toBeNull();
+  });
 });

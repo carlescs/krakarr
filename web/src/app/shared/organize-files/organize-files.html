@@ -1,0 +1,39 @@
+<kr-modal [title]="'Organize ' + title()" width="max-w-4xl" (closed)="closed.emit()">
+  @if (plan(); as p) {
+    @if (!p.newPath && p.files.length === 0) {
+      <p class="py-6 text-center text-sm text-slate-400">Everything already follows the naming settings.</p>
+    } @else {
+      @if (p.newPath) {
+        <label class="mb-4 flex items-start gap-2 text-sm">
+          <input type="checkbox" class="mt-0.5 accent-accent-500" [(ngModel)]="renameFolder" data-rename-folder />
+          <span class="min-w-0">
+            {{ folderLabel() }}
+            <span class="mt-1 block break-all font-mono text-xs text-slate-500">{{ p.path }}</span>
+            <span class="block break-all font-mono text-xs text-emerald-300">→ {{ p.newPath }}</span>
+          </span>
+        </label>
+      }
+      @if (p.files.length > 0) {
+        <p class="mb-2 text-sm text-slate-400">{{ renameCount() }} of {{ p.files.length }} file{{ p.files.length === 1 ? '' : 's' }} will be renamed. Subtitles move with their video.</p>
+        <ul class="divide-y divide-surface-800 text-xs sm:max-h-[55vh] sm:overflow-auto" data-files>
+          @for (f of p.files; track f.existing) {
+            <li class="py-2 font-mono" [class.opacity-60]="f.problem">
+              <div class="break-all text-slate-500">{{ f.existing }}</div>
+              @if (f.problem) {
+                <div class="font-sans text-rose-300">Skipped: {{ f.problem }}</div>
+              } @else {
+                <div class="break-all text-emerald-300">→ {{ f.new }}</div>
+              }
+            </li>
+          }
+        </ul>
+      }
+    }
+  } @else {
+    <p class="py-6 text-center text-sm text-slate-400">Loading…</p>
+  }
+  <ng-container footer>
+    <button class="btn-ghost" (click)="closed.emit()">Cancel</button>
+    <button class="btn-primary" (click)="organize()" [disabled]="!canOrganize()">Organize</button>
+  </ng-container>
+</kr-modal>

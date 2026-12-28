@@ -303,6 +303,8 @@ export class Api {
   /** Deletes a movie's file from disk; `unmonitor` also unmonitors the movie. */
   deleteMovieFile(id: number, unmonitor = false) { return this.delete<void>(`moviefiles/${id}`, { unmonitor }); }
   refreshMovie(id: number) { return this.post<CommandInfo>(`movies/${id}/refresh`); }
+  movieOrganizePreview(id: number) { return this.get<OrganizePreview>(`movies/${id}/organize`); }
+  organizeMovie(id: number, renameFolder: boolean) { return this.post<CommandInfo>(`movies/${id}/organize`, { renameFolder }); }
   searchMovie(id: number) { return this.post<CommandInfo>(`movies/${id}/search`); }
   /** Interactive search, streamed (see `ReleaseSearch`). */
   movieReleasesStream(id: number, onEvent: (e: SearchStreamEvent<ReleaseDecision>) => void, signal: AbortSignal) {
@@ -444,7 +446,7 @@ export class Api {
   monitorSeason(seriesId: number, season: number, monitored: boolean) { return this.put<void>(`series/${seriesId}/seasons/${season}`, { monitored }); }
   monitorEpisode(id: number, monitored: boolean) { return this.put<void>(`episodes/${id}`, { monitored }); }
   refreshSeries(id: number) { return this.post<CommandInfo>(`series/${id}/refresh`); }
-  organizePreview(id: number) { return this.get<OrganizePreview>(`series/${id}/organize`); }
+  seriesOrganizePreview(id: number) { return this.get<OrganizePreview>(`series/${id}/organize`); }
   organizeSeries(id: number, renameFolder: boolean) { return this.post<CommandInfo>(`series/${id}/organize`, { renameFolder }); }
   searchSeries(id: number, seasonNumber?: number, episodeIds?: number[]) {
     return this.post<CommandInfo>(`series/${id}/search`, { seasonNumber: seasonNumber ?? null, episodeIds: episodeIds ?? null });
