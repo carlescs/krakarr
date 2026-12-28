@@ -36,7 +36,7 @@ public abstract class BacklogSearchTests(KrakarrFactory factory)
 
     private sealed class Library(IServiceScope scope, RecordingSearch search, QualityProfile profile, int indexerId) : IDisposable
     {
-        private static int _tmdb = 700_000;
+        private int _tmdb = 700_000;
 
         public KrakarrDbContext Db { get; } = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
         public RecordingSearch Search { get; } = search;

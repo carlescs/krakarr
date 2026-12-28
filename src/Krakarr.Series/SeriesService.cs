@@ -624,42 +624,59 @@ public sealed class SeriesService(
             return $"{series.Title}: nothing wanted";
         }
 
-        var grabbed = new List<string>();
-        var covered = new HashSet<int>(busy);
-        var errors = 0;
-        var searches = 0;
-
-        Task PauseAsync() => searches++ > 0 && pause > TimeSpan.Zero ? Task.Delay(pause, time, ct) : Task.CompletedTask;
-
+        var run = new AutoSearchRun([.. busy], pause);
         foreach (var season in wanted.GroupBy(e => e.SeasonNumber).OrderBy(g => g.Key))
         {
             var seasonWanted = season.ToList();
             // Single episodes are searched directly; several missing episodes trigger a season search first.
-            if (seasonWanted.Count > 1 || episodeIds is null or { Count: 0 })
-            {
-                await PauseAsync();
-                var (decisions, errs, _) = await SearchAsync(series, season.Key, null, requireMonitored: true, ct);
-                errors += errs.Count;
-                await GrabSelectionAsync(series, decisions, covered, grabbed, ct);
-                // The season search was enough for these; the rest are marked by their own search below.
-                foreach (var episode in seasonWanted.Where(e => covered.Contains(e.Id))) episode.LastSearched = series.LastSearched;
-                await db.SaveChangesAsync(ct);
-            }
-
-            foreach (var episode in seasonWanted.Where(e => !covered.Contains(e.Id)).Take(20))
-            {
-                await PauseAsync();
-                var (decisions, errs, _) = await SearchAsync(series, null, episode, requireMonitored: true, ct);
-                errors += errs.Count;
-                await GrabSelectionAsync(series, decisions, covered, grabbed, ct);
-            }
+            await AutoSearchSeasonAsync(series, season.Key, seasonWanted, seasonWanted.Count > 1 || episodeIds is null or { Count: 0 }, run, ct);
         }
 
-        var missing = wanted.Count(e => !covered.Contains(e.Id));
-        var suffix = errors > 0 ? $" ({errors} indexer error(s))" : string.Empty;
-        return grabbed.Count == 0
+        return Outcome(series, wanted, run);
+    }
+
+    /// <summary>What an automatic search of a series has done so far.</summary>
+    /// <param name="Covered">Episodes already downloading, or grabbed by this search.</param>
+    /// <param name="Pause">Wait between one search and the next.</param>
+    private sealed record AutoSearchRun(HashSet<int> Covered, TimeSpan Pause)
+    {
+        public List<string> Grabbed { get; } = [];
+        public int Searches { get; set; }
+        public int Errors { get; set; }
+    }
+
+    private async Task AutoSearchSeasonAsync(Core.Domain.Series series, int season, List<Episode> wanted, bool seasonFirst, AutoSearchRun run, CancellationToken ct)
+    {
+        if (seasonFirst)
+        {
+            await SearchAndGrabAsync(series, season, null, run, ct);
+            // The season search was enough for these; the rest are marked by their own search below.
+            foreach (var episode in wanted.Where(e => run.Covered.Contains(e.Id))) episode.LastSearched = series.LastSearched;
+            await db.SaveChangesAsync(ct);
+        }
+
+        foreach (var episode in wanted.Where(e => !run.Covered.Contains(e.Id)).Take(20))
+        {
+            await SearchAndGrabAsync(series, null, episode, run, ct);
+        }
+    }
+
+    private async Task SearchAndGrabAsync(Core.Domain.Series series, int? season, Episode? episode, AutoSearchRun run, CancellationToken ct)
+    {
+        if (run.Searches > 0 && run.Pause > TimeSpan.Zero) await Task.Delay(run.Pause, time, ct);
+        run.Searches++;
+        var (decisions, errors, _) = await SearchAsync(series, season, episode, requireMonitored: true, ct);
+        run.Errors += errors.Count;
+        await GrabSelectionAsync(series, decisions, run.Covered, run.Grabbed, ct);
+    }
+
+    private static string Outcome(Core.Domain.Series series, List<Episode> wanted, AutoSearchRun run)
+    {
+        var missing = wanted.Count(e => !run.Covered.Contains(e.Id));
+        var suffix = run.Errors > 0 ? $" ({run.Errors} indexer error(s))" : string.Empty;
+        return run.Grabbed.Count == 0
             ? $"{series.Title}: no acceptable releases for {wanted.Count} wanted episode(s){suffix}"
-            : $"{series.Title}: grabbed {grabbed.Count} release(s); {missing} episode(s) still missing{suffix}";
+            : $"{series.Title}: grabbed {run.Grabbed.Count} release(s); {missing} episode(s) still missing{suffix}";
     }
 
     private async Task GrabSelectionAsync(Core.Domain.Series series, IReadOnlyList<EpisodeDecision> decisions, HashSet<int> covered, List<string> grabbed, CancellationToken ct)
