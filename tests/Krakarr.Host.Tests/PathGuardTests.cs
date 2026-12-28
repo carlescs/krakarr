@@ -143,7 +143,7 @@ public sealed class RequestPathTests(KrakarrFactory factory) : IClassFixture<Kra
     {
         var client = await factory.AdminClientAsync(Ct);
         var inConfig = Path.Combine(factory.ConfigDirectory, "movies");
-        foreach (var path in new[] { inConfig, factory.ConfigDirectory, "/", "/etc/krakarr", "/tmp/../etc/krakarr" })
+        foreach (var path in new[] { inConfig, factory.ConfigDirectory, "/", "/etc/krakarr", "/srv/../etc/krakarr" })
         {
             var response = await client.PostAsJsonAsync("/api/v1/rootfolders", new { path }, Ct);
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);

@@ -545,7 +545,7 @@ public sealed class EmbeddedTorrentEngineTests : IAsyncLifetime
     [InlineData("../../config")]
     [InlineData("../config/keys")]
     [InlineData("..")]
-    [InlineData("/tmp/krakarr-elsewhere")]
+    [InlineData("/krakarr-elsewhere")]
     [InlineData("nul\0l")]
     public async Task Category_cannot_lead_out_of_the_download_directory(string category)
     {
