@@ -381,7 +381,8 @@ export interface ScheduledTaskInfo {
 export interface CommandInfo { id: string; name: string; status: CommandStatus; message?: string; queued: string; started?: string; ended?: string; }
 
 export interface GeneralSettings { apiKey: string; instanceName: string; }
-export interface OrganizeItem { episodeFileId: number; existing: string; new: string; problem?: string | null; }
+/** A file of a movie or series whose path differs from what the naming settings produce. */
+export interface OrganizeItem { existing: string; new: string; problem?: string | null; }
 export interface OrganizePreview { path: string; newPath?: string | null; files: OrganizeItem[]; }
 
 export interface MediaManagementSettings {

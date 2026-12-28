@@ -36,6 +36,7 @@ import { OmdbFacts } from '../../../shared/omdb-facts/omdb-facts';
 import { OmdbState } from '../../../core/omdb';
 import { MovieReleases } from '../../../shared/movie-releases/movie-releases';
 import { MediaDownloads } from '../../../shared/media-downloads/media-downloads';
+import { OrganizeFilesDialog } from '../../../shared/organize-files/organize-files';
 import { DeleteFilesDialog } from '../../../shared/delete-files/delete-files';
 import { PlayStatus } from '../../../shared/play-status/play-status';
 import { QualityRequestModal } from '../../../shared/quality-request-modal/quality-request-modal';
@@ -46,7 +47,7 @@ import { BackLink } from '../../../shared/back-link/back-link';
 
 @Component({
   selector: 'kr-movie-detail',
-  imports: [BackLink, LoadError, RouterLink, DeleteFilesDialog, PlayStatus, MoreMenu, MediaDownloads, ExternalLinks, OmdbFacts, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, TitleReviews, LanguageOverride, AlternateTitles, MovieReleases, FormsModule, DatePipe, Poster, Overview, Modal, IndexerProgress, SubtitleManager, SubtitleList, MediaInfoView, SortHeader, BytesPipe, AgoPipe, TranscodePanel],
+  imports: [BackLink, LoadError, RouterLink, DeleteFilesDialog, OrganizeFilesDialog, PlayStatus, MoreMenu, MediaDownloads, ExternalLinks, OmdbFacts, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, TitleReviews, LanguageOverride, AlternateTitles, MovieReleases, FormsModule, DatePipe, Poster, Overview, Modal, IndexerProgress, SubtitleManager, SubtitleList, MediaInfoView, SortHeader, BytesPipe, AgoPipe, TranscodePanel],
   templateUrl: './movie-detail.html',
   styleUrl: './movie-detail.scss',
 })
@@ -103,6 +104,7 @@ export class MovieDetailPage implements OnInit {
   protected readonly searching = this.releaseSearch.running;
   protected readonly grabbing = signal<string | null>(null);
   protected readonly editing = signal(false);
+  protected readonly organizing = signal(false);
   private readonly alternateTitles = viewChild(AlternateTitles);
   protected readonly confirmDelete = signal(false);
   protected readonly confirmDeleteFile = signal(false);
@@ -178,6 +180,7 @@ export class MovieDetailPage implements OnInit {
     this.releasesOpen.set(false);
     this.grabbing.set(null);
     this.editing.set(false);
+    this.organizing.set(false);
     this.confirmDelete.set(false);
     this.confirmDeleteFile.set(false);
     this.subtitlesOpen.set(false);
@@ -284,6 +287,9 @@ export class MovieDetailPage implements OnInit {
     await this.api.refreshMovie(this.id());
     this.toasts.show('Refreshing metadata and scanning disk…');
   }
+
+  protected readonly organizePreview = () => this.api.movieOrganizePreview(this.id());
+  protected readonly organize = (renameFolder: boolean) => this.api.organizeMovie(this.id(), renameFolder);
 
   async interactiveSearch() {
     const id = this.id();

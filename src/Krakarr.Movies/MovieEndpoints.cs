@@ -162,6 +162,9 @@ public static class MovieEndpoints
         group.MapPost("/bulk/delete", BulkDeleteAsync);
         group.MapPost("/{id:int}/refresh", RefreshAsync);
         group.MapPost("/{id:int}/search", SearchAsync);
+        // Organize: rename the existing file (and optionally the movie folder) to match the naming settings.
+        group.MapGet("/{id:int}/organize", PreviewOrganizeAsync);
+        group.MapPost("/{id:int}/organize", OrganizeAsync);
 
         // With "Accept: application/x-ndjson" the releases stream in as each indexer answers (SearchStream).
         group.MapGet("/{id:int}/releases", ListReleasesAsync);
@@ -499,6 +502,19 @@ public static class MovieEndpoints
                 ? $"{loaded.Title}: {Qualities.FindById(f.QualityId).Name}"
                 : $"{loaded.Title}: no video file";
         });
+        return Results.Accepted(value: command);
+    }
+
+    private static async Task<IResult> PreviewOrganizeAsync(int id, MovieOrganizer organizer, CancellationToken ct) =>
+        await organizer.PreviewAsync(id, ct) is { } preview ? Results.Ok(preview) : Results.NotFound();
+
+    private static async Task<IResult> OrganizeAsync(int id, MovieOrganizeRequest? req, KrakarrDbContext db, ICommandQueue commands, CancellationToken ct)
+    {
+        var title = await db.Movies.Where(m => m.Id == id).Select(m => m.Title).FirstOrDefaultAsync(ct);
+        if (title is null) return Results.NotFound();
+        var renameFolder = req?.RenameFolder ?? false;
+        var command = commands.Enqueue($"Organize: {title}", async (sp, token) =>
+            await sp.GetRequiredService<MovieOrganizer>().OrganizeAsync(id, renameFolder, token));
         return Results.Accepted(value: command);
     }
 

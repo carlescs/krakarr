@@ -8,7 +8,7 @@ import { Libraries, libraryRoute } from '../../../core/libraries';
 import { Auth } from '../../../core/auth';
 import { Events } from '../../../core/events';
 import { AgoPipe, BytesPipe, airsOn, scoreClass } from '../../../core/format';
-import { Episode, EpisodeRelease, HistoryItem, MediaRequest, OrganizePreview, PlayState, QualityProfile, SeasonInfo, Series, SeriesPlayStatus, SubtitleFile, EpisodeNumbering, TranscodeScanResult, TranscodeScope, UntrackedFile } from '../../../core/models';
+import { Episode, EpisodeRelease, HistoryItem, MediaRequest, PlayState, QualityProfile, SeasonInfo, Series, SeriesPlayStatus, SubtitleFile, EpisodeNumbering, TranscodeScanResult, TranscodeScope, UntrackedFile } from '../../../core/models';
 import { Toasts } from '../../../core/toast';
 import { ReleaseSearch } from '../../../core/indexer-search';
 import { Languages } from '../../../core/languages';
@@ -35,6 +35,7 @@ import { ExternalLinks } from '../../../shared/external-links/external-links';
 import { OmdbFacts } from '../../../shared/omdb-facts/omdb-facts';
 import { OmdbState } from '../../../core/omdb';
 import { EpisodeDetailsDialog } from '../episode-details/episode-details';
+import { OrganizeFilesDialog } from '../../../shared/organize-files/organize-files';
 import { DeleteFilesDialog } from '../../../shared/delete-files/delete-files';
 import { MediaDownloads } from '../../../shared/media-downloads/media-downloads';
 import { QualityRequestModal } from '../../../shared/quality-request-modal/quality-request-modal';
@@ -76,7 +77,7 @@ export function episodeCodes(episodes: readonly Pick<Episode, 'seasonNumber' | '
 
 @Component({
   selector: 'kr-series-detail',
-  imports: [BackLink, LoadError, DeleteFilesDialog, MoreMenu, MediaDownloads, RouterLink, ExternalLinks, OmdbFacts, EpisodeDetailsDialog, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, TitleReviews, LanguageOverride, AlternateTitles, FormsModule, DatePipe, NgTemplateOutlet, Poster, Overview, Progress, Modal, IndexerProgress, BytesPipe, AgoPipe, SubtitleManager, SubtitleBestMatch, SortHeader, TranscodePanel, ForceTranscodeDialog, CustomTranscodeDialog],
+  imports: [BackLink, LoadError, DeleteFilesDialog, OrganizeFilesDialog, MoreMenu, MediaDownloads, RouterLink, ExternalLinks, OmdbFacts, EpisodeDetailsDialog, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, TitleReviews, LanguageOverride, AlternateTitles, FormsModule, DatePipe, NgTemplateOutlet, Poster, Overview, Progress, Modal, IndexerProgress, BytesPipe, AgoPipe, SubtitleManager, SubtitleBestMatch, SortHeader, TranscodePanel, ForceTranscodeDialog, CustomTranscodeDialog],
   templateUrl: './series-detail.html',
   styleUrl: './series-detail.scss',
 })
@@ -235,9 +236,6 @@ export class SeriesDetailPage implements OnInit {
   private readonly alternateTitles = viewChild(AlternateTitles);
   protected readonly confirmDelete = signal(false);
   protected readonly organizing = signal(false);
-  protected readonly organizePreview = signal<OrganizePreview | null>(null);
-  protected readonly organizableCount = computed(() => this.organizePreview()?.files.filter(f => !f.problem).length ?? 0);
-  protected organizeFolder = true;
   protected editTitle = '';
   protected editMonitored = true;
   protected editSeasonFolder = true;
@@ -317,7 +315,6 @@ export class SeriesDetailPage implements OnInit {
     this.editing.set(false);
     this.confirmDelete.set(false);
     this.organizing.set(false);
-    this.organizePreview.set(null);
     this.deleteFiles = false;
   }
 
@@ -626,35 +623,8 @@ export class SeriesDetailPage implements OnInit {
     this.toasts.show('Refreshing metadata and scanning disk…');
   }
 
-  async openOrganize() {
-    this.organizePreview.set(null);
-    this.organizeFolder = true;
-    this.organizing.set(true);
-    const id = this.id();
-    try {
-      const preview = await this.api.organizePreview(id);
-      if (id === this.id()) this.organizePreview.set(preview);
-    } catch (e) {
-      this.organizing.set(false);
-      this.toasts.error(errorMessage(e));
-    }
-  }
-
-  protected canOrganize() {
-    const p = this.organizePreview();
-    return !!p && (this.organizableCount() > 0 || (!!p.newPath && this.organizeFolder));
-  }
-
-  async organize() {
-    const p = this.organizePreview();
-    try {
-      await this.api.organizeSeries(this.id(), !!p?.newPath && this.organizeFolder);
-      this.organizing.set(false);
-      this.toasts.show('Organizing files…');
-    } catch (e) {
-      this.toasts.error(errorMessage(e));
-    }
-  }
+  protected readonly organizePreview = () => this.api.seriesOrganizePreview(this.id());
+  protected readonly organize = (renameFolder: boolean) => this.api.organizeSeries(this.id(), renameFolder);
 
   async interactive(target: ReleaseTarget) {
     const id = this.id();

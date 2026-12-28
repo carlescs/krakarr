@@ -336,4 +336,32 @@ describe('MovieDetailPage', () => {
     expect(text(el)).toBe('Loading…');
     expect(api.movie).toHaveBeenCalledTimes(3);
   });
+
+  it('organizes the files from the menu after a preview', async () => {
+    const api = mockApi({
+      movie: async (id: number) => ({ id, title: 'The Matrix', monitored: true, path: '/library/old', qualityProfileId: 1, minimumAvailability: 'Released', releases: [] }),
+      subtitleFiles: async () => [],
+      history: async () => ({ items: [] }),
+      movieOrganizePreview: async () => ({ path: '/library/old', newPath: '/library/The Matrix', files: [{ existing: 'old.mkv', new: 'new.mkv' }] }),
+      organizeMovie: async () => ({ id: 'cmd-1' }),
+    });
+    setupTest({ api });
+    const fixture = TestBed.createComponent(MovieDetailPage);
+    fixture.componentRef.setInput('id', 5);
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    button(root, 'More').click();
+    await settle(fixture);
+    button(root, 'Organize files…').click();
+    await settle(fixture);
+    expect(api.movieOrganizePreview).toHaveBeenCalledWith(5);
+    expect(text(root, 'kr-organize-files')).toContain('Also rename the movie folder');
+    expect(text(root, 'kr-organize-files')).toContain('→ new.mkv');
+
+    button(root.querySelector('kr-organize-files')!, 'Organize').click();
+    await settle(fixture);
+    expect(api.organizeMovie).toHaveBeenCalledWith(5, true);
+    expect(root.querySelector('kr-organize-files')).toBeNull();
+  });
 });

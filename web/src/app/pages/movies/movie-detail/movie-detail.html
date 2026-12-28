@@ -51,6 +51,7 @@
             <kr-more-menu>
               <button class="menu-item" role="menuitem" (click)="interactiveSearch()">Search releases…</button>
               <button class="menu-item" role="menuitem" (click)="refresh()">Refresh &amp; rescan</button>
+              <button class="menu-item" role="menuitem" (click)="organizing.set(true)">Organize files…</button>
               <button class="menu-item" role="menuitem" (click)="toggleMonitored()">{{ m.monitored ? 'Unmonitor' : 'Monitor' }}</button>
               <button class="menu-item" role="menuitem" (click)="editing.set(true)">Edit…</button>
               <div class="my-1 border-t border-surface-700"></div>
@@ -269,6 +270,11 @@
         <button class="btn-primary" (click)="saveEdit()">Save</button>
       </ng-container>
     </kr-modal>
+  }
+
+  @if (organizing()) {
+    <kr-organize-files [title]="m.title" folderLabel="Also rename the movie folder" [preview]="organizePreview" [action]="organize"
+                       (closed)="organizing.set(false)" />
   }
 
   @if (requestingQuality()) {
