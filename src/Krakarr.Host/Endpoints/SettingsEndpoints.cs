@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
+using Krakarr.Core.Files;
 using Krakarr.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,6 +16,7 @@ public static class SettingsEndpoints
 {
     public static IEndpointRouteBuilder MapSettingsEndpoints(this IEndpointRouteBuilder app)
     {
+        var paths = app.ServiceProvider.GetRequiredService<KrakarrPaths>();
         var settings = app.MapGroup("/api/v1/settings").WithTags("Settings");
         MapSection<GeneralSettings>(settings, "general", (current, incoming) => incoming with { ApiKey = current.ApiKey });
         MapSection<MediaManagementSettings>(settings, "media");
@@ -24,7 +26,7 @@ public static class SettingsEndpoints
         MapSection<DownloadClientSettings>(settings, "downloads",
             merge: (current, incoming) => incoming with { QBittorrent = incoming.QBittorrent.WithSecretsFrom(current.QBittorrent) },
             present: s => s with { QBittorrent = s.QBittorrent.Masked() },
-            validate: ValidateDownloadClient);
+            validate: s => ValidateDownloadClient(s, paths));
         MapSection<AutomationSettings>(settings, "automation",
             validate: s => s.Validate());
         MapSection<SubtitleSettings>(settings, "subtitles",
@@ -162,11 +164,13 @@ public static class SettingsEndpoints
     private static async Task<IEnumerable<RootFolderDto>> ListRootFoldersAsync(KrakarrDbContext db, CancellationToken ct) =>
         (await db.RootFolders.AsNoTracking().OrderBy(r => r.Path).ToListAsync(ct)).Select(ToDto);
 
-    private static async Task<IResult> AddRootFolderAsync(AddRootFolderRequest req, KrakarrDbContext db, CancellationToken ct)
+    private static async Task<IResult> AddRootFolderAsync(AddRootFolderRequest req, KrakarrDbContext db, KrakarrPaths paths, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(req.Path) || !Path.IsPathRooted(req.Path))
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["path"] = ["An absolute path is required"] });
-        var path = Path.TrimEndingDirectorySeparator(req.Path.Trim());
+        if (paths.Protected.WhyNotWritable(req.Path.Trim()) is { } problem)
+            return Results.Problem($"Root folder not allowed: {problem}", statusCode: StatusCodes.Status400BadRequest);
+        var path = PathGuard.Normalize(req.Path.Trim());
         if (await db.RootFolders.AnyAsync(r => r.Path == path, ct))
             return Results.Problem("Root folder already exists", statusCode: StatusCodes.Status409Conflict);
         // A folder inside another root folder would make the library of its titles ambiguous.
@@ -195,19 +199,27 @@ public static class SettingsEndpoints
     private static async Task<IResult> DeleteRootFolderAsync(int id, KrakarrDbContext db, CancellationToken ct) =>
         await db.RootFolders.Where(r => r.Id == id).ExecuteDeleteAsync(ct) > 0 ? Results.NoContent() : Results.NotFound();
 
-    private static IResult BrowseFileSystem(string? path)
+    private static IResult BrowseFileSystem(string? path, KrakarrPaths paths)
     {
-        var target = string.IsNullOrWhiteSpace(path) ? "/" : path;
+        if (string.IsNullOrWhiteSpace(path)) path = "/";
+        if (path.Contains('\0')) return Results.NotFound();
+        var target = Path.GetFullPath(path);
+        // Checked before existence, so the answer doesn't tell what is in a protected folder.
+        if (PathGuard.TryResolve(target) is not { } real || paths.Protected.ContainsResolved(real))
+            return Results.Problem("This folder can't be browsed", statusCode: StatusCodes.Status403Forbidden);
         if (!Directory.Exists(target)) return Results.NotFound();
         try
         {
             var dirs = new DirectoryInfo(target).EnumerateDirectories()
                 .Where(d => !d.Name.StartsWith('.'))
+                .Where(d => d.LinkTarget is null ? !paths.Protected.ContainsResolved(Path.Combine(real, d.Name)) : !paths.Protected.Contains(d.FullName))
                 .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
                 .Select(d => new { d.Name, Path = d.FullName })
                 .Take(500)
                 .ToList();
-            return Results.Ok(new { Path = Path.GetFullPath(target), Parent = Directory.GetParent(target)?.FullName, Directories = dirs });
+            var parent = Directory.GetParent(Path.TrimEndingDirectorySeparator(target))?.FullName;
+            if (parent is not null && paths.Protected.Contains(parent)) parent = null;
+            return Results.Ok(new { Path = target, Parent = parent, Directories = dirs });
         }
         catch (UnauthorizedAccessException)
         {
@@ -262,8 +274,12 @@ public static class SettingsEndpoints
         return s.OmdbDailyLimit is < 0 or > 100_000 ? "OMDb daily requests must be between 0 (off) and 100,000" : null;
     }
 
-    private static string? ValidateDownloadClient(DownloadClientSettings s)
+    private static string? ValidateDownloadClient(DownloadClientSettings s, KrakarrPaths paths)
     {
+        // Relative paths are resolved against the working directory, as the engine does.
+        if (!string.IsNullOrWhiteSpace(s.DownloadDirectory)
+            && (s.DownloadDirectory.Contains('\0') || paths.Protected.Contains(Path.GetFullPath(s.DownloadDirectory))))
+            return "The download directory can't be inside Krakarr's config directory or a system folder";
         if (s.Client != DownloadClientKind.QBittorrent) return null;
         if (string.IsNullOrWhiteSpace(s.QBittorrent.Tag)) return "A qBittorrent tag is required so Krakarr only manages its own torrents";
         var valid = Uri.TryCreate(s.QBittorrent.Url, UriKind.Absolute, out var u) && (u.Scheme == "http" || u.Scheme == "https");

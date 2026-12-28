@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
+using Krakarr.Core.Files;
 using Krakarr.Core.Logging;
 using Krakarr.Data;
 using Microsoft.EntityFrameworkCore;
@@ -258,10 +259,10 @@ public sealed class EmbeddedTorrentEngine(
         }
 
         var hash = torrent.InfoHashes.V1OrV2.ToHex().ToLowerInvariant();
+        var row = NewRow(hash, torrent.Name, options); // refuses a bad category before anything is written
         var filePath = Path.Combine(paths.TorrentFilesDirectory, hash + ".torrent");
         await File.WriteAllBytesAsync(filePath, torrentData, ct);
 
-        var row = NewRow(hash, torrent.Name, options);
         row.TorrentFilePath = filePath;
         row.Size = torrent.Size;
         return await AddRowAsync(row, ct);
@@ -273,7 +274,7 @@ public sealed class EmbeddedTorrentEngine(
         InfoHash = hash,
         Name = name,
         Category = string.IsNullOrWhiteSpace(o.Category) ? "default" : o.Category,
-        SavePath = string.IsNullOrWhiteSpace(o.SavePath) ? Path.Combine(DefaultSavePath, o.Category ?? "default") : o.SavePath,
+        SavePath = SavePathOf(o),
         Paused = o.Paused,
         MediaType = o.MediaType,
         MovieId = o.MovieId,
@@ -282,6 +283,26 @@ public sealed class EmbeddedTorrentEngine(
         QualityId = o.QualityId,
         IndexerName = o.IndexerName,
     };
+
+    /// <summary>
+    /// The chosen save path, or the category's folder in the download directory. The category comes from requests too, so it
+    /// must not lead out of that directory ("../..", or an absolute path), and neither may end up in a protected folder.
+    /// </summary>
+    /// <exception cref="ArgumentException">The folder is not allowed.</exception>
+    private string SavePathOf(AddTorrentOptions o)
+    {
+        var savePath = o.SavePath;
+        if (string.IsNullOrWhiteSpace(savePath))
+        {
+            var category = string.IsNullOrWhiteSpace(o.Category) ? "default" : o.Category;
+            if (category.Contains('\0') || !PathGuard.IsBelow(DefaultSavePath, Path.Combine(DefaultSavePath, category)))
+                throw new ArgumentException("The category is not a valid folder name");
+            savePath = Path.Combine(DefaultSavePath, category);
+        }
+
+        savePath = PathGuard.Normalize(savePath);
+        return paths.Protected.WhyNotWritable(savePath) is { } problem ? throw new ArgumentException($"Save path not allowed: {problem}") : savePath;
+    }
 
     private async Task<Download> AddRowAsync(Download row, CancellationToken ct)
     {

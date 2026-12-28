@@ -1,8 +1,12 @@
+using Krakarr.Core.Files;
+
 namespace Krakarr.Core.Configuration;
 
 /// <summary>Well-known filesystem locations, resolved at startup.</summary>
 public sealed class KrakarrPaths
 {
+    private ProtectedPaths? _protected;
+
     public required string ConfigDirectory { get; init; }
     public required string DefaultDownloadDirectory { get; init; }
 
@@ -20,6 +24,9 @@ public sealed class KrakarrPaths
     public string PendingDatabaseSwitchFile => Path.Combine(ConfigDirectory, "database-switch.json");
     /// <summary>The SQLite file Krakarr used before switching database, until it's deleted.</summary>
     public string OldDatabaseFile => Path.Combine(ConfigDirectory, "database-old.json");
+
+    /// <summary>Folders requests may not read or write, the config directory first of all.</summary>
+    public ProtectedPaths Protected => _protected ??= new ProtectedPaths(this);
 
     public void EnsureCreated()
     {
