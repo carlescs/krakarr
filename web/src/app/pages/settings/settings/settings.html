@@ -236,6 +236,28 @@
     </section>
     <section class="card mt-6 grid grid-cols-1 gap-4 p-4 sm:p-5 sm:grid-cols-2">
       <div class="sm:col-span-2">
+        <h2 class="font-semibold text-white">Backlog search</h2>
+        <p class="hint">RSS sync only sees new releases. This also searches your indexers for older releases of what is on the Wanted page, a few titles at a time, starting with those searched longest ago.</p>
+      </div>
+      <div class="sm:col-span-2">
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="a.backlogSearchEnabled" /> Search regularly for missing movies and episodes</label>
+      </div>
+      @if (a.backlogSearchEnabled) {
+        <div>
+          <label class="label" for="backlog-interval">Search every (hours)</label>
+          <input id="backlog-interval" class="input" type="number" min="1" max="8760" [(ngModel)]="a.backlogSearchIntervalHours" />
+        </div>
+        <div>
+          <label class="label" for="backlog-max-items">Movies and episodes per search</label>
+          <input id="backlog-max-items" class="input" type="number" min="1" max="200" [(ngModel)]="a.backlogSearchMaxItems" />
+        </div>
+        <div class="sm:col-span-2">
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="a.backlogSearchCutoffUnmet" /> Also search for upgrades of files below their cutoff</label>
+        </div>
+      }
+    </section>
+    <section class="card mt-6 grid grid-cols-1 gap-4 p-4 sm:p-5 sm:grid-cols-2">
+      <div class="sm:col-span-2">
         <h2 class="font-semibold text-white">Failed downloads</h2>
         <p class="hint">Releases that fail to import (fakes, executables, password-protected archives, samples) or stall are blocklisted and never grabbed again automatically. See Activity → Blocklist.</p>
       </div>

@@ -473,6 +473,13 @@ export interface AutomationSettings {
   stalledMetadataMinutes: number;
   /** Hours a download may go without progress before it fails; 0 = never. */
   stalledHours: number;
+  /** Regularly search again for missing movies and episodes, a few at a time. */
+  backlogSearchEnabled: boolean;
+  backlogSearchIntervalHours: number;
+  /** Movies and episodes per run, those searched longest ago first. */
+  backlogSearchMaxItems: number;
+  /** Also search for upgrades of files below the cutoff. */
+  backlogSearchCutoffUnmet: boolean;
 }
 
 /** Scheduled backups into /config/Backups. `intervalDays` 0 turns scheduled backups off. */
