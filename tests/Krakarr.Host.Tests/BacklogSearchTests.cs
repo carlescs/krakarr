@@ -113,7 +113,7 @@ public abstract class BacklogSearchTests(KrakarrFactory factory)
         await db.Indexers.ExecuteDeleteAsync(Ct);
         await db.QualityProfiles.Where(p => p.Name == "Backlog").ExecuteDeleteAsync(Ct);
         var profile = new QualityProfile { Name = "Backlog", AllowedQualityIds = [Qualities.WebDl720.Id, Qualities.Bluray1080.Id], CutoffQualityId = Qualities.Bluray1080.Id };
-        var indexer = new Indexer { Name = "Backlog", BaseUrl = "http://indexer.invalid" };
+        var indexer = new Indexer { Name = "Backlog", BaseUrl = "https://indexer.invalid" };
         db.AddRange(profile, indexer);
         await db.SaveChangesAsync(Ct);
         return new Library(scope, search, profile, indexer.Id);
