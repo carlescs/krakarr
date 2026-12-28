@@ -25,7 +25,8 @@ public static class SettingsEndpoints
             merge: (current, incoming) => incoming with { QBittorrent = incoming.QBittorrent.WithSecretsFrom(current.QBittorrent) },
             present: s => s with { QBittorrent = s.QBittorrent.Masked() },
             validate: ValidateDownloadClient);
-        MapSection<AutomationSettings>(settings, "automation");
+        MapSection<AutomationSettings>(settings, "automation",
+            validate: s => s.Validate());
         MapSection<SubtitleSettings>(settings, "subtitles",
             merge: MergeSubtitles,
             present: PresentSubtitles,

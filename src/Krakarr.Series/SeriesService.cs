@@ -516,6 +516,7 @@ public sealed class SeriesService(
         var result = await indexerSearch.SearchAsync(Criteria(series, season, episode), ct: ct);
 
         series.LastSearched = time.GetUtcNow();
+        if (episode is not null) episode.LastSearched = series.LastSearched;
         await db.SaveChangesAsync(ct);
 
         var scope = new SearchScope(season, episode is null ? null : new HashSet<int> { episode.Id });
@@ -538,6 +539,7 @@ public sealed class SeriesService(
 
         var run = await indexerSearch.StartAsync(Criteria(series, season, episode), ct: ct);
         series.LastSearched = time.GetUtcNow();
+        if (episode is not null) episode.LastSearched = series.LastSearched;
         await db.SaveChangesAsync(ct);
 
         var events = run.EventsAsync(
@@ -582,7 +584,9 @@ public sealed class SeriesService(
     /// Automatic search: for each season with wanted episodes, search the season (packs and single episodes),
     /// grab the best non-overlapping releases, then search individually for episodes that are still missing.
     /// </summary>
-    public async Task<string> AutoSearchAsync(int seriesId, int? seasonNumber, IReadOnlyCollection<int>? episodeIds, CancellationToken ct = default)
+    /// <param name="pause">Wait between one search and the next, for background searches in no hurry.</param>
+    public async Task<string> AutoSearchAsync(int seriesId, int? seasonNumber, IReadOnlyCollection<int>? episodeIds, CancellationToken ct = default,
+        TimeSpan pause = default)
     {
         using var activity = KrakarrTelemetry.StartActivity("series search");
         activity?.SetTag(KrakarrTelemetry.MediaTypeTag, "series");
@@ -591,7 +595,7 @@ public sealed class SeriesService(
         activity?.SetTag("krakarr.search.episodes", episodeIds?.Count);
         try
         {
-            var result = await AutoSearchCoreAsync(seriesId, seasonNumber, episodeIds, ct);
+            var result = await AutoSearchCoreAsync(seriesId, seasonNumber, episodeIds, pause, ct);
             activity?.SetTag("krakarr.search.result", result);
             return result;
         }
@@ -602,7 +606,7 @@ public sealed class SeriesService(
         }
     }
 
-    private async Task<string> AutoSearchCoreAsync(int seriesId, int? seasonNumber, IReadOnlyCollection<int>? episodeIds, CancellationToken ct)
+    private async Task<string> AutoSearchCoreAsync(int seriesId, int? seasonNumber, IReadOnlyCollection<int>? episodeIds, TimeSpan pause, CancellationToken ct)
     {
         var series = await LoadAsync(seriesId, ct) ?? throw new KeyNotFoundException($"Series {seriesId} not found");
         System.Diagnostics.Activity.Current?.SetTag("krakarr.series.title", series.Title);
@@ -623,6 +627,15 @@ public sealed class SeriesService(
         var grabbed = new List<string>();
         var covered = new HashSet<int>(busy);
         var errors = 0;
+        var searches = 0;
+
+        async Task SearchAndGrabAsync(int? season, Episode? episode)
+        {
+            if (searches++ > 0 && pause > TimeSpan.Zero) await Task.Delay(pause, time, ct);
+            var (decisions, errs, _) = await SearchAsync(series, season, episode, requireMonitored: true, ct);
+            errors += errs.Count;
+            await GrabSelectionAsync(series, decisions, covered, grabbed, ct);
+        }
 
         foreach (var season in wanted.GroupBy(e => e.SeasonNumber).OrderBy(g => g.Key))
         {
@@ -630,16 +643,15 @@ public sealed class SeriesService(
             // Single episodes are searched directly; several missing episodes trigger a season search first.
             if (seasonWanted.Count > 1 || episodeIds is null or { Count: 0 })
             {
-                var (decisions, errs, _) = await SearchAsync(series, season.Key, null, requireMonitored: true, ct);
-                errors += errs.Count;
-                await GrabSelectionAsync(series, decisions, covered, grabbed, ct);
+                await SearchAndGrabAsync(season.Key, null);
+                // The season search was enough for these; the rest are marked by their own search below.
+                foreach (var episode in seasonWanted.Where(e => covered.Contains(e.Id))) episode.LastSearched = series.LastSearched;
+                await db.SaveChangesAsync(ct);
             }
 
             foreach (var episode in seasonWanted.Where(e => !covered.Contains(e.Id)).Take(20))
             {
-                var (decisions, errs, _) = await SearchAsync(series, null, episode, requireMonitored: true, ct);
-                errors += errs.Count;
-                await GrabSelectionAsync(series, decisions, covered, grabbed, ct);
+                await SearchAndGrabAsync(null, episode);
             }
         }
 

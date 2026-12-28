@@ -234,6 +234,11 @@ TheTVDB is the series metadata source.
 - **Below cutoff:** files their quality profile would still upgrade, because of the quality or the custom format score.
 - **Search & download** one title, the ones you select, or the whole list. Episodes are searched series by series, so
   season packs are considered.
+- **Backlog search** (*Settings → Download client → Backlog search*, off by default) does this on a schedule, because RSS sync
+  only sees new releases. Each run (every 24 hours by default) searches a limited number of movies and episodes (20 by
+  default), those searched longest ago first: missing ones, then files below the cutoff, which get up to a quarter of the
+  run even when a lot is missing. Several episodes of a season are searched as a season first. Searches are a few seconds
+  apart, and a run stops when every indexer is failing. *Settings → Tasks* can also run it by hand.
 
 ### Calendar
 

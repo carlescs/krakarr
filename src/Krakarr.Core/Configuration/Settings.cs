@@ -179,9 +179,46 @@ public sealed record AutomationSettings : ISettingsSection
     /// <summary>Hours a downloading torrent may go without any progress (no seeds) before it counts as failed; 0 = never.</summary>
     public int StalledHours { get; init; } = 24;
 
+    /// <summary>Regularly search the indexers again for missing movies and episodes, a few at a time.</summary>
+    public bool BacklogSearchEnabled { get; init; }
+
+    /// <summary>Hours between backlog searches.</summary>
+    public int BacklogSearchIntervalHours { get; init; } = 24;
+    public const int MaxBacklogSearchIntervalHours = 24 * 365;
+
+    /// <summary>Movies and episodes each backlog search covers, those searched longest ago first.</summary>
+    public int BacklogSearchMaxItems { get; init; } = 20;
+    public const int MaxBacklogSearchMaxItems = 200;
+
+    /// <summary>Also search for upgrades of files below their quality profile's cutoff.</summary>
+    public bool BacklogSearchCutoffUnmet { get; init; } = true;
+
+    /// <summary>Time between backlog searches, or <c>null</c> when they are off.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public TimeSpan? BacklogSearchInterval => BacklogSearchEnabled
+        ? TimeSpan.FromHours(Math.Clamp(BacklogSearchIntervalHours, 1, MaxBacklogSearchIntervalHours))
+        : null;
+
+    /// <summary>A problem with the settings, or null when they are usable.</summary>
+    public string? Validate()
+    {
+        if (BacklogSearchIntervalHours is < 1 or > MaxBacklogSearchIntervalHours)
+            return $"Backlog search interval must be between 1 and {MaxBacklogSearchIntervalHours} hours";
+        if (BacklogSearchMaxItems is < 1 or > MaxBacklogSearchMaxItems)
+            return $"Backlog search must cover between 1 and {MaxBacklogSearchMaxItems} titles per run";
+        return null;
+    }
+
     /// <summary>Time between RSS syncs, or <c>null</c> when automatic RSS sync is off.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public TimeSpan? RssSyncInterval => RssSyncIntervalMinutes > 0 ? TimeSpan.FromMinutes(RssSyncIntervalMinutes) : null;
+}
+
+/// <summary>Internal bookkeeping: when the backlog search last ran, so a restart doesn't run it again early.</summary>
+public sealed record BacklogSearchState : ISettingsSection
+{
+    public static string SectionKey => "backlog-state";
+    public DateTimeOffset? LastRun { get; init; }
 }
 
 /// <summary>

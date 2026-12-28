@@ -250,6 +250,32 @@ describe('SettingsPage', () => {
     expect(api.saveSettings).toHaveBeenCalledWith('downloads', expect.objectContaining({ client: 'Embedded' }));
     expect(api.saveSettings).toHaveBeenCalledWith('automation', { rssSyncIntervalMinutes: 15 });
   });
+
+  it('shows the backlog search options once it is turned on', async () => {
+    const automation = { rssSyncIntervalMinutes: 15, backlogSearchEnabled: false, backlogSearchIntervalHours: 24, backlogSearchMaxItems: 20, backlogSearchCutoffUnmet: true };
+    const api = setupTest({
+      providers: routed,
+      api: mockApi({
+        settings: async (section: string) => ({ downloads: { client: 'Embedded', qBittorrent: {} }, automation, languages: { preferred: [] } })[section] ?? {},
+        rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
+        saveSettings: async (_: string, value: unknown) => value,
+      }),
+    });
+    const { fixture, el } = await render();
+    await open(fixture, 'downloads');
+    expect(el.querySelector('#backlog-interval')).toBeNull();
+
+    const toggle = [...el.querySelectorAll('label')].find((l) => l.textContent?.includes('Search regularly for missing'))!;
+    toggle.querySelector('input')!.click();
+    await settle(fixture);
+    const items = el.querySelector<HTMLInputElement>('#backlog-max-items')!;
+    items.value = '5';
+    items.dispatchEvent(new Event('input'));
+    button(el, 'Save').click();
+    await settle(fixture);
+    expect(api.saveSettings).toHaveBeenCalledWith('automation', { ...automation, backlogSearchEnabled: true, backlogSearchMaxItems: 5 });
+  });
+
   it('scores custom formats in the quality profile editor', async () => {
     const profile = {
       id: 1, name: 'HD', allowedQualityIds: [16, 17], cutoffQualityId: 17, upgradeAllowed: true, minSizeMb: 0, maxSizeMb: 0,

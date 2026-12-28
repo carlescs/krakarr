@@ -599,6 +599,8 @@ public class Episode
     public DateOnly? AirDate { get; set; }
     public int Runtime { get; set; }
     public bool Monitored { get; set; } = true;
+    /// <summary>When indexers were last searched for this episode, alone or with its season (null = never).</summary>
+    public DateTimeOffset? LastSearched { get; set; }
     public int? EpisodeFileId { get; set; }
     public EpisodeFile? EpisodeFile { get; set; }
 
