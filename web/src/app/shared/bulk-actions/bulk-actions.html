@@ -14,6 +14,9 @@
       <kr-more-menu label="More bulk actions">
         <button type="button" class="menu-item" role="menuitem" [disabled]="busy() || !count()" (click)="refresh()">Refresh metadata</button>
         <button type="button" class="menu-item" role="menuitem" [disabled]="busy() || !count()" (click)="openProfile()">Change quality profile…</button>
+        @if (mediaType() === 'Movie') {
+          <button type="button" class="menu-item" role="menuitem" [disabled]="busy() || !count()" (click)="organizing.set(true)">Organize files…</button>
+        }
         @if (targetLibraries().length > 1) {
           <button type="button" class="menu-item" role="menuitem" [disabled]="busy() || !count()" (click)="openLibrary()">Move to library…</button>
         }
@@ -56,6 +59,10 @@
       <button type="button" class="btn-primary" [disabled]="busy() || libraryId == null" (click)="saveLibrary()">Move</button>
     </ng-container>
   </kr-modal>
+}
+
+@if (organizing()) {
+  <kr-organize-movies [movies]="selectedIds" (closed)="organizing.set(false)" />
 }
 
 @if (confirmDelete()) {

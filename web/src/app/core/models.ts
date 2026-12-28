@@ -381,8 +381,13 @@ export interface ScheduledTaskInfo {
 export interface CommandInfo { id: string; name: string; status: CommandStatus; message?: string; queued: string; started?: string; ended?: string; }
 
 export interface GeneralSettings { apiKey: string; instanceName: string; }
-export interface OrganizeItem { episodeFileId: number; existing: string; new: string; problem?: string | null; }
+/** A file of a movie or series whose path differs from what the naming settings produce. */
+export interface OrganizeItem { existing: string; new: string; problem?: string | null; }
 export interface OrganizePreview { path: string; newPath?: string | null; files: OrganizeItem[]; }
+/** What organizing one movie of several would change: its folder, its file or both. */
+export interface MovieOrganizeChange { id: number; title: string; year: number; path: string; newPath?: string | null; file?: OrganizeItem | null; }
+/** What organizing several movies would change; `items` holds the first changes, the numbers count them all. */
+export interface MovieOrganizePreview { checked: number; movies: number; folders: number; files: number; items: MovieOrganizeChange[]; }
 
 export interface MediaManagementSettings {
   renameFiles: boolean; movieFolderFormat: string; movieFileFormat: string; useHardlinks: boolean; minimumVideoFileSizeMb: number;

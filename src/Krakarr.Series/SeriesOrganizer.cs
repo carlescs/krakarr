@@ -116,7 +116,7 @@ public sealed class SeriesOrganizer(KrakarrDbContext db, ISettingsService settin
 
         try
         {
-            MoveWithSubtitles(source, destination, subtitles);
+            ItemOrganizer.MoveVideo(source, destination, subtitles);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -187,76 +187,20 @@ public sealed class SeriesOrganizer(KrakarrDbContext db, ISettingsService settin
     /// <summary>The folder the series should live in, when it differs from its current one and sits directly in a series root folder.</summary>
     private async Task<string?> FolderTargetAsync(Core.Domain.Series series, MediaManagementSettings media, CancellationToken ct)
     {
-        var parent = Path.GetDirectoryName(MediaFolder.Normalize(series.Path));
-        if (parent is null) return null;
         var roots = await db.RootFolders.AsNoTracking().Where(r => r.MediaType == MediaType.Series).Select(r => r.Path).ToListAsync(ct);
-        if (!roots.Any(r => MediaFolder.SamePath(r, parent))) return null;
-        try
-        {
-            var target = LibraryPaths.ResolveItemFolder(roots, roots.First(r => MediaFolder.SamePath(r, parent)), null, () => SeriesNaming.BuildSeriesFolder(series, media.SeriesFolderFormat));
-            return string.Equals(target, MediaFolder.Normalize(series.Path), StringComparison.Ordinal) ? null : target;
-        }
-        catch (InvalidOperationException)
-        {
-            return null;
-        }
+        return ItemOrganizer.FolderTarget(roots, series.Path, () => SeriesNaming.BuildSeriesFolder(series, media.SeriesFolderFormat));
     }
 
     private bool MoveSeriesFolder(Core.Domain.Series series, string target, List<SubtitleFile> subtitles, List<string> problems)
     {
-        var current = MediaFolder.Normalize(series.Path);
-        var caseOnly = string.Equals(current, target, StringComparison.OrdinalIgnoreCase);
-        if (!caseOnly && (Directory.Exists(target) || File.Exists(target)))
+        if (ItemOrganizer.MoveFolder(series.Path, target, subtitles) is { } problem)
         {
-            problems.Add($"folder {target} already exists");
+            problems.Add(problem);
             return false;
         }
 
-        try
-        {
-            if (Directory.Exists(current)) Directory.Move(current, target);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            problems.Add($"folder: {ex.Message}");
-            return false;
-        }
-
-        var prefix = current + Path.DirectorySeparatorChar;
-        foreach (var sub in subtitles.Where(s => s.Path.StartsWith(prefix, StringComparison.Ordinal)))
-        {
-            sub.Path = Path.Combine(target, sub.Path[prefix.Length..]);
-        }
-
-        logger.LogInformation("Moved series folder {Source} to {Destination}", current, target);
+        logger.LogInformation("Moved series folder {Source} to {Destination}", series.Path, target);
         series.Path = target;
         return true;
-    }
-
-    /// <summary>Moves a video and renames its subtitle files ("Old.en.srt" → "New.en.srt") alongside it.</summary>
-    private static void MoveWithSubtitles(string source, string destination, List<SubtitleFile> subtitles)
-    {
-        var sidecars = SidecarFiles.SubtitlesFor(source);
-        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        File.Move(source, destination);
-
-        var oldBase = Path.GetFileNameWithoutExtension(source);
-        var newBase = Path.GetFileNameWithoutExtension(destination);
-        var newDir = Path.GetDirectoryName(destination)!;
-        foreach (var sidecar in sidecars)
-        {
-            var target = Path.Combine(newDir, newBase + Path.GetFileName(sidecar)[oldBase.Length..]);
-            if (File.Exists(target) && !string.Equals(target, sidecar, StringComparison.OrdinalIgnoreCase)) continue;
-            try
-            {
-                File.Move(sidecar, target);
-            }
-            catch (IOException)
-            {
-                continue;
-            }
-
-            foreach (var row in subtitles.Where(s => string.Equals(s.Path, sidecar, StringComparison.Ordinal))) row.Path = target;
-        }
     }
 }
