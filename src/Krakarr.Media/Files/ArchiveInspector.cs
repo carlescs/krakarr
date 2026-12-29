@@ -146,7 +146,8 @@ public static class ArchiveInspector
             var data = buffer.AsSpan(0, stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false));
             if (!ReadRar5Header(data, 0, out var type, out var headerEnd, out _, out var dataSize)) break;
             if (type == 2) largest = Math.Max(largest, FileDictionarySize(data));
-            if (type == 5 || dataSize > long.MaxValue / 2) break;
+            // Sizes past the end of the file (or overflowing) come from a broken header.
+            if (type == 5 || headerEnd <= 0 || headerEnd > stream.Length || dataSize > (ulong)stream.Length) break;
             position += headerEnd + (long)dataSize;
         }
 
@@ -157,15 +158,24 @@ public static class ArchiveInspector
     private static long FileDictionarySize(ReadOnlySpan<byte> data)
     {
         var pos = 4;
-        if (!ReadVint(data, ref pos, out _) || !ReadVint(data, ref pos, out _) || !ReadVint(data, ref pos, out var flags)) return 0;
-        if ((flags & 0x01) != 0 && !ReadVint(data, ref pos, out _)) return 0;
-        if ((flags & 0x02) != 0 && !ReadVint(data, ref pos, out _)) return 0;
-        if (!ReadVint(data, ref pos, out var fileFlags) || !ReadVint(data, ref pos, out _) || !ReadVint(data, ref pos, out _)) return 0;
+        if (!SkipVints(data, ref pos, 2) || !ReadVint(data, ref pos, out var flags)) return 0; // header size and type
+        var sizes = ((flags & 0x01) != 0 ? 1 : 0) + ((flags & 0x02) != 0 ? 1 : 0); // extra area and data
+        if (!SkipVints(data, ref pos, sizes) || !ReadVint(data, ref pos, out var fileFlags) || !SkipVints(data, ref pos, 2)) return 0;
         if ((fileFlags & 0x02) != 0) pos += 4;
         if ((fileFlags & 0x04) != 0) pos += 4;
         if (!ReadVint(data, ref pos, out var compression)) return 0;
         var stored = ((compression >> 7) & 0x07) == 0;
         return stored ? 0 : 128L * 1024 << (int)((compression >> 10) & 0x1F);
+    }
+
+    private static bool SkipVints(ReadOnlySpan<byte> data, ref int pos, int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            if (!ReadVint(data, ref pos, out _)) return false;
+        }
+
+        return true;
     }
 
     private static bool ReadVint(ReadOnlySpan<byte> data, ref int pos, out ulong value)

@@ -68,8 +68,8 @@ public abstract class ManualImportTests : IAsyncLifetime
     {
         await WithDbAsync(async db =>
         {
-            await db.Downloads.ExecuteDeleteAsync();
-            await db.RootFolders.Where(r => r.Path == _root).ExecuteDeleteAsync();
+            await db.Downloads.ExecuteDeleteAsync(CancellationToken.None); // clean up even after a cancelled run
+            await db.RootFolders.Where(r => r.Path == _root).ExecuteDeleteAsync(CancellationToken.None);
         });
         await _app.DisposeAsync();
         Directory.Delete(_root, true);

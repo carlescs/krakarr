@@ -15,12 +15,7 @@ public sealed class ArchiveExtractorTests : IDisposable
 
     private string At(string name) => Path.Combine(_root.FullName, name);
 
-    private static byte[] Content(int length, int seed = 1)
-    {
-        var bytes = new byte[length];
-        new Random(seed).NextBytes(bytes);
-        return bytes;
-    }
+    private static byte[] Content(int length, int seed = 1) => RarFixture.Content(length, seed);
 
     private string[] Files() => Directory.GetFiles(_root.FullName);
 
@@ -56,9 +51,9 @@ public sealed class ArchiveExtractorTests : IDisposable
     public async Task Unpacks_zip_and_several_archives_but_only_videos_that_are_no_samples()
     {
         RarFixture.Write(At("a.rar"), ("readme.nfo", Content(10)), ("Sample/a-sample.mkv", Content(20)), ("a.mkv", Content(1000)));
-        using (var zip = ZipFile.Open(At("b.zip"), ZipArchiveMode.Create))
+        await using (var zip = await ZipFile.OpenAsync(At("b.zip"), ZipArchiveMode.Create, Ct))
         {
-            await using var entry = zip.CreateEntry("b.mkv").Open();
+            await using var entry = await zip.CreateEntry("b.mkv").OpenAsync(Ct);
             await entry.WriteAsync(Content(2000, 2), Ct);
         }
 
@@ -82,9 +77,9 @@ public sealed class ArchiveExtractorTests : IDisposable
     public async Task Entries_cannot_leave_the_folder()
     {
         RarFixture.Write(At("a.rar"), ("../../evil.mkv", Content(100)));
-        using (var zip = ZipFile.Open(At("b.zip"), ZipArchiveMode.Create))
+        await using (var zip = await ZipFile.OpenAsync(At("b.zip"), ZipArchiveMode.Create, Ct))
         {
-            await using var entry = zip.CreateEntry("..\\..\\worse.mkv").Open();
+            await using var entry = await zip.CreateEntry("..\\..\\worse.mkv").OpenAsync(Ct);
             await entry.WriteAsync(Content(100), Ct);
         }
 
@@ -145,6 +140,11 @@ public sealed class ArchiveExtractorTests : IDisposable
         await File.WriteAllBytesAsync(At("big.rar"), RarFixture.Compressed(dictionary: 12), Ct); // 512 MB
         Assert.Equal(512L * 1024 * 1024, ArchiveInspector.Rar5DictionarySize(At("big.rar")));
         Assert.Contains("512 MB of memory", (await Assert.ThrowsAsync<ArchiveException>(UnpackAllAsync)).Message, StringComparison.Ordinal);
+
+        // A header claiming an absurd size: not followed.
+        byte[] broken = [0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00, 0, 0, 0, 0, .. Enumerable.Repeat((byte)0xFF, 9), 0x01, 1, 0, 0];
+        await File.WriteAllBytesAsync(At("broken.rar"), broken, Ct);
+        Assert.Equal(0, ArchiveInspector.Rar5DictionarySize(At("broken.rar")));
 
         RarFixture.Write(At("stored.rar"), ("a.mkv", Content(10)));
         Assert.Equal(0, ArchiveInspector.Rar5DictionarySize(At("stored.rar")));

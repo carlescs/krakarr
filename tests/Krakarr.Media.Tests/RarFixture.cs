@@ -8,6 +8,14 @@ internal static class RarFixture
 {
     private static readonly byte[] Signature = [0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00];
 
+    /// <summary>Repeatable bytes that differ from place to place, so parts in the wrong order show.</summary>
+    public static byte[] Content(int length, int seed = 1)
+    {
+        var bytes = new byte[length];
+        for (var i = 0; i < length; i++) bytes[i] = (byte)((i * ((2 * seed) + 1)) ^ (i >> 8));
+        return bytes;
+    }
+
     /// <summary>Writes one archive holding <paramref name="files"/>.</summary>
     public static void Write(string path, params (string Name, byte[] Content)[] files)
     {
