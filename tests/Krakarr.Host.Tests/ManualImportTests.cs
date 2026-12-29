@@ -82,7 +82,16 @@ public abstract class ManualImportTests : IAsyncLifetime
         await action(scope.ServiceProvider.GetRequiredService<KrakarrDbContext>());
     }
 
-    private Task<HttpClient> AdminAsync() => _app.AdminClientAsync(Ct);
+    /// <summary>A manager signed in to the app with the fake engine, with a generated password so no credential is in the source.</summary>
+    private async Task<HttpClient> ManagerAsync()
+    {
+        var credentials = new { username = $"manager{_tmdb}", password = Guid.NewGuid().ToString("N"), role = "Manager" };
+        using var admin = await _factory.AdminClientAsync(Ct);
+        (await admin.PostAsJsonAsync("/api/v1/users", credentials, Ct)).EnsureSuccessStatusCode();
+        var client = _app.CreateClient(new() { HandleCookies = true });
+        (await client.PostAsJsonAsync("/api/v1/auth/login", credentials, Ct)).EnsureSuccessStatusCode();
+        return client;
+    }
 
     private string Title(string name) => $"{name} {_tmdb}";
 
@@ -168,7 +177,7 @@ public abstract class ManualImportTests : IAsyncLifetime
     [Fact]
     public async Task Lists_a_failed_download_and_imports_it_with_overrides()
     {
-        var client = await AdminAsync();
+        var client = await ManagerAsync();
         var wrong = await AddMovieAsync("Wrong", Qualities.Bluray2160.Id);
         var right = await AddMovieAsync("Right", Qualities.Bluray2160.Id);
         var video = Write(Path.Combine(_downloads, "rel", "movie.mkv"));
@@ -205,7 +214,7 @@ public abstract class ManualImportTests : IAsyncLifetime
     [Fact]
     public async Task Imports_a_video_from_inside_an_archive()
     {
-        var client = await AdminAsync();
+        var client = await ManagerAsync();
         var movie = await AddMovieAsync("Packed");
         var archive = Path.Combine(_downloads, "rel", "x.rar");
         RarFixture.Write(archive, ("grp-x.mkv", new byte[4321]));
@@ -226,7 +235,7 @@ public abstract class ManualImportTests : IAsyncLifetime
     [Fact]
     public async Task Matches_and_moves_the_files_of_a_folder()
     {
-        var client = await AdminAsync();
+        var client = await ManagerAsync();
         var movie = await AddMovieAsync("Loose");
         var (series, episodes, _) = await AddSeriesAsync("Show");
         var movieFile = Write(Path.Combine(_downloads, $"{Title("Loose").Replace(' ', '.')}.2020.1080p.WEB-DL-GRP", "grp.mkv"));
@@ -311,7 +320,7 @@ public abstract class ManualImportTests : IAsyncLifetime
     [Fact]
     public async Task Refuses_paths_outside_the_allowed_folders()
     {
-        var client = await AdminAsync();
+        var client = await ManagerAsync();
         var movie = await AddMovieAsync("Guarded");
         var outside = Directory.CreateTempSubdirectory("krakarr-outside").FullName;
         try
@@ -348,7 +357,7 @@ public abstract class ManualImportTests : IAsyncLifetime
     [Fact]
     public async Task Refuses_choices_that_make_no_sense()
     {
-        var client = await AdminAsync();
+        var client = await ManagerAsync();
         var movie = await AddMovieAsync("Sense");
         var (series, episodes, _) = await AddSeriesAsync("Sensible");
         var a = Write(Path.Combine(_downloads, "a.mkv"));
