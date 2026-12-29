@@ -51,6 +51,24 @@ public sealed class DownloadContentsTests : IDisposable
     }
 
     [Fact]
+    public void Finds_vob_files()
+    {
+        var video = Write("dvd/Movie.vob");
+        Assert.Equal([video], DownloadContents.VideoFiles([video, Write("dvd/VIDEO_TS.IFO")], _root.FullName, "dvd"));
+        Assert.Equal([Write("dvd2/VTS_01_1.VOB")], MediaFolder.VideoFiles(Path.Combine(_root.FullName, "dvd2")));
+    }
+
+    [Theory]
+    [InlineData("a/VIDEO_TS/VTS_01_1.VOB", "a/VIDEO_TS/VTS_01_2.VOB", true)]
+    [InlineData("vts_01_2.vob", "VTS_01_1.VOB", true)]
+    [InlineData("a/VTS_01_1.VOB", "a/VTS_01_0.VOB", false)] // menu
+    [InlineData("a/VTS_01_1.VOB", "a/VTS_02_1.VOB", false)] // another title
+    [InlineData("a/VTS_01_1.VOB", "b/VTS_01_2.VOB", false)] // another disc
+    [InlineData("a/Movie.vob", "a/VTS_01_2.VOB", false)]
+    public void Tells_dvd_titles_split_over_several_files(string path, string other, bool split) =>
+        Assert.Equal(split, DownloadContents.IsSplitDvdTitle(path, [path, other]));
+
+    [Fact]
     public void Explains_what_a_download_without_video_holds()
     {
         Assert.Equal("download contains executables instead of video (Movie.2024.1080p.exe)",

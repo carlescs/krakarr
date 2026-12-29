@@ -54,14 +54,21 @@ public sealed class MovieImportService(
 
         var media = await settings.GetAsync<MediaManagementSettings>(ct);
         var clientFiles = await engine.GetFilesAsync(download.InfoHash, ct);
-        var video = MainVideoFile(DownloadContents.VideoFiles(clientFiles, download.SavePath, download.Name), media.MinimumVideoFileSizeMb);
+        var videos = DownloadContents.VideoFiles(clientFiles, download.SavePath, download.Name);
+        var video = MainVideoFile(videos, media.MinimumVideoFileSizeMb);
+        if (video is { } main && DownloadContents.IsSplitDvdTitle(main.Path, videos.Select(v => v.Path)))
+        {
+            await FailAsync(download, $"Import failed: {SplitDvd}", ct, blocklist: true);
+            return;
+        }
+
         UnpackedVideos? unpacked = null;
         try
         {
             if (video is null)
             {
                 // Scene releases hold the movie in a RAR set: import an unpacked copy, the torrent keeps seeding the archives.
-                unpacked = await archives.UnpackDownloadAsync(clientFiles, download.SavePath, download.Name, videos => videos.Take(1), ct);
+                unpacked = await archives.UnpackDownloadAsync(clientFiles, download.SavePath, download.Name, MainArchivedVideo, ct);
                 video = unpacked is null ? null : MainVideoFile(unpacked.VideoFiles, media.MinimumVideoFileSizeMb);
             }
 
@@ -271,6 +278,14 @@ public sealed class MovieImportService(
             .OfType<string>().ToList();
         return warnings.Count > 0 ? " · " + string.Join("; ", warnings) : string.Empty;
     }
+
+    private const string SplitDvd = "the movie is split over several DVD files (VOB), which can't be imported as one";
+
+    /// <exception cref="ArchiveException">The movie is a DVD split over several files.</exception>
+    private static IEnumerable<ArchivedVideo> MainArchivedVideo(IReadOnlyList<ArchivedVideo> videos) =>
+        DownloadContents.IsSplitDvdTitle(videos[0].Entry, videos.Select(v => v.Entry))
+            ? throw new ArchiveException(SplitDvd, badRelease: true)
+            : videos.Take(1);
 
     private static (string Path, long Length)? MainVideoFile(IReadOnlyList<(string Path, long Length)> candidates, int minSizeMb)
     {
