@@ -52,6 +52,10 @@ export class MediaLinkPicker implements OnInit {
   private readonly api = inject(Api);
   /** Release or torrent name used to suggest items before the user types. */
   readonly hint = input('');
+  readonly label = input('Link to movie or series');
+  /** Hints under the field while nothing is picked, and once something is. */
+  readonly emptyHint = input('Leave empty to keep it as a plain download.');
+  readonly linkedHint = input('Imported into the library when the download finishes.');
   readonly link = model<MediaLink | null>(null);
   protected readonly inputId = `media-link-${MediaLinkPicker.nextId++}`;
   protected readonly text = signal('');

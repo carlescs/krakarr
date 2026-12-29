@@ -8,6 +8,7 @@ using Krakarr.Core.Push;
 using Krakarr.Core.Telemetry;
 using Krakarr.Data;
 using Krakarr.Downloads;
+using Krakarr.Media;
 using Krakarr.Media.CustomFormats;
 using Krakarr.Media.Files;
 using Krakarr.Media.Parsing;
@@ -27,9 +28,12 @@ public sealed class MovieImportService(
     IMediaServerNotifier mediaServers,
     IPushNotifier push,
     ILogger<MovieImportService> logger,
+    ArchiveExtractor archives,
     CustomFormatCache? formatCache = null,
-    FailedDownloads? failedDownloads = null) : IScheduledTask
+    FailedDownloads? failedDownloads = null) : IScheduledTask, IManualImporter
 {
+    public MediaType MediaType => MediaType.Movie;
+
     public string Name => "Import completed movie downloads";
     public TimeSpan Interval => TimeSpan.FromSeconds(15);
     public TimeSpan InitialDelay => TimeSpan.FromSeconds(20);
@@ -50,19 +54,44 @@ public sealed class MovieImportService(
 
         var media = await settings.GetAsync<MediaManagementSettings>(ct);
         var clientFiles = await engine.GetFilesAsync(download.InfoHash, ct);
-        var video = FindMainVideoFile(download, clientFiles, media.MinimumVideoFileSizeMb);
-        if (video is null)
+        var video = MainVideoFile(DownloadContents.VideoFiles(clientFiles, download.SavePath, download.Name), media.MinimumVideoFileSizeMb);
+        UnpackedVideos? unpacked = null;
+        try
         {
-            // Fakes, password-protected archives and empty releases: blocklist them so they are not grabbed again.
-            await FailAsync(download, $"Import failed: {DownloadContents.NoVideoReason(clientFiles, download.SavePath, download.Name)}", ct, blocklist: true);
-            return;
-        }
+            if (video is null)
+            {
+                // Scene releases hold the movie in a RAR set: import an unpacked copy, the torrent keeps seeding the archives.
+                unpacked = await archives.UnpackDownloadAsync(clientFiles, download.SavePath, download.Name, videos => videos.Take(1), ct);
+                video = unpacked is null ? null : MainVideoFile(unpacked.VideoFiles, media.MinimumVideoFileSizeMb);
+            }
 
+            if (video is null)
+            {
+                // Fakes and empty releases: blocklist them so they are not grabbed again.
+                await FailAsync(download, $"Import failed: {DownloadContents.NoVideoReason(clientFiles, download.SavePath, download.Name)}", ct, blocklist: true);
+                return;
+            }
+
+            await ImportVideoAsync(download, movie, video.Value.Path, unpacked is null ? null : TransferMode.Move, media, ct);
+        }
+        catch (ArchiveException ex)
+        {
+            await FailAsync(download, $"Import failed: {ex.Message}", ct, blocklist: ex.BadRelease);
+        }
+        finally
+        {
+            unpacked?.Dispose();
+        }
+    }
+
+    /// <param name="mode">How the file goes into the library; null = as the settings say.</param>
+    private async Task ImportVideoAsync(Download download, Movie movie, string videoPath, TransferMode? mode, MediaManagementSettings media, CancellationToken ct)
+    {
         var parsed = ReleaseParser.Parse(download.Name);
-        var quality = ImportQuality(download, parsed, video.Value.Path);
+        var quality = ImportQuality(download, parsed, videoPath);
 
         // The headers tell the real resolution and length: a fake "2160p" is judged as what it is, and samples are refused.
-        var mediaInfo = await MediaInfoReader.ReadAsync(video.Value.Path, ct);
+        var mediaInfo = await MediaInfoReader.ReadAsync(videoPath, ct);
         var summary = MediaInfoSummary.From(mediaInfo);
         quality = MediaInfoChecks.Correct(quality, summary);
         if (MediaInfoChecks.TooShort(summary, movie.Runtime) is { } tooShort)
@@ -77,11 +106,32 @@ public sealed class MovieImportService(
             return;
         }
 
-        var ext = Path.GetExtension(video.Value.Path);
+        var placed = await PlaceAsync(movie, new(videoPath, quality, parsed.ReleaseGroup, download.Name, download.IndexerName, mode, mediaInfo, summary), media, ct);
+        download.Imported = true;
+        download.ImportedAt = DateTimeOffset.UtcNow;
+        var entry = ImportedEntry(movie, quality, download.Name, download.IndexerName,
+            $"{placed.Mode} → {placed.Destination}" + Warnings(summary, download.Name, (await settings.GetAsync<LanguageSettings>(ct)).For(movie.Languages)));
+        db.History.Add(entry);
+        await db.SaveChangesAsync(ct);
+        engine.MarkImported(download.InfoHash);
+        await AnnounceAsync(movie, quality, placed.Upgraded, entry, ct);
+    }
+
+    /// <summary>A video to put in the library as a movie's file.</summary>
+    /// <param name="Mode">How it goes there; null = as the settings say.</param>
+    private sealed record MovieSource(string Path, Quality Quality, string? ReleaseGroup, string SceneName, string? Indexer, TransferMode? Mode,
+        MediaInfo MediaInfo, MediaInfoSummary? Summary, IReadOnlyList<string>? Languages = null, IReadOnlySet<string>? Reserved = null);
+
+    private sealed record Placed(string Destination, TransferMode Mode, bool Upgraded);
+
+    /// <summary>Puts the video in the movie's folder in place of the file it had, and points the movie at it (not saved yet).</summary>
+    private async Task<Placed> PlaceAsync(Movie movie, MovieSource source, MediaManagementSettings media, CancellationToken ct)
+    {
         var fileName = media.RenameFiles
-            ? MovieNaming.BuildFileName(movie, media.MovieFileFormat, quality, parsed.ReleaseGroup, ext, summary)
-            : Path.GetFileName(video.Value.Path);
+            ? MovieNaming.BuildFileName(movie, media.MovieFileFormat, source.Quality, source.ReleaseGroup, Path.GetExtension(source.Path), source.Summary)
+            : Path.GetFileName(source.Path);
         var destination = Path.Combine(movie.Path, fileName);
+        LibraryPlacement.EnsureNotReserved(source.Path, destination, source.Reserved);
 
         // Remove the old file if we are upgrading.
         var upgraded = movie.MovieFile is not null;
@@ -91,51 +141,105 @@ public sealed class MovieImportService(
             await RemoveOldFileAsync(movie, old, bin, ct);
         }
 
-        bin.RemoveFile(movie.Path, destination); // a file with the new name that the library didn't know
-
-        var mode = fileTransfer.Transfer(video.Value.Path, destination, media.UseHardlinks ? TransferMode.HardLink : TransferMode.Copy);
+        var mode = LibraryPlacement.Place(fileTransfer, bin, movie.Path, source.Path, destination,
+            source.Mode ?? (media.UseHardlinks ? TransferMode.HardLink : TransferMode.Copy));
 
         var movieFile = new MovieFile
         {
             MovieId = movie.Id,
-            RelativePath = fileName,
+            RelativePath = Path.GetRelativePath(movie.Path, destination),
             Size = new FileInfo(destination).Length,
-            QualityId = quality.Id,
-            ReleaseGroup = parsed.ReleaseGroup,
-            SceneName = download.Name,
-            MediaInfo = MediaInfoSummary.Serialize(summary),
-            EmbeddedSubtitles = EmbeddedSubtitleList.Format(EmbeddedSubtitleList.FromTracks(mediaInfo.Subtitles)),
+            QualityId = source.Quality.Id,
+            ReleaseGroup = source.ReleaseGroup,
+            SceneName = source.SceneName,
+            MediaInfo = MediaInfoSummary.Serialize(source.Summary),
+            EmbeddedSubtitles = EmbeddedSubtitleList.Format(EmbeddedSubtitleList.FromTracks(source.MediaInfo.Subtitles)),
         };
         if (formatCache is not null)
         {
             var profile = await db.QualityProfiles.AsNoTracking().FirstOrDefaultAsync(p => p.Id == movie.QualityProfileId, ct);
-            LibraryFileFormats.Apply(movieFile, await formatCache.GetAsync(db.CustomFormats, ct), profile, download.Name, download.IndexerName);
+            LibraryFileFormats.Apply(movieFile, await formatCache.GetAsync(db.CustomFormats, ct), profile, source.SceneName, source.Indexer, source.Languages);
         }
 
         db.MovieFiles.Add(movieFile);
         await db.SaveChangesAsync(ct);
-
         movie.MovieFileId = movieFile.Id;
-        download.Imported = true;
-        download.ImportedAt = DateTimeOffset.UtcNow;
-        var entry = new HistoryEntry
-        {
-            EventType = HistoryEventType.Imported,
-            SourceTitle = download.Name,
-            MovieId = movie.Id,
-            QualityId = quality.Id,
-            Indexer = download.IndexerName,
-            Message = $"{mode} → {destination}" + Warnings(summary, download.Name, (await settings.GetAsync<LanguageSettings>(ct)).For(movie.Languages)),
-        };
-        db.History.Add(entry);
-        await db.SaveChangesAsync(ct);
-        engine.MarkImported(download.InfoHash);
+        logger.LogInformation("Imported {Source} to {Destination} ({Mode})", source.Path, destination, mode);
+        return new Placed(destination, mode, upgraded);
+    }
 
-        logger.LogInformation("Imported {Source} to {Destination} ({Mode})", video.Value.Path, destination, mode);
+    private static HistoryEntry ImportedEntry(Movie movie, Quality quality, string sourceTitle, string? indexer, string message) => new()
+    {
+        EventType = HistoryEventType.Imported,
+        SourceTitle = sourceTitle,
+        MovieId = movie.Id,
+        QualityId = quality.Id,
+        Indexer = indexer,
+        Message = message,
+    };
+
+    private async Task AnnounceAsync(Movie movie, Quality quality, bool upgraded, HistoryEntry entry, CancellationToken ct)
+    {
         mediaServers.PathChanged(movie.Path);
         await eventHub.PublishAsync(EventNames.MovieUpdated, new { movie.Id }, ct);
         await eventHub.PublishAsync(EventNames.HistoryAdded, entry, ct);
         push.Send(ImportedPush(movie, quality, upgraded));
+    }
+
+    /// <summary>Normalised titles of the library's movies, read once per scan of a folder or download.</summary>
+    private List<(int Id, int Year, string Title, string OriginalTitle)>? _titles;
+
+    public async Task<ManualImportMatch?> MatchAsync(ManualImportProbe file, CancellationToken ct = default)
+    {
+        if ((file.TitleId ?? await FindMovieAsync(file.Release, ct)) is not { } id) return null;
+        var movie = await db.Movies.AsNoTracking().Include(m => m.MovieFile).FirstOrDefaultAsync(m => m.Id == id, ct);
+        if (movie is null) return null;
+
+        var rejections = new List<string>();
+        if (MediaInfoChecks.TooShort(file.MediaInfo, movie.Runtime) is { } tooShort) rejections.Add(tooShort);
+        if (movie.MovieFile is { } existing && Qualities.FindById(existing.QualityId) is var current && current.Weight > file.Quality.Weight)
+        {
+            rejections.Add($"The existing file ({current.Name}) is better");
+        }
+
+        var wanted = (await settings.GetAsync<LanguageSettings>(ct)).For(movie.Languages);
+        var warnings = new[] { MediaInfoChecks.Mislabelled(file.MediaInfo, file.Release.ReleaseTitle), MediaInfoChecks.UnwantedAudio(file.MediaInfo, wanted) };
+        return new ManualImportMatch(movie.Id, movie.Title, movie.Year, [], rejections, warnings.OfType<string>().ToList());
+    }
+
+    private async Task<int?> FindMovieAsync(ParsedRelease release, CancellationToken ct)
+    {
+        var title = ReleaseParser.NormalizeTitle(release.Title);
+        if (title.Length == 0) return null;
+        _titles ??= (await db.Movies.AsNoTracking().Select(m => new { m.Id, m.Year, m.Title, m.OriginalTitle }).ToListAsync(ct))
+            .Select(m => (m.Id, m.Year, ReleaseParser.NormalizeTitle(m.Title), ReleaseParser.NormalizeTitle(m.OriginalTitle))).ToList();
+        var alternates = (await MovieRssSyncTask.AlternateTitleMatchesAsync(db, [title], ct)).Select(g => g.Key).ToHashSet();
+        var named = _titles.Where(m => m.Title == title || m.OriginalTitle == title || alternates.Contains(m.Id)).ToList();
+        // Remakes share a title: the year tells them apart, give or take one.
+        if (release.Year is { } year)
+        {
+            named = named.Where(m => m.Year == 0 || Math.Abs(m.Year - year) <= 1).OrderBy(m => Math.Abs(m.Year - year)).ToList();
+            return named.Count > 0 ? named[0].Id : null;
+        }
+
+        return named.Count == 1 ? named[0].Id : null;
+    }
+
+    public async Task<string?> CheckAsync(ManualImportChoice choice, CancellationToken ct = default) =>
+        await db.Movies.AnyAsync(m => m.Id == choice.TitleId, ct) ? null : "The movie no longer exists";
+
+    public async Task ImportAsync(ManualImportSource source, ManualImportChoice choice, CancellationToken ct = default)
+    {
+        var movie = await db.Movies.Include(m => m.MovieFile).FirstOrDefaultAsync(m => m.Id == choice.TitleId, ct)
+            ?? throw new InvalidOperationException("The movie no longer exists");
+        var media = await settings.GetAsync<MediaManagementSettings>(ct);
+        var mediaInfo = await MediaInfoReader.ReadAsync(source.Path, ct);
+        var placed = await PlaceAsync(movie, new(source.Path, choice.Quality, choice.ReleaseGroup, source.ReleaseName, source.Indexer, source.Mode,
+            mediaInfo, MediaInfoSummary.From(mediaInfo), choice.Languages, source.Reserved), media, ct);
+        var entry = ImportedEntry(movie, choice.Quality, source.ReleaseName, source.Indexer, $"Manual import: {placed.Mode} → {placed.Destination}");
+        db.History.Add(entry);
+        await db.SaveChangesAsync(ct);
+        await AnnounceAsync(movie, choice.Quality, placed.Upgraded, entry, ct);
     }
 
     /// <summary>The grabbed quality, else the release name's, else the video file name's.</summary>
@@ -168,10 +272,8 @@ public sealed class MovieImportService(
         return warnings.Count > 0 ? " · " + string.Join("; ", warnings) : string.Empty;
     }
 
-    private static (string Path, long Length)? FindMainVideoFile(Download download, IReadOnlyList<(string Path, long Length)> clientFiles, int minSizeMb)
+    private static (string Path, long Length)? MainVideoFile(IReadOnlyList<(string Path, long Length)> candidates, int minSizeMb)
     {
-        var candidates = DownloadContents.VideoFiles(clientFiles, download.SavePath, download.Name);
-
         // Prefer files above the minimum size; fall back to the largest video if all are small.
         var big = candidates.FirstOrDefault(f => f.Length >= (long)minSizeMb * 1024 * 1024);
         if (big != default) return big;

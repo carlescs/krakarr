@@ -127,6 +127,47 @@ public static class ArchiveInspector
         return (flags & 0x02) == 0 || ReadVint(data, ref pos, out dataSize);
     }
 
+    /// <summary>
+    /// The largest dictionary (bytes) the compressed files of a RAR 5 volume ask for, which is what unpacking them keeps in
+    /// memory; 0 for stored files, other formats (RAR 4 needs 4 MB at most) and unreadable ones. Reads only the headers.
+    /// </summary>
+    public static long Rar5DictionarySize(string path)
+    {
+        const int MaxBlocks = 1000;
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, bufferSize: 1);
+        var buffer = new byte[4096];
+        if (stream.ReadAtLeast(buffer, Rar5Signature.Length, throwOnEndOfStream: false) < Rar5Signature.Length || !buffer.AsSpan().StartsWith(Rar5Signature)) return 0;
+
+        long largest = 0;
+        long position = Rar5Signature.Length;
+        for (var i = 0; i < MaxBlocks && position < stream.Length; i++)
+        {
+            stream.Position = position;
+            var data = buffer.AsSpan(0, stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false));
+            if (!ReadRar5Header(data, 0, out var type, out var headerEnd, out _, out var dataSize)) break;
+            if (type == 2) largest = Math.Max(largest, FileDictionarySize(data));
+            if (type == 5 || dataSize > long.MaxValue / 2) break;
+            position += headerEnd + (long)dataSize;
+        }
+
+        return largest;
+    }
+
+    // File header: ... FileFlags, UnpackedSize, Attributes, [mtime(4)], [CRC32(4)], CompressionInfo (bits 7-9 method, 10-14 dictionary).
+    private static long FileDictionarySize(ReadOnlySpan<byte> data)
+    {
+        var pos = 4;
+        if (!ReadVint(data, ref pos, out _) || !ReadVint(data, ref pos, out _) || !ReadVint(data, ref pos, out var flags)) return 0;
+        if ((flags & 0x01) != 0 && !ReadVint(data, ref pos, out _)) return 0;
+        if ((flags & 0x02) != 0 && !ReadVint(data, ref pos, out _)) return 0;
+        if (!ReadVint(data, ref pos, out var fileFlags) || !ReadVint(data, ref pos, out _) || !ReadVint(data, ref pos, out _)) return 0;
+        if ((fileFlags & 0x02) != 0) pos += 4;
+        if ((fileFlags & 0x04) != 0) pos += 4;
+        if (!ReadVint(data, ref pos, out var compression)) return 0;
+        var stored = ((compression >> 7) & 0x07) == 0;
+        return stored ? 0 : 128L * 1024 << (int)((compression >> 10) & 0x1F);
+    }
+
     private static bool ReadVint(ReadOnlySpan<byte> data, ref int pos, out ulong value)
     {
         value = 0;

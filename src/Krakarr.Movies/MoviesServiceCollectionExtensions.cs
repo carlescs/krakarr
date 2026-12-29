@@ -22,6 +22,7 @@ public static class MoviesServiceCollectionExtensions
         services.AddScoped<Downloads.IManualDownloadLinker, MovieDownloadLinker>();
         services.AddScoped<LibraryImport.MovieLibraryImport>();
         services.AddScheduledTask<MovieImportService>();
+        services.AddScoped<Media.IManualImporter>(sp => sp.GetRequiredService<MovieImportService>());
         services.AddScheduledTask<MovieRssSyncTask>();
         services.AddScheduledTask<MovieRefreshTask>();
         return services;

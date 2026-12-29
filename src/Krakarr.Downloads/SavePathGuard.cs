@@ -5,9 +5,27 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Krakarr.Downloads;
 
-/// <summary>Limits the save path a request may choose for a download to the folders Krakarr is configured to use.</summary>
+/// <summary>Limits the folders a request may name, to save a download or import files, to those Krakarr is configured to use.</summary>
 public sealed class SavePathGuard(KrakarrDbContext db, ISettingsService settings, KrakarrPaths paths)
 {
+    /// <summary>
+    /// The download directory, the root folders and, with qBittorrent, its save path and path mapping (as Krakarr sees them).
+    /// Check a path against them with <see cref="PathGuard.IsInside"/>.
+    /// </summary>
+    public async Task<IReadOnlyList<string?>> AllowedFoldersAsync(CancellationToken ct)
+    {
+        var client = await settings.GetAsync<DownloadClientSettings>(ct);
+        List<string?> allowed = await db.RootFolders.AsNoTracking().Select(r => (string?)r.Path).ToListAsync(ct);
+        allowed.Add(DownloadFolder.Resolve(client with { Client = DownloadClientKind.Embedded }, paths));
+        if (client.Client == DownloadClientKind.QBittorrent)
+        {
+            allowed.Add(DownloadFolder.Resolve(client, paths));
+            allowed.Add(client.QBittorrent.LocalPathPrefix?.Trim());
+        }
+
+        return allowed;
+    }
+
     /// <summary>
     /// The normalized save path (as Krakarr sees it), or null when none was asked for. Allowed are the download directory,
     /// the root folders and, with qBittorrent, its save path and path mapping.
@@ -19,15 +37,7 @@ public sealed class SavePathGuard(KrakarrDbContext db, ISettingsService settings
         savePath = savePath.Trim();
         if (paths.Protected.WhyNotWritable(savePath) is { } problem) throw new ArgumentException($"Save path not allowed: {problem}");
 
-        var client = await settings.GetAsync<DownloadClientSettings>(ct);
-        List<string?> allowed = await db.RootFolders.AsNoTracking().Select(r => (string?)r.Path).ToListAsync(ct);
-        allowed.Add(DownloadFolder.Resolve(client with { Client = DownloadClientKind.Embedded }, paths));
-        if (client.Client == DownloadClientKind.QBittorrent)
-        {
-            allowed.Add(DownloadFolder.Resolve(client, paths));
-            allowed.Add(client.QBittorrent.LocalPathPrefix?.Trim());
-        }
-
+        var allowed = await AllowedFoldersAsync(ct);
         return PathGuard.IsInside(allowed, savePath)
             ? PathGuard.Normalize(savePath)
             : throw new ArgumentException($"Save path not allowed: {savePath} is outside the download directory and the root folders");

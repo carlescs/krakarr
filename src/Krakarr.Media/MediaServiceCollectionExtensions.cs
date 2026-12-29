@@ -10,6 +10,7 @@ public static class MediaServiceCollectionExtensions
     {
         services.AddSingleton<IFileTransfer, FileTransfer>();
         services.AddSingleton<CustomFormatCache>();
+        services.AddSingleton<ArchiveExtractor>();
         return services;
     }
 }

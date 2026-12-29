@@ -19,6 +19,7 @@
     </div>
   }
   <span class="text-sm text-slate-400 max-sm:hidden">↓ {{ totalDown() | speed }} · ↑ {{ totalUp() | speed }}</span>
+  <button class="btn-secondary" (click)="manualImport.set({})" title="Import files from a folder on the server">Manual import</button>
   <button class="btn-primary" (click)="addOpen.set(true)">+ Add torrent</button>
 </div>
 
@@ -46,6 +47,7 @@
             @if (i.inClient && i.completedAt) {
               <button type="button" class="btn-secondary btn-sm" [disabled]="issueBusy() !== null" (click)="resolveIssue(i, 'retry')"
                       title="Try the import again">Retry import</button>
+              <button type="button" class="btn-secondary btn-sm" (click)="manualImport.set(i)" title="Choose the files and what they are">Manual import</button>
             }
             <button type="button" class="btn-ghost btn-sm" [disabled]="issueBusy() !== null" (click)="resolveIssue(i, 'dismiss')"
                     [title]="i.inClient ? 'Keep the torrent but stop importing it into the library' : 'Forget this download'">Dismiss</button>
@@ -121,6 +123,9 @@
             } @else {
               <button class="btn-ghost btn-sm" (click)="pause(d)" title="Pause">❚❚</button>
             }
+            @if (canImportManually(d)) {
+              <button class="btn-ghost btn-sm" (click)="manualImport.set(d)" title="Manual import" aria-label="Manual import">⤓</button>
+            }
             <button class="btn-ghost btn-sm" (click)="details.set(d)" title="Details">ⓘ</button>
             <button class="btn-ghost btn-sm text-rose-300" (click)="removing.set(d)" title="Remove">✕</button>
           </div>
@@ -168,6 +173,10 @@
 
 @if (details(); as d) {
   <kr-torrent-details [hash]="d.infoHash" [name]="d.name" (closed)="details.set(null)" />
+}
+
+@if (manualImport(); as m) {
+  <kr-manual-import [downloadId]="m.id" [name]="m.name ?? ''" (closed)="manualImport.set(null)" />
 }
 
 @if (removing(); as d) {
