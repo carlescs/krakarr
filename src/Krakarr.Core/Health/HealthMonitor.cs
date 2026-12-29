@@ -1,4 +1,5 @@
 using Krakarr.Core.Events;
+using Krakarr.Core.Hosting;
 using Krakarr.Core.Push;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -18,7 +19,8 @@ public sealed class HealthMonitor(
     IEventHub events,
     TimeProvider time,
     ILogger<HealthMonitor> logger,
-    IPushNotifier? push = null) : BackgroundService, IHealthMonitor
+    IPushNotifier? push = null,
+    InstanceLease? instance = null) : BackgroundService, IHealthMonitor
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan InitialDelay = TimeSpan.FromSeconds(15);
@@ -75,6 +77,7 @@ public sealed class HealthMonitor(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (instance is not null) await instance.WhenActiveAsync(stoppingToken);
         var wait = InitialDelay;
         while (!stoppingToken.IsCancellationRequested)
         {

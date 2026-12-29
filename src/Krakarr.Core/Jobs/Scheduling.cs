@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Threading.Channels;
 using Krakarr.Core.Events;
+using Krakarr.Core.Hosting;
 using Krakarr.Core.Telemetry;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -73,17 +74,20 @@ public sealed class ScheduledTaskRunner : BackgroundService, IScheduledTaskManag
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IEventHub _eventHub;
     private readonly ILogger<ScheduledTaskRunner> _logger;
+    private readonly InstanceLease? _instance;
     private readonly TaskState[] _tasks;
 
     public ScheduledTaskRunner(
         IServiceScopeFactory scopeFactory,
         IEnumerable<ScheduledTaskRegistration> registrations,
         IEventHub eventHub,
-        ILogger<ScheduledTaskRunner> logger)
+        ILogger<ScheduledTaskRunner> logger,
+        InstanceLease? instance = null)
     {
         _scopeFactory = scopeFactory;
         _eventHub = eventHub;
         _logger = logger;
+        _instance = instance;
         using var scope = scopeFactory.CreateScope();
         var now = DateTimeOffset.UtcNow;
         _tasks = registrations.Select(r =>
@@ -115,8 +119,18 @@ public sealed class ScheduledTaskRunner : BackgroundService, IScheduledTaskManag
         return TaskTriggerResult.Started;
     }
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        Task.WhenAll(_tasks.Select(t => RunLoopAsync(t, stoppingToken)));
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (_instance is { IsActive: false })
+        {
+            await _instance.WhenActiveAsync(stoppingToken);
+            // Initial delays count from now, as after a normal start, so the tasks don't all run at once.
+            var now = DateTimeOffset.UtcNow;
+            foreach (var task in _tasks) task.Created = now;
+        }
+
+        await Task.WhenAll(_tasks.Select(t => RunLoopAsync(t, stoppingToken)));
+    }
 
     private async Task RunLoopAsync(TaskState state, CancellationToken ct)
     {
@@ -296,7 +310,7 @@ public sealed class ScheduledTaskRunner : BackgroundService, IScheduledTaskManag
         public bool IsRunning { get; set; }
         public bool TriggerPending { get; set; }
         public TimeSpan? Interval { get; set; }
-        public DateTimeOffset Created { get; init; }
+        public DateTimeOffset Created { get; set; }
         public DateTimeOffset FirstRun { get; set; }
         public DateTimeOffset? LastRun { get; set; }
         public TimeSpan? LastDuration { get; set; }
@@ -359,7 +373,8 @@ public interface ICommandQueue
 public sealed class CommandQueue(
     IServiceScopeFactory scopeFactory,
     IEventHub eventHub,
-    ILogger<CommandQueue> logger) : BackgroundService, ICommandQueue
+    ILogger<CommandQueue> logger,
+    InstanceLease? instance = null) : BackgroundService, ICommandQueue
 {
     private readonly Channel<(CommandInfo Info, Func<IServiceProvider, CancellationToken, Task<string?>> Work, ActivityContext Origin)> _channel =
         Channel.CreateUnbounded<(CommandInfo, Func<IServiceProvider, CancellationToken, Task<string?>>, ActivityContext)>();
@@ -393,6 +408,7 @@ public sealed class CommandQueue(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (instance is not null) await instance.WhenActiveAsync(stoppingToken);
         await foreach (var (info, work, origin) in _channel.Reader.ReadAllAsync(stoppingToken))
         {
             info.Status = CommandStatus.Running;

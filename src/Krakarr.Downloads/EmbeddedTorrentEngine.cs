@@ -3,6 +3,7 @@ using System.Net;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Files;
+using Krakarr.Core.Hosting;
 using Krakarr.Core.Logging;
 using Krakarr.Data;
 using Microsoft.EntityFrameworkCore;
@@ -23,7 +24,8 @@ public sealed class EmbeddedTorrentEngine(
     KrakarrPaths paths,
     SettingsCache settingsCache,
     DownloadStatusFeed statusFeed,
-    ILogger<EmbeddedTorrentEngine> logger) : BackgroundService, IDownloadClientImpl
+    ILogger<EmbeddedTorrentEngine> logger,
+    InstanceLease? instance = null) : BackgroundService, IDownloadClientImpl
 {
     private readonly ConcurrentDictionary<string, TorrentManager> _managers = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Download> _rows = new(StringComparer.OrdinalIgnoreCase);
@@ -60,6 +62,7 @@ public sealed class EmbeddedTorrentEngine(
 
         try
         {
+            if (instance is not null) await instance.WhenActiveAsync(stoppingToken);
             while (!stoppingToken.IsCancellationRequested)
             {
                 if (!await ShouldRunAsync(stoppingToken))
@@ -372,8 +375,17 @@ public sealed class EmbeddedTorrentEngine(
         }
     }
 
+    /// <summary>On standby the torrents still run in the other instance: waits until this one has taken them over.</summary>
+    private async Task WaitForHandoverAsync()
+    {
+        if (instance is not { IsActive: false }) return;
+        await instance.WhenActiveAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        await _ready.Task.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
     public async Task PauseAsync(string infoHash)
     {
+        await WaitForHandoverAsync();
         if (!_managers.TryGetValue(infoHash, out var manager)) throw new KeyNotFoundException(infoHash);
         await manager.StopAsync();
         await UpdateRowAsync(infoHash, r => r.Paused = true);
@@ -381,6 +393,7 @@ public sealed class EmbeddedTorrentEngine(
 
     public async Task ResumeAsync(string infoHash)
     {
+        await WaitForHandoverAsync();
         if (!_managers.TryGetValue(infoHash, out var manager)) throw new KeyNotFoundException(infoHash);
         await UpdateRowAsync(infoHash, r =>
         {
@@ -392,6 +405,7 @@ public sealed class EmbeddedTorrentEngine(
 
     public async Task RemoveAsync(string infoHash, bool deleteData)
     {
+        await WaitForHandoverAsync();
         await _lock.WaitAsync();
         try
         {

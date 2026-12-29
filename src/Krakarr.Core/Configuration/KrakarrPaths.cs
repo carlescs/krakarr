@@ -18,6 +18,8 @@ public sealed class KrakarrPaths
     public string KeysDirectory => Path.Combine(ConfigDirectory, "keys");
     /// <summary>Optional bootstrap configuration (port, database, URL base); environment variables win over it.</summary>
     public string ConfigFile => Path.Combine(ConfigDirectory, "config.json");
+    /// <summary>Locked by the running instance (see <see cref="Hosting.InstanceLease"/>).</summary>
+    public string InstanceLockFile => Path.Combine(ConfigDirectory, "instance.lock");
     /// <summary>A validated backup waiting to be restored on the next start.</summary>
     public string PendingRestoreFile => Path.Combine(ConfigDirectory, "restore-pending.zip");
     /// <summary>A switch to another database, carried out on the next start.</summary>

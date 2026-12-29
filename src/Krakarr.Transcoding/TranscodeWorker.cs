@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
+using Krakarr.Core.Hosting;
 using Krakarr.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,7 +22,8 @@ public sealed record TranscodeQueueState(bool Enabled, bool Paused, bool InWindo
 public sealed class TranscodeWorker(
     IServiceScopeFactory scopes,
     TimeProvider time,
-    ILogger<TranscodeWorker> logger) : BackgroundService
+    ILogger<TranscodeWorker> logger,
+    InstanceLease? instance = null) : BackgroundService
 {
     private static readonly TimeSpan Poll = TimeSpan.FromSeconds(30);
 
@@ -65,6 +67,8 @@ public sealed class TranscodeWorker(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // CleanUpAsync requeues running jobs and deletes their files: never while another instance is still encoding them.
+        if (instance is not null) await instance.WhenActiveAsync(stoppingToken);
         try
         {
             await CleanUpAsync(stoppingToken);

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
+using Krakarr.Core.Hosting;
 using Krakarr.Core.Logging;
 using Krakarr.Data;
 using Microsoft.EntityFrameworkCore;
@@ -27,7 +28,8 @@ public sealed class QBittorrentEngine(
     IServiceScopeFactory scopeFactory,
     QBittorrentApiFactory apiFactory,
     DownloadStatusFeed statusFeed,
-    ILogger<QBittorrentEngine> logger) : BackgroundService, IDownloadClientImpl
+    ILogger<QBittorrentEngine> logger,
+    InstanceLease? instance = null) : BackgroundService, IDownloadClientImpl
 {
     public const string RemovedMessage = "Removed from qBittorrent";
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
@@ -54,6 +56,7 @@ public sealed class QBittorrentEngine(
     {
         try
         {
+            if (instance is not null) await instance.WhenActiveAsync(stoppingToken);
             while (!stoppingToken.IsCancellationRequested)
             {
                 var settings = await GetSettingsAsync(stoppingToken);
