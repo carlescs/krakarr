@@ -63,9 +63,11 @@ public sealed class InstanceLease : IDisposable
     }
 
     /// <summary>EWOULDBLOCK on Linux (11) and macOS (35); a sharing or lock violation on Windows.</summary>
-    private static bool IsTaken(IOException ex) => OperatingSystem.IsWindows()
-        ? (ex.HResult & 0xFFFF) is 32 or 33
-        : ex.HResult == (OperatingSystem.IsLinux() ? 11 : 35);
+    private static bool IsTaken(IOException ex)
+    {
+        if (OperatingSystem.IsWindows()) return (ex.HResult & 0xFFFF) is 32 or 33;
+        return ex.HResult == (OperatingSystem.IsMacOS() ? 35 : 11);
+    }
 
     public void Dispose() => _lock?.Dispose();
 }

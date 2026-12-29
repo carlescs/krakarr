@@ -1,7 +1,11 @@
+using Krakarr.Core.Configuration;
 using Krakarr.Core.Events;
 using Krakarr.Core.Hosting;
 using Krakarr.Core.Jobs;
+using Krakarr.Data;
+using Krakarr.Host.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Krakarr.Host.Tests;
@@ -90,6 +94,54 @@ public sealed class InstanceLeaseTests : IDisposable
         {
             await runner.StopAsync(CancellationToken.None);
             await queue.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task The_handover_forgets_cached_settings_and_warns_about_a_waiting_restore()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var paths = new KrakarrPaths { ConfigDirectory = _dir, DefaultDownloadDirectory = _dir };
+        await File.WriteAllTextAsync(paths.PendingRestoreFile, "", ct);
+        var old = InstanceLease.Open(paths.InstanceLockFile);
+        using var next = InstanceLease.Open(paths.InstanceLockFile);
+        var settings = new SettingsCache();
+        settings.Set("section", "stale");
+        var log = new WarningLog();
+        using var handover = new InstanceHandover(next, settings, paths, log);
+        await handover.StartAsync(ct);
+        await Task.Delay(100, ct);
+        Assert.True(settings.TryGet("section", out _));
+
+        old.Dispose();
+        await handover.ExecuteTask!.WaitAsync(Limit, ct);
+        Assert.True(next.IsActive);
+        Assert.False(settings.TryGet("section", out _));
+        Assert.Contains("restore", Assert.Single(log.Warnings));
+    }
+
+    [Fact]
+    public async Task The_handover_warns_when_the_lock_cannot_be_used()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var paths = new KrakarrPaths { ConfigDirectory = Path.Combine(_dir, "missing"), DefaultDownloadDirectory = _dir };
+        using var lease = InstanceLease.Open(paths.InstanceLockFile);
+        var log = new WarningLog();
+        using var handover = new InstanceHandover(lease, new SettingsCache(), paths, log);
+        await handover.StartAsync(ct);
+        await handover.ExecuteTask!.WaitAsync(Limit, ct);
+        Assert.Contains(paths.InstanceLockFile, Assert.Single(log.Warnings));
+    }
+
+    private sealed class WarningLog : ILogger<InstanceHandover>
+    {
+        public List<string> Warnings { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning) Warnings.Add(formatter(state, exception));
         }
     }
 
