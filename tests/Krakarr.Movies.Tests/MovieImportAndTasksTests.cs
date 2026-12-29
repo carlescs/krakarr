@@ -223,6 +223,37 @@ public sealed class MovieImportAndTasksTests : IAsyncLifetime
         Assert.Equal([Path.Combine(downloads, name)], Directory.GetDirectories(downloads)); // the unpacked copy is gone
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ImportAsync_takes_a_single_vob_but_not_part_of_a_split_dvd(bool split)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = Path.Combine(_root.FullName, "Movie.2001.DVDRip", "VIDEO_TS");
+        Directory.CreateDirectory(folder);
+        foreach (var (name, size) in new[] { ("VTS_01_0.VOB", 16), ("VTS_01_1.VOB", 4096), ("VTS_01_2.VOB", 2048) }.Take(split ? 3 : 2))
+        {
+            var path = Path.Combine(folder, name);
+            await File.WriteAllBytesAsync(path, new byte[size], ct);
+            _engine.Files.Add((path, size));
+        }
+
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        var movie = new Movie { TmdbId = 7, Title = "Movie", Year = 2001, Path = Path.Combine(_root.FullName, "Movie (2001)"), QualityProfile = new QualityProfile { Name = "Any" } };
+        db.Movies.Add(movie);
+        await db.SaveChangesAsync(ct);
+        var download = new Download { InfoHash = "dvd", Name = "Movie.2001.DVDRip", SavePath = _root.FullName, MovieId = movie.Id };
+        db.Downloads.Add(download);
+        await db.SaveChangesAsync(ct);
+
+        await scope.ServiceProvider.GetRequiredService<MovieImportService>().ImportAsync(download, ct);
+
+        Assert.Equal(!split, download.Imported);
+        if (split) Assert.Contains("split over several DVD files", download.ImportMessage);
+        else Assert.Equal(4096, (await db.MovieFiles.SingleAsync(ct)).Size);
+    }
+
     [Fact]
     public async Task ImportAsync_fails_when_movie_missing_or_no_video_file()
     {

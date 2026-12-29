@@ -8,7 +8,7 @@ namespace Krakarr.Media.Parsing;
 /// <summary>Parses scene/p2p release names into title, year, quality, group and episode info.</summary>
 public static partial class ReleaseParser
 {
-    private static readonly string[] VideoExtensions = [".mkv", ".mp4", ".avi", ".m4v", ".mov", ".wmv", ".ts", ".m2ts", ".webm", ".mpg", ".mpeg"];
+    private static readonly string[] VideoExtensions = [".mkv", ".mp4", ".avi", ".m4v", ".mov", ".wmv", ".ts", ".m2ts", ".webm", ".mpg", ".mpeg", ".vob"];
 
     public static ParsedRelease Parse(string releaseTitle)
     {

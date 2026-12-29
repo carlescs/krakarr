@@ -80,6 +80,21 @@ public static partial class DownloadContents
         SampleRegex().IsMatch(Path.GetFileNameWithoutExtension(path))
         || Path.GetDirectoryName(path)?.Split(Path.DirectorySeparatorChar, '/').Any(d => d.Equals("sample", StringComparison.OrdinalIgnoreCase)) == true;
 
+    /// <summary>
+    /// Whether <paramref name="path"/> is one part of a DVD title that goes on in others of <paramref name="files"/>
+    /// ("VTS_01_1.VOB", "VTS_01_2.VOB"…): on its own it is not the whole movie. Part 0 is the title's menu.
+    /// </summary>
+    public static bool IsSplitDvdTitle(string path, IEnumerable<string> files)
+    {
+        var part = DvdPartRegex().Match(path);
+        return part.Success && files.Any(f => DvdPartRegex().Match(f) is { Success: true } other
+            && other.Groups["title"].Value.Equals(part.Groups["title"].Value, StringComparison.OrdinalIgnoreCase)
+            && other.Groups["part"].Value != part.Groups["part"].Value);
+    }
+
+    [GeneratedRegex(@"^(?<title>(.*[/\\])?VTS_\d{2})_(?<part>[1-9])\.VOB$", RegexOptions.IgnoreCase)]
+    private static partial Regex DvdPartRegex();
+
     [GeneratedRegex(@"(?<![a-z])sample(?![a-z])", RegexOptions.IgnoreCase)]
     private static partial Regex SampleRegex();
 }
