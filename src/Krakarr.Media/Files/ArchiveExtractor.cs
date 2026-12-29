@@ -209,8 +209,10 @@ public sealed partial class ArchiveExtractor(ILogger<ArchiveExtractor> logger, I
         try
         {
             long written = 0;
-            for (int read; (read = content.Read(buffer, 0, buffer.Length)) > 0;)
+            while (true)
             {
+                var read = content.Read(buffer, 0, buffer.Length);
+                if (read == 0) break;
                 ct.ThrowIfCancellationRequested();
                 written += read;
                 if (written > size) throw new InvalidDataException("more data than announced");
@@ -277,23 +279,27 @@ public sealed partial class ArchiveExtractor(ILogger<ArchiveExtractor> logger, I
         if (ArchiveInspector.IsPasswordProtected(volumes[0])) throw PasswordProtected(volumes[0]);
         if (contents) CheckDictionary(volumes[0]);
         using var rar = RarArchive.Open(volumes.Select(v => new FileInfo(v)));
-        if (contents && rar.IsSolid)
+        if (contents && rar.IsSolid) ReadSolid(rar, wanted, action);
+        else ReadSeparately(rar, volumes[0], wanted, action, contents);
+    }
+
+    /// <summary>Each file of a solid archive continues the one before: they can only be read in order.</summary>
+    private static void ReadSolid(RarArchive rar, Func<string, bool> wanted, EntryAction action)
+    {
+        using var reader = rar.ExtractAllEntries();
+        while (reader.MoveToNextEntry())
         {
-            // Each file of a solid archive continues the one before: they can only be read in order.
-            using var reader = rar.ExtractAllEntries();
-            while (reader.MoveToNextEntry())
-            {
-                if (reader.Entry.IsDirectory || reader.Entry.Key is not { } key || !wanted(key)) continue;
-                using var stream = reader.OpenEntryStream();
-                action(key, reader.Entry.Size, Checksum(() => reader.Entry.Crc), stream);
-            }
-
-            return;
+            if (reader.Entry.IsDirectory || reader.Entry.Key is not { } key || !wanted(key)) continue;
+            using var stream = reader.OpenEntryStream();
+            action(key, reader.Entry.Size, Checksum(() => reader.Entry.Crc), stream);
         }
+    }
 
+    private static void ReadSeparately(RarArchive rar, string volume, Func<string, bool> wanted, EntryAction action, bool contents)
+    {
         foreach (var entry in rar.Entries.Where(e => !e.IsDirectory && !e.IsRedir && e.Key is { } key && wanted(key)))
         {
-            if (entry.IsEncrypted) throw PasswordProtected(volumes[0]);
+            if (entry.IsEncrypted) throw PasswordProtected(volume);
             if (!entry.IsComplete) throw new InvalidDataException("volumes are missing");
             if (entry.Size <= 0) continue;
             using var content = contents ? entry.OpenEntryStream() : Stream.Null;

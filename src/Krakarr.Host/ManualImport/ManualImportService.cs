@@ -289,26 +289,9 @@ public sealed class ManualImportService(
         if (!Directory.Exists(path)) throw new KeyNotFoundException($"{path} doesn't exist");
         path = MediaFolder.Normalize(path);
 
-        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
         var (videos, packed) = (new List<string>(), new List<string>());
-        IEnumerable<string> VideosAndArchives()
-        {
-            foreach (var file in Directory.EnumerateFiles(path, "*", options))
-            {
-                ct.ThrowIfCancellationRequested();
-                if (DownloadContents.IsArchive(file))
-                {
-                    if (packed.Count < MaxArchiveFiles && IsAllowed(allowed, file)) packed.Add(file);
-                }
-                else if (listAll && ReleaseParser.IsVideoFile(file) && IsAllowed(allowed, file))
-                {
-                    yield return file;
-                }
-            }
-        }
-
         // Root folders hold thousands of library files: skip those a batch at a time, until there are enough others.
-        foreach (var batch in VideosAndArchives().Chunk(MaxFiles))
+        foreach (var batch in FolderVideos(path, allowed, listAll, packed, ct).Chunk(MaxFiles))
         {
             var known = await InLibraryAsync(batch, ct);
             videos.AddRange(batch.Where(f => !known.Contains(MediaFolder.Normalize(f))));
@@ -316,6 +299,21 @@ public sealed class ManualImportService(
         }
 
         return new Source(path, path, null, videos.Take(MaxFiles).ToList(), packed, videos.Count > MaxFiles);
+    }
+
+    /// <summary>The videos in a folder, listed as they are read. Archives on the way go to <paramref name="packed"/>.</summary>
+    private IEnumerable<string> FolderVideos(string path, IReadOnlyList<string?> allowed, bool listVideos, List<string> packed, CancellationToken ct)
+    {
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
+        foreach (var file in Directory.EnumerateFiles(path, "*", options))
+        {
+            ct.ThrowIfCancellationRequested();
+            var archive = DownloadContents.IsArchive(file);
+            var wanted = archive ? packed.Count < MaxArchiveFiles : listVideos && ReleaseParser.IsVideoFile(file);
+            if (!wanted || !IsAllowed(allowed, file)) continue;
+            if (archive) packed.Add(file);
+            else yield return file;
+        }
     }
 
     /// <summary>Whether there is one video (samples aside), which is then what the release's name says.</summary>
@@ -372,18 +370,19 @@ public sealed class ManualImportService(
         var release = ReleaseParser.Parse(ReleaseName(source, path, entry, single));
         var described = file.IsEpisode || file.IsAbsolute ? file : release;
         var download = source.Download;
-        var quality = file.Quality != Qualities.Unknown ? file.Quality
-            : download?.QualityId is > 0 and var id ? Qualities.FindById(id) : release.Quality;
-        quality = MediaInfoChecks.Correct(quality, info);
+        var grabbed = download?.QualityId is > 0 and var id ? Qualities.FindById(id) : release.Quality;
+        var quality = MediaInfoChecks.Correct(file.Quality != Qualities.Unknown ? file.Quality : grabbed, info);
 
         var (type, match) = await MatchAsync(described, fileName, quality, info, download, ct);
         List<string> rejections = [.. match?.Rejections ?? ["Not matched to a title in your library"]];
         if (DownloadContents.IsSample((entry ?? Path.GetRelativePath(source.Folder, path)).Replace('\\', '/'))) rejections.Add("Named like a sample");
-        var languages = file.Languages.Count > 0 ? file.Languages : release.Languages.Count > 0 ? release.Languages : info?.AudioLanguages ?? [];
+        IReadOnlyList<string>[] languageSources = [file.Languages, release.Languages, info?.AudioLanguages ?? []];
+        var languages = languageSources.FirstOrDefault(l => l.Count > 0) ?? [];
         var shown = Path.GetRelativePath(source.Folder, path) + (entry is null ? string.Empty : $" › {entry}");
         return new ManualImportItem(path, entry, shown, size,
             type == MediaType.Movie ? match?.Id : null, type == MediaType.Series ? match?.Id : null, match?.Title, match?.Year, match?.Episodes ?? [],
-            described.SeasonNumber, described.IsAbsolute ? described.AbsoluteEpisodeNumbers : described.EpisodeNumbers, quality.Id, MediaLanguages.Clean(languages.Where(MediaLanguages.IsKnown)), file.ReleaseGroup ?? release.ReleaseGroup, rejections, match?.Warnings ?? []);
+            described.SeasonNumber, described.IsAbsolute ? described.AbsoluteEpisodeNumbers : described.EpisodeNumbers, quality.Id,
+            MediaLanguages.Clean(languages.Where(MediaLanguages.IsKnown)), file.ReleaseGroup ?? release.ReleaseGroup, rejections, match?.Warnings ?? []);
     }
 
     /// <summary>Asks the module of the download's title, else the series module (which only takes names of episodes) and then the movies.</summary>
@@ -447,17 +446,13 @@ public sealed class ManualImportService(
     {
         var wanted = files.Select(MediaFolder.Normalize).ToHashSet(PathComparer);
         var used = new HashSet<string>(PathComparer);
-        foreach (var torrent in engine.GetStatuses())
+        bool MayUse(TorrentStatus t) => t.SavePath.Length == 0 || wanted.Any(f => PathGuard.IsBelow(t.SavePath, f));
+        foreach (var torrent in engine.GetStatuses().Where(t => !(unfinishedOnly && t.CompletedAt is not null) && MayUse(t)))
         {
-            if (unfinishedOnly && torrent.CompletedAt is not null) continue;
-            if (torrent.SavePath.Length > 0 && !wanted.Any(f => PathGuard.IsBelow(torrent.SavePath, f))) continue;
             try
             {
-                foreach (var (path, _) in await engine.GetFilesAsync(torrent.InfoHash, ct))
-                {
-                    var normalized = MediaFolder.Normalize(path);
-                    if (wanted.Contains(normalized)) used.Add(normalized);
-                }
+                var theirs = await engine.GetFilesAsync(torrent.InfoHash, ct);
+                used.UnionWith(theirs.Select(f => MediaFolder.Normalize(f.Path)).Where(wanted.Contains));
             }
             catch (Exception ex) when (ex is QBittorrentException or HttpRequestException or InvalidOperationException or KeyNotFoundException)
             {

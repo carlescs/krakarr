@@ -38,14 +38,14 @@ public abstract class ManualImportTests : IAsyncLifetime
     private sealed class FakeEngine : ITorrentEngine
     {
         public Dictionary<string, List<(string Path, long Length)>> Files { get; } = [];
-        public List<TorrentStatus> Statuses { get; } = [];
+        public List<TorrentStatus> Torrents { get; } = [];
         public List<string> Imported { get; } = [];
         public Task<Download> AddMagnetAsync(string magnetUri, AddTorrentOptions options, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<Download> AddTorrentAsync(byte[] torrentData, AddTorrentOptions options, CancellationToken ct = default) => throw new NotSupportedException();
         public Task PauseAsync(string infoHash) => Task.CompletedTask;
         public Task ResumeAsync(string infoHash) => Task.CompletedTask;
         public Task RemoveAsync(string infoHash, bool deleteData) => Task.CompletedTask;
-        public IReadOnlyList<TorrentStatus> GetStatuses() => Statuses;
+        public IReadOnlyList<TorrentStatus> GetStatuses() => Torrents;
         public Task<IReadOnlyList<(string Path, long Length)>> GetFilesAsync(string infoHash, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<(string Path, long Length)>>(Files.GetValueOrDefault(infoHash) ?? []);
         public void MarkImported(string infoHash) => Imported.Add(infoHash);
@@ -82,13 +82,7 @@ public abstract class ManualImportTests : IAsyncLifetime
         await action(scope.ServiceProvider.GetRequiredService<KrakarrDbContext>());
     }
 
-    private async Task<HttpClient> AdminAsync()
-    {
-        (await _factory.AdminClientAsync(Ct)).Dispose(); // makes sure the account exists
-        var client = _app.CreateClient(new() { HandleCookies = true });
-        (await client.PostAsJsonAsync("/api/v1/auth/login", new { username = "admin", password = "correct-horse" }, Ct)).EnsureSuccessStatusCode();
-        return client;
-    }
+    private Task<HttpClient> AdminAsync() => _app.AdminClientAsync(Ct);
 
     private string Title(string name) => $"{name} {_tmdb}";
 
@@ -142,7 +136,7 @@ public abstract class ManualImportTests : IAsyncLifetime
             CompletedAt = completed ? DateTimeOffset.UtcNow : null,
         };
         _engine.Files[download.InfoHash] = files.Select(f => (f, new FileInfo(f).Length)).ToList();
-        _engine.Statuses.Add(new TorrentStatus { InfoHash = download.InfoHash, Name = name, Category = "x", SavePath = _downloads, CompletedAt = download.CompletedAt });
+        _engine.Torrents.Add(new TorrentStatus { InfoHash = download.InfoHash, Name = name, Category = "x", SavePath = _downloads, CompletedAt = download.CompletedAt });
         await WithDbAsync(async db =>
         {
             db.Downloads.Add(download);
