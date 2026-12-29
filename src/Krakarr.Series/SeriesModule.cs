@@ -40,6 +40,7 @@ public static class SeriesModule
         services.AddScoped<SeriesOrganizer>();
         services.AddScoped<LibraryImport.SeriesLibraryImport>();
         services.AddScheduledTask<SeriesImportService>();
+        services.AddScoped<Media.IManualImporter>(sp => sp.GetRequiredService<SeriesImportService>());
         services.AddScheduledTask<SeriesRssSyncTask>();
         services.AddScheduledTask<SeriesRefreshTask>();
         return services;

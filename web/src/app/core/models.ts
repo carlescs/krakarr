@@ -343,6 +343,26 @@ export interface ImportIssue {
   /** False once the torrent was removed from its download client. */
   inClient: boolean;
 }
+/** A video of a download or folder that can be imported by hand, with what it seems to be. */
+export interface ManualImportItem {
+  path: string;
+  /** Name inside the archive at `path`; missing for a plain file. */
+  archiveEntry?: string;
+  name: string; size: number; movieId?: number; seriesId?: number; title?: string; year?: number; episodes: { id: number; code: string }[];
+  /** What the file's name says, matched or not; episode numbers without a season are absolute ones. */
+  seasonNumber?: number; episodeNumbers: number[];
+  qualityId: number; languages: string[]; releaseGroup?: string;
+  /** Why the automatic import would leave it out. */
+  rejections: string[];
+  warnings: string[];
+}
+export interface ManualImportScan { name: string; files: ManualImportItem[]; truncated: boolean; }
+export interface ManualImportFile {
+  path: string; archiveEntry?: string; movieId?: number; seriesId?: number; episodeIds?: number[]; qualityId: number; languages?: string[]; releaseGroup?: string;
+}
+/** Either a completed download or a folder on the server. */
+export interface ManualImportOrigin { downloadId?: number; path?: string; }
+export interface ManualImportRequest extends ManualImportOrigin { move: boolean; files: ManualImportFile[]; }
 /** `Download.Client` values on the server. */
 export type DownloadClientName = 'embedded' | 'qbittorrent';
 

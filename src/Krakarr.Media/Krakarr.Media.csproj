@@ -4,6 +4,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Krakarr.Core/Krakarr.Core.csproj" />
+    <PackageReference Include="SharpCompress" />
+    <PackageReference Include="System.IO.Hashing" />
     <InternalsVisibleTo Include="Krakarr.Media.Tests" />
   </ItemGroup>
 </Project>

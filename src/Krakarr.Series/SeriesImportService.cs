@@ -8,6 +8,7 @@ using Krakarr.Core.Push;
 using Krakarr.Core.Telemetry;
 using Krakarr.Data;
 using Krakarr.Downloads;
+using Krakarr.Media;
 using Krakarr.Media.CustomFormats;
 using Krakarr.Media.Files;
 using Krakarr.Media.Parsing;
@@ -28,8 +29,11 @@ public sealed class SeriesImportService(
     IMediaServerNotifier mediaServers,
     IPushNotifier push,
     ILogger<SeriesImportService> logger,
-    FailedDownloads? failedDownloads = null) : IScheduledTask
+    ArchiveExtractor archives,
+    FailedDownloads? failedDownloads = null) : IScheduledTask, IManualImporter
 {
+    public MediaType MediaType => MediaType.Series;
+
     public string Name => "Import completed series downloads";
     public TimeSpan Interval => TimeSpan.FromSeconds(15);
     public TimeSpan InitialDelay => TimeSpan.FromSeconds(25);
@@ -92,16 +96,48 @@ public sealed class SeriesImportService(
         var clientFiles = await engine.GetFilesAsync(download.InfoHash, ct);
         var files = EpisodeVideoFiles(DownloadContents.VideoFiles(clientFiles, download.SavePath, download.Name), media);
 
-        if (files.Count == 0)
+        UnpackedVideos? unpacked = null;
+        try
         {
-            // Fakes, password-protected archives and empty releases: blocklist them so they are not grabbed again.
-            var reason = DownloadContents.NoVideoReason(clientFiles, download.SavePath, download.Name);
-            await FinishAsync(download, series, [], [$"Import failed: {reason}"], [], ct, blocklist: true);
-            return;
-        }
+            if (files.Count == 0)
+            {
+                // Scene releases hold the episodes in RAR sets: import unpacked copies, the torrent keeps seeding the archives.
+                unpacked = await archives.UnpackDownloadAsync(clientFiles, download.SavePath, download.Name, videos => WantedVideos(videos, media), ct);
+                files = unpacked?.VideoFiles ?? [];
+            }
 
+            if (files.Count == 0)
+            {
+                // Fakes and empty releases: blocklist them so they are not grabbed again.
+                var reason = DownloadContents.NoVideoReason(clientFiles, download.SavePath, download.Name);
+                await FinishAsync(download, series, [], [$"Import failed: {reason}"], [], ct, blocklist: true);
+                return;
+            }
+
+            await ImportFilesAsync(download, series, files, unpacked is null ? null : TransferMode.Move, media, ct);
+        }
+        catch (ArchiveException ex)
+        {
+            await FinishAsync(download, series, [], [$"Import failed: {ex.Message}"], [], ct, blocklist: ex.BadRelease);
+        }
+        finally
+        {
+            unpacked?.Dispose();
+        }
+    }
+
+    private static IEnumerable<ArchivedVideo> WantedVideos(IReadOnlyList<ArchivedVideo> videos, MediaManagementSettings media)
+    {
+        var minBytes = (long)media.MinimumVideoFileSizeMb * 1024 * 1024;
+        return videos.Any(v => v.Size >= minBytes) ? videos.Where(v => v.Size >= minBytes) : videos;
+    }
+
+    /// <param name="mode">How the files go into the library; null = as the settings say.</param>
+    private async Task ImportFilesAsync(Download download, Core.Domain.Series series, IReadOnlyList<(string Path, long Length)> files, TransferMode? mode,
+        MediaManagementSettings media, CancellationToken ct)
+    {
         var run = new FileImportRun(series, download, ReleaseParser.Parse(download.Name), files.Count == 1,
-            EpisodeDecisionEngine.UsesAbsoluteNumbering(series), media, (await settings.GetAsync<LanguageSettings>(ct)).For(series.Languages));
+            EpisodeDecisionEngine.UsesAbsoluteNumbering(series), media, (await settings.GetAsync<LanguageSettings>(ct)).For(series.Languages), mode);
         var samples = 0;
         foreach (var (path, _) in files)
         {
@@ -114,7 +150,7 @@ public sealed class SeriesImportService(
 
     /// <summary>What one import is working with, and what it found so far.</summary>
     private sealed record FileImportRun(Core.Domain.Series Series, Download Download, ParsedRelease DownloadParsed, bool SingleFile,
-        bool AbsoluteNumbering, MediaManagementSettings Media, IReadOnlyList<string> WantedLanguages)
+        bool AbsoluteNumbering, MediaManagementSettings Media, IReadOnlyList<string> WantedLanguages, TransferMode? Mode)
     {
         public List<Episode> Imported { get; } = [];
         public List<string> Problems { get; } = [];
@@ -122,8 +158,11 @@ public sealed class SeriesImportService(
     }
 
     /// <summary>One video file to import, and what is known about it.</summary>
+    /// <param name="ReleaseName">The release it came in, whose name carries the tags (service, audio, HDR) a pack's file names often drop.</param>
+    /// <param name="Mode">How it goes into the library; null = as the settings say.</param>
     private sealed record EpisodeFileSource(List<Episode> Episodes, string Path, Quality Quality, string? ReleaseGroup, string SceneName,
-        MediaInfo MediaInfo, MediaInfoSummary? Summary);
+        MediaInfo MediaInfo, MediaInfoSummary? Summary, string ReleaseName, string? Indexer, TransferMode? Mode,
+        IReadOnlyList<string>? Languages = null, IReadOnlySet<string>? Reserved = null);
 
     private enum FileOutcome { Imported, Skipped, Sample }
 
@@ -166,7 +205,8 @@ public sealed class SeriesImportService(
 
         // Keep the file's own release name when it is informative (season packs), for subtitle matching later.
         var sceneName = ReleaseParser.Parse(fileName).IsEpisode ? Path.GetFileNameWithoutExtension(fileName) : download.Name;
-        await ImportFileAsync(run, new(targets, path, quality, parsed.ReleaseGroup ?? downloadParsed.ReleaseGroup, sceneName, mediaInfo, summary), ct);
+        await ImportFileAsync(series, new(targets, path, quality, parsed.ReleaseGroup ?? downloadParsed.ReleaseGroup, sceneName, mediaInfo, summary,
+            download.Name, download.IndexerName, run.Mode), run.Media, ct);
         if (MediaInfoChecks.Mislabelled(summary, sceneName) is { } mislabelled) run.Notes.Add($"{fileName}: {mislabelled}");
         if (MediaInfoChecks.UnwantedAudio(summary, run.WantedLanguages) is { } audio) run.Notes.Add($"{fileName}: {audio}");
         run.Imported.AddRange(targets);
@@ -177,17 +217,19 @@ public sealed class SeriesImportService(
     private static int Runtime(Core.Domain.Series series, IReadOnlyList<Episode> episodes) =>
         episodes.Sum(e => e.Runtime > 0 ? e.Runtime : series.Runtime);
 
-    private async Task ImportFileAsync(FileImportRun run, EpisodeFileSource source, CancellationToken ct)
+    /// <summary>Puts one video in the series folder in place of the files its episodes had. Returns where it went and how.</summary>
+    private async Task<(string Destination, TransferMode Mode)> ImportFileAsync(Core.Domain.Series series, EpisodeFileSource source, MediaManagementSettings media,
+        CancellationToken ct)
     {
-        var (series, download, media) = (run.Series, run.Download, run.Media);
-        var (episodes, sourcePath, quality, releaseGroup, sceneName, mediaInfo, summary) = source;
+        var (episodes, sourcePath, quality, releaseGroup) = (source.Episodes, source.Path, source.Quality, source.ReleaseGroup);
         var season = episodes[0].SeasonNumber;
         var ext = Path.GetExtension(sourcePath);
         var fileName = media.RenameFiles
-            ? SeriesNaming.BuildEpisodeFileName(series, episodes, quality, releaseGroup, media.EpisodeFileFormat, ext, summary)
+            ? SeriesNaming.BuildEpisodeFileName(series, episodes, quality, releaseGroup, media.EpisodeFileFormat, ext, source.Summary)
             : Path.GetFileName(sourcePath);
         var relative = series.SeasonFolder ? Path.Combine(SeriesNaming.BuildSeasonFolder(season, media.SeasonFolderFormat), fileName) : fileName;
         var destination = Path.Combine(series.Path, relative);
+        LibraryPlacement.EnsureNotReserved(sourcePath, destination, source.Reserved);
 
         // Replace existing files of these episodes (upgrade).
         var bin = RecycleBin.From(media);
@@ -205,8 +247,8 @@ public sealed class SeriesImportService(
             db.EpisodeFiles.Remove(old);
         }
 
-        bin.RemoveFile(series.Path, destination); // a file with the new name that the library didn't know
-        var mode = fileTransfer.Transfer(sourcePath, destination, media.UseHardlinks ? TransferMode.HardLink : TransferMode.Copy);
+        var mode = LibraryPlacement.Place(fileTransfer, bin, series.Path, sourcePath, destination,
+            source.Mode ?? (media.UseHardlinks ? TransferMode.HardLink : TransferMode.Copy));
         var episodeFile = new EpisodeFile
         {
             SeriesId = series.Id,
@@ -215,12 +257,11 @@ public sealed class SeriesImportService(
             Size = new FileInfo(destination).Length,
             QualityId = quality.Id,
             ReleaseGroup = releaseGroup,
-            SceneName = sceneName,
-            MediaInfo = MediaInfoSummary.Serialize(summary),
-            EmbeddedSubtitles = EmbeddedSubtitleList.Format(EmbeddedSubtitleList.FromTracks(mediaInfo.Subtitles)),
+            SceneName = source.SceneName,
+            MediaInfo = MediaInfoSummary.Serialize(source.Summary),
+            EmbeddedSubtitles = EmbeddedSubtitleList.Format(EmbeddedSubtitleList.FromTracks(source.MediaInfo.Subtitles)),
         };
-        // Formats come from the grabbed release's name, which carries the tags (service, audio, HDR) a pack's file names often drop.
-        LibraryFileFormats.Apply(episodeFile, await seriesService.FormatsAsync(ct), series.QualityProfile, download.Name, download.IndexerName);
+        LibraryFileFormats.Apply(episodeFile, await seriesService.FormatsAsync(ct), series.QualityProfile, source.ReleaseName, source.Indexer, source.Languages);
         db.EpisodeFiles.Add(episodeFile);
         await db.SaveChangesAsync(ct);
 
@@ -232,8 +273,9 @@ public sealed class SeriesImportService(
 
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Imported {Source} to {Destination} ({Mode})", sourcePath, destination, mode);
-        await DeleteUntrackedCopiesAsync(series, episodes, bin, ct);
+        await DeleteUntrackedCopiesAsync(series, episodes, bin, source.Reserved, ct);
         mediaServers.PathChanged(Path.GetDirectoryName(destination) ?? series.Path);
+        return (destination, mode);
     }
 
     /// <summary>
@@ -241,13 +283,16 @@ public sealed class SeriesImportService(
     /// that was never linked, or a second copy a rescan skipped): the upgrade replaces them as it replaces the linked file.
     /// Only files that hold nothing but these episodes go; anything else is left for the user (series page, "Not in the library").
     /// </summary>
-    private async Task DeleteUntrackedCopiesAsync(Core.Domain.Series series, List<Episode> episodes, RecycleBin bin, CancellationToken ct)
+    /// <param name="reserved">Files the user is importing as something else, whatever their names say.</param>
+    private async Task DeleteUntrackedCopiesAsync(Core.Domain.Series series, List<Episode> episodes, RecycleBin bin, IReadOnlySet<string>? reserved,
+        CancellationToken ct)
     {
         var replaced = episodes.Select(e => e.Id).ToHashSet();
         var history = new List<HistoryEntry>();
         foreach (var file in await UntrackedEpisodeFiles.ListAsync(db, series, ct))
         {
             if (file.Episodes is not { Count: > 0 } held || !held.All(e => replaced.Contains(e.Id))) continue;
+            if (reserved?.Contains(MediaFolder.Normalize(file.Path)) == true) continue;
             try
             {
                 LibraryFiles.DeleteVideo(series.Path, file.RelativePath, bin);
@@ -275,6 +320,96 @@ public sealed class SeriesImportService(
         if (history.Count == 0) return;
         await db.SaveChangesAsync(ct);
         foreach (var entry in history) await eventHub.PublishAsync(EventNames.HistoryAdded, entry, ct);
+    }
+
+    /// <summary>Normalised titles of the library's series, read once per scan of a folder or download.</summary>
+    private List<(int Id, int Year, string Title, string MetadataTitle)>? _titles;
+
+    /// <summary>The series matched last: a season's files all ask for the same one.</summary>
+    private Core.Domain.Series? _lastMatched;
+
+    public async Task<ManualImportMatch?> MatchAsync(ManualImportProbe file, CancellationToken ct = default)
+    {
+        if ((file.TitleId ?? await FindSeriesAsync(file.Release, ct)) is not { } id) return null;
+        if (_lastMatched?.Id != id)
+        {
+            db.ChangeTracker.Clear(); // only reading: don't keep every series of a folder tracked
+            _lastMatched = await seriesService.LoadAsync(id, ct);
+        }
+
+        if (_lastMatched is not { } series) return null;
+        var rejections = new List<string>();
+        var (episodes, problem) = FileEpisodes(series, file.Release, EpisodeDecisionEngine.UsesAbsoluteNumbering(series));
+        if (episodes is null)
+        {
+            rejections.Add($"{char.ToUpperInvariant(problem![0])}{problem[1..]}");
+        }
+        else
+        {
+            if (MediaInfoChecks.TooShort(file.MediaInfo, Runtime(series, episodes)) is { } tooShort) rejections.Add(tooShort);
+            var better = episodes.Where(e => e.EpisodeFile is { } f && Qualities.FindById(f.QualityId).Weight > file.Quality.Weight).ToList();
+            if (better.Count > 0) rejections.Add($"The existing file is better for {SeriesService.Codes(better)}");
+        }
+
+        var wanted = (await settings.GetAsync<LanguageSettings>(ct)).For(series.Languages);
+        var warnings = new[] { MediaInfoChecks.Mislabelled(file.MediaInfo, file.Release.ReleaseTitle), MediaInfoChecks.UnwantedAudio(file.MediaInfo, wanted) };
+        return new ManualImportMatch(series.Id, series.Title, series.Year,
+            (episodes ?? []).Select(e => new ManualImportEpisode(e.Id, SeriesNaming.EpisodeCode(e.SeasonNumber, [e.EpisodeNumber]))).ToList(),
+            rejections, warnings.OfType<string>().ToList());
+    }
+
+    private async Task<int?> FindSeriesAsync(ParsedRelease release, CancellationToken ct)
+    {
+        if (release.SeasonNumber is null && !release.IsAbsolute) return null; // not named like an episode
+        var title = ReleaseParser.NormalizeTitle(release.Title);
+        if (title.Length == 0) return null;
+        _titles ??= (await db.Series.AsNoTracking().Select(s => new { s.Id, s.Year, s.Title, s.MetadataTitle }).ToListAsync(ct))
+            .Select(s => (s.Id, s.Year, SeriesNaming.NormalizedTitle(s.Title), SeriesNaming.NormalizedTitle(s.MetadataTitle))).ToList();
+        var alternates = (await SeriesRssSyncTask.AlternateTitleMatchesAsync(db, [title], ct)).Select(g => g.Key).ToHashSet();
+        var named = _titles.Where(s => s.Title == title || s.MetadataTitle == title || alternates.Contains(s.Id)).ToList();
+        // Two series of one name (a reboot): only the year in the release tells which.
+        if (named.Count > 1 && release.Year is { } year) named = named.Where(s => s.Year == year).ToList();
+        return named.Count == 1 ? named[0].Id : null;
+    }
+
+    public async Task<string?> CheckAsync(ManualImportChoice choice, CancellationToken ct = default)
+    {
+        if (!await db.Series.AnyAsync(s => s.Id == choice.TitleId, ct)) return "The series no longer exists";
+        var ids = choice.EpisodeIds.Distinct().ToList();
+        if (ids.Count == 0) return "Choose the episodes of each series file";
+        var seasons = await db.Episodes.AsNoTracking().Where(e => e.SeriesId == choice.TitleId && ids.Contains(e.Id)).Select(e => e.SeasonNumber).ToListAsync(ct);
+        if (seasons.Count != ids.Count) return "Some episodes don't belong to the series";
+        return seasons.Distinct().Count() == 1 ? null : "A file can only hold episodes of one season";
+    }
+
+    public async Task ImportAsync(ManualImportSource source, ManualImportChoice choice, CancellationToken ct = default)
+    {
+        if (await CheckAsync(choice, ct) is { } problem) throw new InvalidOperationException(problem);
+        var series = await seriesService.LoadAsync(choice.TitleId, ct) ?? throw new InvalidOperationException("The series no longer exists");
+        var episodes = series.Episodes.Where(e => choice.EpisodeIds.Contains(e.Id)).OrderBy(e => e.EpisodeNumber).ToList();
+        var media = await settings.GetAsync<MediaManagementSettings>(ct);
+        var mediaInfo = await MediaInfoReader.ReadAsync(source.Path, ct);
+        var ownName = Path.GetFileNameWithoutExtension(source.Path);
+        var (destination, mode) = await ImportFileAsync(series, new(episodes, source.Path, choice.Quality, choice.ReleaseGroup,
+            ReleaseParser.Parse(ownName).IsEpisode ? ownName : source.ReleaseName, mediaInfo, MediaInfoSummary.From(mediaInfo),
+            source.ReleaseName, source.Indexer, source.Mode, choice.Languages, source.Reserved), media, ct);
+
+        var codes = SeriesService.Codes(episodes);
+        var entry = new HistoryEntry
+        {
+            EventType = HistoryEventType.Imported,
+            SourceTitle = source.ReleaseName,
+            SeriesId = series.Id,
+            QualityId = choice.Quality.Id,
+            Indexer = source.Indexer,
+            Message = $"Manual import of {codes}: {mode} → {destination}",
+        };
+        db.History.Add(entry);
+        await db.SaveChangesAsync(ct);
+        await eventHub.PublishAsync(EventNames.SeriesUpdated, new { series.Id }, ct);
+        await eventHub.PublishAsync(EventNames.HistoryAdded, entry, ct);
+        push.Send(new PushMessage(PushKind.Imported, series.Title, $"{codes} downloaded" + (choice.Quality == Qualities.Unknown ? string.Empty : $" in {choice.Quality.Name}"), $"/series/{series.Id}",
+            $"series-{series.Id}", SeriesId: series.Id));
     }
 
     private Task FinishAsync(Download download, Core.Domain.Series? series, List<Episode> imported, List<string> problems, CancellationToken ct) =>

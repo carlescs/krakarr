@@ -45,7 +45,7 @@ public static partial class DownloadContents
     }
 
     /// <summary>Files of a download: the client's list, or a scan of <c>{savePath}/{name}</c> when the client knows nothing.</summary>
-    private static List<(string Path, long Length)> AllFiles(IEnumerable<(string Path, long Length)> clientFiles, string savePath, string name)
+    public static List<(string Path, long Length)> AllFiles(IEnumerable<(string Path, long Length)> clientFiles, string savePath, string name)
     {
         var files = clientFiles.ToList();
         if (files.Count == 0 && !string.IsNullOrEmpty(savePath))
@@ -73,7 +73,7 @@ public static partial class DownloadContents
 
     public static bool IsArchive(string path) => ArchiveRegex().IsMatch(Path.GetFileName(path));
 
-    [GeneratedRegex(@"\.(rar|zip|7z|r\d{2}|\d{3})$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\.(rar|zip|7z|[rs]\d{2}|\d{3})$", RegexOptions.IgnoreCase)]
     private static partial Regex ArchiveRegex();
 
     public static bool IsSample(string path) =>

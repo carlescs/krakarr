@@ -97,6 +97,7 @@ public sealed class MovieImportAndTasksTests : IAsyncLifetime
         services.AddSingleton<IIndexerSearchService>(_indexerSearch);
         services.AddSingleton<IDownloadService>(new FakeDownloadService(_engine));
         services.AddSingleton<IFileTransfer, FileTransfer>();
+        services.AddSingleton<ArchiveExtractor>();
         services.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
         services.AddKrakarrMovies();
         _services = services.BuildServiceProvider();
@@ -188,6 +189,38 @@ public sealed class MovieImportAndTasksTests : IAsyncLifetime
         Assert.Equal(2048, new FileInfo(recycled).Length);
         Assert.Equal("The Matrix (1999)", Path.GetFileName(Path.GetDirectoryName(recycled)));
         Assert.Equal(4096, new FileInfo(Assert.Single(Directory.GetFiles(movieDir))).Length);
+    }
+
+    [Fact]
+    public async Task ImportAsync_unpacks_rar_releases_and_keeps_the_archives()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        await scope.ServiceProvider.GetRequiredService<ISettingsService>().SaveAsync(new MediaManagementSettings { MinimumVideoFileSizeMb = 0 }, ct);
+        var movieDir = Path.Combine(_root.FullName, "Heat (1995)");
+        var movie = new Movie { TmdbId = 949, Title = "Heat", Year = 1995, Path = movieDir, QualityProfile = new QualityProfile { Name = "HD" } };
+        db.Movies.Add(movie);
+        await db.SaveChangesAsync(ct);
+
+        var downloads = Path.Combine(_root.FullName, "downloads");
+        const string name = "Heat.1995.1080p.BluRay.x264-GRP";
+        var volumes = new[] { "grp-heat.rar", "grp-heat.r00" }.Select(f => Path.Combine(downloads, name, f)).ToList();
+        var content = Krakarr.Media.Tests.RarFixture.Content(5000);
+        Krakarr.Media.Tests.RarFixture.WriteVolumes(volumes, "grp-heat.mkv", content);
+        _engine.Files.Clear();
+        _engine.Files.AddRange(volumes.Select(v => (v, new FileInfo(v).Length)));
+        var download = new Download { InfoHash = new string('7', 40), Name = name, SavePath = downloads, MovieId = movie.Id };
+        db.Downloads.Add(download);
+        await db.SaveChangesAsync(ct);
+
+        await scope.ServiceProvider.GetRequiredService<MovieImportService>().ImportAsync(download, ct);
+
+        Assert.True(download.Imported, download.ImportMessage);
+        Assert.Equal(content, await File.ReadAllBytesAsync(Assert.Single(Directory.GetFiles(movieDir)), ct));
+        Assert.Equal(Qualities.Bluray1080.Id, (await db.MovieFiles.SingleAsync(ct)).QualityId);
+        Assert.All(volumes, v => Assert.True(File.Exists(v)));
+        Assert.Equal([Path.Combine(downloads, name)], Directory.GetDirectories(downloads)); // the unpacked copy is gone
     }
 
     [Fact]

@@ -159,6 +159,44 @@ public sealed class SeriesImportTests : IAsyncLifetime
         await scope.ServiceProvider.GetRequiredService<SeriesImportService>().ExecuteAsync(TestContext.Current.CancellationToken);
     }
 
+    [Fact]
+    public async Task Unpacks_a_season_of_rar_sets()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var downloads = Path.Combine(_root.FullName, "downloads");
+        const string name = "Test.Show.S01.1080p.WEB-DL-GRP";
+        for (var e = 1; e <= 2; e++)
+        {
+            var archive = Path.Combine(downloads, name, $"Test.Show.S01E0{e}.1080p.WEB-DL-GRP", $"grp-s01e0{e}.rar");
+            Krakarr.Media.Tests.RarFixture.Write(archive, ($"test.show.s01e0{e}.1080p.web-grp.mkv", new byte[1000 + e]));
+            _engine.Files.Add((archive, new FileInfo(archive).Length));
+        }
+
+        await AddDownloadAsync(name, Qualities.WebDl1080.Id);
+        await RunImportAsync();
+
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        var download = await db.Downloads.SingleAsync(ct);
+        Assert.True(download.Imported, download.ImportMessage);
+        Assert.Equal([1001L, 1002L], await db.EpisodeFiles.OrderBy(f => f.Size).Select(f => f.Size).ToListAsync(ct));
+        Assert.Equal([Path.Combine(downloads, name)], Directory.GetDirectories(downloads));
+    }
+
+    [Fact]
+    public async Task Blocklists_a_corrupt_archive()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        WriteFile("Test.Show.S01E01.1080p.WEB-DL-GRP/grp.rar");
+        await AddDownloadAsync("Test.Show.S01E01.1080p.WEB-DL-GRP", Qualities.WebDl1080.Id);
+        await RunImportAsync();
+
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        Assert.StartsWith("Import failed: archive grp.rar is corrupt", (await db.Downloads.SingleAsync(ct)).ImportMessage, StringComparison.Ordinal);
+        Assert.Single(await db.Blocklist.ToListAsync(ct));
+    }
+
     /// <summary>Numbers the episodes absolutely and, when asked, moves the show into an anime library.</summary>
     private async Task UseAbsoluteNumbersAsync(bool anime)
     {

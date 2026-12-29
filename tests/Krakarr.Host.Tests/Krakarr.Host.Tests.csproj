@@ -13,4 +13,7 @@
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Krakarr.Media.Tests/RarFixture.cs" Link="RarFixture.cs" />
+  </ItemGroup>
 </Project>

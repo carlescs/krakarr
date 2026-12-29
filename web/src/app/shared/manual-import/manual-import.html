@@ -1,0 +1,118 @@
+<kr-modal title="Manual import" width="max-w-3xl" (closed)="closed.emit()">
+  <div class="space-y-4">
+    @if (downloadId() != null) {
+      <p class="text-sm break-all text-slate-300">{{ name() }}</p>
+    } @else {
+      <form (submit)="$event.preventDefault(); load()">
+        <label class="label" for="manual-import-folder">Folder on the server</label>
+        <div class="flex flex-wrap gap-2">
+          <input id="manual-import-folder" class="input min-w-0 flex-1 basis-60 font-mono" autocomplete="off" placeholder="/data/downloads/…"
+                 [value]="folder()" (input)="folder.set($any($event.target).value)" />
+          @if (isAdmin()) { <button type="button" class="btn-secondary" (click)="browsing.set(true)">Browse…</button> }
+          <button type="submit" class="btn-primary" [disabled]="loading() || !folder().trim()">List files</button>
+        </div>
+        <p class="hint">Inside the download folder or a root folder. Files your library already has aren't listed.</p>
+      </form>
+    }
+
+    @if (loading()) { <p class="py-6 text-center text-sm text-slate-400" role="status">Reading files…</p> }
+    @if (error()) { <p class="text-sm text-rose-300" role="alert">{{ error() }}</p> }
+
+    @if (scan(); as s) {
+      @if (rows().length === 0) {
+        <p class="py-6 text-center text-sm text-slate-400">No video files to import.</p>
+      } @else {
+        <label class="flex items-center gap-2 text-sm text-slate-400">
+          <input type="checkbox" class="size-4 accent-accent-500" aria-label="Select all files" [checked]="allSelected()"
+                 [indeterminate]="selected().length > 0 && !allSelected()" (change)="toggleAll()" />
+          {{ selected().length }} of {{ rows().length }} selected
+        </label>
+        @if (s.truncated) { <p class="text-sm text-amber-300">There are more files than fit here: import these first, or choose a folder inside this one.</p> }
+        <ul class="divide-y divide-surface-700 rounded-lg border border-surface-700">
+          @for (r of rows(); track r.key) {
+            <li class="p-3" [attr.data-row]="r.item.name">
+              <div class="flex items-start gap-3">
+                <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-accent-500 pointer-coarse:size-5" [attr.aria-label]="'Select ' + r.item.name"
+                       [checked]="r.selected" (change)="update(r.key, { selected: !r.selected })" />
+                <div class="min-w-0 flex-1">
+                  <p class="text-sm break-all text-slate-100">{{ r.item.name }} <span class="whitespace-nowrap text-slate-500">{{ r.item.size | bytes }}</span></p>
+                  <p class="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+                    @if (r.link; as l) {
+                      <span class="badge" [class]="l.kind === 'movie' ? 'bg-accent-500/15 text-accent-300' : 'bg-violet-500/15 text-violet-300'">{{ l.title }}@if (l.year) { ({{ l.year }})}@if (codes(r)) { · {{ codes(r) }}}</span>
+                    }
+                    @if (missing(r)) { <span class="badge bg-amber-500/15 text-amber-300">{{ r.link ? 'No episodes' : 'No title' }}</span> }
+                    <span class="badge bg-surface-700 text-slate-300">{{ qualityName(r.qualityId) }}</span>
+                    @if (r.languages.length) { <span class="badge bg-surface-700 text-slate-300">{{ catalog.describe(r.languages) }}</span> }
+                    @if (r.releaseGroup) { <span class="badge bg-surface-700 text-slate-300">{{ r.releaseGroup }}</span> }
+                  </p>
+                  @for (reason of rejections(r); track $index) { <p class="mt-1 text-xs text-rose-300 wrap-anywhere">{{ reason }}</p> }
+                  @for (warning of r.item.warnings; track $index) { <p class="mt-1 text-xs text-amber-300 wrap-anywhere">{{ warning }}</p> }
+                </div>
+                <button type="button" class="btn-ghost btn-sm" [attr.aria-expanded]="editing() === r.key" [attr.aria-label]="'Edit ' + r.item.name"
+                        (click)="edit(r)">{{ editing() === r.key ? 'Done' : 'Edit' }}</button>
+              </div>
+
+              @if (editing() === r.key) {
+                <div class="mt-3 grid gap-4 sm:grid-cols-2">
+                  <div class="sm:col-span-2">
+                    <kr-media-link-picker label="Movie or series" emptyHint="" linkedHint="" [hint]="r.item.name.split('/').at(-1) ?? ''" [link]="r.link" (linkChange)="setLink(r, $event)" />
+                    @if (unmatchedLike(r).length; as count) {
+                      <button type="button" class="btn-secondary btn-sm mt-2" (click)="applyToUnmatched(r)">Use this series for the other {{ count }} unmatched file(s)</button>
+                    }
+                  </div>
+                  @if (r.link?.kind === 'series') {
+                    <div class="sm:col-span-2">
+                      <label class="label" for="manual-import-season">Episodes</label>
+                      <select id="manual-import-season" class="input mb-2 w-auto" (change)="setSeason(r, +$any($event.target).value)">
+                        @for (s of seasons(r); track s) { <option [value]="s" [selected]="s === season(r)">{{ s === 0 ? 'Specials' : 'Season ' + s }}</option> }
+                      </select>
+                      <div class="grid max-h-48 overflow-y-auto rounded-lg border border-surface-700 p-1.5 sm:grid-cols-2" role="group" aria-label="Episodes">
+                        @for (e of seasonEpisodes(r); track e.id) {
+                          <label class="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm text-slate-200 hover:bg-surface-800 pointer-coarse:min-h-10">
+                            <input type="checkbox" class="accent-accent-500" [checked]="r.episodeIds.includes(e.id)" (change)="toggleEpisode(r, e.id)" />
+                            <span class="truncate">{{ code(e) }}@if (e.title) { <span class="text-slate-400"> {{ e.title }}</span> }</span>
+                          </label>
+                        }
+                      </div>
+                    </div>
+                  }
+                  <div>
+                    <label class="label" for="manual-import-quality">Quality</label>
+                    <select id="manual-import-quality" class="input" (change)="update(r.key, { qualityId: +$any($event.target).value })">
+                      @if (!knownQuality(r.qualityId)) { <option [value]="r.qualityId" selected>Unknown</option> }
+                      @for (q of qualities(); track q.id) { <option [value]="q.id" [selected]="q.id === r.qualityId">{{ q.name }}</option> }
+                    </select>
+                  </div>
+                  <div>
+                    <label class="label" for="manual-import-group">Release group</label>
+                    <input id="manual-import-group" class="input" autocomplete="off" [value]="r.releaseGroup" (input)="update(r.key, { releaseGroup: $any($event.target).value })" />
+                  </div>
+                  <div class="sm:col-span-2">
+                    <span class="label">Audio languages</span>
+                    <kr-language-picker [languages]="catalog.all()" [value]="r.languages" (valueChange)="update(r.key, { languages: $event })" />
+                  </div>
+                </div>
+              }
+            </li>
+          }
+        </ul>
+        @if (downloadId() == null) {
+          <div>
+            <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [checked]="move()" (change)="move.set(!move())" /> Move the files instead of hardlinking or copying them</label>
+            <p class="hint">Files of torrents in your download client stay where they are. Don't move files another program still seeds.</p>
+          </div>
+        }
+        <p class="text-xs text-slate-400">Selected files are imported even if they are flagged, and replace the file their title has now.</p>
+      }
+    }
+  </div>
+  <ng-container footer>
+    @if (rows().length > 0 && problem()) { <p class="mr-auto self-center text-xs text-slate-400 wrap-anywhere">{{ problem() }}</p> }
+    <button type="button" class="btn-ghost" (click)="closed.emit()">Cancel</button>
+    <button type="button" class="btn-primary" [disabled]="busy() || !!problem()" (click)="submit()">Import{{ selected().length ? ' ' + selected().length : '' }}</button>
+  </ng-container>
+</kr-modal>
+
+@if (browsing()) {
+  <kr-folder-browser title="Folder to import from" [start]="folder().trim() || '/'" (picked)="pickFolder($event)" (closed)="browsing.set(false)" />
+}

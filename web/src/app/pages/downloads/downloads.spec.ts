@@ -79,6 +79,19 @@ describe('DownloadsPage', () => {
     expect(text(el)).not.toContain('needs attention');
   });
 
+  it('opens the manual import of a failed download or a folder', async () => {
+    const issues = [{ id: 7, infoHash: 'h7', name: 'Robin.Hood', client: 'embedded', seriesId: 4, message: 'Import failed', completedAt: '2026-01-02T00:00:00Z', inClient: true }];
+    const { api, fixture, el } = await render({ importIssues: async () => issues });
+    el.querySelector<HTMLButtonElement>('button[title="Choose the files and what they are"]')!.click();
+    await settle(fixture);
+    expect(api.manualImportFiles).toHaveBeenCalledWith({ downloadId: 7 });
+    button(el, 'Close').click();
+    await settle(fixture);
+    el.querySelector<HTMLButtonElement>('button[title="Import files from a folder on the server"]')!.click();
+    await settle(fixture);
+    expect(text(el)).toContain('Folder on the server');
+  });
+
   it('names the movie or series of each download and links to it', async () => {
     const { api, el } = await render({
       downloadMedia: async () => [{ id: 1, movieId: 3, title: 'Alien', year: 1979 }, { id: 2, seriesId: 4, title: 'Dark', year: 2017, episodes: 'S01E01–E03' }],

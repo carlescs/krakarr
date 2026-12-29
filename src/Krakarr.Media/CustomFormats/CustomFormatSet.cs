@@ -297,7 +297,9 @@ public static class LibraryFileFormats
         _ => 0,
     };
 
-    public static void Apply(ILibraryFile file, CustomFormatSet formats, QualityProfile? profile, string? releaseTitle, string? indexerName)
+    /// <param name="languages">The file's audio languages when the user said so; null = as the release title says.</param>
+    public static void Apply(ILibraryFile file, CustomFormatSet formats, QualityProfile? profile, string? releaseTitle, string? indexerName,
+        IReadOnlyList<string>? languages = null)
     {
         if (string.IsNullOrWhiteSpace(releaseTitle))
         {
@@ -308,7 +310,9 @@ public static class LibraryFileFormats
 
         var parsed = ReleaseParser.Parse(releaseTitle);
         var release = new ReleaseInfo { Title = releaseTitle, Guid = string.Empty, IndexerName = indexerName ?? string.Empty, Size = SizeOf(file) };
-        var ids = formats.Match(CustomFormatInput.From(parsed, release)).Select(f => f.Id).ToList();
+        var input = CustomFormatInput.From(parsed, release);
+        if (languages is not null) input = input with { Languages = languages };
+        var ids = formats.Match(input).Select(f => f.Id).ToList();
         file.CustomFormatIds = ids;
         file.CustomFormatScore = profile?.FormatScore(ids) ?? 0;
     }

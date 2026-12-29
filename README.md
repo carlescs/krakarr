@@ -159,12 +159,41 @@ renamed, while another filesystem means copying them, which is slow for a whole 
 bin, it isn't deleted. Re-encoding frees disk space only once the original leaves the bin. Deleting single subtitles
 doesn't use the bin.
 
+### Archived downloads (RAR)
+
+Scene releases often hold the video in a RAR set. When a finished download has no plain video, Krakarr unpacks its archives
+(RAR, single or multi-volume, and ZIP), imports the result, and deletes the unpacked copy. The archives stay where they are,
+so the torrent keeps seeding. This works for the built-in client and qBittorrent alike.
+
+- The video is unpacked into a hidden `.krakarr-unpack-…` folder next to the download, then moved into the library. That
+  needs free space for the video there; without it the import fails with a message and the release isn't blocklisted.
+- One download is unpacked at a time, straight to disk. Archives that need more than 256 MB of memory to unpack are refused.
+- Password-protected, corrupt or incomplete archives fail the import (see [Failed downloads](#failed-downloads)). 7-Zip
+  archives aren't supported.
+
+### Manual import
+
+When the automatic import can't place a file, or files came from elsewhere, import them by hand:
+
+- **From a download:** *Manual import* on a failed import, or ⤓ on a finished torrent, on the Downloads page.
+- **From a folder:** *Manual import* at the top of the Downloads page, for a folder inside the download folder or a root
+  folder. Files the library already has aren't listed.
+
+Each video (also those inside RAR and ZIP archives) is listed with the movie or episodes, quality, languages and release
+group it seems to have, why the automatic import would leave it out (too short, a better file exists, no match), and
+warnings such as a mislabelled resolution. *Edit* corrects any of it. Files without a rejection are selected; selecting a
+flagged one imports it anyway. It then replaces the file its title has.
+
+Files are renamed and hardlinked (or copied) as usual. For a folder, *Move the files* takes them out of it instead, except
+files of torrents in the download client. With *Redownload* on, a release that failed because it is bad is removed with
+its files, so there is nothing left to import by hand.
+
 ### Failed downloads
 
 - **Blocklist:** a release that fails is never grabbed again by RSS sync or automatic search (interactive search still
   lists it, marked as blocklisted). Releases are matched by info hash, else by title and indexer. A release lands there
-  when its import fails because of the release itself (no video: a fake with executables, a password-protected archive,
-  archives only, or samples), when its torrent stalls, or by hand: *Remove and blocklist* on the Downloads page, or
+  when its import fails because of the release itself (no video: a fake with executables, a password-protected or
+  corrupt archive, or samples), when its torrent stalls, or by hand: *Remove and blocklist* on the Downloads page, or
   *Blocklist* on a grab or failure in Activity. *Activity → Blocklist* lists the entries and removes them.
 - **Redownload** (*Settings → Downloads → Failed downloads*, on by default): a failed download is removed with its
   files, and the movie or episodes are searched again.
@@ -722,7 +751,7 @@ tests/                   xUnit v3 unit + HTTP integration tests
 
 **Movie pipeline:** *add (TMDB)* → *search all indexers (Torznab, by IMDb id when supported)* → *decision engine*
 (title/year/id match, wanted languages, quality profile, custom format score, size limits, seeders, upgrade/cutoff) → *grab* (.torrent or magnet into the
-embedded engine) → *download completes* → *import* (pick main video, rename by template, hardlink into the library)
+embedded engine) → *download completes* → *import* (unpack archives, pick main video, rename by template, hardlink into the library)
 → *seed until the ratio/time limit*, then remove the torrent from the client (or stop it).
 
 ## Development

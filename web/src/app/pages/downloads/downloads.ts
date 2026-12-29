@@ -14,6 +14,7 @@ import { Modal } from '../../shared/modal/modal';
 import { Progress } from '../../shared/progress/progress';
 import { StateBadge } from '../../shared/state-badge/state-badge';
 import { TorrentDetailsDialog } from '../../shared/torrent-details/torrent-details';
+import { ManualImportDialog } from '../../shared/manual-import/manual-import';
 import { SettingsLink } from '../../shared/settings-link/settings-link';
 
 // Heroicons outline paths (24x24), as in the sidebar.
@@ -115,7 +116,7 @@ function readShowSeeding(): boolean {
 
 @Component({
   selector: 'kr-downloads',
-  imports: [SettingsLink, FormsModule, NgTemplateOutlet, RouterLink, Modal, MediaLinkPicker, Progress, StateBadge, TorrentDetailsDialog, BytesPipe, SpeedPipe, DurationPipe],
+  imports: [SettingsLink, FormsModule, NgTemplateOutlet, RouterLink, Modal, MediaLinkPicker, ManualImportDialog, Progress, StateBadge, TorrentDetailsDialog, BytesPipe, SpeedPipe, DurationPipe],
   templateUrl: './downloads.html',
   styleUrl: './downloads.scss',
 })
@@ -175,6 +176,8 @@ export class DownloadsPage implements OnInit, OnDestroy {
   protected readonly clientLabel = clientLabel;
   /** Downloads whose import failed: the dashboard's "imports need attention". */
   protected readonly importIssues = signal<ImportIssue[]>([]);
+  /** The open manual import: of a download, or of a folder (`{}`). */
+  protected readonly manualImport = signal<{ id?: number; name?: string } | null>(null);
   protected readonly issueBusy = signal<number | null>(null);
   private clientTimer?: ReturnType<typeof setInterval>;
   protected readonly busy = signal(false);
@@ -318,6 +321,11 @@ export class DownloadsPage implements OnInit, OnDestroy {
 
   private refreshIssues() {
     return this.api.importIssues().then(i => this.importIssues.set(i)).catch(() => { /* Polled: the next refresh tries again. */ });
+  }
+
+  /** Finished, and not waiting for the automatic import (the server refuses those). */
+  protected canImportManually(d: TorrentStatus) {
+    return !!d.completedAt && (d.imported || !!d.importMessage || !(d.movieId || d.seriesId));
   }
 
   /** Retry clears the failure so the import task tries again; dismiss stops tracking it. */
