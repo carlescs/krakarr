@@ -4,6 +4,7 @@ using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
 using Krakarr.Core.Health;
+using Krakarr.Core.Hosting;
 using Krakarr.Core.Jobs;
 using Krakarr.Data;
 using Krakarr.Downloads;
@@ -56,6 +57,11 @@ var paths = new KrakarrPaths
 paths.EnsureCreated();
 builder.Services.AddSingleton(paths);
 
+// During a rolling update the old container is still running: background work then waits for it to stop.
+var instance = InstanceLease.Open(paths.InstanceLockFile);
+builder.Services.AddSingleton(_ => instance); // a factory, so the container disposes it
+builder.Services.AddHostedService<InstanceHandover>();
+
 var urlBase = "/" + (builder.Configuration["Krakarr:UrlBase"] ?? string.Empty).Trim('/');
 if (urlBase == "/") urlBase = string.Empty;
 
@@ -68,8 +74,9 @@ if (string.IsNullOrEmpty(builder.Configuration["ASPNETCORE_URLS"]) && string.IsN
 // ---- Database ------------------------------------------------------------------------------
 DatabaseOptions ReadDatabaseOptions() => builder.Configuration.GetSection(DatabaseOptions.SectionName).Get<DatabaseOptions>() ?? new DatabaseOptions();
 
-// A backup staged from the UI is restored now, before anything opens the database or reads the keys.
-var restoreOutcome = BackupRestore.ApplyPending(
+// A backup staged from the UI is restored now, before anything opens the database or reads the keys. Not on standby,
+// where another instance has both open: it then waits for the next full restart, like a database switch.
+var restoreOutcome = !instance.IsActive ? null : BackupRestore.ApplyPending(
     paths,
     ReadDatabaseOptions().ProviderKind,
     () => DatabaseTarget.From(ReadDatabaseOptions(), configDir).SqliteFile(),
@@ -77,8 +84,9 @@ var restoreOutcome = BackupRestore.ApplyPending(
 
 // Then a switch to another database staged from the UI: the tables are copied before anything else opens either one.
 DatabaseSwitchOutcome? switchOutcome = null;
-using (var startupLogs = LoggerFactory.Create(b => b.AddConfiguration(builder.Configuration.GetSection("Logging")).AddSimpleConsole()))
+if (instance.IsActive)
 {
+    using var startupLogs = LoggerFactory.Create(b => b.AddConfiguration(builder.Configuration.GetSection("Logging")).AddSimpleConsole());
     var configured = DatabaseTarget.From(ReadDatabaseOptions(), configDir);
     var switched = await DatabaseSwitch.ApplyPendingAsync(
         paths, configured, DatabaseSwitch.PinnedSettings(builder.Configuration, paths.ConfigFile), startupLogs.CreateLogger("Krakarr.Database"));
@@ -223,12 +231,13 @@ TrustedProxies.Parse(trustedProxies);
 builder.Services.Configure<ForwardedHeadersOptions>(o => TrustedProxies.Configure(o, trustedProxies));
 
 var app = builder.Build();
+_ = app.Services.GetRequiredService<InstanceLease>(); // created first, so disposed (released) last
 
 // ---- Database migration & seed -------------------------------------------------------------
 using (var scope = app.Services.CreateScope())
 {
     await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().InitializeAsync();
-    await BackupRestore.ImportPendingSettingsAsync(
+    if (instance.IsActive) await BackupRestore.ImportPendingSettingsAsync(
         scope.ServiceProvider.GetRequiredService<KrakarrDbContext>(), paths, app.Services.GetRequiredService<SettingsCache>());
     var setupRequired = !await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().Users.AnyAsync();
     app.Services.GetRequiredService<SetupTokenStore>().Initialize(setupRequired);

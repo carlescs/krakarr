@@ -642,6 +642,25 @@ nothing changes: Krakarr keeps running on the old database and the page shows wh
   column is shortened (the outcome lists how many).
 - Make a backup first. Switching back later works the same way, into a new SQLite file.
 
+### Updating without downtime
+
+A new container can start next to the old one on the same `/config`, behind a reverse proxy such as Traefik. Krakarr locks
+`/config/instance.lock`, so only one of them works at a time: the new one starts **on standby**, where it serves the UI and
+API and passes its health check, but downloads, scheduled tasks, commands, health checks and re-encoding wait until the old
+one has stopped. The lock is freed however the old one ends, and the log says when the new one takes over.
+
+- **Both versions must have this feature.** An older Krakarr takes no lock, so replace it the usual way once.
+- **No `container_name` and no published ports**, or the two containers clash. The built-in torrent client needs its port
+  published to accept incoming peers, so rolling updates suit an external qBittorrent best.
+- While both run, live download progress is missing from pages the new one serves, and changes to the built-in client's
+  torrents wait for it to take over.
+- The new version migrates the database while the old one still uses it. After a migration that the old version can't work
+  with, its requests may fail until it stops.
+- A staged restore or database switch is not applied by a rolling update; restart the container for that.
+- `/config` must be on a filesystem of the Docker host itself. Network shares may not support the lock.
+
+With [Muelle](https://github.com/carlescs/muelle), label the service `muelle.rolling=true`.
+
 ### Security notes
 
 - **Root folders are the boundary.** Movie and series folders must be directly inside a configured root folder, and
