@@ -428,7 +428,7 @@
                             [attr.autocomplete]="f.key === 'password' ? 'new-password' : 'off'"
                             [placeholder]="f.placeholder ?? ''"
                             [(ngModel)]="cfg[f.key]" />
-                          @if (f.type === 'password') {
+                          @if (f.type === 'password' && cfg[f.key] !== secretMask) {
                             <button type="button" class="absolute right-2 rounded px-1.5 py-0.5 text-xs text-slate-400 hover:text-white" (click)="toggleSecret(p.name, f.key)">
                               {{ isSecretRevealed(p.name, f.key) ? 'Hide' : 'Show' }}
                             </button>

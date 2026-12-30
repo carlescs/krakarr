@@ -128,12 +128,7 @@ public static class SubtitleEndpoints
     /// <summary>Tests every provider, or only <paramref name="provider"/> (its name) when given.</summary>
     private static async Task<List<object>> TestProvidersAsync(SubtitleSettings input, string? provider, SubtitleService service, ISettingsService settings, CancellationToken ct)
     {
-        if (input.OpenSubtitles.Password == SubtitleSettings.PasswordMask
-            || input.Providers.Values.Any(p => p.Password == SubtitleSettings.PasswordMask))
-        {
-            var stored = await settings.GetAsync<SubtitleSettings>(ct);
-            input = input.WithUnmaskedSecrets(stored);
-        }
+        input = input.WithUnmaskedSecrets(await settings.GetAsync<SubtitleSettings>(ct));
 
         var results = new List<object>();
         foreach (var p in service.Providers.Where(p => string.IsNullOrEmpty(provider) || p.Name == provider))

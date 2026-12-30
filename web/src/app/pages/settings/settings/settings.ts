@@ -398,6 +398,9 @@ export class SettingsPage implements OnInit {
     }
   }
 
+  /** What the server returns for a stored secret (`Secrets.Mask`); there is nothing to reveal until it is replaced. */
+  protected readonly secretMask = '********';
+
   protected isSecretRevealed(providerName: string, fieldKey: string): boolean {
     return this.revealedSecrets().has(`${providerName}.${fieldKey}`);
   }

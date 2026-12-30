@@ -305,7 +305,8 @@ public static class JellyfinEndpoints
         // Under /api/v1/settings, so admins only (RoleAccess).
         app.MapPost("/api/v1/settings/jellyfin/test", async (JellyfinSettings input, ISettingsService settings, JellyfinClient jellyfin, CancellationToken ct) =>
         {
-            if (input.ApiKey == JellyfinSettings.ApiKeyMask) input = input with { ApiKey = (await settings.GetAsync<JellyfinSettings>(ct)).ApiKey };
+            input = input.WithSecretsFrom(await settings.GetAsync<JellyfinSettings>(ct));
+            if (input.SecretsProblem is { } problem) return new JellyfinTestResult(false, Message: problem);
             return await jellyfin.TestAsync(input, ct);
         }).WithTags("Settings");
 

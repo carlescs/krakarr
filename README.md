@@ -524,6 +524,11 @@ Everyone changes their own username and password under *Account* (the current pa
 takes effect immediately; resetting or changing a password, or deleting an account, signs that user out everywhere.
 There is always at least one admin, and admins can't delete themselves. The API key acts as an admin.
 
+Stored passwords and keys for other services are never shown again: settings and indexers return `********`, and sending
+that back keeps the stored value. Changing the address a secret is sent to (qBittorrent, indexer, media server or OTLP
+endpoint) requires entering the secret again. They are stored unencrypted in the database, so keep `/config` and its
+backups private.
+
 ### Passkeys
 
 Anyone can add **passkeys** under *Settings → Account → Passkeys* (confirming their password) and then use *Sign in

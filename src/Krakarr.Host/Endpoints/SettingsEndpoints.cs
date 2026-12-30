@@ -24,12 +24,13 @@ public static class SettingsEndpoints
             merge: (_, incoming) => incoming with { RecycleBinPath = NormalizeFolder(incoming.RecycleBinPath) },
             validateAsync: (s, db, ct) => ValidateMediaManagementAsync(s, paths, db, ct));
         MapSection<MetadataSettings>(settings, "metadata",
-            merge: (_, incoming) => incoming with { ReleaseRegion = MovieReleases.NormalizeRegion(incoming.ReleaseRegion) },
+            merge: (current, incoming) => incoming.WithSecretsFrom(current) with { ReleaseRegion = MovieReleases.NormalizeRegion(incoming.ReleaseRegion) },
+            present: s => s.Masked(),
             validate: ValidateMetadata);
         MapSection<DownloadClientSettings>(settings, "downloads",
             merge: (current, incoming) => incoming with { QBittorrent = incoming.QBittorrent.WithSecretsFrom(current.QBittorrent) },
             present: s => s with { QBittorrent = s.QBittorrent.Masked() },
-            validate: s => ValidateDownloadClient(s, paths));
+            validate: s => ValidateDownloadClient(s, paths) ?? s.QBittorrent.SecretsProblem);
         MapSection<AutomationSettings>(settings, "automation",
             validate: s => s.Validate());
         MapSection<SubtitleSettings>(settings, "subtitles",
@@ -38,24 +39,24 @@ public static class SettingsEndpoints
             validate: ValidateSubtitles);
 
         MapSection<JellyfinSettings>(settings, "jellyfin",
-            merge: (current, incoming) => incoming.ApiKey == JellyfinSettings.ApiKeyMask ? incoming with { ApiKey = current.ApiKey } : incoming,
-            present: s => string.IsNullOrEmpty(s.ApiKey) ? s : s with { ApiKey = JellyfinSettings.ApiKeyMask },
-            validate: s => ValidateMediaServer("Jellyfin", s.Url, s.PublicUrl, s.PathMappings));
+            merge: (current, incoming) => incoming.WithSecretsFrom(current),
+            present: s => s.Masked(),
+            validate: s => ValidateMediaServer("Jellyfin", s.Url, s.PublicUrl, s.PathMappings) ?? s.SecretsProblem);
 
         MapSection<EmbySettings>(settings, "emby",
-            merge: (current, incoming) => incoming.ApiKey == EmbySettings.ApiKeyMask ? incoming with { ApiKey = current.ApiKey } : incoming,
-            present: s => string.IsNullOrEmpty(s.ApiKey) ? s : s with { ApiKey = EmbySettings.ApiKeyMask },
-            validate: s => ValidateUrlAndMappings("Emby", s.Url, s.PathMappings));
+            merge: (current, incoming) => incoming.WithSecretsFrom(current),
+            present: s => s.Masked(),
+            validate: s => ValidateUrlAndMappings("Emby", s.Url, s.PathMappings) ?? s.SecretsProblem);
 
         MapSection<PlexSettings>(settings, "plex",
-            merge: (current, incoming) => incoming.Token == PlexSettings.TokenMask ? incoming with { Token = current.Token } : incoming,
-            present: s => string.IsNullOrEmpty(s.Token) ? s : s with { Token = PlexSettings.TokenMask },
-            validate: s => ValidateUrlAndMappings("Plex", s.Url, s.PathMappings));
+            merge: (current, incoming) => incoming.WithSecretsFrom(current),
+            present: s => s.Masked(),
+            validate: s => ValidateUrlAndMappings("Plex", s.Url, s.PathMappings) ?? s.SecretsProblem);
 
         MapSection<TelemetrySettings>(settings, "telemetry",
             merge: MergeTelemetry,
-            present: s => string.IsNullOrEmpty(s.Headers) ? s : s with { Headers = TelemetrySettings.HeadersMask },
-            validate: s => s.Validate());
+            present: s => s with { Headers = Secrets.Hide(s.Headers) },
+            validate: s => s.Validate() ?? Secrets.Problem("OTLP endpoint", "headers", s.Headers));
 
         MapSection<BackupSettings>(settings, "backup",
             validate: ValidateBackup);
@@ -129,7 +130,7 @@ public static class SettingsEndpoints
 
     private static TelemetrySettings MergeTelemetry(TelemetrySettings current, TelemetrySettings incoming) => incoming with
     {
-        Headers = incoming.Headers == TelemetrySettings.HeadersMask ? current.Headers : incoming.Headers,
+        Headers = Secrets.Restore(incoming.Headers, current.Headers, incoming.Endpoint, current.Endpoint),
         Endpoint = string.IsNullOrWhiteSpace(incoming.Endpoint) ? null : incoming.Endpoint.Trim(),
         ServiceName = incoming.ServiceName?.Trim() ?? string.Empty,
     };
