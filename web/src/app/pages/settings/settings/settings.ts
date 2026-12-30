@@ -150,6 +150,7 @@ export class SettingsPage implements OnInit {
   protected readonly saveable = computed(() => {
     switch (this.tab()) {
       case 'media': return !!this.media();
+      case 'general': return !!this.general();
       case 'downloads': return !!this.downloads() || !!this.automation();
       case 'subtitles': return !!this.subtitles();
       case 'metadata': return !!this.metadata();
@@ -205,6 +206,7 @@ export class SettingsPage implements OnInit {
     this.unsaved.track('downloads', () => this.saved.changed('downloads', this.downloads()) || this.saved.changed('automation', this.automation()), kept);
     this.unsaved.track('metadata', () => this.saved.changed('metadata', this.metadata()), kept);
     this.unsaved.track('telemetry', () => this.saved.changed('telemetry', this.telemetry()), kept);
+    this.unsaved.track('general', () => this.saved.changed('general', this.general()), kept);
     this.unsaved.track('profiles', () => this.saved.changed('languages', { preferred: this.wantedLanguages }), kept);
     this.unsaved.track('subtitles', () => this.subtitlesChanged(), kept);
   }
@@ -257,6 +259,7 @@ export class SettingsPage implements OnInit {
       case 'subtitles': this.subtitles.set(this.saved.get('subtitles') ?? null); break;
       case 'metadata': this.metadata.set(this.saved.get('metadata') ?? null); break;
       case 'telemetry': this.telemetry.set(this.saved.get('telemetry') ?? null); break;
+      case 'general': this.general.set(this.saved.get('general') ?? null); break;
       case 'profiles': this.wantedLanguages = this.saved.get('languages')?.preferred ?? []; break;
     }
     this.unsaved.check();
@@ -281,6 +284,7 @@ export class SettingsPage implements OnInit {
     this.saved.set('automation', automation);
     this.saved.set('metadata', metadata);
     this.general.set(general);
+    this.saved.set('general', general);
     this.status.set(status);
     this.api.settings('languages').then(l => {
       this.wantedLanguages = l.preferred;
@@ -452,6 +456,7 @@ export class SettingsPage implements OnInit {
           this.subtitleLanguages.load(true).catch(() => { /* The settings are saved; a stale catalogue only affects names until the next load. */ });
           break;
         case 'metadata': await this.saveSection('metadata', this.metadata()); break;
+        case 'general': await this.saveSection('general', this.general()); break;
         case 'telemetry': await this.saveTelemetry(); return;
         default: return;
       }
@@ -464,7 +469,7 @@ export class SettingsPage implements OnInit {
     }
   }
 
-  private async saveSection<K extends 'media' | 'downloads' | 'automation' | 'metadata' | 'subtitles'>(section: K, value: SettingsMap[K] | null) {
+  private async saveSection<K extends 'media' | 'downloads' | 'automation' | 'metadata' | 'subtitles' | 'general'>(section: K, value: SettingsMap[K] | null) {
     if (!value) return;
     const sent = structuredClone(value); // Edits made while the request runs are still unsaved.
     await this.api.saveSettings(section, value);
@@ -556,7 +561,15 @@ export class SettingsPage implements OnInit {
   // General
   async regenerate() {
     if (!(await this.dialogs.confirm('Regenerate the API key? Existing integrations will stop working.', { okLabel: 'Regenerate', danger: true }))) return;
-    this.general.set(await this.api.regenerateApiKey());
+    try {
+      const updated = await this.api.regenerateApiKey();
+      this.saved.set('general', updated);
+      // Only the key changed: an unsaved edit next to it stays.
+      this.general.update(g => ({ ...updated, allowApiKeyInFeedUrl: g?.allowApiKeyInFeedUrl ?? updated.allowApiKeyInFeedUrl }));
+      this.unsaved.check();
+    } catch (e) {
+      this.toasts.error(errorMessage(e));
+    }
   }
 
   copy(text: string) {

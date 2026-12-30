@@ -3,6 +3,7 @@ import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angul
 import { RouterTestingHarness } from '@angular/router/testing';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
+import { Dialogs } from '../../../core/dialogs';
 import { UnsavedChanges } from '../../../core/unsaved-changes';
 import { Events } from '../../../core/events';
 import { ScheduledTaskInfo } from '../../../core/models';
@@ -369,6 +370,33 @@ describe('SettingsPage', () => {
     button(el, 'Save').click();
     await settle(fixture);
     expect(api.saveSettings).toHaveBeenCalledWith('media', expect.objectContaining({ recycleBinPath: '/data/recycle', recycleBinCleanupDays: 7 }));
+  });
+
+  it('saves whether calendar feeds take the API key, and keeps that edit when the key is regenerated', async () => {
+    const api = setupTest({
+      providers: routed,
+      api: mockApi({
+        settings: async (section: string) => (section === 'general' ? { apiKey: 'old', instanceName: 'Krakarr', allowApiKeyInFeedUrl: true } : {}),
+        qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}), subtitleLanguages: async () => [],
+        regenerateApiKey: async () => ({ apiKey: 'new', instanceName: 'Krakarr', allowApiKeyInFeedUrl: true }),
+        saveSettings: async (_: string, value: unknown) => value,
+      }),
+    });
+    vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
+    const { fixture, el } = await render('/settings/general');
+    el.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+    await settle(fixture);
+    expect(text(el)).toContain('Unsaved changes');
+
+    button(el, 'Regenerate').click();
+    await settle(fixture);
+    expect(el.querySelector<HTMLInputElement>('#settings-own-api-key')!.value).toBe('new');
+    expect(text(el)).toContain('Unsaved changes');
+
+    button(el, 'Save').click();
+    await settle(fixture);
+    expect(api.saveSettings).toHaveBeenCalledWith('general', { apiKey: 'new', instanceName: 'Krakarr', allowApiKeyInFeedUrl: false });
+    expect(text(el)).not.toContain('Unsaved changes');
   });
 
   it('marks unsaved edits, keeps them across sections and discards them', async () => {

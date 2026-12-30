@@ -304,7 +304,8 @@ TheTVDB is the series metadata source.
 - **Whose titles:** normal users always see only the titles they follow (see [Following titles](#following-titles)). Admins
   and managers can switch between *Everything* (the whole library), *My titles*, or any user who follows titles.
 - **iCal feed:** *iCal* gives a URL (`/api/v1/calendar/feed.ics?apikey=…`) for Google Calendar, Apple Calendar or Outlook,
-  with its own filters and day range. It carries the API key, so treat it like a password. Only admins see it. With
+  with its own filters and day range. It carries the API key, so treat it like a password. Only admins see it. If you
+  don't use it, turn off *Settings → General → Allow the API key in calendar feed URLs*. With
   another user picked under *Whose titles*, the feed is limited to that user's titles (`userId=`).
 
 **Minimum availability:** each movie has a *minimum availability* (*announced*, *in cinemas* or *released*; new movies
@@ -529,7 +530,19 @@ in *Settings → Users* and give each a role:
 
 Everyone changes their own username and password under *Account* (the current password is required). Changing a role
 takes effect immediately; resetting or changing a password, or deleting an account, signs that user out everywhere.
-There is always at least one admin, and admins can't delete themselves. The API key acts as an admin.
+There is always at least one admin, and admins can't delete themselves.
+
+### API key
+
+Scripts and other tools use the key from *Settings → General*, sent in the `X-Api-Key` header. It acts as an admin,
+except for these, which need a signed-in admin so that a leaked key is harder to turn into lasting access:
+
+- reading or regenerating the key, or changing the other *General* settings;
+- changing users, passwords or passkeys;
+- downloading, restoring or deleting backups (they hold the accounts and sign-in keys), or switching database.
+
+URLs end up in proxy logs and browser history, so `?apikey=` is only accepted by the [calendar feed](#calendar), because
+calendar apps can't send headers. *Settings → General* can turn that off too. If a feed URL leaks, regenerate the key.
 
 Stored passwords and keys for other services are never shown again: settings and indexers return `********`, and sending
 that back keeps the stored value. Changing the address a secret is sent to (qBittorrent, indexer, media server or OTLP
@@ -663,7 +676,8 @@ restoring the Krakarr backup.
 
 The API is `GET /api/v1/system/backups` (list), `POST` (back up now), `GET`/`DELETE /api/v1/system/backups/{name}`,
 `POST /api/v1/system/backups/restore` (zip as the request body), `POST /api/v1/system/backups/{name}/restore` and
-`DELETE /api/v1/system/backups/restore` (cancel a staged restore).
+`DELETE /api/v1/system/backups/restore` (cancel a staged restore). The [API key](#api-key) can only list and make
+backups; the rest needs a signed-in admin, so copy the zips from `/config/Backups` when scripting it.
 
 ### Switching database (SQLite ⇄ PostgreSQL)
 

@@ -85,6 +85,34 @@ public abstract class ApiTests
     }
 
     [Fact]
+    public async Task Api_key_cannot_read_or_replace_itself_or_change_users()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = await LoggedInClientAsync();
+        var key = (await client.GetFromJsonAsync<JsonElement>("/api/v1/settings/general", ct)).GetProperty("apiKey").GetString();
+        var apiClient = NewClient();
+        apiClient.DefaultRequestHeaders.Add("X-Api-Key", key);
+
+        Assert.Equal(HttpStatusCode.OK, (await apiClient.GetAsync("/api/v1/settings/media", ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await apiClient.GetAsync("/api/v1/settings/general", ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await apiClient.PostAsync("/api/v1/settings/general/regenerate-api-key", null, ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await apiClient.PostAsJsonAsync("/api/v1/users", new { username = "backdoor", password = "password-123", role = "Admin" }, ct)).StatusCode);
+        Assert.Equal(key, (await client.GetFromJsonAsync<JsonElement>("/api/v1/settings/general", ct)).GetProperty("apiKey").GetString());
+    }
+
+    [Fact]
+    public async Task Api_key_in_the_url_is_ignored_outside_the_calendar_feed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = await LoggedInClientAsync();
+        var key = (await client.GetFromJsonAsync<JsonElement>("/api/v1/settings/general", ct)).GetProperty("apiKey").GetString();
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await NewClient().GetAsync($"/api/v1/qualityprofiles?apikey={key}", ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await NewClient().GetAsync($"/api/v1/calendar?apikey={key}", ct)).StatusCode);
+    }
+
+    [Fact]
     public async Task Seeds_quality_profiles_and_validates_input()
     {
         var ct = TestContext.Current.CancellationToken;

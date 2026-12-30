@@ -135,11 +135,20 @@ describe('CalendarPage', () => {
   });
 
   it('shows the iCal feed URL with the API key', async () => {
-    const { api, fixture, el } = await render('agenda', { settings: async () => ({ apiKey: 'secret-key' }) });
+    const { api, fixture, el } = await render('agenda', { settings: async () => ({ apiKey: 'secret-key', allowApiKeyInFeedUrl: true }) });
     button(el, 'iCal feed').click();
     await settle(fixture);
     expect(api.settings).toHaveBeenCalledWith('general');
     const url = (el.querySelector('[role="dialog"] input[readonly]') as HTMLInputElement).value;
     expect(url).toContain('secret-key');
+  });
+
+  it('says so instead of giving a URL when API keys in URLs are off', async () => {
+    const { fixture, el } = await render('agenda', { settings: async () => ({ apiKey: 'secret-key', allowApiKeyInFeedUrl: false }) });
+    button(el, 'iCal feed').click();
+    await settle(fixture);
+    const dialog = el.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector('input[readonly]')).toBeNull();
+    expect(dialog.textContent).toContain('The feed is off');
   });
 });

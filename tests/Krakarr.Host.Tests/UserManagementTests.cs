@@ -103,6 +103,29 @@ public sealed class RoleAccessTests
     public void Required_role(string method, string path, UserRole expected) =>
         Assert.Equal(expected, RoleAccess.RequiredRole(method, path));
 
+    [Theory]
+    [InlineData("GET", "/api/v1/movies", true)]
+    [InlineData("DELETE", "/api/v1/movies/5", true)]
+    [InlineData("PUT", "/api/v1/settings/media", true)]
+    [InlineData("GET", "/api/v1/users", true)]
+    [InlineData("GET", "/api/v1/system/backups", true)]
+    [InlineData("POST", "/api/v1/system/backups", true)]
+    [InlineData("GET", "/api/v1/system/database", true)]
+    [InlineData("GET", "/api/v1/auth/status", true)]
+    [InlineData("GET", "/api/v1/settings/general", false)]
+    [InlineData("PUT", "/api/v1/Settings/General/", false)]
+    [InlineData("POST", "/api/v1/settings/general/regenerate-api-key", false)]
+    [InlineData("POST", "/api/v1/users", false)]
+    [InlineData("PUT", "/api/v1/users/1", false)]
+    [InlineData("DELETE", "/api/v1/users/1", false)]
+    [InlineData("POST", "/api/v1/auth/password", false)]
+    [InlineData("GET", "/api/v1/system/backups/krakarr.zip", false)]
+    [InlineData("POST", "/api/v1/system/backups/restore", false)]
+    [InlineData("POST", "/api/v1/system/backups/krakarr.zip/restore", false)]
+    [InlineData("POST", "/api/v1/system/database/switch", false)]
+    public void Api_key_cannot_touch_what_decides_who_gets_in(string method, string path, bool allowed) =>
+        Assert.Equal(allowed, RoleAccess.IsAllowedWithApiKey(method, path));
+
     [Fact]
     public void Prefixes_match_whole_segments() =>
         Assert.Equal(UserRole.Manager, RoleAccess.RequiredRole("GET", "/api/v1/moviesx"));

@@ -300,6 +300,9 @@ public static class ICalendarWriter
 
 public static class CalendarEndpoints
 {
+    /// <summary>The only path that accepts the API key in its URL (see <see cref="ApiKeyAuthenticationHandler"/>).</summary>
+    public const string FeedPath = "/api/v1/calendar/feed.ics";
+
     public static IEndpointRouteBuilder MapCalendarEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/calendar").WithTags("Calendar");
@@ -308,7 +311,7 @@ public static class CalendarEndpoints
         // and the caller's followed titles for plain users.
         group.MapGet("/", ListAsync);
 
-        // iCalendar feed for external calendar apps; authenticate with ?apikey=. userId limits it to that user's titles.
+        // iCalendar feed for external calendar apps; the only endpoint that accepts ?apikey=. userId limits it to that user's titles.
         group.MapGet("/feed.ics", FeedAsync);
 
         return app;

@@ -106,6 +106,23 @@ public static class RoleAccess
         return UserRole.Manager;
     }
 
+    /// <summary>
+    /// What the API key may not do although it otherwise acts as an admin: read or replace itself, or change who can sign
+    /// in. It is pasted into other tools, so a leaked key must not be enough to take over the instance for good.
+    /// </summary>
+    public static bool IsAllowedWithApiKey(string method, string path)
+    {
+        path = path.TrimEnd('/');
+        if (Under(path, "/api/v1/settings/general")) return false; // the key itself, and where it is accepted
+        if (path.StartsWith(Backups + "/", StringComparison.OrdinalIgnoreCase)) return false; // archives hold accounts and cookie keys
+
+        var read = HttpMethods.IsGet(method) || HttpMethods.IsHead(method);
+        return read || !(Under(path, "/api/v1/users") || Under(path, "/api/v1/auth") || Under(path, "/api/v1/system/database"));
+    }
+
+    /// <summary>Listing and making backups is fine with the API key; downloading, restoring and deleting them isn't.</summary>
+    private const string Backups = "/api/v1/system/backups";
+
     public static bool IsAllowed(UserRole role, string method, string path) => role <= RequiredRole(method, path);
 
     /// <summary>True when <paramref name="path"/> is <paramref name="prefix"/> or below it (segment-wise).</summary>
@@ -116,13 +133,23 @@ public static class RoleAccess
 
 public static class RoleAccessMiddleware
 {
-    /// <summary>Answers 403 when a signed-in caller's role is below what <see cref="RoleAccess"/> requires.</summary>
+    /// <summary>
+    /// Answers 403 when a signed-in caller's role is below what <see cref="RoleAccess"/> requires, or when the API key is
+    /// used for something that needs a signed-in admin.
+    /// </summary>
     public static IApplicationBuilder UseRoleAccess(this IApplicationBuilder app) => app.Use(async (http, next) =>
     {
         if (http.User.Identity?.IsAuthenticated == true
             && !RoleAccess.IsAllowed(http.User.GetRole(), http.Request.Method, http.Request.Path.Value ?? "/"))
         {
             await Results.Problem("You don't have permission to do this.", statusCode: StatusCodes.Status403Forbidden).ExecuteAsync(http);
+            return;
+        }
+
+        if (http.User.Identity is { IsAuthenticated: true, AuthenticationType: AuthConstants.ApiKeyScheme }
+            && !RoleAccess.IsAllowedWithApiKey(http.Request.Method, http.Request.Path.Value ?? "/"))
+        {
+            await Results.Problem("The API key can't do this. Sign in as an admin instead.", statusCode: StatusCodes.Status403Forbidden).ExecuteAsync(http);
             return;
         }
 
