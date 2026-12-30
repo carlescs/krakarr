@@ -13,6 +13,9 @@ public sealed class SecretTests(KrakarrFactory factory) : IClassFixture<KrakarrF
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    /// <summary>A made-up secret, different on every run.</summary>
+    private static string NewSecret() => $"s-{Guid.NewGuid():N}";
+
     private async Task<T> StoredAsync<T>() where T : class, ISettingsSection, new()
     {
         using var scope = factory.Services.CreateScope();
@@ -42,10 +45,11 @@ public sealed class SecretTests(KrakarrFactory factory) : IClassFixture<KrakarrF
         StringContent Body(string url, string secret) =>
             new(template.Replace("URL", url).Replace("SECRET", secret), System.Text.Encoding.UTF8, "application/json");
         var path = $"/api/v1/settings/{section}";
+        var original = NewSecret();
 
-        var saved = await client.PutAsync(path, Body("https://good.test", "key=hunter22"), Ct);
+        var saved = await client.PutAsync(path, Body("https://good.test", $"key={original}"), Ct);
         saved.EnsureSuccessStatusCode();
-        Assert.DoesNotContain("hunter22", await saved.Content.ReadAsStringAsync(Ct));
+        Assert.DoesNotContain(original, await saved.Content.ReadAsStringAsync(Ct));
         (await client.PutAsync(path, Body("https://good.test/", Secrets.Mask), Ct)).EnsureSuccessStatusCode();
 
         var moved = await client.PutAsync(path, Body("https://evil.test", Secrets.Mask), Ct);
@@ -64,8 +68,8 @@ public sealed class SecretTests(KrakarrFactory factory) : IClassFixture<KrakarrF
         // The refused save changed nothing, and entering the secret again moves it.
         var read = await client.GetStringAsync(path, Ct);
         Assert.Contains("https://good.test", read);
-        Assert.DoesNotContain("hunter22", read);
-        (await client.PutAsync(path, Body("https://new.test", "key=other"), Ct)).EnsureSuccessStatusCode();
+        Assert.DoesNotContain(original, read);
+        (await client.PutAsync(path, Body("https://new.test", $"key={NewSecret()}"), Ct)).EnsureSuccessStatusCode();
     }
 
     [Fact]
@@ -95,9 +99,10 @@ public sealed class SecretTests(KrakarrFactory factory) : IClassFixture<KrakarrF
     {
         var client = await factory.AdminClientAsync(Ct);
         const string path = "/api/v1/settings/subtitles";
+        var accountPassword = NewSecret();
         (await client.PutAsJsonAsync(path, new
         {
-            openSubtitles = new { apiKey = "s-os", password = "s-ospw" },
+            openSubtitles = new { apiKey = "s-os", password = accountPassword },
             subdl = new { apiKey = "s-subdl" },
             providers = new { subdivx = new { enabled = false, apiKey = "s-subx" } },
         }, Ct)).EnsureSuccessStatusCode();
@@ -112,8 +117,8 @@ public sealed class SecretTests(KrakarrFactory factory) : IClassFixture<KrakarrF
             providers = new { subdivx = new { apiKey = Secrets.Mask }, subdl = new { apiKey = Secrets.Mask }, opensubtitles = new { apiKey = Secrets.Mask, password = Secrets.Mask } },
         }, Ct)).EnsureSuccessStatusCode();
         var stored = await StoredAsync<SubtitleSettings>();
-        Assert.Equal(("s-os", "s-ospw", "s-subdl"), (stored.OpenSubtitles.ApiKey, stored.OpenSubtitles.Password, stored.Subdl.ApiKey));
-        Assert.Equal(("s-subx", "s-subdl", "s-os", "s-ospw"), (stored.GetProvider("subdivx").ApiKey, stored.GetProvider("subdl").ApiKey,
+        Assert.Equal(("s-os", accountPassword, "s-subdl"), (stored.OpenSubtitles.ApiKey, stored.OpenSubtitles.Password, stored.Subdl.ApiKey));
+        Assert.Equal(("s-subx", "s-subdl", "s-os", accountPassword), (stored.GetProvider("subdivx").ApiKey, stored.GetProvider("subdl").ApiKey,
             stored.GetProvider("opensubtitles").ApiKey, stored.GetProvider("opensubtitles").Password));
     }
 
