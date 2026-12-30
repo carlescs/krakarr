@@ -87,6 +87,22 @@ public class SeriesMatcherTests
     }
 
     [Theory]
+    [InlineData("Season 02/Show - 014 - Episode 3 [WEBDL-1080p].mkv", new[] { 14 })]
+    [InlineData("Season 02/Show - 014-015 - One + Two [WEBDL-1080p].mkv", new[] { 14, 15 })]
+    [InlineData("Season 02/Show - 014 - 24 Hours [WEBDL-1080p].mkv", new[] { 14 })]
+    [InlineData("Season 02/Show - 014 - Back to 2012 [WEBDL-1080p].mkv", new[] { 14 })]
+    [InlineData("Season 02/Show - S02E03 - Three.mkv", new[] { 15 })]
+    public void Continuous_series_recognize_their_own_file_names(string relative, int[] absolute)
+    {
+        var series = new Core.Domain.Series { Title = "Show", Path = "/tv/Show", Numbering = EpisodeNumbering.Standard, ContinuousNumbering = true };
+        for (var n = 1; n <= 24; n++)
+            series.Episodes.Add(new Episode { SeasonNumber = n <= 12 ? 1 : 2, EpisodeNumber = n <= 12 ? n : n - 12, AbsoluteNumber = n });
+
+        var episodes = SeriesLibraryImport.MatchEpisodes(series, Path.Combine(series.Path, relative)).Episodes!;
+        Assert.Equal(absolute, episodes.Select(e => e.AbsoluteNumber!.Value));
+    }
+
+    [Theory]
     [InlineData("random.mkv")]
     [InlineData("Extras/Making of.mkv")]
     public void Ignores_files_without_episode_numbers(string relative) =>

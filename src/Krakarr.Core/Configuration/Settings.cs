@@ -23,6 +23,8 @@ public sealed record MediaManagementSettings : ISettingsSection
     public string SeriesFolderFormat { get; init; } = "{Series Title} ({Series Year})";
     public string SeasonFolderFormat { get; init; } = "Season {Season}";
     public string EpisodeFileFormat { get; init; } = "{Series Title} - S{Season}E{Episode} - {Episode Title} [{Quality}] [{MediaInfo VideoCodec}]";
+    /// <summary>Format for series with continuous numbering. Its files must be readable by number again: " - {Absolute Episode}".</summary>
+    public string ContinuousEpisodeFileFormat { get; init; } = "{Series Title} - {Absolute Episode} - {Episode Title} [{Quality}] [{MediaInfo VideoCodec}]";
     public bool UseHardlinks { get; init; } = true;
     /// <summary>Minimum file size (MB) to consider when picking the main video file of a download.</summary>
     public int MinimumVideoFileSizeMb { get; init; } = 50;

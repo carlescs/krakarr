@@ -221,6 +221,13 @@ can be configured as any other.
   episode without a season (`[SubsPlease] Show - 1071 (1080p)`, `Show - 01-12`) map to the episodes with that absolute
   number, and episode searches also query `Title 1071`. Season-numbered releases keep working with absolute numbering.
   Each series can override its library's numbering in its edit dialog.
+- **Continuous numbering** (series edit dialog, off by default) converts a series from season-based to running numbers:
+  episodes are listed as 14 rather than 1 of season 2, and files are named with the *Continuous episode file format* of
+  *Settings → Media management* (default `{Series Title} - {Absolute Episode} - {Episode Title} …`, `Show - 014 - Title`).
+  After switching, Krakarr offers the *Organize files* preview to rename the existing files; switching back works the same
+  way. Seasons and their folders stay, and specials and episodes without an absolute number keep season and episode names.
+  TheTVDB's absolute numbers are used where it has them; otherwise episodes are counted through the seasons. It doesn't
+  change which releases match: that is *Episode numbering* above.
 - The *Anime* quick-add makes a series library with absolute numbering and category 5070.
 
 ### TV series

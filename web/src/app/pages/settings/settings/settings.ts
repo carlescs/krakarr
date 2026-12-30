@@ -55,6 +55,7 @@ const NAMING_TOKENS: { title: string; usedIn: string; tokens: TokenDoc[] }[] = [
       { token: 'Series Year', description: 'Year the series started (empty when the title already ends with a year)', example: '2005' },
       { token: 'Season', description: 'Season number, two digits', example: '01' },
       { token: 'Episode', description: 'Episode number, two digits; several episodes as 01-E02', example: '01' },
+      { token: 'Absolute Episode', description: 'Running number across seasons, three digits; consecutive episodes as 014-015. Empty for specials', example: '014' },
       { token: 'Episode Title', description: 'Episode title; several episodes joined with " + "', example: 'Pilot' },
       { token: 'Quality', description: 'Quality of the file', example: 'WEBDL-1080p' },
       { token: 'Release Group', description: 'Group that made the release, when known', example: 'KRK' },

@@ -31,6 +31,11 @@
           <p class="hint break-all">Example: <span class="font-mono text-slate-400">{{ example(m.episodeFileFormat, sampleEpisode) }}.mkv</span></p>
           <p class="hint break-all">Two-episode file: <span class="font-mono text-slate-400">{{ example(m.episodeFileFormat, sampleMultiEpisode) }}.mkv</span></p>
         </div>
+        <div>
+          <label class="label" for="settings-continuous-format">Continuous episode file format</label><input id="settings-continuous-format" class="input font-mono" [(ngModel)]="m.continuousEpisodeFileFormat" />
+          <p class="hint break-all">Example: <span class="font-mono text-slate-400">{{ example(m.continuousEpisodeFileFormat, sampleEpisode) }}.mkv</span></p>
+          <p class="hint">For series with <em>Continuous numbering</em> on (Edit on the series page). Must contain <span class="font-mono">{{ ' - {Absolute Episode}' }}</span>. Specials use the episode file format.</p>
+        </div>
 
         <details class="rounded-lg border border-surface-700 bg-surface-900/40 text-sm">
           <summary class="cursor-pointer select-none px-4 py-2.5 font-medium text-slate-200">Naming reference</summary>

@@ -197,13 +197,21 @@ public sealed partial class SeriesLibraryImport(
     /// <summary>
     /// Episodes of <paramref name="series"/> (episodes loaded) a file inside its folder holds, or why it maps to none.
     /// Season/episode names win; anime-style absolute names ("Show - 13") map through <see cref="Episode.AbsoluteNumber"/>
-    /// when the series uses absolute numbering, before an episode number under a season folder is tried.
+    /// when the series uses absolute or continuous numbering, before an episode number under a season folder is tried.
     /// </summary>
     public static (IReadOnlyList<Episode>? Episodes, string? Problem) MatchEpisodes(Core.Domain.Series series, string file)
     {
         var parsed = ReleaseParser.Parse(System.IO.Path.GetFileName(file));
         var id = Identify(series.Path, file);
         string? absoluteProblem = null;
+        if (series.ContinuousNumbering && !parsed.IsEpisode)
+        {
+            // Files Krakarr named by continuous number, whichever numbering the releases use.
+            var named = ReleaseParser.AbsoluteEpisodesOfNamedFile(System.IO.Path.GetFileName(file))
+                .Select(n => EpisodeDecisionEngine.FindAbsolute(series.Episodes, n)).ToList();
+            if (named.Count > 0 && named.All(e => e is not null)) return (named.Distinct().ToList()!, null);
+        }
+
         if (!parsed.IsEpisode && parsed.IsAbsolute && series.UsesAbsoluteNumbering)
         {
             var absolute = parsed.AbsoluteEpisodeNumbers.Select(n => EpisodeDecisionEngine.FindAbsolute(series.Episodes, n)).ToList();

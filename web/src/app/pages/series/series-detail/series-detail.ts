@@ -99,6 +99,7 @@ export class SeriesDetailPage implements OnInit {
   protected readonly library = computed(() => this.libraryList.byId(this.series()?.libraryId ?? 0));
   protected editLibraryId = 0;
   protected editNumbering: EpisodeNumbering = 'Library';
+  protected editContinuous = false;
   private readonly toasts = inject(Toasts);
   private readonly events = inject(Events);
   private readonly router = inject(Router);
@@ -339,6 +340,7 @@ export class SeriesDetailPage implements OnInit {
       this.editProfileId = s.qualityProfileId;
       this.editLibraryId = s.libraryId;
       this.editNumbering = s.numbering ?? 'Library';
+      this.editContinuous = s.continuousNumbering ?? false;
       this.editLanguages = s.languages ? [...s.languages] : null;
       this.jellyfin.watch(s.episodeFileCount > 0 ? `${id}:${s.episodeFileCount}` : null, () => this.api.seriesJellyfinLink(id));
       void this.loadPlayStatus(id, s.episodeFileCount > 0 ? `${id}:${s.episodeFileCount}` : null);
@@ -657,12 +659,16 @@ export class SeriesDetailPage implements OnInit {
   }
 
   async saveEdit() {
+    const before = this.series();
+    const renumbered = !!before && this.editContinuous !== (before.continuousNumbering ?? false);
     try {
       await this.api.updateSeries(this.id(), this.editMonitored, this.editProfileId, this.editSeasonFolder, this.editLanguages, this.editTitle.trim(),
-        this.editLibraryId || undefined, this.editNumbering);
+        this.editLibraryId || undefined, this.editNumbering, this.editContinuous);
       await this.alternateTitles()?.save();
       this.editing.set(false);
       await this.load();
+      // The files still have their old names: offer to rename them.
+      if (renumbered && this.episodes().some(e => e.episodeFile)) this.organizing.set(true);
     } catch (e) {
       this.toasts.error(errorMessage(e));
     }

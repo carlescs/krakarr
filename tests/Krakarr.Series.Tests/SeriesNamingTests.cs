@@ -23,6 +23,37 @@ public class SeriesNamingTests
     }
 
     [Fact]
+    public void Continuous_series_name_files_by_absolute_number()
+    {
+        var s = new Core.Domain.Series { Title = "Show", Path = "/tv", ContinuousNumbering = true };
+        var media = new Core.Configuration.MediaManagementSettings();
+        static Episode E(int season, int number, int? absolute, string title) =>
+            new() { SeasonNumber = season, EpisodeNumber = number, AbsoluteNumber = absolute, Title = title };
+        string Name(params Episode[] episodes) => SeriesNaming.BuildEpisodeFileName(s, episodes, Qualities.WebDl1080, null, media, ".mkv");
+
+        Assert.Equal("Show - 014 - One [WEBDL-1080p].mkv", Name(E(2, 1, 14, "One")));
+        Assert.Equal("Show - 014-015 - One + Two [WEBDL-1080p].mkv", Name(E(2, 2, 15, "Two"), E(2, 1, 14, "One")));
+        Assert.Equal("Show - 1071 - One [WEBDL-1080p].mkv", Name(E(21, 1, 1071, "One")));
+        // No running number to use: season and episode, as before.
+        Assert.Equal("Show - S00E01 - Extra [WEBDL-1080p].mkv", Name(E(0, 1, 1, "Extra")));
+        Assert.Equal("Show - S02E01 - One [WEBDL-1080p].mkv", Name(E(2, 1, null, "One")));
+        Assert.Equal("Show - S02E01-E03 - One + Three [WEBDL-1080p].mkv", Name(E(2, 1, 14, "One"), E(2, 3, 16, "Three")));
+
+        s.ContinuousNumbering = false;
+        Assert.Equal("Show - S02E01 - One [WEBDL-1080p].mkv", Name(E(2, 1, 14, "One")));
+    }
+
+    [Theory]
+    [InlineData("{Series Title} - {Absolute Episode} - {Episode Title}", true)]
+    [InlineData("{Series Title} - S{Season}E{Episode} - {Absolute Episode} [{Quality}]", true)]
+    [InlineData("{Series Title} - {Absolute Episode}", true)]
+    [InlineData("{Series Title} - {Episode Title}", false)]
+    [InlineData("{Series Title} {Absolute Episode}", false)]
+    [InlineData("", false)]
+    public void Continuous_format_must_be_readable_again(string format, bool valid) =>
+        Assert.Equal(valid, SeriesNaming.ContinuousFormatProblem(format) is null);
+
+    [Fact]
     public void Does_not_repeat_year_already_in_title()
     {
         var s = new Core.Domain.Series { Title = "Doctor Who (2005)", Year = 2005, Path = "/tv" };

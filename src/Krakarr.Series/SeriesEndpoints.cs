@@ -48,6 +48,8 @@ public sealed record SeriesDto
     public EpisodeNumbering Numbering { get; init; }
     /// <summary>Whether absolute episode numbers ("Show - 05") map to this series, from <see cref="Numbering"/> or its library.</summary>
     public bool AbsoluteNumbering { get; init; }
+    /// <summary>Whether episodes are listed and named by absolute number rather than season and episode.</summary>
+    public bool ContinuousNumbering { get; init; }
     public DateTimeOffset Added { get; init; }
     /// <summary>Aired, monitored episodes plus any episode that has a file (Sonarr's definition).</summary>
     public int EpisodeCount { get; init; }
@@ -84,8 +86,9 @@ public sealed record EpisodeDto(
 /// <param name="Title">New display title; null keeps the current one, blank restores the metadata title.</param>
 /// <param name="LibraryId">Moves the series to this series library; null keeps it. The files stay where they are.</param>
 /// <param name="Numbering">Episode numbering releases use for the series; null keeps it.</param>
+/// <param name="ContinuousNumbering">List and name the episodes by absolute number; null keeps it. Existing files are renamed by organizing.</param>
 public sealed record UpdateSeriesRequest(bool Monitored, int QualityProfileId, bool SeasonFolder, IReadOnlyList<string>? Languages = null, string? Title = null,
-    int? LibraryId = null, EpisodeNumbering? Numbering = null);
+    int? LibraryId = null, EpisodeNumbering? Numbering = null, bool? ContinuousNumbering = null);
 public sealed record MonitorRequest(bool Monitored);
 /// <param name="Unmonitor">Also unmonitor the episodes of the deleted files, so searches don't fetch them again.</param>
 public sealed record DeleteEpisodeFilesRequest(IReadOnlyList<int> Ids, bool Unmonitor = false);
@@ -364,6 +367,12 @@ public static class SeriesEndpoints
         {
             if (!Enum.IsDefined(numbering)) return Results.Problem("Unknown episode numbering", statusCode: 400);
             series.Numbering = numbering;
+        }
+
+        if (req.ContinuousNumbering is { } continuous)
+        {
+            if (continuous && !series.ContinuousNumbering) await SeriesService.EnsureAbsoluteNumbersAsync(db, id, ct);
+            series.ContinuousNumbering = continuous;
         }
 
         if (req.Title is { } title)
@@ -849,6 +858,7 @@ public static class SeriesEndpoints
             LibraryId = s.LibraryId,
             Numbering = s.Numbering,
             AbsoluteNumbering = s.UsesAbsoluteNumbering,
+            ContinuousNumbering = s.ContinuousNumbering,
             Added = s.Added,
             EpisodeCount = regular.Count(e => Counts(e, today)),
             EpisodeFileCount = regular.Count(e => e.EpisodeFileId is not null),

@@ -89,17 +89,17 @@ describe('SeriesDetailPage', () => {
 
     page.editTitle = '  Same Name (US) ';
     await page.saveEdit();
-    expect(api.updateSeries).toHaveBeenLastCalledWith(3, true, 1, true, null, 'Same Name (US)', 2, 'Library');
+    expect(api.updateSeries).toHaveBeenLastCalledWith(3, true, 1, true, null, 'Same Name (US)', 2, 'Library', false);
 
     // Moving it to another library.
     page.editLibraryId = 5;
     await page.saveEdit();
-    expect(api.updateSeries).toHaveBeenLastCalledWith(3, true, 1, true, null, 'Same Name', 5, 'Library');
+    expect(api.updateSeries).toHaveBeenLastCalledWith(3, true, 1, true, null, 'Same Name', 5, 'Library', false);
 
     // Numbering of its own, overriding the library's.
     page.editNumbering = 'Absolute';
     await page.saveEdit();
-    expect(api.updateSeries).toHaveBeenLastCalledWith(3, true, 1, true, null, 'Same Name', 2, 'Absolute');
+    expect(api.updateSeries).toHaveBeenLastCalledWith(3, true, 1, true, null, 'Same Name', 2, 'Absolute', false);
 
     // Toggling monitoring leaves the title alone.
     await page.toggleSeries();
@@ -554,6 +554,35 @@ describe('SeriesDetailPage', () => {
     await settle(fixture);
     expect(text(el)).toBe('Loading…');
     expect(api.series).toHaveBeenCalledTimes(3);
+  });
+
+  it('converts to continuous numbering and offers to rename the files', async () => {
+    let continuousNumbering = false;
+    const api = mockApi({
+      series: async (id: number) => ({ id, title: 'Show', metadataTitle: 'Show', monitored: true, path: '/tv/Show', qualityProfileId: 1, libraryId: 2, numbering: 'Library', continuousNumbering,
+        seasons: [{ seasonNumber: 2, monitored: true, episodeCount: 1, episodeFileCount: 1 }] }),
+      episodes: async () => [{ id: 1, seasonNumber: 2, episodeNumber: 1, absoluteNumber: 14, title: 'One', monitored: true, episodeFile: { id: 9, relativePath: 'a.mkv', size: 1, quality: 'WEBDL-1080p' } }],
+      subtitleFiles: async () => [],
+      history: async () => ({ items: [] }),
+      updateSeries: async (...args: unknown[]) => { continuousNumbering = args[8] as boolean; },
+      seriesOrganizePreview: async () => ({ path: '/tv/Show', newPath: null, files: [{ existing: 'a.mkv', new: 'Show - 014 - One.mkv' }] }),
+    });
+    setupTest({ api });
+    const fixture = TestBed.createComponent(SeriesDetailPage);
+    fixture.componentRef.setInput('id', 5);
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+    expect(text(root, '[data-episode-number]')).toBe('1');
+
+    button(root, 'More').click();
+    await settle(fixture);
+    button(root, 'Edit…').click();
+    await settle(fixture);
+    root.querySelector<HTMLInputElement>('[data-continuous]')!.click();
+    button(root, 'Save').click();
+    await settle(fixture);
+    expect(text(root, '[data-episode-number]')).toBe('14 (1)');
+    expect(text(root, 'kr-organize-files')).toContain('→ Show - 014 - One.mkv');
   });
 
   it('organizes the files from the menu after a preview', async () => {

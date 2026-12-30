@@ -503,6 +503,11 @@ public class Series : IOmdbFields, ILibraryItem
     public Library? Library { get; set; }
     /// <summary>Episode numbering releases use for this series; <see cref="EpisodeNumbering.Library"/> follows the library.</summary>
     public EpisodeNumbering Numbering { get; set; }
+    /// <summary>
+    /// List and name this series' episodes by <see cref="Episode.AbsoluteNumber"/> ("Show - 014") instead of season and episode.
+    /// Seasons stay; which releases match is still up to <see cref="Numbering"/>.
+    /// </summary>
+    public bool ContinuousNumbering { get; set; }
 
     /// <summary>
     /// True when releases numbered by absolute episode map to this series: its own <see cref="Numbering"/>, else its

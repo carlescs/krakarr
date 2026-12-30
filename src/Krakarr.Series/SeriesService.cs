@@ -479,6 +479,19 @@ public sealed class SeriesService(
         };
     }
 
+    /// <summary>
+    /// Counts a series' regular episodes through its seasons when none has an absolute number (TheTVDB lacks them for many
+    /// shows; refreshes since then number them the same way). Does not save.
+    /// </summary>
+    public static async Task EnsureAbsoluteNumbersAsync(KrakarrDbContext db, int seriesId, CancellationToken ct)
+    {
+        var regular = db.Episodes.Where(e => e.SeriesId == seriesId && e.SeasonNumber > 0);
+        if (await regular.AnyAsync(e => e.AbsoluteNumber != null, ct)) return;
+        var number = 0;
+        foreach (var episode in await regular.OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToListAsync(ct))
+            episode.AbsoluteNumber = ++number;
+    }
+
     private static void Update(Episode episode, EpisodeInfo e)
     {
         episode.AbsoluteNumber = e.AbsoluteNumber;

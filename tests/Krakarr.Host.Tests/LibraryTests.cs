@@ -207,6 +207,21 @@ public abstract class LibraryTests(KrakarrFactory factory)
         Assert.Equal(("Absolute", true), (officeDto.GetProperty("numbering").GetString(), officeDto.GetProperty("absoluteNumbering").GetBoolean()));
         Assert.Equal(Library.SeededSeries, officeDto.GetProperty("libraryId").GetInt32()); // left out = kept
 
+        // Continuous numbering is a choice of its own, kept when left out.
+        async Task<JsonElement> UpdateOffice(object extra)
+        {
+            Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync($"/api/v1/series/{office}", extra, Ct)).StatusCode);
+            return await client.GetFromJsonAsync<JsonElement>($"/api/v1/series/{office}", Ct);
+        }
+
+        var profileId = series.GetProperty("qualityProfileId").GetInt32();
+        Assert.False(officeDto.GetProperty("continuousNumbering").GetBoolean());
+        officeDto = await UpdateOffice(new { monitored = true, qualityProfileId = profileId, seasonFolder = true, continuousNumbering = true });
+        Assert.True(officeDto.GetProperty("continuousNumbering").GetBoolean());
+        Assert.Equal("Absolute", officeDto.GetProperty("numbering").GetString());
+        officeDto = await UpdateOffice(new { monitored = true, qualityProfileId = profileId, seasonFolder = true });
+        Assert.True(officeDto.GetProperty("continuousNumbering").GetBoolean());
+
         // Once empty, it can go, with its root folders.
         await client.PutAsJsonAsync("/api/v1/series/bulk", new { ids = new[] { frieren }, libraryId = Library.SeededSeries }, Ct);
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/libraries/{animeId}", Ct)).StatusCode);

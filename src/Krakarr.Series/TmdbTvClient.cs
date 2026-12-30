@@ -123,8 +123,8 @@ public sealed class TmdbTvClient(TmdbApi api, ISettingsService settings) : ITmdb
         return list;
     }
 
-    /// <summary>TMDB has no absolute numbering; number regular episodes in season/episode order (specials get none).</summary>
-    private static List<EpisodeInfo> WithAbsoluteNumbers(List<EpisodeInfo> episodes)
+    /// <summary>For sources without absolute numbers (TMDB has none): number regular episodes in season/episode order (specials get none).</summary>
+    internal static List<EpisodeInfo> WithAbsoluteNumbers(List<EpisodeInfo> episodes)
     {
         var absolute = 0;
         return episodes

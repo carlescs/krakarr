@@ -225,7 +225,7 @@ public sealed class SeriesImportService(
         var season = episodes[0].SeasonNumber;
         var ext = Path.GetExtension(sourcePath);
         var fileName = media.RenameFiles
-            ? SeriesNaming.BuildEpisodeFileName(series, episodes, quality, releaseGroup, media.EpisodeFileFormat, ext, source.Summary)
+            ? SeriesNaming.BuildEpisodeFileName(series, episodes, quality, releaseGroup, media, ext, source.Summary)
             : Path.GetFileName(sourcePath);
         var relative = series.SeasonFolder ? Path.Combine(SeriesNaming.BuildSeasonFolder(season, media.SeasonFolderFormat), fileName) : fileName;
         var destination = Path.Combine(series.Path, relative);

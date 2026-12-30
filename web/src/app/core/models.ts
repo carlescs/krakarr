@@ -271,6 +271,8 @@ export interface Series {
   numbering: EpisodeNumbering;
   /** Whether absolute episode numbers ("Show - 05") map to this series, from `numbering` or its library. */
   absoluteNumbering: boolean;
+  /** Episodes are listed and named by absolute number ("Show - 014") rather than season and episode. */
+  continuousNumbering: boolean;
   added: string; episodeCount: number; episodeFileCount: number; sizeOnDisk: number; nextAiring?: string; downloadingCount: number;
   seasons: SeasonInfo[];
   /** Wanted audio languages for this series; null = the global default. */
@@ -411,7 +413,7 @@ export interface MovieOrganizePreview { checked: number; movies: number; folders
 
 export interface MediaManagementSettings {
   renameFiles: boolean; movieFolderFormat: string; movieFileFormat: string; useHardlinks: boolean; minimumVideoFileSizeMb: number;
-  seriesFolderFormat: string; seasonFolderFormat: string; episodeFileFormat: string;
+  seriesFolderFormat: string; seasonFolderFormat: string; episodeFileFormat: string; continuousEpisodeFileFormat: string;
   /** Folder deleted and upgraded files are moved to; empty = delete them right away. */
   recycleBinPath?: string | null;
   /** Days files stay in the recycle bin; 0 = forever. */

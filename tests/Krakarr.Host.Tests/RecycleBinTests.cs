@@ -56,6 +56,15 @@ public sealed class RecycleBinTests(KrakarrFactory factory) : IClassFixture<Krak
     }
 
     [Fact]
+    public async Task Refuses_a_continuous_format_without_a_readable_number()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = await factory.AdminClientAsync(ct);
+        var response = await client.PutAsJsonAsync("/api/v1/settings/media", new MediaManagementSettings { ContinuousEpisodeFileFormat = "{Series Title} - {Episode Title}" }, ct);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Deleted_files_and_titles_go_to_the_bin_until_the_cleanup_removes_them()
     {
         var ct = TestContext.Current.CancellationToken;
