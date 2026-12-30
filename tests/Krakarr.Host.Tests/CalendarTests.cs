@@ -112,6 +112,26 @@ public abstract class CalendarTests
     }
 
     [Fact]
+    public async Task Ics_feed_refuses_the_key_in_the_url_when_that_is_turned_off()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = await LoggedInClientAsync();
+        var key = (await client.GetFromJsonAsync<JsonElement>("/api/v1/settings/general", ct)).GetProperty("apiKey").GetString();
+        (await client.PutAsJsonAsync("/api/v1/settings/general", new { allowApiKeyInFeedUrl = false }, ct)).EnsureSuccessStatusCode();
+        try
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await _factory.CreateClient().GetAsync($"/api/v1/calendar/feed.ics?apikey={key}", ct)).StatusCode);
+            var withHeader = _factory.CreateClient();
+            withHeader.DefaultRequestHeaders.Add("X-Api-Key", key);
+            Assert.Equal(HttpStatusCode.OK, (await withHeader.GetAsync("/api/v1/calendar/feed.ics", ct)).StatusCode);
+        }
+        finally
+        {
+            (await client.PutAsJsonAsync("/api/v1/settings/general", new { allowApiKeyInFeedUrl = true }, ct)).EnsureSuccessStatusCode();
+        }
+    }
+
+    [Fact]
     public void Writes_valid_icalendar()
     {
         var entries = new[]

@@ -16,6 +16,7 @@ import { CalendarEntry, Subscriber } from '../../core/models';
 import { Toasts } from '../../core/toast';
 import { Modal } from '../../shared/modal/modal';
 import { Poster } from '../../shared/poster/poster';
+import { SettingsLink } from '../../shared/settings-link/settings-link';
 import { Tabs } from '../../shared/tabs/tabs';
 
 const STORAGE_KEY = 'krakarr.calendar';
@@ -35,7 +36,7 @@ function readStored(): Stored {
 
 @Component({
   selector: 'kr-calendar',
-  imports: [Tabs, FormsModule, RouterLink, NgTemplateOutlet, Modal, Poster],
+  imports: [Tabs, FormsModule, RouterLink, NgTemplateOutlet, Modal, Poster, SettingsLink],
   templateUrl: './calendar.html',
   styleUrl: './calendar.scss',
 })
@@ -84,6 +85,8 @@ export class CalendarPage {
   protected readonly filtersOpen = signal(false);
   protected readonly feedOpen = signal(false);
   protected readonly apiKey = signal<string | null>(null);
+  /** The settings refuse API keys in URLs, so a feed link wouldn't work. */
+  protected readonly feedOff = signal(false);
   protected feed: FeedOptions = {
     movies: true, series: true, theatrical: true, digital: true, physical: true, unmonitored: false, pastDays: 14, futureDays: 90, ...this.stored.feed,
   };
@@ -312,7 +315,13 @@ export class CalendarPage {
   async openFeed() {
     this.feedOpen.set(true);
     if (!this.apiKey()) {
-      try { this.apiKey.set((await this.api.settings('general')).apiKey); } catch (e) { this.toasts.error(errorMessage(e)); }
+      try {
+        const general = await this.api.settings('general');
+        this.feedOff.set(!general.allowApiKeyInFeedUrl);
+        if (general.allowApiKeyInFeedUrl) this.apiKey.set(general.apiKey);
+      } catch (e) {
+        this.toasts.error(errorMessage(e));
+      }
     }
   }
 

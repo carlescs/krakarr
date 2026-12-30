@@ -683,7 +683,11 @@
             <button class="btn-secondary" (click)="copy(g.apiKey)">Copy</button>
             <button class="btn-secondary" (click)="regenerate()">Regenerate</button>
           </div>
-          <p class="hint">Send as <code>X-Api-Key</code> header for automation.</p>
+          <p class="hint">Send as <code>X-Api-Key</code> header for automation. It acts as an admin, but can't change users, read or regenerate itself, or download and restore backups.</p>
+        </div>
+        <div>
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="g.allowApiKeyInFeedUrl" /> Allow the API key in calendar feed URLs</label>
+          <p class="hint">Calendar apps can't send headers, so the iCal feed takes the key in its URL, where proxies may log it. Turn this off if you don't use the feed; subscribed calendars stop updating.</p>
         </div>
       </section>
     }

@@ -334,8 +334,10 @@
             <input id="calendar-feed-url" class="input font-mono text-xs sm:text-xs" readonly [value]="feedLink(key)" (focus)="$any($event.target).select()" />
             <button class="btn-secondary shrink-0" (click)="copy(feedLink(key))">Copy</button>
           </div>
-          <p class="hint">The URL contains your API key, which gives full access to Krakarr. Only share it with apps you trust; regenerate the key in Settings → General to revoke it.</p>
+          <p class="hint">The URL contains your API key, which gives almost full access to Krakarr. Only share it with apps you trust; regenerate the key in Settings → General to revoke it.</p>
         </div>
+      } @else if (feedOff()) {
+        <p class="text-amber-300">The feed is off, because API keys in URLs are not allowed. Turn it on under <kr-settings-link section="general" />.</p>
       } @else {
         <p class="text-slate-500">Loading…</p>
       }

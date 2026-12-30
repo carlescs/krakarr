@@ -11,6 +11,9 @@ public sealed record GeneralSettings : ISettingsSection
     public static string SectionKey => "general";
     public string ApiKey { get; init; } = string.Empty;
     public string InstanceName { get; init; } = "Krakarr";
+
+    /// <summary>Whether the calendar feed accepts the API key as <c>?apikey=</c>. Nothing else ever does.</summary>
+    public bool AllowApiKeyInFeedUrl { get; init; } = true;
 }
 
 public sealed record MediaManagementSettings : ISettingsSection
