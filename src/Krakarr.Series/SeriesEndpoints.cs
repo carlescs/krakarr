@@ -363,17 +363,8 @@ public static class SeriesEndpoints
             series.LibraryId = libraryId;
         }
 
-        if (req.Numbering is { } numbering)
-        {
-            if (!Enum.IsDefined(numbering)) return Results.Problem("Unknown episode numbering", statusCode: 400);
-            series.Numbering = numbering;
-        }
-
-        if (req.ContinuousNumbering is { } continuous)
-        {
-            if (continuous && !series.ContinuousNumbering) await SeriesService.EnsureAbsoluteNumbersAsync(db, id, ct);
-            series.ContinuousNumbering = continuous;
-        }
+        if (req.Numbering is { } numbering && !Enum.IsDefined(numbering)) return Results.Problem("Unknown episode numbering", statusCode: 400);
+        await ApplyNumberingAsync(series, req, db, ct);
 
         if (req.Title is { } title)
         {
@@ -383,6 +374,15 @@ public static class SeriesEndpoints
 
         await db.SaveChangesAsync(ct);
         return Results.NoContent();
+    }
+
+    /// <summary>Sets the numbering the request names; what it leaves out stays. Does not save.</summary>
+    private static async Task ApplyNumberingAsync(Core.Domain.Series series, UpdateSeriesRequest req, KrakarrDbContext db, CancellationToken ct)
+    {
+        series.Numbering = req.Numbering ?? series.Numbering;
+        if (req.ContinuousNumbering is not { } continuous || continuous == series.ContinuousNumbering) return;
+        if (continuous) await SeriesService.EnsureAbsoluteNumbersAsync(db, series.Id, ct);
+        series.ContinuousNumbering = continuous;
     }
 
     private static async Task<IResult> GetTitlesAsync(int id, KrakarrDbContext db, CancellationToken ct)
