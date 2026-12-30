@@ -58,7 +58,7 @@ public static class DownloadEndpoints
         // they own downloads.
         group.MapGet("/client", GetClientStatusAsync);
 
-        // Test a (possibly unsaved) configuration. A masked password or API key means "use the stored one".
+        // Test a (possibly unsaved) configuration. A masked password or API key means "use the stored one", which needs the stored URL.
         group.MapPost("/client/test", TestClientAsync);
 
         app.MapBlocklistEndpoints();
@@ -180,11 +180,10 @@ public static class DownloadEndpoints
 
     private static async Task<DownloadClientTestResult> TestClientAsync(DownloadClientSettings input, DownloadClientRouter router, ISettingsService settings, CancellationToken ct)
     {
-        if (input.QBittorrent.Password == QBittorrentSettings.PasswordMask || input.QBittorrent.ApiKey == QBittorrentSettings.PasswordMask)
-        {
-            var stored = await settings.GetAsync<DownloadClientSettings>(ct);
-            input = input with { QBittorrent = input.QBittorrent.WithSecretsFrom(stored.QBittorrent) };
-        }
+        var stored = await settings.GetAsync<DownloadClientSettings>(ct);
+        input = input with { QBittorrent = input.QBittorrent.WithSecretsFrom(stored.QBittorrent) };
+        if (input.Client == DownloadClientKind.QBittorrent && input.QBittorrent.SecretsProblem is { } problem)
+            return new DownloadClientTestResult(false, null, problem);
 
         return await router.Get(input.Client).TestAsync(input, ct);
     }

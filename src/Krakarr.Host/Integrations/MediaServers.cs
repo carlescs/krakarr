@@ -556,25 +556,29 @@ public static class MediaServerEndpoints
 
         app.MapPost("/api/v1/settings/jellyfin/users", async (JellyfinSettings input, ISettingsService settings, JellyfinClient client, CancellationToken ct) =>
         {
-            if (input.ApiKey == JellyfinSettings.ApiKeyMask) input = input with { ApiKey = (await settings.GetAsync<JellyfinSettings>(ct)).ApiKey };
+            input = input.WithSecretsFrom(await settings.GetAsync<JellyfinSettings>(ct));
+            if (input.SecretsProblem is { } problem) return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
             return await UsersAsync(client, MediaBrowserServer.From(input), "Jellyfin", ct);
         }).WithTags("Settings");
 
         app.MapPost("/api/v1/settings/emby/users", async (EmbySettings input, ISettingsService settings, JellyfinClient client, CancellationToken ct) =>
         {
-            if (input.ApiKey == EmbySettings.ApiKeyMask) input = input with { ApiKey = (await settings.GetAsync<EmbySettings>(ct)).ApiKey };
+            input = input.WithSecretsFrom(await settings.GetAsync<EmbySettings>(ct));
+            if (input.SecretsProblem is { } problem) return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
             return await UsersAsync(client, MediaBrowserServer.From(input), "Emby", ct);
         }).WithTags("Settings");
 
         app.MapPost("/api/v1/settings/emby/test", async (EmbySettings input, ISettingsService settings, MediaBrowserClient client, CancellationToken ct) =>
         {
-            var key = input.ApiKey == EmbySettings.ApiKeyMask ? (await settings.GetAsync<EmbySettings>(ct)).ApiKey : input.ApiKey;
-            return await client.TestAsync(MediaBrowserKind.Emby, input.Url, key, ct);
+            input = input.WithSecretsFrom(await settings.GetAsync<EmbySettings>(ct));
+            if (input.SecretsProblem is { } problem) return new MediaServerTestResult(false, Message: problem);
+            return await client.TestAsync(MediaBrowserKind.Emby, input.Url, input.ApiKey, ct);
         }).WithTags("Settings");
 
         app.MapPost("/api/v1/settings/plex/test", async (PlexSettings input, ISettingsService settings, PlexClient client, CancellationToken ct) =>
         {
-            if (input.Token == PlexSettings.TokenMask) input = input with { Token = (await settings.GetAsync<PlexSettings>(ct)).Token };
+            input = input.WithSecretsFrom(await settings.GetAsync<PlexSettings>(ct));
+            if (input.SecretsProblem is { } problem) return new MediaServerTestResult(false, Message: problem);
             return await client.TestAsync(input, ct);
         }).WithTags("Settings");
 

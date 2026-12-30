@@ -66,6 +66,24 @@ public sealed record MetadataSettings : ISettingsSection
     /// applies only with TheTVDB as <see cref="SeriesSource"/>, because XEM maps TheTVDB's order; scene names always help.
     /// </summary>
     public bool SceneMapping { get; init; }
+
+    /// <summary>Replaces masked keys (<see cref="Secrets.Mask"/>) with the stored ones.</summary>
+    public MetadataSettings WithSecretsFrom(MetadataSettings stored) => this with
+    {
+        TmdbApiKey = Secrets.Restore(TmdbApiKey, stored.TmdbApiKey),
+        TvdbApiKey = Secrets.Restore(TvdbApiKey, stored.TvdbApiKey),
+        TvdbPin = Secrets.Restore(TvdbPin, stored.TvdbPin),
+        OmdbApiKey = Secrets.Restore(OmdbApiKey, stored.OmdbApiKey),
+    };
+
+    /// <summary>Copy safe to return to the UI.</summary>
+    public MetadataSettings Masked() => this with
+    {
+        TmdbApiKey = Secrets.Hide(TmdbApiKey),
+        TvdbApiKey = Secrets.Hide(TvdbApiKey),
+        TvdbPin = Secrets.Hide(TvdbPin),
+        OmdbApiKey = Secrets.Hide(OmdbApiKey),
+    };
 }
 
 /// <summary>Audio languages releases must have to be grabbed. Movies and series use these unless they set their own.</summary>
@@ -94,7 +112,7 @@ public enum DownloadClientKind
 public sealed record QBittorrentSettings
 {
     /// <summary>Placeholder returned instead of the stored password or API key; sending it back keeps the stored value.</summary>
-    public const string PasswordMask = "********";
+    public const string PasswordMask = Secrets.Mask;
 
     public string Url { get; init; } = "http://localhost:8080";
     public string? Username { get; init; } = "admin";
@@ -116,18 +134,25 @@ public sealed record QBittorrentSettings
     [System.Text.Json.Serialization.JsonIgnore]
     public bool UsesApiKey => !string.IsNullOrWhiteSpace(ApiKey);
 
-    /// <summary>Replaces masked secrets (<see cref="PasswordMask"/>) with the stored values.</summary>
+    /// <summary>
+    /// Replaces masked secrets (<see cref="PasswordMask"/>) with the stored values, unless <see cref="Url"/> changed
+    /// (see <see cref="SecretsProblem"/>).
+    /// </summary>
     public QBittorrentSettings WithSecretsFrom(QBittorrentSettings stored) => this with
     {
-        Password = Password == PasswordMask ? stored.Password : Password,
-        ApiKey = ApiKey == PasswordMask ? stored.ApiKey : ApiKey,
+        Password = Secrets.Restore(Password, stored.Password, Url, stored.Url),
+        ApiKey = Secrets.Restore(ApiKey, stored.ApiKey, Url, stored.Url),
     };
+
+    /// <summary>Set when <see cref="WithSecretsFrom"/> kept a mask because the URL changed.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? SecretsProblem => Secrets.Problem("qBittorrent URL", "password or API key", Password, ApiKey);
 
     /// <summary>Copy safe to return to the UI: secrets that are set are replaced by <see cref="PasswordMask"/>.</summary>
     public QBittorrentSettings Masked() => this with
     {
-        Password = string.IsNullOrEmpty(Password) ? Password : PasswordMask,
-        ApiKey = string.IsNullOrEmpty(ApiKey) ? ApiKey : PasswordMask,
+        Password = Secrets.Hide(Password),
+        ApiKey = Secrets.Hide(ApiKey),
     };
 }
 
@@ -301,20 +326,21 @@ public sealed record SubtitleProviderSettings
     public string? Username { get; init; }
     public string? Password { get; init; }
 
-    public SubtitleProviderSettings WithUnmaskedSecrets(SubtitleProviderSettings? stored) =>
-        Password == SubtitleSettings.PasswordMask
-            ? this with { Password = stored?.Password }
-            : this;
+    public SubtitleProviderSettings WithUnmaskedSecrets(SubtitleProviderSettings stored) => this with
+    {
+        ApiKey = Secrets.Restore(ApiKey, stored.ApiKey),
+        Password = Secrets.Restore(Password, stored.Password),
+    };
 
-    public SubtitleProviderSettings Masked() =>
-        string.IsNullOrEmpty(Password)
-            ? this
-            : this with { Password = SubtitleSettings.PasswordMask };
+    public SubtitleProviderSettings Masked() => this with
+    {
+        ApiKey = Secrets.Hide(ApiKey),
+        Password = Secrets.Hide(Password),
+    };
 }
 
 public sealed record SubtitleSettings : ISettingsSection
 {
-    public const string PasswordMask = "********";
     public static string SectionKey => "subtitles";
 
     public bool Enabled { get; init; }
@@ -369,37 +395,32 @@ public sealed record SubtitleSettings : ISettingsSection
         };
     }
 
-    public SubtitleSettings WithUnmaskedSecrets(SubtitleSettings stored)
+    /// <summary>Replaces masked secrets (<see cref="Secrets.Mask"/>) with the stored ones.</summary>
+    public SubtitleSettings WithUnmaskedSecrets(SubtitleSettings stored) => this with
     {
-        var unmaskedOpenSubtitles = OpenSubtitles.Password == PasswordMask
-            ? OpenSubtitles with { Password = stored.OpenSubtitles.Password }
-            : OpenSubtitles;
-
-        var unmaskedProviders = new Dictionary<string, SubtitleProviderSettings>(Providers, StringComparer.OrdinalIgnoreCase);
-        foreach (var (key, value) in Providers)
+        OpenSubtitles = OpenSubtitles with
         {
-            if (value.Password == PasswordMask)
-                unmaskedProviders[key] = value.WithUnmaskedSecrets(stored.GetProvider(key));
-        }
+            ApiKey = Secrets.Restore(OpenSubtitles.ApiKey, stored.OpenSubtitles.ApiKey),
+            Password = Secrets.Restore(OpenSubtitles.Password, stored.OpenSubtitles.Password),
+        },
+        Subdl = Subdl with { ApiKey = Secrets.Restore(Subdl.ApiKey, stored.Subdl.ApiKey) },
+        Providers = MapProviders((name, p) => p.WithUnmaskedSecrets(stored.GetProvider(name))),
+    };
 
-        return this with { OpenSubtitles = unmaskedOpenSubtitles, Providers = unmaskedProviders };
-    }
-
-    public SubtitleSettings Masked()
+    /// <summary>Copy safe to return to the UI.</summary>
+    public SubtitleSettings Masked() => this with
     {
-        var maskedOpenSubtitles = string.IsNullOrEmpty(OpenSubtitles.Password)
-            ? OpenSubtitles
-            : OpenSubtitles with { Password = PasswordMask };
-
-        var maskedProviders = new Dictionary<string, SubtitleProviderSettings>(Providers, StringComparer.OrdinalIgnoreCase);
-        foreach (var (key, value) in Providers)
+        OpenSubtitles = OpenSubtitles with
         {
-            if (!string.IsNullOrEmpty(value.Password))
-                maskedProviders[key] = value.Masked();
-        }
+            ApiKey = Secrets.Hide(OpenSubtitles.ApiKey),
+            Password = Secrets.Hide(OpenSubtitles.Password),
+        },
+        Subdl = Subdl with { ApiKey = Secrets.Hide(Subdl.ApiKey) },
+        Providers = MapProviders((_, p) => p.Masked()),
+    };
 
-        return this with { OpenSubtitles = maskedOpenSubtitles, Providers = maskedProviders };
-    }
+    private Dictionary<string, SubtitleProviderSettings> MapProviders(Func<string, SubtitleProviderSettings, SubtitleProviderSettings> map) =>
+        Providers.ToDictionary(p => p.Key, p => map(p.Key, p.Value), StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>
@@ -431,7 +452,7 @@ public sealed record SubtitleSearchState : ISettingsSection
 public sealed record JellyfinSettings : ISettingsSection
 {
     /// <summary>Placeholder returned instead of the stored API key; sending it back keeps the stored value.</summary>
-    public const string ApiKeyMask = "********";
+    public const string ApiKeyMask = Secrets.Mask;
     public static string SectionKey => "jellyfin";
 
     /// <summary>Address Krakarr uses to reach Jellyfin (e.g. http://jellyfin:8096). Empty = integration off.</summary>
@@ -449,6 +470,16 @@ public sealed record JellyfinSettings : ISettingsSection
     /// account and none of the same name (see <c>User.JellyfinUserId</c>). Empty = not shown to them.
     /// </summary>
     public string? PlayStatusUserId { get; init; }
+
+    /// <summary>Replaces a masked API key with the stored one, unless <see cref="Url"/> changed (see <see cref="SecretsProblem"/>).</summary>
+    public JellyfinSettings WithSecretsFrom(JellyfinSettings stored) => this with { ApiKey = Secrets.Restore(ApiKey, stored.ApiKey, Url, stored.Url) };
+
+    /// <summary>Set when <see cref="WithSecretsFrom"/> kept the mask because the URL changed.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? SecretsProblem => Secrets.Problem("Jellyfin URL", "API key", ApiKey);
+
+    /// <summary>Copy safe to return to the UI.</summary>
+    public JellyfinSettings Masked() => this with { ApiKey = Secrets.Hide(ApiKey) };
 
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsConfigured => !string.IsNullOrWhiteSpace(Url) && !string.IsNullOrWhiteSpace(ApiKey);
@@ -468,7 +499,7 @@ public sealed record PathMapping
 public sealed record EmbySettings : ISettingsSection
 {
     /// <summary>Placeholder returned instead of the stored API key; sending it back keeps the stored value.</summary>
-    public const string ApiKeyMask = "********";
+    public const string ApiKeyMask = Secrets.Mask;
     public static string SectionKey => "emby";
 
     /// <summary>Address Krakarr uses to reach Emby (e.g. http://emby:8096). Empty = integration off.</summary>
@@ -479,6 +510,16 @@ public sealed record EmbySettings : ISettingsSection
     /// <summary>Default Emby user for Krakarr users with no linked Emby account and none of the same name. Empty = not shown to them.</summary>
     public string? PlayStatusUserId { get; init; }
 
+    /// <summary>Replaces a masked API key with the stored one, unless <see cref="Url"/> changed (see <see cref="SecretsProblem"/>).</summary>
+    public EmbySettings WithSecretsFrom(EmbySettings stored) => this with { ApiKey = Secrets.Restore(ApiKey, stored.ApiKey, Url, stored.Url) };
+
+    /// <summary>Set when <see cref="WithSecretsFrom"/> kept the mask because the URL changed.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? SecretsProblem => Secrets.Problem("Emby URL", "API key", ApiKey);
+
+    /// <summary>Copy safe to return to the UI.</summary>
+    public EmbySettings Masked() => this with { ApiKey = Secrets.Hide(ApiKey) };
+
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsConfigured => !string.IsNullOrWhiteSpace(Url) && !string.IsNullOrWhiteSpace(ApiKey);
 }
@@ -487,7 +528,7 @@ public sealed record EmbySettings : ISettingsSection
 public sealed record PlexSettings : ISettingsSection
 {
     /// <summary>Placeholder returned instead of the stored token; sending it back keeps the stored value.</summary>
-    public const string TokenMask = "********";
+    public const string TokenMask = Secrets.Mask;
     public static string SectionKey => "plex";
 
     /// <summary>Address Krakarr uses to reach Plex (e.g. http://plex:32400). Empty = integration off.</summary>
@@ -497,6 +538,16 @@ public sealed record PlexSettings : ISettingsSection
     public List<PathMapping> PathMappings { get; init; } = [];
     /// <summary>Show the token owner's watched state and progress on titles and episodes.</summary>
     public bool PlayStatus { get; init; }
+
+    /// <summary>Replaces a masked token with the stored one, unless <see cref="Url"/> changed (see <see cref="SecretsProblem"/>).</summary>
+    public PlexSettings WithSecretsFrom(PlexSettings stored) => this with { Token = Secrets.Restore(Token, stored.Token, Url, stored.Url) };
+
+    /// <summary>Set when <see cref="WithSecretsFrom"/> kept the mask because the URL changed.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? SecretsProblem => Secrets.Problem("Plex URL", "token", Token);
+
+    /// <summary>Copy safe to return to the UI.</summary>
+    public PlexSettings Masked() => this with { Token = Secrets.Hide(Token) };
 
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsConfigured => !string.IsNullOrWhiteSpace(Url) && !string.IsNullOrWhiteSpace(Token);
@@ -518,7 +569,7 @@ public enum OtlpProtocol
 public sealed record TelemetrySettings : ISettingsSection
 {
     /// <summary>Placeholder returned instead of the stored headers; sending it back keeps the stored value.</summary>
-    public const string HeadersMask = "********";
+    public const string HeadersMask = Secrets.Mask;
     public static string SectionKey => "telemetry";
 
     public bool Enabled { get; init; }

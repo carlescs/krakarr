@@ -1,3 +1,4 @@
+using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Data;
 using Krakarr.Media.Parsing;
@@ -65,18 +66,19 @@ public static class IndexerEndpoints
         return app;
     }
 
-    private static async Task<List<Indexer>> ListAsync(KrakarrDbContext db, CancellationToken ct) =>
-        await db.Indexers.AsNoTracking().OrderBy(i => i.Priority).ThenBy(i => i.Name).ToListAsync(ct);
+    private static async Task<IEnumerable<Indexer>> ListAsync(KrakarrDbContext db, CancellationToken ct) =>
+        (await db.Indexers.AsNoTracking().OrderBy(i => i.Priority).ThenBy(i => i.Name).ToListAsync(ct)).Select(i => Masked(i, db));
 
     private static IReadOnlyList<IndexerStatus> ListStatus(IndexerBackoff backoff) =>
         backoff.All;
 
     private static async Task<IResult> GetAsync(int id, KrakarrDbContext db, CancellationToken ct) =>
-        await db.Indexers.FindAsync([id], ct) is { } indexer ? Results.Ok(indexer) : Results.NotFound();
+        await db.Indexers.FindAsync([id], ct) is { } indexer ? Results.Ok(Masked(indexer, db)) : Results.NotFound();
 
     private static async Task<IResult> CreateAsync(Indexer input, KrakarrDbContext db, CancellationToken ct)
     {
         if (Validate(input) is { } problem) return problem;
+        if (input.ApiKey == Secrets.Mask) return ApiKeyProblem("Enter the API key"); // a new indexer has no stored one
         input.DefaultLanguage = NormalizeLanguage(input.DefaultLanguage);
         if (await db.Indexers.AnyAsync(i => i.Name == input.Name, ct))
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["name"] = ["An indexer with this name already exists"] });
@@ -85,7 +87,7 @@ public static class IndexerEndpoints
         input.Added = DateTimeOffset.UtcNow;
         db.Indexers.Add(input);
         await db.SaveChangesAsync(ct);
-        return Results.Created($"/api/v1/indexers/{input.Id}", input);
+        return Results.Created($"/api/v1/indexers/{input.Id}", Masked(input, db));
     }
 
     private static async Task<IResult> UpdateAsync(int id, Indexer input, KrakarrDbContext db, IndexerBackoff backoff, CancellationToken ct)
@@ -93,6 +95,8 @@ public static class IndexerEndpoints
         if (Validate(input) is { } problem) return problem;
         var existing = await db.Indexers.FindAsync([id], ct);
         if (existing is null) return Results.NotFound();
+        input.ApiKey = Secrets.Restore(input.ApiKey, existing.ApiKey, input.BaseUrl, existing.BaseUrl);
+        if (SecretsProblem(input) is { } secret) return ApiKeyProblem(secret);
 
         existing.Name = input.Name;
         existing.Protocol = input.Protocol;
@@ -108,7 +112,7 @@ public static class IndexerEndpoints
         existing.DefaultLanguage = NormalizeLanguage(input.DefaultLanguage);
         await db.SaveChangesAsync(ct);
         backoff.Reset(id); // the fix may be in the new settings, so give it a fresh start
-        return Results.Ok(existing);
+        return Results.Ok(Masked(existing, db));
     }
 
     private static async Task<IResult> DeleteAsync(int id, KrakarrDbContext db, IndexerBackoff backoff, CancellationToken ct)
@@ -118,8 +122,10 @@ public static class IndexerEndpoints
         return deleted > 0 ? Results.NoContent() : Results.NotFound();
     }
 
-    private static async Task<IResult> TestAsync(Indexer input, ITorznabClient client, IndexerBackoff backoff, CancellationToken ct)
+    private static async Task<IResult> TestAsync(Indexer input, KrakarrDbContext db, ITorznabClient client, IndexerBackoff backoff, CancellationToken ct)
     {
+        await RestoreApiKeyAsync(input, db, ct);
+        if (SecretsProblem(input) is { } secret) return Results.Ok(new IndexerTestResult(false, secret, null));
         try
         {
             var caps = await client.GetCapabilitiesAsync(input, forceRefresh: true, ct);
@@ -133,9 +139,11 @@ public static class IndexerEndpoints
         }
     }
 
-    private static async Task<IResult> GetCapabilitiesAsync(Indexer input, ITorznabClient client, CancellationToken ct)
+    private static async Task<IResult> GetCapabilitiesAsync(Indexer input, KrakarrDbContext db, ITorznabClient client, CancellationToken ct)
     {
         if (Validate(input) is { } problem) return problem;
+        await RestoreApiKeyAsync(input, db, ct);
+        if (SecretsProblem(input) is { } secret) return Results.Ok(new IndexerTestResult(false, secret, null));
         try
         {
             return Results.Ok(new IndexerTestResult(true, null, await client.GetCapabilitiesAsync(input, forceRefresh: true, ct)));
@@ -279,6 +287,27 @@ public static class IndexerEndpoints
             })
             .OrderByDescending(r => r.Release.Seeders ?? 0)
             .ToList();
+
+    /// <summary>The indexer as responses show it: detached, so the mask can't be saved, and without its API key.</summary>
+    private static Indexer Masked(Indexer indexer, KrakarrDbContext db)
+    {
+        db.Entry(indexer).State = EntityState.Detached;
+        indexer.ApiKey = Secrets.Hide(indexer.ApiKey);
+        return indexer;
+    }
+
+    /// <summary>Replaces a masked API key with the saved indexer's, unless the URL changed (see <see cref="SecretsProblem"/>).</summary>
+    private static async Task RestoreApiKeyAsync(Indexer input, KrakarrDbContext db, CancellationToken ct)
+    {
+        if (input.ApiKey != Secrets.Mask) return;
+        var stored = await db.Indexers.AsNoTracking().Where(i => i.Id == input.Id).Select(i => new { i.BaseUrl, i.ApiKey }).FirstOrDefaultAsync(ct);
+        if (stored is not null) input.ApiKey = Secrets.Restore(input.ApiKey, stored.ApiKey, input.BaseUrl, stored.BaseUrl);
+    }
+
+    private static string? SecretsProblem(Indexer input) => Secrets.Problem("indexer URL", "API key", input.ApiKey);
+
+    private static IResult ApiKeyProblem(string message) =>
+        Results.ValidationProblem(new Dictionary<string, string[]> { ["apiKey"] = [message] });
 
     private static string? NormalizeLanguage(string? code) => string.IsNullOrWhiteSpace(code) ? null : MediaLanguages.Normalize(code);
 
