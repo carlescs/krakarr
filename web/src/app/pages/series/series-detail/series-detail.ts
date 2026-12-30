@@ -23,6 +23,7 @@ import { Poster } from '../../../shared/poster/poster';
 import { Overview } from '../../../shared/overview/overview';
 import { LibraryCredits } from '../../../shared/library-credits/library-credits';
 import { RelatedTitles } from '../../../shared/related-titles/related-titles';
+import { TitleHistory } from '../../../shared/title-history/title-history';
 import { TitleReviews } from '../../../shared/title-reviews/title-reviews';
 import { Progress } from '../../../shared/progress/progress';
 import { SubtitleManager } from '../../../shared/subtitle-manager/subtitle-manager';
@@ -77,7 +78,7 @@ export function episodeCodes(episodes: readonly Pick<Episode, 'seasonNumber' | '
 
 @Component({
   selector: 'kr-series-detail',
-  imports: [BackLink, LoadError, DeleteFilesDialog, OrganizeFilesDialog, MoreMenu, MediaDownloads, RouterLink, ExternalLinks, OmdbFacts, EpisodeDetailsDialog, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, TitleReviews, LanguageOverride, AlternateTitles, FormsModule, DatePipe, NgTemplateOutlet, Poster, Overview, Progress, Modal, IndexerProgress, BytesPipe, AgoPipe, SubtitleManager, SubtitleBestMatch, SortHeader, TranscodePanel, ForceTranscodeDialog, CustomTranscodeDialog],
+  imports: [BackLink, LoadError, DeleteFilesDialog, OrganizeFilesDialog, MoreMenu, MediaDownloads, RouterLink, ExternalLinks, OmdbFacts, EpisodeDetailsDialog, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, TitleHistory, TitleReviews, LanguageOverride, AlternateTitles, FormsModule, DatePipe, NgTemplateOutlet, Poster, Overview, Progress, Modal, IndexerProgress, BytesPipe, AgoPipe, SubtitleManager, SubtitleBestMatch, SortHeader, TranscodePanel, ForceTranscodeDialog, CustomTranscodeDialog],
   templateUrl: './series-detail.html',
   styleUrl: './series-detail.scss',
 })
