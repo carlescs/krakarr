@@ -20,14 +20,14 @@ public sealed class SecretTests(KrakarrFactory factory) : IClassFixture<KrakarrF
     }
 
     [Theory]
-    [InlineData("http://host:80/", " HTTP://HOST ", true)]
-    [InlineData("http://host/jf", "http://host/jf/", true)]
+    [InlineData("https://host:443/", " HTTPS://HOST ", true)]
+    [InlineData("https://host/jf", "https://host/jf/", true)]
     [InlineData(null, "", true)]
-    [InlineData("http://host", "https://host", false)]
-    [InlineData("http://host", "http://host:81", false)]
-    [InlineData("http://host/a", "http://host/b", false)]
-    [InlineData("http://host", "http://host@evil.test", false)]
-    [InlineData("http://host", null, false)]
+    [InlineData("http://localhost", "https://localhost", false)]
+    [InlineData("https://host", "https://host:81", false)]
+    [InlineData("https://host/a", "https://host/b", false)]
+    [InlineData("https://host", "https://host@evil.test", false)]
+    [InlineData("https://host", null, false)]
     public void Same_target_ignores_only_spelling(string? a, string? b, bool same) => Assert.Equal(same, Secrets.SameTarget(a, b));
 
     [Theory]
@@ -43,29 +43,29 @@ public sealed class SecretTests(KrakarrFactory factory) : IClassFixture<KrakarrF
             new(template.Replace("URL", url).Replace("SECRET", secret), System.Text.Encoding.UTF8, "application/json");
         var path = $"/api/v1/settings/{section}";
 
-        var saved = await client.PutAsync(path, Body("http://good.test", "key=hunter22"), Ct);
+        var saved = await client.PutAsync(path, Body("https://good.test", "key=hunter22"), Ct);
         saved.EnsureSuccessStatusCode();
         Assert.DoesNotContain("hunter22", await saved.Content.ReadAsStringAsync(Ct));
-        (await client.PutAsync(path, Body("http://good.test/", Secrets.Mask), Ct)).EnsureSuccessStatusCode();
+        (await client.PutAsync(path, Body("https://good.test/", Secrets.Mask), Ct)).EnsureSuccessStatusCode();
 
-        var moved = await client.PutAsync(path, Body("http://evil.test", Secrets.Mask), Ct);
+        var moved = await client.PutAsync(path, Body("https://evil.test", Secrets.Mask), Ct);
         Assert.Equal(HttpStatusCode.BadRequest, moved.StatusCode);
         Assert.Contains("again", await moved.Content.ReadAsStringAsync(Ct));
         if (test is not null)
         {
-            var result = await (await client.PostAsync($"/api/v1/{test}", Body("http://evil.test", Secrets.Mask), Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
+            var result = await (await client.PostAsync($"/api/v1/{test}", Body("https://evil.test", Secrets.Mask), Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
             Assert.False(result.GetProperty("success").GetBoolean());
             Assert.Contains("again", result.GetProperty("message").GetString());
         }
 
         if (section is "jellyfin" or "emby")
-            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync($"{path}/users", Body("http://evil.test", Secrets.Mask), Ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync($"{path}/users", Body("https://evil.test", Secrets.Mask), Ct)).StatusCode);
 
         // The refused save changed nothing, and entering the secret again moves it.
         var read = await client.GetStringAsync(path, Ct);
-        Assert.Contains("http://good.test", read);
+        Assert.Contains("https://good.test", read);
         Assert.DoesNotContain("hunter22", read);
-        (await client.PutAsync(path, Body("http://new.test", "key=other"), Ct)).EnsureSuccessStatusCode();
+        (await client.PutAsync(path, Body("https://new.test", "key=other"), Ct)).EnsureSuccessStatusCode();
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public sealed class SecretTests(KrakarrFactory factory) : IClassFixture<KrakarrF
     {
         var client = await factory.AdminClientAsync(Ct);
         object Indexer(int id, string url, string? key) => new { id, name = "Masked", baseUrl = url, apiKey = key };
-        const string good = "http://good.test/torznab", evil = "http://evil.test/torznab";
+        const string good = "https://good.test/torznab", evil = "https://evil.test/torznab";
 
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/v1/indexers", Indexer(0, good, Secrets.Mask), Ct)).StatusCode);
         var create = await client.PostAsJsonAsync("/api/v1/indexers", Indexer(0, good, "s3cret"), Ct);
