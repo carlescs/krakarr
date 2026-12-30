@@ -7,7 +7,7 @@ import { Api, errorMessage } from '../../../core/api';
 import { Libraries, libraryRoute } from '../../../core/libraries';
 import { Auth } from '../../../core/auth';
 import { Events } from '../../../core/events';
-import { AgoPipe, BytesPipe, scoreClass } from '../../../core/format';
+import { BytesPipe, scoreClass } from '../../../core/format';
 import { AVAILABILITY_OPTIONS } from '../../../core/calendar';
 import { HistoryItem, MediaRequest, MinimumAvailability, Movie, PlayState, QualityProfile, ReleaseDecision, SubtitleFile } from '../../../core/models';
 import { Toasts } from '../../../core/toast';
@@ -24,6 +24,7 @@ import { Poster } from '../../../shared/poster/poster';
 import { Overview } from '../../../shared/overview/overview';
 import { LibraryCredits } from '../../../shared/library-credits/library-credits';
 import { RelatedTitles } from '../../../shared/related-titles/related-titles';
+import { TitleHistory } from '../../../shared/title-history/title-history';
 import { TitleReviews } from '../../../shared/title-reviews/title-reviews';
 import { SubtitleManager } from '../../../shared/subtitle-manager/subtitle-manager';
 import { SubtitleList } from '../../../shared/subtitle-list/subtitle-list';
@@ -47,7 +48,7 @@ import { BackLink } from '../../../shared/back-link/back-link';
 
 @Component({
   selector: 'kr-movie-detail',
-  imports: [BackLink, LoadError, RouterLink, DeleteFilesDialog, OrganizeFilesDialog, PlayStatus, MoreMenu, MediaDownloads, ExternalLinks, OmdbFacts, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, TitleReviews, LanguageOverride, AlternateTitles, MovieReleases, FormsModule, DatePipe, Poster, Overview, Modal, IndexerProgress, SubtitleManager, SubtitleList, MediaInfoView, SortHeader, BytesPipe, AgoPipe, TranscodePanel],
+  imports: [BackLink, LoadError, RouterLink, DeleteFilesDialog, OrganizeFilesDialog, PlayStatus, MoreMenu, MediaDownloads, ExternalLinks, OmdbFacts, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, TitleHistory, TitleReviews, LanguageOverride, AlternateTitles, MovieReleases, FormsModule, DatePipe, Poster, Overview, Modal, IndexerProgress, SubtitleManager, SubtitleList, MediaInfoView, SortHeader, BytesPipe, TranscodePanel],
   templateUrl: './movie-detail.html',
   styleUrl: './movie-detail.scss',
 })
