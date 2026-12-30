@@ -443,10 +443,10 @@ export class Api {
   /** OMDb scores and facts (IMDb, Rotten Tomatoes, Metacritic, rating, awards…); null (HTTP 204) when no OMDb key is set or OMDb has nothing. */
   ratings(imdbId: string) { return this.get<OmdbInfo | null>(`ratings/${encodeURIComponent(imdbId)}`); }
   /** Replaces the editable fields; `languages` null = use the global default. */
-  /** `title`: undefined keeps the current title, blank restores the metadata title. `libraryId`, `numbering`: undefined keeps them. */
+  /** `title`: undefined keeps the current title, blank restores the metadata title. `libraryId`, `numbering`, `continuousNumbering`: undefined keeps them. */
   updateSeries(id: number, monitored: boolean, qualityProfileId: number, seasonFolder: boolean, languages: string[] | null, title?: string,
-    libraryId?: number, numbering?: EpisodeNumbering) {
-    return this.put<void>(`series/${id}`, { monitored, qualityProfileId, seasonFolder, languages, title, libraryId, numbering });
+    libraryId?: number, numbering?: EpisodeNumbering, continuousNumbering?: boolean) {
+    return this.put<void>(`series/${id}`, { monitored, qualityProfileId, seasonFolder, languages, title, libraryId, numbering, continuousNumbering });
   }
   deleteSeries(id: number, deleteFiles: boolean) { return this.delete<void>(`series/${id}`, { deleteFiles }); }
   monitorSeason(seriesId: number, season: number, monitored: boolean) { return this.put<void>(`series/${seriesId}/seasons/${season}`, { monitored }); }

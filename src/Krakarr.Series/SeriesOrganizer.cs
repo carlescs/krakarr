@@ -171,7 +171,7 @@ public sealed class SeriesOrganizer(KrakarrDbContext db, ISettingsService settin
         if (episodes.Count == 0) return null;
         var extension = Path.GetExtension(file.RelativePath);
         var fileName = media.RenameFiles
-            ? SeriesNaming.BuildEpisodeFileName(series, episodes, Qualities.FindById(file.QualityId), file.ReleaseGroup, media.EpisodeFileFormat, extension,
+            ? SeriesNaming.BuildEpisodeFileName(series, episodes, Qualities.FindById(file.QualityId), file.ReleaseGroup, media, extension,
                 MediaInfoSummary.Parse(file.MediaInfo))
             : Path.GetFileName(file.RelativePath);
         return series.SeasonFolder ? Path.Combine(SeriesNaming.BuildSeasonFolder(file.SeasonNumber, media.SeasonFolderFormat), fileName) : fileName;
@@ -180,7 +180,7 @@ public sealed class SeriesOrganizer(KrakarrDbContext db, ISettingsService settin
     private async Task<ILookup<int, Episode>> EpisodesByFileAsync(int seriesId, CancellationToken ct) =>
         (await db.Episodes.AsNoTracking()
             .Where(e => e.SeriesId == seriesId && e.EpisodeFileId != null)
-            .Select(e => new Episode { Id = e.Id, SeriesId = e.SeriesId, SeasonNumber = e.SeasonNumber, EpisodeNumber = e.EpisodeNumber, Title = e.Title, EpisodeFileId = e.EpisodeFileId })
+            .Select(e => new Episode { Id = e.Id, SeriesId = e.SeriesId, SeasonNumber = e.SeasonNumber, EpisodeNumber = e.EpisodeNumber, AbsoluteNumber = e.AbsoluteNumber, Title = e.Title, EpisodeFileId = e.EpisodeFileId })
             .ToListAsync(ct))
         .ToLookup(e => e.EpisodeFileId!.Value);
 

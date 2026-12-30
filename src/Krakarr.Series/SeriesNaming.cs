@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Media.Files;
 using Krakarr.Media.Parsing;
@@ -22,13 +23,44 @@ public static partial class SeriesNaming
     public static string BuildSeasonFolder(int season, string template) =>
         season == 0 ? "Specials" : FileNameBuilder.Build(template, new Dictionary<string, string?> { ["Season"] = Two(season) });
 
+    /// <summary>
+    /// File name in the format the series uses: <see cref="MediaManagementSettings.ContinuousEpisodeFileFormat"/> with continuous
+    /// numbering, else (also for specials and episodes without an absolute number) <see cref="MediaManagementSettings.EpisodeFileFormat"/>.
+    /// </summary>
+    public static string BuildEpisodeFileName(Core.Domain.Series series, IReadOnlyList<Episode> episodes, Quality quality, string? releaseGroup, MediaManagementSettings media, string extension,
+        MediaInfoSummary? mediaInfo = null) =>
+        BuildEpisodeFileName(series, episodes, quality, releaseGroup,
+            series.ContinuousNumbering && AbsoluteNumbers(episodes) is not null ? media.ContinuousEpisodeFileFormat : media.EpisodeFileFormat, extension, mediaInfo);
+
+    /// <summary>Why a format can't name files by continuous number, or null: scans must be able to read the number back.</summary>
+    public static string? ContinuousFormatProblem(string? format)
+    {
+        var series = new Core.Domain.Series { Title = "Show", Year = 2020, Path = string.Empty };
+        var episode = new Episode { SeasonNumber = 2, EpisodeNumber = 3, AbsoluteNumber = 14, Title = "Title" };
+        var name = BuildEpisodeFileName(series, [episode], Qualities.WebDl1080, "GRP", format ?? string.Empty, ".mkv");
+        return ReleaseParser.AbsoluteEpisodesOfNamedFile(name) is [14]
+            ? null
+            : "The continuous episode file format must contain \" - {Absolute Episode}\" after the title, followed by a space or the end, so Krakarr can recognize the files";
+    }
+
+    /// <summary>"014", or "014-015" for consecutive episodes; null when they have no numbers, gaps between them, or are specials.</summary>
+    private static string? AbsoluteNumbers(IEnumerable<Episode> episodes)
+    {
+        var numbers = episodes.Select(e => e.SeasonNumber > 0 ? e.AbsoluteNumber : null).Order().ToList();
+        if (numbers.Count == 0 || numbers[0] is not { } first || numbers[^1] is not { } last) return null;
+        if (!numbers.SequenceEqual(Enumerable.Range(first, numbers.Count).Select(n => (int?)n))) return null;
+        var text = first.ToString("000", CultureInfo.InvariantCulture);
+        return last == first ? text : $"{text}-{last.ToString("000", CultureInfo.InvariantCulture)}";
+    }
+
     public static string BuildEpisodeFileName(Core.Domain.Series series, IReadOnlyList<Episode> episodes, Quality quality, string? releaseGroup, string template, string extension,
         MediaInfoSummary? mediaInfo = null)
     {
-        var ordered = episodes.OrderBy(e => e.EpisodeNumber).ToList();
+        var ordered = episodes.OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToList();
         var tokens = SeriesTokens(series);
         tokens["Season"] = Two(ordered[0].SeasonNumber);
         tokens["Episode"] = string.Join("-E", ordered.Select(e => Two(e.EpisodeNumber)));
+        tokens["Absolute Episode"] = AbsoluteNumbers(ordered);
         tokens["Episode Title"] = string.Join(" + ", ordered.Select(e => e.Title).Where(t => !string.IsNullOrWhiteSpace(t)).Distinct());
         tokens["Quality"] = quality.Name;
         tokens["Release Group"] = releaseGroup;

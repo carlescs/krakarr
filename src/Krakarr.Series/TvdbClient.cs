@@ -179,7 +179,11 @@ public sealed class TvdbClient(IHttpClientFactory httpClientFactory, ISettingsSe
             if (!HasNextPage(root)) break;
         }
 
-        return episodes;
+        if (episodes.Any(e => e.SeasonNumber > 0 && e.AbsoluteNumber is not null)) return episodes;
+
+        // TheTVDB numbers mostly anime absolutely; count the episodes of shows it doesn't. Its own order stays.
+        var numbers = TmdbTvClient.WithAbsoluteNumbers(episodes).ToLookup(e => (e.SeasonNumber, e.EpisodeNumber), e => e.AbsoluteNumber);
+        return episodes.Select(e => e with { AbsoluteNumber = numbers[(e.SeasonNumber, e.EpisodeNumber)].First() }).ToList();
     }
 
     private static EpisodeInfo? MapEpisode(JsonElement e)

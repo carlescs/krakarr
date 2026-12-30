@@ -317,7 +317,7 @@ describe('SettingsPage', () => {
   it('previews and saves the movie naming format with the video codec', async () => {
     const media = {
       renameFiles: true, movieFolderFormat: '{Movie Title} ({Release Year})', movieFileFormat: '{Movie Title} ({Release Year}) [{Quality}] [{MediaInfo VideoCodec}]',
-      seriesFolderFormat: '{Series Title}', seasonFolderFormat: 'Season {Season}', episodeFileFormat: '{Series Title} - S{Season}E{Episode}',
+      seriesFolderFormat: '{Series Title}', seasonFolderFormat: 'Season {Season}', episodeFileFormat: '{Series Title} - S{Season}E{Episode}', continuousEpisodeFileFormat: '{Series Title} - {Absolute Episode}',
       useHardlinks: true, minimumVideoFileSizeMb: 50,
     };
     const api = setupTest({

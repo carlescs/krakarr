@@ -226,6 +226,20 @@ public static partial class ReleaseParser
         return (m.Index, numbers);
     }
 
+    /// <summary>
+    /// Absolute episode numbers in the name of a file Krakarr itself named by them ("Show - 014 - Title", "Show - 014-015 - Title").
+    /// The number is known to be an episode, so unlike in release names a year may follow it, it may look like a year, and a
+    /// title starting with a number ("Show - 014 - 24 Hours") is no range. Empty when there is none.
+    /// </summary>
+    public static IReadOnlyList<int> AbsoluteEpisodesOfNamedFile(string fileName)
+    {
+        var m = NamedAbsoluteRegex().Match(StripExtension(fileName.Trim()));
+        if (!m.Success || m.Index == 0) return [];
+        var first = int.Parse(m.Groups["abs"].Value, CultureInfo.InvariantCulture);
+        var last = m.Groups["end"].Success ? int.Parse(m.Groups["end"].Value, CultureInfo.InvariantCulture) : first;
+        return first == 0 || last < first || last - first >= 500 ? [] : Enumerable.Range(first, last - first + 1).ToList();
+    }
+
     private static (string? Title, int? Year) ParseAbsoluteTitle(string before)
     {
         int? year = null;
@@ -308,6 +322,9 @@ public static partial class ReleaseParser
 
     [GeneratedRegex(@"\s-\s(?<abs>\d{2,4})(?<version>v\d)?(?:\s?-\s?(?<end>\d{2,4})(?:v\d)?)?(?=\s|$|[\[\(])")]
     private static partial Regex AbsoluteEpisodeRegex();
+
+    [GeneratedRegex(@"\s-\s(?<abs>\d{2,4})(?:-(?<end>\d{2,4}))?(?=\s|$|[\[\(])")]
+    private static partial Regex NamedAbsoluteRegex();
 
     [GeneratedRegex(@"^\[(?<group>[^\]]{1,40})\]")]
     private static partial Regex FansubGroup();

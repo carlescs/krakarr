@@ -140,7 +140,13 @@
                         </button>
                       }
                     </td>
-                    <td class="text-slate-400">{{ e.episodeNumber }}@if (s.absoluteNumbering && e.absoluteNumber) { <span class="ml-1 text-xs text-slate-500" title="Absolute episode number">({{ e.absoluteNumber }})</span> }</td>
+                    <td class="whitespace-nowrap text-slate-400" data-episode-number>
+                      @if (s.continuousNumbering && e.absoluteNumber && e.seasonNumber > 0) {
+                        {{ e.absoluteNumber }} <span class="ml-1 text-xs text-slate-500" title="Episode number within the season">({{ e.episodeNumber }})</span>
+                      } @else {
+                        {{ e.episodeNumber }}@if (s.absoluteNumbering && e.absoluteNumber) { <span class="ml-1 text-xs text-slate-500" title="Absolute episode number">({{ e.absoluteNumber }})</span> }
+                      }
+                    </td>
                     <td class="w-full max-w-0">
                       <div class="flex min-w-0 items-center gap-1.5">
                         <button class="min-w-0 truncate text-left hover:text-accent-300" [title]="e.overview ?? ''" (click)="detailEpisodeId.set(e.id)" data-episode-title>{{ e.title || 'TBA' }}</button>
@@ -404,6 +410,13 @@
             <option value="Absolute">Absolute, anime (Show - 1071)</option>
           </select>
           <p class="hint">How releases number this show. Absolute also matches season-numbered releases.</p>
+        </div>
+        <div>
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="editContinuous" data-continuous /> Continuous numbering across seasons</label>
+          <p class="hint">
+            Lists and names episodes by one running number ({{ s.title }} - 014) instead of S02E01. Seasons and specials stay as they are.
+            After saving you can review and rename the existing files. Media servers may need a matching episode order for the show.
+          </p>
         </div>
         <div>
           <label for="quality_profile" class="label">Quality profile</label>

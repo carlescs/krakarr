@@ -118,6 +118,31 @@ public sealed class SeriesOrganizerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Converts_files_to_continuous_numbers_and_back()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        async Task<List<string>> Convert(bool continuous)
+        {
+            using var scope = _services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            var series = await db.Series.SingleAsync(ct);
+            series.ContinuousNumbering = continuous;
+            await SeriesService.EnsureAbsoluteNumbersAsync(db, series.Id, ct); // the source has none
+            await db.SaveChangesAsync(ct);
+            await scope.ServiceProvider.GetRequiredService<SeriesOrganizer>().OrganizeAsync(series.Id, renameFolder: false, ct);
+            var paths = await db.EpisodeFiles.OrderBy(f => f.Id).Select(f => f.RelativePath).ToListAsync(ct);
+            Assert.All(paths, p => Assert.True(File.Exists(Path.Combine(series.Path, p)), p));
+            return paths;
+        }
+
+        Assert.Equal([Path.Combine("Season 01", "Test Show - 001 - Chapter 1 [WEBDL-1080p].mkv"), Path.Combine("Season 01", "Test Show - 002 - Chapter 2 [WEBDL-1080p].mkv")],
+            await Convert(true));
+        Assert.True(File.Exists(Path.Combine(TvRoot, "test show", "Season 01", "Test Show - 001 - Chapter 1 [WEBDL-1080p].en.srt")));
+        Assert.Equal([Path.Combine("Season 01", "Test Show - S01E01 - Chapter 1 [WEBDL-1080p].mkv"), Path.Combine("Season 01", "Test Show - S01E02 - Chapter 2 [WEBDL-1080p].mkv")],
+            await Convert(false));
+    }
+
+    [Fact]
     public async Task Renames_files_subtitles_and_series_folder()
     {
         var ct = TestContext.Current.CancellationToken;

@@ -96,6 +96,8 @@ public class TvdbClientTests
         Assert.Equal("tt0903747", info.ImdbId);
         Assert.Equal(1396, info.TmdbId); // from remote ids
         Assert.Equal(81189, info.TvdbId);
+        // No absolute numbers there: regular episodes are counted, specials are not.
+        Assert.Equal([1, 2, null], info.Episodes.Select(e => e.AbsoluteNumber));
         Assert.Equal("http://img/poster.jpg", info.PosterUrl);
         Assert.Equal("http://img/fanart.jpg", info.FanartUrl);
         Assert.Equal("Ended", info.Status);
