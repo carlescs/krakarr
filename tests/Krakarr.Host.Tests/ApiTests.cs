@@ -97,7 +97,7 @@ public abstract class ApiTests
         Assert.Equal(HttpStatusCode.Forbidden, (await apiClient.GetAsync("/api/v1/settings/general", ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await apiClient.PostAsync("/api/v1/settings/general/regenerate-api-key", null, ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,
-            (await apiClient.PostAsJsonAsync("/api/v1/users", new { username = "backdoor", password = "password-123", role = "Admin" }, ct)).StatusCode);
+            (await apiClient.PostAsJsonAsync("/api/v1/users", new { username = "backdoor", role = "Admin" }, ct)).StatusCode);
         Assert.Equal(key, (await client.GetFromJsonAsync<JsonElement>("/api/v1/settings/general", ct)).GetProperty("apiKey").GetString());
     }
 
