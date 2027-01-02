@@ -110,6 +110,18 @@
         </select>
         <p class="hint">Audio language assumed for releases whose names carry no language tag, e.g. a Spanish tracker that doesn't add “SPANISH”.</p>
       </div>
+      <div>
+        <label class="label" for="indexers-seed-ratio">Seed ratio</label>
+        <input id="indexers-seed-ratio" class="input" type="number" min="0" step="0.1" [(ngModel)]="f.seedRatio" placeholder="Download client setting" />
+      </div>
+      <div>
+        <label class="label" for="indexers-seed-time">Seed time (minutes)</label>
+        <input id="indexers-seed-time" class="input" type="number" min="0" step="1" [(ngModel)]="f.seedTimeMinutes" placeholder="Download client setting" />
+      </div>
+      <p class="hint sm:col-span-2">
+        For trackers with their own seeding rules. A torrent stops at whichever limit it reaches first, so if the tracker accepts only
+        one of them, set the other to 0 (no limit). Empty uses the download client's setting.
+      </p>
       <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="f.enabled" /> Enabled</label>
       <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="f.enableRss" /> Use for RSS sync</label>
     </div>
@@ -163,7 +175,7 @@
             </li>
           }
         </ul>
-        <p class="hint">Indexers already added only get their API key refreshed.</p>
+        <p class="hint">Indexers already added get their API key refreshed, and Prowlarr's seed ratio and time if they have none.</p>
       }
     }
     <ng-container footer>

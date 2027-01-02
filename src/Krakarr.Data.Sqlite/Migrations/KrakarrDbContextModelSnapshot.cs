@@ -15,7 +15,7 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230155108_ContinuousNumbering";
+    public override string LastMigrationId => "20270102080238_IndexerSeeding";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -175,6 +175,9 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER");
 
                 b.Property<long?>("ImportedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("IndexerId")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("IndexerName")
@@ -446,6 +449,12 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER");
 
                 b.Property<int>("Protocol")
+                    .HasColumnType("INTEGER");
+
+                b.Property<double?>("SeedRatio")
+                    .HasColumnType("REAL");
+
+                b.Property<int?>("SeedTimeMinutes")
                     .HasColumnType("INTEGER");
 
                 b.PrimitiveCollection<string>("TvCategories")

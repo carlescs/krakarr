@@ -80,7 +80,7 @@ public class QBittorrentApiTests
     {
         var fake = new FakeQBittorrent();
         using var api = new QBittorrentApi(Settings, fake);
-        await api.AddAsync("magnet:?xt=urn:btih:abc", null, "krakarr", "movies", "/data/downloads", paused: false, TestContext.Current.CancellationToken);
+        await api.AddAsync("magnet:?xt=urn:btih:abc", null, "krakarr", "movies", "/data/downloads", paused: false, ct: TestContext.Current.CancellationToken);
 
         var add = fake.Requests.Single(r => r.Path == "/api/v2/torrents/add");
         Assert.Contains("name=tags", add.Body);

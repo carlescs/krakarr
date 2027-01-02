@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
@@ -146,13 +147,13 @@ public sealed class QBittorrentEngineTests : IAsyncLifetime
         Assert.Equal(QBittorrentEngine.RemovedMessage, movieRow.ImportMessage);
     }
 
-    private async Task AddRowAsync(string hash, int? movieId, bool imported)
+    private async Task AddRowAsync(string hash, int? movieId, bool imported, int? indexerId = null)
     {
         await WithDb(async db =>
         {
             db.Downloads.Add(new Download
             {
-                Client = DownloadClients.QBittorrent, InfoHash = hash, Name = hash[..4], SavePath = "/x", MovieId = movieId, Imported = imported,
+                Client = DownloadClients.QBittorrent, InfoHash = hash, Name = hash[..4], SavePath = "/x", MovieId = movieId, Imported = imported, IndexerId = indexerId,
                 Added = DateTimeOffset.UtcNow.AddDays(-1),
             });
             return await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -183,6 +184,59 @@ public sealed class QBittorrentEngineTests : IAsyncLifetime
 
         await _engine.SyncAsync(_settings with { SeedRatioLimit = 1.5 }, ct); // stays removed, no double delete
         Assert.Single(_fake.Requests, r => r.Path == "/api/v2/torrents/delete");
+    }
+
+    [Fact]
+    public async Task Indexer_seeding_rules_win_over_the_global_limits()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        const string strict = "2222222222222222222222222222222222222222"; // tracker that wants ratio 3
+        const string loose = "3333333333333333333333333333333333333333"; // tracker content with 0.5
+        const string deleted = "4444444444444444444444444444444444444444"; // indexer gone: global limit
+        var (strictId, looseId) = await WithDb(async db =>
+        {
+            var a = new Indexer { Name = "Strict", BaseUrl = "https://a.test", SeedRatio = 3 };
+            var b = new Indexer { Name = "Loose", BaseUrl = "https://b.test", SeedRatio = 0.5 };
+            db.Indexers.AddRange(a, b);
+            await db.SaveChangesAsync(ct);
+            return (a.Id, b.Id);
+        });
+        foreach (var (hash, indexerId, ratio) in new[] { (strict, strictId, 2.0), (loose, looseId, 0.6), (deleted, 999, 2.0) })
+        {
+            await AddRowAsync(hash, movieId: 1, imported: true, indexerId);
+            _fake.Torrents.Add(new(hash, hash[..4], "krakarr", Progress: 1, State: "uploading", Ratio: ratio));
+        }
+
+        await _engine.SyncAsync(_settings with { SeedRatioLimit = 1, SeedTimeLimitMinutes = 0 }, ct);
+
+        Assert.Equal([strict], await WithDb(db => db.Downloads.Select(d => d.InfoHash).ToListAsync(ct)));
+
+        // A limit changed later applies to torrents already seeding.
+        await WithDb(db => db.Indexers.Where(i => i.Id == strictId).ExecuteUpdateAsync(x => x.SetProperty(i => i.SeedRatio, 2), ct));
+        await _engine.SyncAsync(_settings with { SeedRatioLimit = 1, SeedTimeLimitMinutes = 0 }, ct);
+        Assert.Equal(0, await WithDb(db => db.Downloads.CountAsync(ct)));
+    }
+
+    [Fact]
+    public async Task Adds_torrents_with_their_indexers_seeding_rules()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var id = await WithDb(async db =>
+        {
+            var indexer = new Indexer { Name = "Private", BaseUrl = "https://a.test", SeedRatio = 1.5, SeedTimeMinutes = 0 };
+            db.Indexers.Add(indexer);
+            await db.SaveChangesAsync(ct);
+            return indexer.Id;
+        });
+
+        var row = await _engine.AddMagnetAsync($"magnet:?xt=urn:btih:{Hash}&dn=A", new AddTorrentOptions { IndexerId = id }, ct);
+        Assert.Equal(id, row.IndexerId);
+        var body = Regex.Replace(_fake.Requests.Single(r => r.Path == "/api/v2/torrents/add").Body, @"\s+", " ");
+        Assert.Matches("name=\"?ratioLimit\"? 1\\.5 ", body);
+        Assert.Matches("name=\"?seedingTimeLimit\"? -1 ", body); // 0 = no limit
+
+        await _engine.AddMagnetAsync("magnet:?xt=urn:btih:2222222222222222222222222222222222222222&dn=B", new AddTorrentOptions(), ct);
+        Assert.DoesNotContain("Limit", _fake.Requests.Last(r => r.Path == "/api/v2/torrents/add").Body);
     }
 
     [Fact]

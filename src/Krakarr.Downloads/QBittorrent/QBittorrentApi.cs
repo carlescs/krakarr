@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
@@ -210,7 +211,10 @@ public sealed class QBittorrentApi : IDisposable
     }
 
     /// <summary>Adds a torrent from a magnet link or from .torrent bytes, tagged with <paramref name="tag"/>.</summary>
-    public async Task AddAsync(string? magnet, byte[]? torrentFile, string tag, string? category, string? savePath, bool paused, CancellationToken ct = default)
+    /// <param name="seedRatio">The torrent's own ratio limit (0 = none); null = qBittorrent's global one.</param>
+    /// <param name="seedMinutes">The torrent's own seeding time limit (0 = none); null = qBittorrent's global one.</param>
+    public async Task AddAsync(string? magnet, byte[]? torrentFile, string tag, string? category, string? savePath, bool paused,
+        double? seedRatio = null, int? seedMinutes = null, CancellationToken ct = default)
     {
         var body = await SendStringAsync(() =>
         {
@@ -238,6 +242,10 @@ public sealed class QBittorrentApi : IDisposable
                 form.Add(TextPart("true"), "paused");   // qBittorrent 4.x
                 form.Add(TextPart("true"), "stopped");  // qBittorrent 5.x
             }
+
+            // In qBittorrent -1 is "no limit" and a limit of 0 would stop the torrent at once.
+            if (seedRatio is { } ratio) form.Add(TextPart(ratio > 0 ? ratio.ToString(CultureInfo.InvariantCulture) : "-1"), "ratioLimit");
+            if (seedMinutes is { } minutes) form.Add(TextPart(minutes > 0 ? minutes.ToString(CultureInfo.InvariantCulture) : "-1"), "seedingTimeLimit");
 
             return new HttpRequestMessage(HttpMethod.Post, "api/v2/torrents/add") { Content = form };
         }, ct);

@@ -231,6 +231,7 @@ public sealed class QBittorrentEngine(
     private async Task ApplySeedingPolicyAsync(QBittorrentApi api, DownloadClientSettings settings,
         List<(Download Row, QbtTorrent Torrent)> matched, KrakarrDbContext db, DateTimeOffset now, CancellationToken ct)
     {
+        var seedRules = await IndexerSeedRules.LoadAsync(db, matched.Select(m => m.Row), ct);
         foreach (var (row, torrent) in matched.ToList())
         {
             if (torrent.Progress >= 1 && row.State == DownloadState.Seeding && SeedingPolicy.ImportFailed(row))
@@ -242,7 +243,7 @@ public sealed class QBittorrentEngine(
                 continue;
             }
 
-            if (torrent.Progress < 1 || !SeedingPolicy.IsDone(settings, row, torrent.Ratio, now))
+            if (torrent.Progress < 1 || !SeedingPolicy.IsDone(seedRules.For(row, settings), row, torrent.Ratio, now))
             {
                 continue;
             }
@@ -315,6 +316,11 @@ public sealed class QBittorrentEngine(
         var category = string.IsNullOrWhiteSpace(settings.Category) ? options.Category : settings.Category;
         var savePath = !string.IsNullOrWhiteSpace(options.SavePath) ? UnmapPath(options.SavePath, settings) : settings.SavePath;
 
+        // Its own limits also go to qBittorrent, whose global share limits could otherwise stop the torrent too early.
+        var seeding = options.IndexerId is { } indexerId
+            ? await db.Indexers.AsNoTracking().Where(i => i.Id == indexerId).Select(i => new { i.SeedRatio, i.SeedTimeMinutes }).FirstOrDefaultAsync(ct)
+            : null;
+
         try
         {
             await api.CreateTagAsync(settings.Tag, ct);
@@ -323,7 +329,7 @@ public sealed class QBittorrentEngine(
                 await api.CreateCategoryAsync(category, ct);
             }
 
-            await api.AddAsync(magnet, file, settings.Tag, category, savePath, options.Paused, ct);
+            await api.AddAsync(magnet, file, settings.Tag, category, savePath, options.Paused, seeding?.SeedRatio, seeding?.SeedTimeMinutes, ct);
         }
         catch (QBittorrentException ex)
         {
@@ -346,6 +352,7 @@ public sealed class QBittorrentEngine(
             EpisodeIds = options.EpisodeIds.ToList(),
             QualityId = options.QualityId,
             IndexerName = options.IndexerName,
+            IndexerId = options.IndexerId,
         };
         db.Downloads.Add(row);
         await db.SaveChangesAsync(ct);

@@ -59,6 +59,8 @@ Then open <http://localhost:8787>:
    torrent indexers of an existing Prowlarr (they are searched through Prowlarr's Torznab feeds). **Torrents only:** there
    is no usenet client, so add a *Newznab* feed only if its results are torrents (`.torrent` or magnet links). `.nzb`
    results show up in searches but can't be grabbed.
+   Trackers with their own seeding rules can have a **seed ratio** and **seed time** per indexer (imported from Prowlarr
+   when set there). Empty uses the download client's limit, 0 means no limit, and whichever is reached first counts.
 5. **Movies → Add movie:** search, add, and Krakarr searches, downloads and imports it for you.
 6. **Already have a library?** *Movies → Import library* / *Series → Import library* scans a root folder and matches each
    sub-folder by its name (see [Library import](#library-import)).
@@ -489,6 +491,7 @@ With telemetry off, nothing listens to the instrumentation, so it costs next to 
   while Krakarr sees `/data/downloads`, set *Remote path* = `/downloads` and *Local path* = `/data/downloads`.
   For hardlinks, both containers should mount the same host directory.
 - **Seeding** follows Krakarr's seeding settings (ratio/time limit, then remove or stop). With both limits at 0, qBittorrent's own share limits apply.
+  An indexer's own seed ratio and time are also set on the torrent in qBittorrent when it is added.
 - Use **Test** to check the URL, credentials and tag before saving. The password is never sent back to the browser.
 
 Each download stays with the client that added it. Switching only changes where *new* torrents go: torrents

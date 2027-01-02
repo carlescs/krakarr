@@ -55,7 +55,7 @@ public static class IndexerEndpoints
         // Indexers configured in a Prowlarr instance, to import them as Torznab feeds.
         group.MapPost("/prowlarr/list", ListProwlarrIndexersAsync);
 
-        // Adds the chosen Prowlarr indexers, or refreshes the API key and protocol of ones imported before.
+        // Adds the chosen Prowlarr indexers, or refreshes the API key and protocol of ones imported before (and their seeding limits while they have none).
         group.MapPost("/prowlarr/import", ImportFromProwlarrAsync);
 
         // Enabled indexers that manual search can target (no URLs or API keys, so managers can list them too).
@@ -111,6 +111,8 @@ public static class IndexerEndpoints
         existing.Priority = input.Priority;
         existing.MinimumSeeders = input.MinimumSeeders;
         existing.DefaultLanguage = NormalizeLanguage(input.DefaultLanguage);
+        existing.SeedRatio = input.SeedRatio;
+        existing.SeedTimeMinutes = input.SeedTimeMinutes;
         await db.SaveChangesAsync(ct);
         backoff.Reset(id); // the fix may be in the new settings, so give it a fresh start
         return Results.Ok(Masked(existing, db));
@@ -203,6 +205,8 @@ public static class IndexerEndpoints
                 current.ApiKey = connection.ApiKey;
                 current.ApiPath = "/api";
                 current.Protocol = IndexerProtocol.Torznab;
+                current.SeedRatio ??= p.SeedRatio; // limits entered here win
+                current.SeedTimeMinutes ??= p.SeedTimeMinutes;
                 updated++;
                 continue;
             }
@@ -221,6 +225,8 @@ public static class IndexerEndpoints
                 Enabled = p.Enabled,
                 EnableRss = p.Enabled && p.SupportsRss,
                 Priority = p.Priority,
+                SeedRatio = p.SeedRatio,
+                SeedTimeMinutes = p.SeedTimeMinutes,
             });
             added++;
         }
@@ -347,6 +353,8 @@ public static class IndexerEndpoints
             errors["baseUrl"] = ["A valid http(s) URL is required"];
         if (!string.IsNullOrWhiteSpace(input.DefaultLanguage) && !MediaLanguages.IsKnown(input.DefaultLanguage))
             errors["defaultLanguage"] = ["Unknown language"];
+        if (input.SeedRatio is { } ratio && !(ratio >= 0 && double.IsFinite(ratio))) errors["seedRatio"] = ["The seed ratio can't be negative"];
+        if (input.SeedTimeMinutes < 0) errors["seedTimeMinutes"] = ["The seed time can't be negative"];
         return errors.Count > 0 ? Results.ValidationProblem(errors) : null;
     }
 }
