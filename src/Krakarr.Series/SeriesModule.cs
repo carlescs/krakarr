@@ -3,7 +3,6 @@ using Krakarr.Core.Jobs;
 using Krakarr.Core.MediaServers;
 using Krakarr.Core.Metadata;
 using Krakarr.Plugins;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -11,7 +10,7 @@ namespace Krakarr.Series;
 
 public static class SeriesModule
 {
-    public static IServiceCollection AddKrakarrSeries(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddKrakarrSeries(this IServiceCollection services)
     {
         services.AddTmdbApi();
         services.TryAddSingleton(TimeProvider.System);
@@ -19,18 +18,18 @@ public static class SeriesModule
         services.TryAddSingleton<Krakarr.Core.Push.IPushNotifier, Krakarr.Core.Push.NullPushNotifier>();
         services.AddPluginHost<SeriesSourcePlugins>();
         services.AddSingleton<SeriesSourceDirectory>();
+        services.AddPluginHost<SceneMappingPlugins>();
+        services.AddSingleton<SceneMappingDirectory>();
         services.AddHttpClient(SeriesSourceTools.HttpClientName, c =>
         {
             c.Timeout = TimeSpan.FromSeconds(30);
             c.DefaultRequestHeaders.UserAgent.ParseAdd("Krakarr/0.1");
         });
-        services.AddHttpClient(XemClient.HttpClientName, c =>
+        services.AddHttpClient(SceneMappingHttp.ClientName, c =>
         {
-            c.BaseAddress = new Uri((configuration["Xem:BaseUrl"] ?? "https://thexem.info/").TrimEnd('/') + "/");
             c.Timeout = TimeSpan.FromSeconds(20);
             c.DefaultRequestHeaders.UserAgent.ParseAdd("Krakarr/0.1");
         });
-        services.AddScoped<IXemClient, XemClient>();
         services.AddScoped<ITmdbTvClient, TmdbTvClient>();
         services.AddScoped<ISeriesMetadata, SeriesMetadata>();
         services.AddScoped<IHealthCheck, MetadataHealthCheck>();

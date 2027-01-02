@@ -62,37 +62,39 @@ public sealed record MetadataSettings : ISettingsSection
     /// <summary>What was entered for the sources that are plugins, by name. It stays here while the plugin isn't loaded.</summary>
     public Dictionary<string, PluginValues> SeriesSources { get; init; } = [];
     /// <summary>
-    /// OMDb API key (omdbapi.com). Optional: adds IMDb, Rotten Tomatoes and Metacritic scores, content ratings, awards, box
-    /// office and credits to movies and series, so the library can be sorted and filtered by score.
+    /// Name of the plugin's provider that adds scores (IMDb, Rotten Tomatoes, Metacritic), content ratings, awards, box office and
+    /// credits to movies and series, so the library can be sorted and filtered by score; empty = off.
     /// </summary>
-    public string? OmdbApiKey { get; init; }
+    public string RatingsProvider { get; init; } = string.Empty;
+    /// <summary>What was entered for the ratings providers, by name.</summary>
+    public Dictionary<string, PluginValues> RatingsProviders { get; init; } = [];
     /// <summary>
-    /// OMDb requests the background refresh may make per day (spread over hourly runs); 0 turns it off. Free keys allow 1,000
-    /// a day, and detail pages of titles outside the library use some of them too.
+    /// Ratings requests the background refresh may make per day (spread over hourly runs); 0 turns it off. Free OMDb keys allow
+    /// 1,000 a day, and detail pages of titles outside the library use some of them too.
     /// </summary>
-    public int OmdbDailyLimit { get; init; } = DefaultOmdbDailyLimit;
-    public const int DefaultOmdbDailyLimit = 500;
+    public int RatingsDailyLimit { get; init; } = DefaultRatingsDailyLimit;
+    public const int DefaultRatingsDailyLimit = 500;
     public string Language { get; init; } = "en-US";
     /// <summary>Country (ISO 3166-1 alpha-2) whose movie release dates the calendar prefers; empty = earliest worldwide.</summary>
     public string? ReleaseRegion { get; init; }
     /// <summary>
-    /// Read scene names and scene season/episode numbering from TheXEM (thexem.info) when series are refreshed. Numbering
-    /// applies only with a <see cref="SeriesSource"/> in TheTVDB's order, which is what XEM maps; scene names always help.
+    /// Name of the plugin's provider that scene names and scene season/episode numbering are read from when series are
+    /// refreshed; empty = off. Numbering applies only with a <see cref="SeriesSource"/> in TheTVDB's order, which is what mappings are made for; scene names always help.
     /// </summary>
-    public bool SceneMapping { get; init; }
+    public string SceneMappingProvider { get; init; } = string.Empty;
+    /// <summary>What was entered for the scene mapping providers, by name.</summary>
+    public Dictionary<string, PluginValues> SceneMappingProviders { get; init; } = [];
 
-    /// <summary>Replaces masked keys (<see cref="Secrets.Mask"/>) with the stored ones. Not those of <see cref="SeriesSources"/>.</summary>
+    /// <summary>Replaces the masked TMDB key (<see cref="Secrets.Mask"/>) with the stored one. Only plugins know which of their settings are secrets.</summary>
     public MetadataSettings WithSecretsFrom(MetadataSettings stored) => this with
     {
         TmdbApiKey = Secrets.Restore(TmdbApiKey, stored.TmdbApiKey),
-        OmdbApiKey = Secrets.Restore(OmdbApiKey, stored.OmdbApiKey),
     };
 
-    /// <summary>Copy safe to return to the UI but for <see cref="SeriesSources"/>, whose secrets only their plugins know.</summary>
+    /// <summary>Copy safe to return to the UI but for the settings of plugins, whose secrets only they know.</summary>
     public MetadataSettings Masked() => this with
     {
         TmdbApiKey = Secrets.Hide(TmdbApiKey),
-        OmdbApiKey = Secrets.Hide(OmdbApiKey),
     };
 }
 

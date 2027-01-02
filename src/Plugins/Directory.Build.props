@@ -33,4 +33,12 @@
     <ProjectReference Include="$(MSBuildThisFileDirectory)../Krakarr.Series/Krakarr.Series.csproj" Private="false" ExcludeAssets="runtime" />
     <InternalsVisibleTo Include="Krakarr.Series.Tests" />
   </ItemGroup>
+  <ItemGroup Condition="$(MSBuildProjectName.StartsWith('Krakarr.SceneMapping.'))">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../Krakarr.Series/Krakarr.Series.csproj" Private="false" ExcludeAssets="runtime" />
+    <InternalsVisibleTo Include="Krakarr.Series.Tests" />
+  </ItemGroup>
+  <ItemGroup Condition="$(MSBuildProjectName.StartsWith('Krakarr.Ratings.'))">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../Krakarr.Ratings/Krakarr.Ratings.csproj" Private="false" ExcludeAssets="runtime" />
+    <InternalsVisibleTo Include="Krakarr.Ratings.Tests" />
+  </ItemGroup>
 </Project>

@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Krakarr.Data.Postgres.Migrations;
 
 /// <inheritdoc />
-public partial class _20261128080016_OmdbInfo : Migration
+public partial class _20261128080016_RatingsInfo : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Krakarr.Data.Postgres.Migrations;
 
 [DbContext(typeof(KrakarrDbContext))]
-[Migration("20261128080016_OmdbInfo")]
-partial class _20261128080016_OmdbInfo
+[Migration("20261128080016_RatingsInfo")]
+partial class _20261128080016_RatingsInfo
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)

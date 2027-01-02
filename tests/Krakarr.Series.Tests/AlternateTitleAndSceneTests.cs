@@ -1,3 +1,4 @@
+using Krakarr.SceneMapping.TheXem;
 using Krakarr.Series.Tvdb;
 using System.Text.Json;
 using Krakarr.Core.Domain;
@@ -19,8 +20,8 @@ public class AlternateTitleAndSceneTests
         var s = Office();
         SceneNumbering.Apply(s.Episodes,
         [
-            new SceneMapping(1, 1, 1, 1), new SceneMapping(1, 2, 1, 2), new SceneMapping(1, 3, 1, 3), new SceneMapping(1, 4, 1, 4),
-            new SceneMapping(1, 5, 1, 5), new SceneMapping(2, 1, 1, 6), new SceneMapping(2, 2, 1, 7),
+            new Series.SceneMapping(1, 1, 1, 1), new Series.SceneMapping(1, 2, 1, 2), new Series.SceneMapping(1, 3, 1, 3), new Series.SceneMapping(1, 4, 1, 4),
+            new Series.SceneMapping(1, 5, 1, 5), new Series.SceneMapping(2, 1, 1, 6), new Series.SceneMapping(2, 2, 1, 7),
         ]);
         return s;
     }
@@ -141,12 +142,12 @@ public class AlternateTitleAndSceneTests
               {"scene":{"season":1,"episode":1},"tvdb":{"season":1}}
             ],"message":""}
             """);
-        Assert.Equal([new SceneMapping(2, 1, 1, 13)], XemClient.ParseMappings(map.RootElement));
+        Assert.Equal([new Series.SceneMapping(2, 1, 1, 13)], TheXemProvider.ParseMappings(map.RootElement));
 
         using var names = JsonDocument.Parse("""
             {"result":"success","data":{"all":["Shingeki no Kyojin",{"Attack on Titan":"us"}],"2":["Shingeki no Kyojin Season 2"]}}
             """);
-        Assert.Equal(["Shingeki no Kyojin", "Attack on Titan", "Shingeki no Kyojin Season 2"], XemClient.ParseNames(names.RootElement));
+        Assert.Equal(["Shingeki no Kyojin", "Attack on Titan", "Shingeki no Kyojin Season 2"], TheXemProvider.ParseNames(names.RootElement));
     }
 
     [Fact]

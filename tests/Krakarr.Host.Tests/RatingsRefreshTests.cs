@@ -2,39 +2,47 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Krakarr.Core.Domain;
 using Krakarr.Data;
-using Krakarr.Host.Integrations;
+using Krakarr.Ratings;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Krakarr.Host.Tests;
 
-public sealed class OmdbRefreshFactory : KrakarrFactory
+public sealed class RatingsRefreshFactory : KrakarrFactory
 {
     public FakeOmdb Omdb { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
-        builder.ConfigureServices(s => s.AddHttpClient(OmdbClient.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => Omdb));
+        builder.ConfigureServices(s => s.AddHttpClient(RatingsModule.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => Omdb));
     }
 }
 
-public sealed class OmdbRefreshTests(OmdbRefreshFactory factory) : IClassFixture<OmdbRefreshFactory>
+public sealed class RatingsRefreshTests(RatingsRefreshFactory factory) : IClassFixture<RatingsRefreshFactory>
 {
-    private async Task<HttpClient> AdminAsync(CancellationToken ct)
-    {
-        var client = factory.CreateClient(new() { HandleCookies = true });
-        var status = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/status", ct);
-        var url = status.GetProperty("setupRequired").GetBoolean() ? "/api/v1/auth/setup" : "/api/v1/auth/login";
-        (await client.PostAsJsonAsync(url, new { username = "admin", password = "correct-horse", setupToken = KrakarrFactory.TestSetupToken }, ct)).EnsureSuccessStatusCode();
-        return client;
-    }
-
     private async Task RunTaskAsync(CancellationToken ct)
     {
         using var scope = factory.Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<OmdbRefreshTask>().ExecuteAsync(ct);
+        await scope.ServiceProvider.GetRequiredService<RatingsRefreshTask>().ExecuteAsync(ct);
+    }
+
+    private async Task AgeAsync(CancellationToken ct)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        var old = DateTimeOffset.UtcNow.AddDays(-30);
+        await db.Movies.Where(m => m.OmdbUpdated != null).ExecuteUpdateAsync(s => s.SetProperty(m => m.OmdbUpdated, old), ct);
+        await db.Series.Where(m => m.OmdbUpdated != null).ExecuteUpdateAsync(s => s.SetProperty(m => m.OmdbUpdated, old), ct);
+    }
+
+    /// <summary>What Health says about ratings.</summary>
+    private async Task<string> HealthAsync(CancellationToken ct)
+    {
+        using var scope = factory.Services.CreateScope();
+        var check = scope.ServiceProvider.GetServices<Core.Health.IHealthCheck>().OfType<RatingsHealthCheck>().Single();
+        return string.Join('\n', (await check.CheckAsync(ct)).Select(p => p.Message));
     }
 
     [Fact]
@@ -56,16 +64,17 @@ public sealed class OmdbRefreshTests(OmdbRefreshFactory factory) : IClassFixture
             (matrixId, unknownId, officeId) = (matrixRow.Id, unknownRow.Id, officeRow.Id);
         }
 
-        var client = await AdminAsync(ct);
+        var client = await factory.AdminClientAsync(ct);
 
-        // No key: the task does nothing.
+        // Off: the task does nothing.
         await RunTaskAsync(ct);
         Assert.Empty(factory.Omdb.Requests);
 
         var meta = await client.GetFromJsonAsync<JsonElement>("/api/v1/settings/metadata", ct);
-        Assert.Equal(500, meta.GetProperty("omdbDailyLimit").GetInt32());
+        Assert.Equal(500, meta.GetProperty("ratingsDailyLimit").GetInt32());
         var updated = JsonSerializer.Deserialize<Dictionary<string, object?>>(meta.GetRawText())!;
-        updated["omdbApiKey"] = "omdb-key";
+        updated["ratingsProvider"] = "omdb";
+        updated["ratingsProviders"] = new { omdb = new { apiKey = "omdb-key" } };
         (await client.PutAsJsonAsync("/api/v1/settings/metadata", updated, ct)).EnsureSuccessStatusCode();
 
         await RunTaskAsync(ct);
@@ -107,13 +116,29 @@ public sealed class OmdbRefreshTests(OmdbRefreshFactory factory) : IClassFixture
         // Everything is fresh now: the next run asks OMDb nothing.
         await RunTaskAsync(ct);
         Assert.Equal(3, factory.Omdb.Requests.Count);
+
+        // Due again, but the plugin isn't loaded: what is stored stays, Health says so, and live lookups have no answer.
+        const string plugin = "/api/v1/plugins/ratings/Krakarr.Ratings.Omdb";
+        await AgeAsync(ct);
+        (await client.PostAsync(new Uri($"{plugin}/unload", UriKind.Relative), null, ct)).EnsureSuccessStatusCode();
+        await RunTaskAsync(ct);
+        Assert.Equal(3, factory.Omdb.Requests.Count);
+        matrix = await client.GetFromJsonAsync<JsonElement>($"/api/v1/movies/{matrixId}", ct);
+        Assert.Equal(8.7, matrix.GetProperty("omdb").GetProperty("imdb").GetDouble());
+        Assert.Contains("ratings provider 'omdb' isn't loaded", await HealthAsync(ct));
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, (await client.GetAsync("/api/v1/ratings/tt0133093", ct)).StatusCode);
+
+        (await client.PostAsync(new Uri($"{plugin}/load", UriKind.Relative), null, ct)).EnsureSuccessStatusCode();
+        await RunTaskAsync(ct);
+        Assert.Equal(6, factory.Omdb.Requests.Count);
+        Assert.Empty(await HealthAsync(ct));
     }
 
     [Fact]
     public void Budget_spreads_the_daily_limit_over_hourly_runs()
     {
-        Assert.Equal(21, OmdbRefreshTask.Budget(500));
-        Assert.Equal(1, OmdbRefreshTask.Budget(5));
-        Assert.Equal(0, OmdbRefreshTask.Budget(0));
+        Assert.Equal(21, RatingsRefreshTask.Budget(500));
+        Assert.Equal(1, RatingsRefreshTask.Budget(5));
+        Assert.Equal(0, RatingsRefreshTask.Budget(0));
     }
 }

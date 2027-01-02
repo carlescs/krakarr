@@ -111,7 +111,7 @@ public sealed class MovieService(
             if (lookup.ImdbId is not null && lookup.ImdbId != movie.ImdbId)
             {
                 movie.ImdbId = lookup.ImdbId;
-                OmdbInfo.Reset(movie); // scores of the old id; the OMDb task looks the new one up
+                RatingsInfo.Reset(movie); // scores of the old id; the ratings task looks the new one up
             }
             movie.Title = lookup.Title;
             movie.OriginalTitle = lookup.OriginalTitle;

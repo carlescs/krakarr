@@ -101,7 +101,7 @@ export class MovieListPage implements OnInit {
   protected readonly query = signal('');
   private readonly committedQuery = signal('');
   protected readonly filter = signal<MovieFilter>('all');
-  /** Minimum IMDb rating (from OMDb); null = any. */
+  /** Minimum IMDb rating (from the ratings provider); null = any. */
   protected readonly minRating = signal<number | null>(null);
   protected readonly minRatings = MIN_RATINGS;
   protected readonly activeFilters = computed(() => Number(this.filter() !== 'all') + Number(this.minRating() !== null));

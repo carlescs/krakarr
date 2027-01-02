@@ -1,0 +1,17 @@
+@let id = 'settings-' + kind();
+<div>
+  <label class="label" [for]="id">{{ label() }}</label>
+  <select [id]="id" class="input max-w-xs" [ngModel]="name()" (ngModelChange)="select($event)">
+    @for (option of options(); track option.name) { <option [value]="option.name">{{ option.displayName }}</option> }
+  </select>
+  <p class="hint"><ng-content /></p>
+</div>
+@if (error(); as message) { <p class="text-sm text-rose-300">{{ message }}</p> }
+@if (selected(); as option) {
+  @if (option.hint) { <p class="hint">{{ option.hint }}</p> }
+  @if (!option.available) {
+    <p class="text-sm text-amber-300" data-unavailable>Its plugin isn't loaded, so {{ unavailable() }}. Load the plugin below, or select something else.</p>
+  } @else if (values()[option.name]; as entered) {
+    <kr-plugin-fields [fields]="option.fields" [values]="entered" [idPrefix]="'settings-' + option.name" />
+  }
+}

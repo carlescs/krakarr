@@ -86,8 +86,9 @@ public sealed class SeriesTasksTests : IAsyncLifetime
         services.AddSingleton<IDownloadService>(_downloads);
         services.AddSingleton<IFileTransfer, FileTransfer>();
         services.AddSingleton<IConfiguration>(config);
-        services.AddKrakarrSeries(config);
+        services.AddKrakarrSeries();
         services.AddSingleton<SeriesSourceDirectory>(new FakeSourceDirectory());
+        services.AddSingleton<SceneMappingDirectory>(new FakeSceneMappingDirectory());
         _services = services.BuildServiceProvider();
         using var scope = _services.CreateScope();
         await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().Database.EnsureCreatedAsync();

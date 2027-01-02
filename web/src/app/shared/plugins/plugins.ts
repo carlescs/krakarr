@@ -16,6 +16,9 @@ export class Plugins implements OnInit {
   /** What the plugins are for, as the API names it. */
   readonly kind = input.required<string>();
 
+  /** Title of the card, for pages that list several kinds. */
+  readonly heading = input('Plugins');
+
   /** Plugins were loaded or unloaded, so there may be other providers now. */
   readonly changed = output<void>();
 

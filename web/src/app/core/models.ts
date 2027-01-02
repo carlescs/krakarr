@@ -183,7 +183,7 @@ export interface Movie {
   collectionId?: number | null;
   /** Wanted audio languages for this movie; null = the global default. */
   languages?: string[] | null;
-  /** Scores and facts from OMDb as last stored; null until OMDb has been asked. */
+  /** Scores and facts from the ratings provider as last stored; null until it has been asked. */
   omdb?: OmdbInfo | null;
 }
 
@@ -204,7 +204,7 @@ export interface MovieListQuery {
   /** Only the movies of this library. */
   library?: number;
   page?: number; pageSize?: number; q?: string; filter?: MovieFilter; sort?: MovieSortKey; desc?: boolean; groupBy?: MovieGrouping;
-  /** Minimum IMDb rating (from OMDb); unrated titles don't match. */
+  /** Minimum IMDb rating (from the ratings provider); unrated titles don't match. */
   minRating?: number;
 }
 /** One page of the movie library list (GET /movies). */
@@ -302,7 +302,7 @@ export interface Series {
   seasons: SeasonInfo[];
   /** Wanted audio languages for this series; null = the global default. */
   languages?: string[] | null;
-  /** Scores and facts from OMDb as last stored; null until OMDb has been asked. */
+  /** Scores and facts from the ratings provider as last stored; null until it has been asked. */
   omdb?: OmdbInfo | null;
 }
 /** Row of the series grid (GET /series). */
@@ -317,7 +317,7 @@ export interface SeriesListQuery {
   /** Only the series of this library. */
   library?: number;
   page?: number; pageSize?: number; q?: string; filter?: SeriesFilter; sort?: SeriesSortKey; desc?: boolean;
-  /** Minimum IMDb rating (from OMDb); unrated titles don't match. */
+  /** Minimum IMDb rating (from the ratings provider); unrated titles don't match. */
   minRating?: number;
 }
 /** One page of the series library list (GET /series). */
@@ -444,9 +444,12 @@ export interface MediaManagementSettings {
   /** Days files stay in the recycle bin; 0 = forever. */
   recycleBinCleanupDays?: number;
 }
-/** Where series come from: TMDB, which is built in, or a plugin. */
-export interface SeriesSource { name: string; displayName: string; hint?: string | null; available: boolean; fields: PluginField[]; }
-/** Scores and facts from OMDb (looked up by IMDb id); each is null when OMDb has none. */
+/** A provider to choose in the settings: a plugin's, or what there is without one (`builtIn`; an empty name is "off"). */
+export interface PluginOption { name: string; displayName: string; hint?: string | null; available: boolean; builtIn: boolean; fields: PluginField[]; }
+
+/** What was entered for the providers of a kind, by name. */
+export type PluginChoiceValues = Record<string, Record<string, unknown>>;
+/** Scores and facts from the ratings provider, such as OMDb (looked up by IMDb id); each is null when it has none. */
 export interface OmdbInfo {
   imdb: number | null; imdbVotes: number | null; rottenTomatoes: number | null; metacritic: number | null; rottenTomatoesUrl: string | null;
   /** Content rating ("PG-13", "TV-MA"). */
@@ -457,10 +460,14 @@ export interface OmdbInfo {
 /** Minimum IMDb ratings offered by the library filters. */
 export const MIN_RATINGS = [5, 6, 7, 8] as const;
 export interface MetadataSettings {
-  tmdbApiKey?: string; seriesSource: string; seriesSources: Record<string, Record<string, unknown>>; omdbApiKey?: string;
-  /** OMDb requests the background refresh may make per day; 0 = off. */
-  omdbDailyLimit?: number;
-  language: string; releaseRegion?: string | null; sceneMapping?: boolean;
+  tmdbApiKey?: string; seriesSource: string; seriesSources: PluginChoiceValues;
+  /** Where scores come from; empty = off. */
+  ratingsProvider: string; ratingsProviders: PluginChoiceValues;
+  /** Requests the background refresh of scores may make per day; 0 = off. */
+  ratingsDailyLimit?: number;
+  language: string; releaseRegion?: string | null;
+  /** Where the names and numbers of scene releases come from; empty = off. */
+  sceneMappingProvider: string; sceneMappingProviders: PluginChoiceValues;
 }
 /** A library path as Krakarr sees it (from) and as the media server sees it (to). */
 export interface PathMapping { from: string; to: string; }

@@ -54,7 +54,7 @@ public sealed class MetadataHealthCheckTests
     }
 
     private Task<IReadOnlyList<HealthProblem>> CheckAsync() =>
-        new MetadataHealthCheck(new Settings(() => _meta), new TmdbApi(new Factory(_tmdb), new ConfigurationBuilder().Build()), _sources, _cache)
+        new MetadataHealthCheck(new Settings(() => _meta), new TmdbApi(new Factory(_tmdb), new ConfigurationBuilder().Build()), _sources, new FakeSceneMappingDirectory(), _cache)
             .CheckAsync(TestContext.Current.CancellationToken);
 
     [Fact]
@@ -142,6 +142,15 @@ public sealed class MetadataHealthCheckTests
         _sources.Loaded.Clear();
         var problem = Assert.Single(await CheckAsync());
         Assert.Equal(("tvdb", HealthSeverity.Error), (problem.Key, problem.Severity));
+        Assert.Contains("isn't loaded", problem.Message);
+    }
+
+    [Fact]
+    public async Task A_scene_mapping_provider_that_is_not_loaded_is_a_warning()
+    {
+        _meta = new MetadataSettings { TmdbApiKey = "good", SceneMappingProvider = "thexem" };
+        var problem = Assert.Single(await CheckAsync());
+        Assert.Equal(("scenemapping.thexem", HealthSeverity.Warning), (problem.Key, problem.Severity));
         Assert.Contains("isn't loaded", problem.Message);
     }
 }

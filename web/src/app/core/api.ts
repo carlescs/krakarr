@@ -7,7 +7,7 @@ import { readNdjson } from './ndjson';
 import type { Passkey, PasskeyCreationOptionsJson, PasskeyCredentialJson, PasskeyRequestOptionsJson } from './passkeys';
 import type { PushDevice, PushStatus, PushTestResult, PushTopic } from './push';
 import {
-  AuthStatus, AutomationSettings, BlocklistItem, BackupInfo, BackupList, BackupSettings, CommandInfo, DirectoryListing, DirectDownloadRequest, DownloadClient, DownloadClientSettings, DownloadClientStatus, DownloadClientTestResult, SeriesSource, GeneralSettings, HistoryPage, HistoryQuery, Indexer, IndexerType, SearchIndexer,
+  AuthStatus, AutomationSettings, BlocklistItem, BackupInfo, BackupList, BackupSettings, CommandInfo, DirectoryListing, DirectDownloadRequest, DownloadClient, DownloadClientSettings, DownloadClientStatus, DownloadClientTestResult, PluginOption, GeneralSettings, HistoryPage, HistoryQuery, Indexer, IndexerType, SearchIndexer,
   IndexerTestResult, ProwlarrImportResult, ProwlarrListResult, SearchStreamEvent, Language, LanguageCatalog, LanguageSettings, TorrentDetails, MovieImportCandidate, SeriesImportCandidate, ScoredSubtitle, BestSubtitleMatches, SubtitleCandidate, SubtitleCandidates, SubtitleFile, SubtitleFileRef, PluginList, SubtitleProvider, SubtitleSettings, SubtitleSyncTools, RedundantSubtitlePage, TranscodeCapabilities, TranscodeExclusion, TranscodeBulkDeleteResult, TranscodeHistoryQuery, TranscodeJobDetail, TranscodeJobPage, TranscodeJobPosition, TranscodeRule, TranscodeScanResult, TranscodeScope, TranscodeSettings, TranscodeStatistics, TranscodeQueueCount, TranscodeStatus, WantedCounts, WantedList, WantedPage, WantedQuery, WantedType, WantedSubtitleLanguages, WantedSubtitlePage, WantedSubtitleQuery, Episode, EpisodeDetails, EpisodeNumbering, SeasonDetails, EpisodeRelease, MediaInfo, MediaType, MonitorMode, Series, SeriesListPage, SeriesListQuery, MediaManagementSettings, MetadataSettings, OrganizePreview, BulkOrganizePreview, Movie, MovieCollectionDetails, MovieCollectionSummary, MovieFilter, MovieListPage, MovieListQuery, MovieLookup, Quality, QualityProfile, CustomFormat, CustomFormatApp, CustomFormatImportResult, CustomFormatSchema, CustomFormatTestResult,
   Library, SaveLibrary, ReleaseDecision, ReleaseInfo, Credits, TitleReview, MovieDetails, SeriesDetails, PersonDetails, PersonLookup, KeywordLookup, CalendarEntry, MinimumAvailability, DiscoverPage, MovieDiscoverList, SeriesDiscoverList, RootFolder, ScheduledTaskInfo, SearchResult, SearchType, SeriesLookup, SystemStatus, TorrentStatus,
   DashboardLayout, DashboardPanelLayout, DashboardStats, OmdbInfo, UserAccount, UserRole, MediaServer, MediaServerConnection, MediaServerLink, MediaServerTestResult, MediaServerUser, MediaServerAccounts, PlayState, RecentlyPlayed, SeriesPlayStatus, TelemetrySettings, TelemetryStatus, MediaRequest, MediaRequestPage, RequestSortKey, RequestStatus, ApproveRequestOptions, AppNotification, BackgroundTask, Subscription, SubscriptionState, Subscriber, BulkResult, UntrackedFile, BulkDownloadAction, ImportIssue, ManualImportOrigin, ManualImportRequest, ManualImportScan, DownloadMediaInfo, HealthReport, IndexerStatus, WatchedMovieSettings, WatchedMoviePage, WatchedMovieAction, WatchedMovieResult,
@@ -264,7 +264,8 @@ export class Api {
   // Downloads
   downloads() { return this.get<TorrentStatus[]>('downloads'); }
   downloadClientStatus() { return this.get<DownloadClientStatus>('downloads/client'); }
-  seriesSources() { return this.get<SeriesSource[]>('settings/series-sources'); }
+  /** The providers of one kind of metadata: `series-sources`, `ratings-providers` or `scene-mapping-providers`. */
+  metadataProviders(list: string) { return this.get<PluginOption[]>(`settings/${list}`); }
   downloadClients() { return this.get<DownloadClient[]>('settings/download-clients'); }
   testDownloadClient(settings: DownloadClientSettings) { return this.post<DownloadClientTestResult>('downloads/client/test', settings); }
   addMagnet(magnet: string, category?: string, link: DownloadLink = {}) { return this.post<unknown>('downloads/magnet', { magnet, category, ...link }); }
@@ -477,7 +478,7 @@ export class Api {
   /** Shows tagged with every one of the keywords, most popular first. */
   seriesByKeywords(ids: readonly number[], page = 1) { return this.get<DiscoverPage<SeriesLookup>>('series/discover/keywords', { keywords: ids.join(','), page }); }
   person(tmdbId: number) { return this.get<PersonDetails>(`people/${tmdbId}`); }
-  /** OMDb scores and facts (IMDb, Rotten Tomatoes, Metacritic, rating, awards…); null (HTTP 204) when no OMDb key is set or OMDb has nothing. */
+  /** Scores and facts from the ratings provider (IMDb, Rotten Tomatoes, Metacritic, rating, awards…); null (HTTP 204) when ratings are off or their provider has nothing. */
   ratings(imdbId: string) { return this.get<OmdbInfo | null>(`ratings/${encodeURIComponent(imdbId)}`); }
   /** Replaces the editable fields; `languages` null = use the global default. */
   /** `title`: undefined keeps the current title, blank restores the metadata title. `libraryId`, `numbering`, `continuousNumbering`: undefined keeps them. */

@@ -420,12 +420,12 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
     /// <summary>Column lengths of the OMDb fields shared by movies and series.</summary>
     private static void ConfigureOmdb<T>(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<T> e) where T : class, IOmdbFields
     {
-        e.Property<string?>(nameof(IOmdbFields.RottenTomatoesUrl)).HasMaxLength(Krakarr.Core.Metadata.OmdbInfo.UrlMaxLength);
-        e.Property<string?>(nameof(IOmdbFields.Certification)).HasMaxLength(Krakarr.Core.Metadata.OmdbInfo.RatedMaxLength);
-        e.Property<string?>(nameof(IOmdbFields.Awards)).HasMaxLength(Krakarr.Core.Metadata.OmdbInfo.AwardsMaxLength);
-        e.Property<string?>(nameof(IOmdbFields.BoxOffice)).HasMaxLength(Krakarr.Core.Metadata.OmdbInfo.BoxOfficeMaxLength);
-        e.Property<string?>(nameof(IOmdbFields.Director)).HasMaxLength(Krakarr.Core.Metadata.OmdbInfo.PeopleMaxLength);
-        e.Property<string?>(nameof(IOmdbFields.Writer)).HasMaxLength(Krakarr.Core.Metadata.OmdbInfo.PeopleMaxLength);
-        e.Property<string?>(nameof(IOmdbFields.OmdbPlot)).HasMaxLength(Krakarr.Core.Metadata.OmdbInfo.PlotMaxLength);
+        e.Property<string?>(nameof(IOmdbFields.RottenTomatoesUrl)).HasMaxLength(Krakarr.Core.Metadata.RatingsInfo.UrlMaxLength);
+        e.Property<string?>(nameof(IOmdbFields.Certification)).HasMaxLength(Krakarr.Core.Metadata.RatingsInfo.RatedMaxLength);
+        e.Property<string?>(nameof(IOmdbFields.Awards)).HasMaxLength(Krakarr.Core.Metadata.RatingsInfo.AwardsMaxLength);
+        e.Property<string?>(nameof(IOmdbFields.BoxOffice)).HasMaxLength(Krakarr.Core.Metadata.RatingsInfo.BoxOfficeMaxLength);
+        e.Property<string?>(nameof(IOmdbFields.Director)).HasMaxLength(Krakarr.Core.Metadata.RatingsInfo.PeopleMaxLength);
+        e.Property<string?>(nameof(IOmdbFields.Writer)).HasMaxLength(Krakarr.Core.Metadata.RatingsInfo.PeopleMaxLength);
+        e.Property<string?>(nameof(IOmdbFields.OmdbPlot)).HasMaxLength(Krakarr.Core.Metadata.RatingsInfo.PlotMaxLength);
     }
 }

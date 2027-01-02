@@ -294,7 +294,7 @@ public enum MovieStatus
     Released = 2,
 }
 
-/// <summary>Scores and facts read from OMDb, stored on movies and series (see <c>OmdbInfo</c>).</summary>
+/// <summary>Scores and facts read from OMDb, stored on movies and series (see <c>RatingsInfo</c>).</summary>
 public interface IOmdbFields
 {
     string? ImdbId { get; }

@@ -12,6 +12,7 @@
     <Project Path="src/Krakarr.Movies/Krakarr.Movies.csproj" />
     <Project Path="src/Krakarr.Notifications/Krakarr.Notifications.csproj" />
     <Project Path="src/Krakarr.Plugins/Krakarr.Plugins.csproj" />
+    <Project Path="src/Krakarr.Ratings/Krakarr.Ratings.csproj" />
     <Project Path="src/Krakarr.Series/Krakarr.Series.csproj" />
     <Project Path="src/Krakarr.Subtitles/Krakarr.Subtitles.csproj" />
     <Project Path="src/Krakarr.Transcoding/Krakarr.Transcoding.csproj" />
@@ -27,6 +28,8 @@
     <Project Path="src/Plugins/Krakarr.Notifications.Ntfy/Krakarr.Notifications.Ntfy.csproj" />
     <Project Path="src/Plugins/Krakarr.Notifications.Telegram/Krakarr.Notifications.Telegram.csproj" />
     <Project Path="src/Plugins/Krakarr.Notifications.Webhook/Krakarr.Notifications.Webhook.csproj" />
+    <Project Path="src/Plugins/Krakarr.Ratings.Omdb/Krakarr.Ratings.Omdb.csproj" />
+    <Project Path="src/Plugins/Krakarr.SceneMapping.TheXem/Krakarr.SceneMapping.TheXem.csproj" />
     <Project Path="src/Plugins/Krakarr.Series.Tvdb/Krakarr.Series.Tvdb.csproj" />
     <Project Path="src/Plugins/Krakarr.Subtitles.Gestdown/Krakarr.Subtitles.Gestdown.csproj" />
     <Project Path="src/Plugins/Krakarr.Subtitles.OpenSubtitles/Krakarr.Subtitles.OpenSubtitles.csproj" />
@@ -46,6 +49,7 @@
     <Project Path="tests/Krakarr.MediaServers.Tests/Krakarr.MediaServers.Tests.csproj" />
     <Project Path="tests/Krakarr.Movies.Tests/Krakarr.Movies.Tests.csproj" />
     <Project Path="tests/Krakarr.Notifications.Tests/Krakarr.Notifications.Tests.csproj" />
+    <Project Path="tests/Krakarr.Ratings.Tests/Krakarr.Ratings.Tests.csproj" />
     <Project Path="tests/Krakarr.Series.Tests/Krakarr.Series.Tests.csproj" />
     <Project Path="tests/Krakarr.Subtitles.Tests/Krakarr.Subtitles.Tests.csproj" />
     <Project Path="tests/Krakarr.Transcoding.Tests/Krakarr.Transcoding.Tests.csproj" />
