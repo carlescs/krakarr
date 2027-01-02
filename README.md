@@ -544,6 +544,19 @@ SigNoz, Aspire Dashboard and so on. Changes apply right away, without a restart,
 Library totals come from a few aggregate queries every few minutes (configurable), and only while metrics are exported.
 With telemetry off, nothing listens to the instrumentation, so it costs next to nothing.
 
+### Indexer plugins
+
+Each type of indexer is a plugin, listed at the end of the *Indexers* page; Torznab and Newznab come in one. They work like
+[subtitle plugins](#subtitle-plugins), in `/config/plugins/indexers`, so a tracker with an API of its own can be added without
+rebuilding Krakarr. While a plugin is unloaded, its indexers keep their settings and are shown as *Unavailable*: searches skip
+them, and *Health* reports it. To write one, implement `IIndexerClient`
+([`Krakarr.Indexers.Torznab`](src/Plugins/Krakarr.Indexers.Torznab) is the example): what an indexer can be asked, and searching
+it. Skipping indexers that fail, merging and scoring the releases, seeding limits and hiding their links are Krakarr's. Krakarr
+also downloads the torrent files, without a login, so a release needs a link that works on its own, a magnet link or an info hash.
+
+Over the API, an indexer has a `type` (`GET /api/v1/indexers/types` lists them) and its `settings` by key, which replace the
+`protocol`, `baseUrl`, `apiPath` and `apiKey` of older versions.
+
 ### Direct downloads
 
 *Downloads → + Add download → Direct link* fetches a file from an `http://` or `https://` address. It works next to either
@@ -820,7 +833,7 @@ admins' notification bell until it is fixed (a dismissed problem comes back if i
 - Root folders that are missing, read-only, or empty while the library has files there (an unmounted share).
 - Downloads and root folders on different filesystems while hardlinks are on, so imports copy instead.
 - A download client that can't be reached, and a download folder that is missing or read-only.
-- No enabled indexer, or indexers that keep failing.
+- No enabled indexer, indexers that keep failing, or whose plugin isn't loaded.
 - A missing or rejected TMDB or TheTVDB key, and subtitles on without a working provider. Keys are validated against
   the service when they change, then daily (hourly after a failure); *Check now* validates them again.
 
@@ -958,7 +971,7 @@ src/
   Krakarr.Data.Sqlite/   SQLite migrations
   Krakarr.Data.Postgres/ PostgreSQL migrations
   Krakarr.Media/         Release-name parser, naming templates, hardlink/copy file transfer
-  Krakarr.Indexers/      Torznab/Newznab client + aggregated search          (Prowlarr)
+  Krakarr.Indexers/      Indexers (each type a plugin: Torznab, Newznab) + aggregated search (Prowlarr)
   Krakarr.Downloads/     MonoTorrent engine wrapper, external clients (each a plugin), grab-from-indexer (qBittorrent)
   Krakarr.Movies/        TMDB, decision engine, search/grab, import, RSS sync (Radarr)
   Krakarr.Series/        TMDB/TVDB, episode decisions, search/grab, import, RSS    (Sonarr)

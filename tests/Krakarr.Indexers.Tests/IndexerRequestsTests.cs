@@ -1,3 +1,4 @@
+using Krakarr.Indexers.Torznab;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;

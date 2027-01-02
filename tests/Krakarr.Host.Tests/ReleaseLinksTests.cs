@@ -25,18 +25,21 @@ public sealed class ReleaseLinksTests(KrakarrFactory factory) : IClassFixture<Kr
     private static readonly string MagnetUrl = $"magnet:?xt=urn:btih:{new string('a', 40)}&tr=https%3A%2F%2Ftracker.test%2F{Key}%2Fannounce";
 
     /// <summary>Two indexers with the same release, so that the better copy replaces the other one in a stream.</summary>
-    private sealed class LeakyTorznab : ITorznabClient
+    private sealed class LeakyType : IIndexerClient
     {
-        public Task<IReadOnlyList<ReleaseInfo>> SearchAsync(Indexer indexer, SearchCriteria criteria, CancellationToken ct = default) =>
+        public string Name => "torznab";
+        public string DisplayName => "Leaky";
+        public IndexerDescriptor Descriptor => new([]);
+
+        public Task<IReadOnlyList<ReleaseInfo>> SearchAsync(IndexerConnection indexer, SearchCriteria criteria, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<ReleaseInfo>>([Release(criteria.Season is null ? "Leak.Test.2020.1080p.BluRay" : "Leak.Test.S01E01.1080p.BluRay", indexer)]);
 
-        public Task<IndexerCapabilities> GetCapabilitiesAsync(Indexer indexer, bool forceRefresh = false, CancellationToken ct = default) =>
+        public Task<IndexerCapabilities> GetCapabilitiesAsync(IndexerConnection indexer, bool refresh = false, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        private static ReleaseInfo Release(string title, Indexer indexer) => new()
+        private static ReleaseInfo Release(string title, IndexerConnection indexer) => new()
         {
             Title = title, Guid = $"{DownloadUrl}&from={indexer.Name}", DownloadUrl = DownloadUrl, MagnetUrl = MagnetUrl, InfoUrl = DownloadUrl, Size = 5_000_000_000, Seeders = 10,
-            IndexerId = indexer.Id, IndexerName = indexer.Name, IndexerPriority = indexer.Priority,
         };
     }
 
@@ -59,7 +62,7 @@ public sealed class ReleaseLinksTests(KrakarrFactory factory) : IClassFixture<Kr
     {
         var downloads = new RecordingDownloads();
         using var app = factory.WithWebHostBuilder(b => b.ConfigureServices(s => s
-            .AddScoped<ITorznabClient, LeakyTorznab>().AddScoped<IDownloadService>(_ => downloads)));
+            .AddSingleton<IndexerDirectory>(new FakeIndexerTypes(new LeakyType())).AddScoped<IDownloadService>(_ => downloads)));
         await factory.AdminClientAsync(Ct); // creates the account
         var client = app.CreateClient();
         using (var scope = app.Services.CreateScope())
@@ -144,8 +147,8 @@ public sealed class ReleaseLinksTests(KrakarrFactory factory) : IClassFixture<Kr
             Episodes = [new Episode { SeasonNumber = 1, EpisodeNumber = 1, AirDate = new DateOnly(2020, 1, 1) }],
         };
         db.AddRange(movie, series,
-            new Indexer { Name = "First", BaseUrl = "https://first.test", Priority = 30 },
-            new Indexer { Name = "Second", BaseUrl = "https://second.test", Priority = 10 });
+            new Indexer { Name = "First", Type = "torznab", Priority = 30 },
+            new Indexer { Name = "Second", Type = "torznab", Priority = 10 });
         await db.SaveChangesAsync(Ct);
         return (movie.Id, series.Id);
     }

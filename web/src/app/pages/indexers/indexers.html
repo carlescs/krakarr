@@ -1,7 +1,7 @@
 <div class="mb-6 flex flex-wrap items-center gap-3">
   <h1 class="page-title mr-auto">Indexers</h1>
   <button class="btn-secondary" (click)="openProwlarr()">Import from Prowlarr</button>
-  <button class="btn-primary" (click)="edit(null)">+ Add indexer</button>
+  <button class="btn-primary" [disabled]="types().length === 0" (click)="edit(null)">+ Add indexer</button>
 </div>
 
 @if (indexers().length === 0) {
@@ -15,7 +15,7 @@
       <thead>
         <tr>
           <th krSort="name" [krSortBy]="sort">Name</th>
-          <th class="max-sm:hidden" krSort="protocol" [krSortBy]="sort">Protocol</th>
+          <th class="max-sm:hidden" krSort="type" [krSortBy]="sort">Type</th>
           <th class="hidden md:table-cell" krSort="url" [krSortBy]="sort">URL</th>
           <th class="max-sm:hidden" krSort="priority" [krSortBy]="sort">Priority</th>
           <th krSort="status" [krSortBy]="sort">Status</th>
@@ -27,14 +27,15 @@
           <tr>
             <td class="font-medium text-white">
               {{ i.name }}
-              <div class="text-xs font-normal text-slate-500 sm:hidden">{{ i.protocol }} · priority {{ i.priority }}</div>
+              <div class="text-xs font-normal text-slate-500 sm:hidden">{{ typeName(i) }} · priority {{ i.priority }}</div>
             </td>
-            <td class="max-sm:hidden">{{ i.protocol }}</td>
-            <td class="hidden max-w-xs truncate font-mono text-xs text-slate-400 md:table-cell">{{ i.baseUrl }}</td>
+            <td class="max-sm:hidden">{{ typeName(i) }}</td>
+            <td class="hidden max-w-xs truncate font-mono text-xs text-slate-400 md:table-cell">{{ address(i) }}</td>
             <td class="max-sm:hidden">{{ i.priority }}</td>
             <td>
               <span class="badge" [class]="i.enabled ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-500/15 text-slate-400'">{{ i.enabled ? 'Enabled' : 'Disabled' }}</span>
               @if (i.enableRss) { <span class="badge ml-1 bg-surface-700 max-sm:hidden text-slate-300">RSS</span> }
+              @if (!type(i.type)) { <span class="badge ml-1 bg-rose-500/15 text-rose-300">Unavailable</span> }
               @if (failing().get(i.id); as f) {
                 <div class="mt-1 text-xs" [title]="failureTitle(f)" data-failing>
                   @if (backingOff().has(i.id)) {
@@ -56,29 +57,35 @@
   </div>
 }
 
+<kr-plugins class="mt-6 block max-w-3xl" kind="indexers" (changed)="load()" />
+
 @if (form(); as f) {
   <kr-modal [title]="f.id ? 'Edit indexer' : 'Add indexer'" width="max-w-2xl" (closed)="form.set(null)">
+    @let info = type(f.type);
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      @if (info) {
+        <div class="sm:col-span-2">
+          <label class="label" for="indexers-type">Type</label>
+          <select id="indexers-type" class="input" [ngModel]="f.type" (ngModelChange)="typeChanged(f, $event)">
+            @for (t of types(); track t.name) { <option [value]="t.name">{{ t.displayName }}</option> }
+          </select>
+          @if (info.hint) { <p class="hint mt-1">{{ info.hint }}</p> }
+        </div>
+      } @else {
+        <p class="text-sm text-amber-300 sm:col-span-2" data-unavailable>
+          The plugin of this type of indexer ({{ f.type }}) isn't loaded, so searches skip it. Its settings are kept, and can be changed once the plugin is back.
+        </p>
+      }
       <div class="sm:col-span-2"><label class="label" for="indexers-name">Name</label><input id="indexers-name" class="input" [(ngModel)]="f.name" /></div>
-      <div>
-        <label class="label" for="indexers-protocol">Protocol</label>
-        <select id="indexers-protocol" class="input" [(ngModel)]="f.protocol"><option>Torznab</option><option>Newznab</option></select>
-      </div>
-      <div><label class="label" for="indexers-api-path">API path</label><input id="indexers-api-path" class="input font-mono" [(ngModel)]="f.apiPath" /></div>
-      <div class="sm:col-span-2">
-        <label class="label" for="indexers-url">URL</label>
-        <input id="indexers-url" class="input font-mono" [(ngModel)]="f.baseUrl" placeholder="https://tracker.example/api/torznab" />
-        <p class="hint">Base URL of the Torznab endpoint. The API path is appended (Jackett: …/torznab with path “/api”).</p>
-      </div>
-      <div class="sm:col-span-2"><label class="label" for="indexers-api-key">API key</label><input id="indexers-api-key" class="input font-mono" [(ngModel)]="f.apiKey" autocomplete="off" /></div>
+      @if (info) { <kr-plugin-fields class="sm:col-span-2" [fields]="info.fields" [values]="f.settings" idPrefix="indexers" /> }
       <div class="flex flex-wrap items-center gap-2 sm:col-span-2">
         <span class="text-sm text-slate-400">
           @if (categories().length > 0) { {{ categories().length }} categories from the indexer. }
           @else if (capsError()) { <span class="text-rose-300">Could not load categories: {{ capsError() }}</span> }
-          @else { Categories can be loaded from the indexer once the URL and API key are filled in. }
+          @else { Categories can be loaded from the indexer once its settings are filled in. }
         </span>
         <span class="flex-1"></span>
-        <button type="button" class="btn-secondary btn-sm" (click)="loadCategories(f)" [disabled]="loadingCaps() || !f.baseUrl">
+        <button type="button" class="btn-secondary btn-sm" (click)="loadCategories(f)" [disabled]="loadingCaps() || !isComplete(f)">
           {{ loadingCaps() ? 'Loading…' : categories().length > 0 ? 'Reload categories' : 'Load categories' }}
         </button>
       </div>
@@ -136,7 +143,7 @@
     }
     <ng-container footer>
       @if (f.id) { <button class="btn-danger mr-auto" (click)="remove(f)">Delete</button> }
-      <button class="btn-secondary" (click)="runTest(f)" [disabled]="testing()">{{ testing() ? 'Testing…' : 'Test' }}</button>
+      @if (info) { <button class="btn-secondary" (click)="runTest(f)" [disabled]="testing()">{{ testing() ? 'Testing…' : 'Test' }}</button> }
       <button class="btn-primary" (click)="save(f)" [disabled]="saving()">Save</button>
     </ng-container>
   </kr-modal>

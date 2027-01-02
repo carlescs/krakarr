@@ -193,8 +193,8 @@ public sealed class QBittorrentClientTests : IAsyncLifetime
         const string deleted = "4444444444444444444444444444444444444444"; // indexer gone: global limit
         var (strictId, looseId) = await WithDb(async db =>
         {
-            var a = new Indexer { Name = "Strict", BaseUrl = "https://a.test", SeedRatio = 3 };
-            var b = new Indexer { Name = "Loose", BaseUrl = "https://b.test", SeedRatio = 0.5 };
+            var a = new Indexer { Name = "Strict", Type = "torznab", SeedRatio = 3 };
+            var b = new Indexer { Name = "Loose", Type = "torznab", SeedRatio = 0.5 };
             db.Indexers.AddRange(a, b);
             await db.SaveChangesAsync(ct);
             return (a.Id, b.Id);
@@ -221,7 +221,7 @@ public sealed class QBittorrentClientTests : IAsyncLifetime
         var ct = TestContext.Current.CancellationToken;
         var id = await WithDb(async db =>
         {
-            var indexer = new Indexer { Name = "Private", BaseUrl = "https://a.test", SeedRatio = 1.5, SeedTimeMinutes = 0 };
+            var indexer = new Indexer { Name = "Private", Type = "torznab", SeedRatio = 1.5, SeedTimeMinutes = 0 };
             db.Indexers.Add(indexer);
             await db.SaveChangesAsync(ct);
             return indexer.Id;

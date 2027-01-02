@@ -127,14 +127,14 @@ public sealed class SecretTests(KrakarrFactory factory) : IClassFixture<KrakarrF
     public async Task Indexer_key_is_masked_and_only_reused_for_its_url()
     {
         var client = await factory.AdminClientAsync(Ct);
-        object Indexer(int id, string url, string? key) => new { id, name = "Masked", baseUrl = url, apiKey = key };
+        object Indexer(int id, string url, string? key) => new { id, name = "Masked", type = "torznab", settings = new { url, apiKey = key } };
         const string good = "https://good.test/torznab", evil = "https://evil.test/torznab";
 
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/v1/indexers", Indexer(0, good, Secrets.Mask), Ct)).StatusCode);
         var create = await client.PostAsJsonAsync("/api/v1/indexers", Indexer(0, good, "s3cret"), Ct);
         create.EnsureSuccessStatusCode();
         var created = await create.Content.ReadFromJsonAsync<JsonElement>(Ct);
-        Assert.Equal(Secrets.Mask, created.GetProperty("apiKey").GetString());
+        Assert.Equal(Secrets.Mask, created.GetProperty("settings").GetProperty("apiKey").GetString());
         var id = created.GetProperty("id").GetInt32();
         var path = $"/api/v1/indexers/{id}";
 
@@ -163,6 +163,6 @@ public sealed class SecretTests(KrakarrFactory factory) : IClassFixture<KrakarrF
     private async Task<string?> StoredKeyAsync(int id)
     {
         using var scope = factory.Services.CreateScope();
-        return await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().Indexers.Where(i => i.Id == id).Select(i => i.ApiKey).SingleAsync(Ct);
+        return (await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().Indexers.AsNoTracking().SingleAsync(i => i.Id == id, Ct)).Settings.Text("apiKey");
     }
 }

@@ -94,13 +94,19 @@ export interface SaveLibrary {
 }
 
 export interface Indexer {
-  id: number; name: string; protocol: 'Torznab' | 'Newznab'; baseUrl: string; apiPath: string; apiKey?: string | null;
+  id: number; name: string;
+  /** Name of its type. Its plugin isn't loaded when it isn't one of `IndexerType`s. */
+  type: string;
+  settings: Record<string, unknown>;
   movieCategories: number[]; tvCategories: number[]; enabled: boolean; enableRss: boolean; priority: number; minimumSeeders: number;
   /** Audio language assumed for untagged releases from this indexer; null = English. */
   defaultLanguage?: string | null;
   /** Ratio and minutes its torrents seed for; 0 = no limit, null = the download client's setting. */
   seedRatio?: number | null; seedTimeMinutes?: number | null;
 }
+
+/** A type of indexer that can be added, each from a plugin. */
+export interface IndexerType { name: string; displayName: string; hint?: string | null; fields: PluginField[]; }
 
 /** An indexer that failed its last query; searches skip it until `disabledUntil`. */
 export interface IndexerStatus {

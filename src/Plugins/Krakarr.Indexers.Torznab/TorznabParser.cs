@@ -3,19 +3,17 @@ using System.Xml;
 using System.Xml.Linq;
 using Krakarr.Core.Domain;
 
-namespace Krakarr.Indexers;
-
-public sealed class IndexerException(string message, Exception? inner = null) : Exception(message, inner);
+namespace Krakarr.Indexers.Torznab;
 
 /// <summary>Parses Torznab / Newznab RSS responses and capability documents.</summary>
-public static class TorznabParser
+internal static class TorznabParser
 {
     private static readonly XNamespace TorznabNs = "http://torznab.com/schemas/2015/feed";
     private static readonly XNamespace NewznabNs = "http://www.newznab.com/DTD/2010/feeds/attributes/";
 
-    public static IReadOnlyList<ReleaseInfo> ParseResults(string xml, Indexer indexer) => ParseResults(Load(xml), indexer);
+    public static IReadOnlyList<ReleaseInfo> ParseResults(string xml) => ParseResults(Load(xml));
 
-    public static IReadOnlyList<ReleaseInfo> ParseResults(XDocument doc, Indexer indexer)
+    public static IReadOnlyList<ReleaseInfo> ParseResults(XDocument doc)
     {
         ThrowIfError(doc);
 
@@ -74,11 +72,7 @@ public static class TorznabParser
                     .OfType<int>()
                     .Distinct()
                     .ToList(),
-                IndexerId = indexer.Id,
-                IndexerName = indexer.Name,
-                IndexerPriority = indexer.Priority,
                 Languages = ParseLanguages(attrs.GetValueOrDefault("language")),
-                IndexerLanguage = indexer.DefaultLanguage,
             });
         }
 
@@ -214,17 +208,4 @@ public static class TorznabParser
 
     private static DateTimeOffset? ParseDate(string? s) =>
         DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var d) ? d : null;
-}
-
-/// <summary>A category advertised by an indexer; <paramref name="ParentId"/> is set for subcategories.</summary>
-public sealed record IndexerCategory(int Id, string Name, int? ParentId = null);
-
-public sealed record IndexerCapabilities
-{
-    public bool SearchAvailable { get; init; } = true;
-    public bool MovieSearchAvailable { get; init; }
-    public IReadOnlySet<string> MovieSearchParams { get; init; } = new HashSet<string>();
-    public bool TvSearchAvailable { get; init; }
-    public IReadOnlySet<string> TvSearchParams { get; init; } = new HashSet<string>();
-    public IReadOnlyList<IndexerCategory> Categories { get; init; } = [];
 }

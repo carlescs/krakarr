@@ -71,14 +71,15 @@ public sealed class IndexerBackoffTests
         await connection.OpenAsync(TestContext.Current.CancellationToken);
         await using var db = new KrakarrDbContext(new DbContextOptionsBuilder<KrakarrDbContext>().UseSqlite(connection).Options);
         await db.Database.EnsureCreatedAsync(TestContext.Current.CancellationToken);
-        var check = new IndexerHealthCheck(db, _backoff, _time);
+        var types = new FakeTypes(new FakeType("torznab", _ => throw new NotSupportedException()));
+        var check = new IndexerHealthCheck(db, types, _backoff, _time);
 
         // No indexer at all.
         var none = Assert.Single(await check.CheckAsync(TestContext.Current.CancellationToken));
         Assert.Equal(("none", HealthSeverity.Warning), (none.Key, none.Severity));
 
-        var a = new Indexer { Name = "A", BaseUrl = "http://a" };
-        var b = new Indexer { Name = "B", BaseUrl = "http://b" };
+        var a = new Indexer { Name = "A", Type = "torznab" };
+        var b = new Indexer { Name = "B", Type = "torznab" };
         db.Indexers.AddRange(a, b);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         Assert.Empty(await check.CheckAsync(TestContext.Current.CancellationToken));
@@ -97,5 +98,10 @@ public sealed class IndexerBackoffTests
         Assert.StartsWith("All 2 indexers are failing", both.Message);
         Assert.Contains("A (1 failure(s): timeout;", both.Message);
         Assert.Contains("B (1 failure(s): HTTP 401;", both.Message);
+
+        types.Loaded.Clear();
+        var unloaded = (await check.CheckAsync(TestContext.Current.CancellationToken))[0];
+        Assert.Equal(("unavailable", HealthSeverity.Error, 2), (unloaded.Key, unloaded.Severity, unloaded.Count));
+        Assert.StartsWith("Searches skip A (torznab), B (torznab): the plugin of that type isn't loaded.", unloaded.Message);
     }
 }

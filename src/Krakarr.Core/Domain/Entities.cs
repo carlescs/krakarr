@@ -259,21 +259,16 @@ public sealed record CustomFormatSpecification
     public bool Required { get; init; }
 }
 
-public enum IndexerProtocol
-{
-    Torznab = 1,
-    Newznab = 2,
-}
-
 public class Indexer
 {
+    public const int MaxTypeLength = 32;
+
     public int Id { get; set; }
     public required string Name { get; set; }
-    public IndexerProtocol Protocol { get; set; } = IndexerProtocol.Torznab;
-    public required string BaseUrl { get; set; }
-    /// <summary>Path appended to the base url, typically "/api".</summary>
-    public string ApiPath { get; set; } = "/api";
-    public string? ApiKey { get; set; }
+    /// <summary>Name of its type ("torznab"). The plugin of the type may be unloaded or gone.</summary>
+    public required string Type { get; set; }
+    /// <summary>What the type asks for, by key. Replace it rather than changing it: it is saved as a whole.</summary>
+    public PluginValues Settings { get; set; } = [];
     public List<int> MovieCategories { get; set; } = [2000];
     public List<int> TvCategories { get; set; } = [5000];
     public bool Enabled { get; set; } = true;

@@ -4,62 +4,33 @@ using System.Xml.Linq;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Http;
 using Krakarr.Core.Logging;
+using Krakarr.Core.Plugins;
 using Microsoft.Extensions.Logging;
 
-namespace Krakarr.Indexers;
+namespace Krakarr.Indexers.Torznab;
 
-public enum SearchType
+/// <summary>A Torznab feed: what Jackett, Prowlarr and some trackers offer.</summary>
+public sealed class TorznabIndexer(IHttpClientFactory httpClientFactory, TimeProvider time, ILogger<TorznabIndexer> logger) : NewznabApiClient(httpClientFactory, time, logger)
 {
-    Generic,
-    Movie,
-    Tv,
+    public override string Name => "torznab";
+    public override string DisplayName => "Torznab";
+    protected override string? Hint => null;
 }
 
-public sealed record SearchCriteria
+/// <summary>A Newznab feed whose results are torrents: the same API, which Torznab extends.</summary>
+public sealed class NewznabIndexer(IHttpClientFactory httpClientFactory, TimeProvider time, ILogger<NewznabIndexer> logger) : NewznabApiClient(httpClientFactory, time, logger)
 {
-    public SearchType Type { get; init; } = SearchType.Generic;
-    public string? Query { get; init; }
-    public string? ImdbId { get; init; }
-    public int? TmdbId { get; init; }
-    public int? TvdbId { get; init; }
-    public int? Season { get; init; }
-    public int? Episode { get; init; }
-    public int Limit { get; init; } = 100;
-    /// <summary>When true, fetch the latest releases (RSS) instead of searching.</summary>
-    public bool Rss { get; init; }
-    /// <summary>
-    /// Other names of the title, ready to use as text queries (movies include the year). An indexer that cannot search
-    /// by id is also queried with the ones in its default language (see <see cref="TorznabClient.MaxAlternateQueries"/>).
-    /// </summary>
-    public IReadOnlyList<AlternateTitleInfo> AlternateTitles { get; init; } = [];
-    /// <summary>Categories searched on top of the indexer's movie or TV ones (the library's <c>SearchCategories</c>, e.g. 5070 TV/Anime).</summary>
-    public IReadOnlyList<int> ExtraCategories { get; init; } = [];
-    /// <summary>
-    /// Absolute number of the wanted episode (anime): also searched as the text query "Title 05", since fansub releases
-    /// name no season.
-    /// </summary>
-    public int? AbsoluteEpisode { get; init; }
-    /// <summary>
-    /// Air date of the wanted episode (daily shows): searched instead of <see cref="Season"/> and <see cref="Episode"/>, which
-    /// get a query of their own.
-    /// </summary>
-    public DateOnly? AirDate { get; init; }
-    /// <summary>
-    /// Years the wanted season of a daily show aired in, latest first: also searched as the text query "Title 2024" (at most
-    /// <see cref="TorznabClient.MaxYearQueries"/>), since its releases name dates rather than seasons.
-    /// </summary>
-    public IReadOnlyList<int> AirYears { get; init; } = [];
+    public override string Name => "newznab";
+    public override string DisplayName => "Newznab";
+    protected override string? Hint => "Only for feeds whose results are torrents: Krakarr has no usenet download client.";
 }
 
-public interface ITorznabClient
+/// <summary>The API both speak. One instance searches every indexer of its type.</summary>
+public abstract class NewznabApiClient(IHttpClientFactory httpClientFactory, TimeProvider time, ILogger logger) : IIndexerClient
 {
-    Task<IReadOnlyList<ReleaseInfo>> SearchAsync(Indexer indexer, SearchCriteria criteria, CancellationToken ct = default);
-    Task<IndexerCapabilities> GetCapabilitiesAsync(Indexer indexer, bool forceRefresh = false, CancellationToken ct = default);
-}
-
-public sealed class TorznabClient(IHttpClientFactory httpClientFactory, ILogger<TorznabClient> logger) : ITorznabClient
-{
-    public const string HttpClientName = "indexers";
+    private const string Url = "url";
+    private const string ApiPath = "apiPath";
+    private const string ApiKey = "apiKey";
 
     /// <summary>Most extra text queries per indexer and search for alternate titles.</summary>
     public const int MaxAlternateQueries = 2;
@@ -67,22 +38,45 @@ public sealed class TorznabClient(IHttpClientFactory httpClientFactory, ILogger<
     /// <summary>Most extra text queries per indexer and search for the years of a daily show's season, which rarely spans more.</summary>
     public const int MaxYearQueries = 2;
 
-    private static readonly ConcurrentDictionary<string, (IndexerCapabilities Caps, DateTimeOffset Fetched)> CapsCache = new();
+    /// <summary>More indexers than anyone has; only reached by testing many addresses.</summary>
+    internal const int MaxCachedCapabilities = 200;
 
-    public async Task<IndexerCapabilities> GetCapabilitiesAsync(Indexer indexer, bool forceRefresh = false, CancellationToken ct = default)
+    private static readonly TimeSpan CapabilitiesLifetime = TimeSpan.FromHours(6);
+
+    private readonly ConcurrentDictionary<string, (IndexerCapabilities Caps, DateTimeOffset Fetched)> _capabilities = new();
+
+    public abstract string Name { get; }
+    public abstract string DisplayName { get; }
+    protected abstract string? Hint { get; }
+
+    public IndexerDescriptor Descriptor => new(
+    [
+        new PluginField
+        {
+            Key = Url, Label = "URL", Type = PluginFieldType.Url, Required = true, Placeholder = "https://tracker.example/api/torznab",
+            Hint = $"Base URL of the {DisplayName} endpoint. The API path is appended (Jackett: …/torznab with path “/api”).",
+        },
+        new PluginField { Key = ApiPath, Label = "API path", Default = "/api", Placeholder = "/api", Hint = "“/” if the URL is complete without it." },
+        new PluginField { Key = ApiKey, Label = "API key", Type = PluginFieldType.Secret },
+    ], Hint);
+
+    internal int CachedCapabilities => _capabilities.Count;
+
+    public async Task<IndexerCapabilities> GetCapabilitiesAsync(IndexerConnection indexer, bool refresh = false, CancellationToken ct = default)
     {
-        var key = CacheKey(indexer);
-        if (!forceRefresh && CapsCache.TryGetValue(key, out var cached) && DateTimeOffset.UtcNow - cached.Fetched < TimeSpan.FromHours(6))
+        var key = $"{indexer.Id}|{indexer.Settings.Text(Url)}|{indexer.Settings.Text(ApiPath)}";
+        if (!refresh && _capabilities.TryGetValue(key, out var cached) && time.GetUtcNow() - cached.Fetched < CapabilitiesLifetime)
         {
             return cached.Caps;
         }
 
         var caps = TorznabParser.ParseCapabilities(await GetXmlAsync(BuildUrl(indexer, [("t", "caps")]), ct));
-        CapsCache[key] = (caps, DateTimeOffset.UtcNow);
+        if (_capabilities.Count >= MaxCachedCapabilities) _capabilities.Clear(); // they are read again when needed
+        _capabilities[key] = (caps, time.GetUtcNow());
         return caps;
     }
 
-    public async Task<IReadOnlyList<ReleaseInfo>> SearchAsync(Indexer indexer, SearchCriteria criteria, CancellationToken ct = default)
+    public async Task<IReadOnlyList<ReleaseInfo>> SearchAsync(IndexerConnection indexer, SearchCriteria criteria, CancellationToken ct = default)
     {
         IndexerCapabilities caps;
         try
@@ -96,7 +90,7 @@ public sealed class TorznabClient(IHttpClientFactory httpClientFactory, ILogger<
         }
 
         var parameters = BuildSearchParameters(indexer, criteria, caps);
-        var releases = TorznabParser.ParseResults(await GetXmlAsync(BuildUrl(indexer, parameters), ct), indexer);
+        var releases = TorznabParser.ParseResults(await GetXmlAsync(BuildUrl(indexer, parameters), ct));
         var extras = ExtraQueries(indexer, criteria, caps);
         if (extras.Count == 0)
         {
@@ -113,9 +107,9 @@ public sealed class TorznabClient(IHttpClientFactory httpClientFactory, ILogger<
             try
             {
                 var extra = BuildSearchParameters(indexer, extraCriteria, caps);
-                all.AddRange(TorznabParser.ParseResults(await GetXmlAsync(BuildUrl(indexer, extra), ct), indexer).Where(r => seen.Add(r.Guid)));
+                all.AddRange(TorznabParser.ParseResults(await GetXmlAsync(BuildUrl(indexer, extra), ct)).Where(r => seen.Add(r.Guid)));
             }
-            catch (Exception ex) when (ex is IndexerException or HttpRequestException)
+            catch (IndexerException ex)
             {
                 // The main query worked; a failed extra query only loses its own results.
                 // Titles and indexer names are user input: no line breaks in the log, so they can't fake log entries.
@@ -133,7 +127,7 @@ public sealed class TorznabClient(IHttpClientFactory httpClientFactory, ILogger<
     /// followed by its absolute number ("Show 05"), and for a season of a daily show the title followed by its years ("Show 2024").
     /// An episode of a daily show, searched by date first, is also searched by season and episode.
     /// </summary>
-    internal static IReadOnlyList<SearchCriteria> ExtraQueries(Indexer indexer, SearchCriteria criteria, IndexerCapabilities caps)
+    internal static IReadOnlyList<SearchCriteria> ExtraQueries(IndexerConnection indexer, SearchCriteria criteria, IndexerCapabilities caps)
     {
         var textOnly = criteria with { ImdbId = null, TmdbId = null, TvdbId = null, AbsoluteEpisode = null, AirYears = [] };
         var extras = AlternateQueries(indexer, criteria, caps).Select(q => textOnly with { Query = q }).ToList();
@@ -157,7 +151,7 @@ public sealed class TorznabClient(IHttpClientFactory httpClientFactory, ILogger<
     /// Extra text queries for an indexer that cannot search by any of the criteria's ids: alternate titles in its default
     /// language (or of unknown language), different from the main query.
     /// </summary>
-    internal static IReadOnlyList<string> AlternateQueries(Indexer indexer, SearchCriteria criteria, IndexerCapabilities caps)
+    internal static IReadOnlyList<string> AlternateQueries(IndexerConnection indexer, SearchCriteria criteria, IndexerCapabilities caps)
     {
         if (criteria.Rss || criteria.AlternateTitles.Count == 0 || UsesIdSearch(criteria, caps))
         {
@@ -226,7 +220,7 @@ public sealed class TorznabClient(IHttpClientFactory httpClientFactory, ILogger<
         return query;
     }
 
-    internal static List<(string Key, string Value)> BuildSearchParameters(Indexer indexer, SearchCriteria criteria, IndexerCapabilities caps)
+    internal static List<(string Key, string Value)> BuildSearchParameters(IndexerConnection indexer, SearchCriteria criteria, IndexerCapabilities caps)
     {
         var p = new List<(string, string)>();
         var categories = criteria.Type switch
@@ -282,14 +276,15 @@ public sealed class TorznabClient(IHttpClientFactory httpClientFactory, ILogger<
         return p;
     }
 
-    internal static Uri BuildUrl(Indexer indexer, IEnumerable<(string Key, string Value)> parameters)
+    internal static Uri BuildUrl(IndexerConnection indexer, IEnumerable<(string Key, string Value)> parameters)
     {
-        var baseUrl = indexer.BaseUrl.TrimEnd('/');
-        var path = string.IsNullOrEmpty(indexer.ApiPath) ? string.Empty : "/" + indexer.ApiPath.Trim('/');
+        var baseUrl = (indexer.Settings.Text(Url) ?? throw new IndexerException("The URL is missing")).TrimEnd('/');
+        var apiPath = (indexer.Settings.Text(ApiPath) ?? "/api").Trim('/');
+        var path = apiPath.Length == 0 ? string.Empty : "/" + apiPath;
         var all = parameters.ToList();
-        if (!string.IsNullOrEmpty(indexer.ApiKey))
+        if (indexer.Settings.Text(ApiKey) is { Length: > 0 } key)
         {
-            all.Add(("apikey", indexer.ApiKey));
+            all.Add(("apikey", key));
         }
 
         var query = string.Join('&', all.Select(kv => $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value)}"));
@@ -298,23 +293,21 @@ public sealed class TorznabClient(IHttpClientFactory httpClientFactory, ILogger<
 
     private async Task<XDocument> GetXmlAsync(Uri url, CancellationToken ct)
     {
-        var http = httpClientFactory.CreateClient(HttpClientName);
-        using var response = await IndexerRequests.SendAsync(http, url, u => new HttpRequestMessage(HttpMethod.Get, u), ct);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw new IndexerException($"Indexer responded with HTTP {(int)response.StatusCode}");
-        }
-
         try
         {
+            var http = httpClientFactory.CreateClient(IndexerRequests.HttpClientName);
+            using var response = await IndexerRequests.SendAsync(http, url, u => new HttpRequestMessage(HttpMethod.Get, u), ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new IndexerException($"Indexer responded with HTTP {(int)response.StatusCode}");
+            }
+
             await using var body = await response.Content.ReadAsBoundedStreamAsync(BoundedContent.MaxIndexerResponseBytes, ct);
             return await TorznabParser.LoadAsync(body, ct);
         }
-        catch (ResponseTooLargeException ex)
+        catch (Exception ex) when (ex is HttpRequestException or ResponseTooLargeException)
         {
-            throw new IndexerException(ex.Message, ex);
+            throw new IndexerException(PublicError.Describe(ex), ex);
         }
     }
-
-    private static string CacheKey(Indexer indexer) => $"{indexer.Id}|{indexer.BaseUrl}|{indexer.ApiPath}";
 }

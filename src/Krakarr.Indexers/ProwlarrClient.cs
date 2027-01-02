@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Krakarr.Core.Http;
+using Krakarr.Core.Plugins;
 
 namespace Krakarr.Indexers;
 
@@ -36,9 +37,20 @@ public sealed class ProwlarrClient(IHttpClientFactory httpClientFactory) : IProw
     /// <summary>The indexer list carries every indexer's full definition and category tree; a few MB at most.</summary>
     private const long MaxResponseBytes = 16 * 1024 * 1024;
 
+    /// <summary>The type of indexer that reads the feeds, and the keys of its settings.</summary>
+    internal const string FeedType = "torznab";
+    internal const string FeedUrlKey = "url";
+
+    internal static PluginValues FeedSettings(string url, string apiKey) => new()
+    {
+        [FeedUrlKey] = JsonSerializer.SerializeToElement(url),
+        ["apiPath"] = JsonSerializer.SerializeToElement("/api"),
+        ["apiKey"] = JsonSerializer.SerializeToElement(apiKey),
+    };
+
     public async Task<IReadOnlyList<ProwlarrIndexer>> GetIndexersAsync(ProwlarrConnection connection, CancellationToken ct = default)
     {
-        var http = httpClientFactory.CreateClient(TorznabClient.HttpClientName);
+        var http = httpClientFactory.CreateClient(IndexerRequests.HttpClientName);
         using var response = await IndexerRequests.SendAsync(http, new Uri($"{NormalizeUrl(connection.Url)}/api/v1/indexer"), url =>
         {
             var request = new HttpRequestMessage(HttpMethod.Get, url);
