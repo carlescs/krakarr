@@ -36,12 +36,16 @@ jobs:
         run: node --test scripts/release/*.test.mjs scripts/ci/*.test.mjs
       - name: Lint commit messages
         shell: bash
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            range="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
-          elif [ -n "${{ github.event.before }}" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ] \
-               && git cat-file -e "${{ github.event.before }}^{commit}" 2>/dev/null; then
-            range="${{ github.event.before }}..${{ github.sha }}"
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            range="$PR_BASE..$PR_HEAD"
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
+               && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            range="$BEFORE..$GITHUB_SHA"
           else
             echo "No commit range to lint (manual run or new branch)"; exit 0
           fi
@@ -365,6 +369,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: All architectures passed
+        env:
+          RESULT: ${{ needs.docker-build.result }}
         run: |
-          echo "docker-build: ${{ needs.docker-build.result }}"
-          [ "${{ needs.docker-build.result }}" = success ]
+          echo "docker-build: $RESULT"
+          [ "$RESULT" = success ]
