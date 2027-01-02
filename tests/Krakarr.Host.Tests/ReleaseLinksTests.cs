@@ -8,7 +8,6 @@ using Krakarr.Downloads;
 using Krakarr.Indexers;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -60,9 +59,7 @@ public sealed class ReleaseLinksTests(KrakarrFactory factory) : IClassFixture<Kr
         var downloads = new RecordingDownloads();
         using var app = factory.WithWebHostBuilder(b => b.ConfigureServices(s => s
             .AddScoped<ITorznabClient, LeakyTorznab>().AddScoped<IDownloadService>(_ => downloads)));
-        await factory.AdminClientAsync(Ct); // creates the account
-        var client = app.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
-        (await client.PostAsJsonAsync("/api/v1/auth/login", new { username = "admin", password = "correct-horse" }, Ct)).EnsureSuccessStatusCode();
+        var client = await app.AdminClientAsync(Ct);
         var (movie, series) = await SeedAsync(app.Services);
         string Url(string path) => "/api/v1/" + path.Replace("{movie}", $"{movie}").Replace("{series}", $"{series}");
 
