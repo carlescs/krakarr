@@ -142,7 +142,7 @@ public static class DownloadEndpoints
             }
             catch (Exception ex) when (ex is QBittorrentException or InvalidOperationException or HttpRequestException or IOException or UnauthorizedAccessException)
             {
-                errors.Add($"{name}: {ex.Message}");
+                errors.Add($"{name}: {PublicError.Describe(ex)}");
             }
         }
 
@@ -238,7 +238,7 @@ public static class DownloadEndpoints
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException)
         {
-            return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+            return Results.Problem(PublicError.Describe(ex), statusCode: StatusCodes.Status400BadRequest);
         }
     }
 

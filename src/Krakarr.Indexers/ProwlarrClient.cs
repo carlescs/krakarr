@@ -37,9 +37,12 @@ public sealed class ProwlarrClient(IHttpClientFactory httpClientFactory) : IProw
     public async Task<IReadOnlyList<ProwlarrIndexer>> GetIndexersAsync(ProwlarrConnection connection, CancellationToken ct = default)
     {
         var http = httpClientFactory.CreateClient(TorznabClient.HttpClientName);
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"{NormalizeUrl(connection.Url)}/api/v1/indexer");
-        request.Headers.Add("X-Api-Key", connection.ApiKey);
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var response = await IndexerRequests.SendAsync(http, new Uri($"{NormalizeUrl(connection.Url)}/api/v1/indexer"), url =>
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Add("X-Api-Key", connection.ApiKey);
+            return request;
+        }, ct);
         if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
         {
             throw new IndexerException("Prowlarr rejected the API key");

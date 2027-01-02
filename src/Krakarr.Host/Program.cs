@@ -5,6 +5,7 @@ using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
 using Krakarr.Core.Health;
 using Krakarr.Core.Hosting;
+using Krakarr.Core.Http;
 using Krakarr.Core.Jobs;
 using Krakarr.Data;
 using Krakarr.Downloads;
@@ -153,7 +154,8 @@ builder.Services.AddOpenApi(options => options.AddOperationTransformer((operatio
 
     return Task.CompletedTask;
 }));
-builder.Services.AddProblemDetails();
+builder.Services.AddKrakarrErrorReporting();
+builder.Services.AddKrakarrFailedRequestLogging();
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddDataProtection()
     .SetApplicationName("Krakarr")

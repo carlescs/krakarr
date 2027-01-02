@@ -290,9 +290,9 @@ jobs:
             --health-interval 2s --health-start-period 60s \
             krakarr:ci
           wait_healthy krakarr
-          health=$(curl -fsS http://localhost:8787/api/v1/health)
-          echo "$health"
-          echo "$health" | grep -q "\"$VERSION\"" || { echo "::error::Health endpoint did not report version $VERSION"; exit 1; }
+          curl -fsS http://localhost:8787/api/v1/health
+          # Anonymous requests aren't told the version; the startup log names it.
+          docker logs krakarr 2>&1 | grep -F "Krakarr $VERSION starting" || { echo "::error::The image doesn't run version $VERSION"; exit 1; }
 
           docker run -d --name krakarr-root --user 0:0 -e PUID=1234 -e PGID=1234 \
             --read-only --tmpfs /tmp --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID \

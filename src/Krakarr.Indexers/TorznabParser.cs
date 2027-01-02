@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Xml;
 using System.Xml.Linq;
 using Krakarr.Core.Domain;
 
@@ -136,14 +137,18 @@ public static class TorznabParser
         };
     }
 
+    /// <summary>No DTDs: entity expansion would let a small response cost a lot of memory and CPU.</summary>
+    private static XmlReaderSettings SafeXml(bool isAsync) => new() { Async = isAsync, DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
+
     /// <summary>Parses straight from the response stream, so the body is never held as one large string.</summary>
     public static async Task<XDocument> LoadAsync(Stream xml, CancellationToken ct)
     {
         try
         {
-            return await XDocument.LoadAsync(xml, LoadOptions.None, ct);
+            using var reader = XmlReader.Create(xml, SafeXml(isAsync: true));
+            return await XDocument.LoadAsync(reader, LoadOptions.None, ct);
         }
-        catch (System.Xml.XmlException ex)
+        catch (XmlException ex)
         {
             throw new IndexerException("Indexer returned invalid XML", ex);
         }
@@ -153,9 +158,10 @@ public static class TorznabParser
     {
         try
         {
-            return XDocument.Parse(xml);
+            using var reader = XmlReader.Create(new StringReader(xml), SafeXml(isAsync: false));
+            return XDocument.Load(reader);
         }
-        catch (System.Xml.XmlException ex)
+        catch (XmlException ex)
         {
             throw new IndexerException("Indexer returned invalid XML", ex);
         }

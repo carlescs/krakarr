@@ -25,7 +25,7 @@ internal static class SubtitleHttp
         }
         catch (HttpRequestException ex)
         {
-            throw new SubtitleProviderException($"Cannot reach {providerName}: {ex.Message}");
+            throw new SubtitleProviderException($"Cannot reach {providerName}: {PublicError.Describe(ex)}", ex);
         }
     }
 

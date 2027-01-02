@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 using Krakarr.Core.Configuration;
+using Krakarr.Core.Http;
 
 namespace Krakarr.Downloads.QBittorrent;
 
@@ -338,7 +339,7 @@ public sealed class QBittorrentApi : IDisposable
         }
         catch (HttpRequestException ex)
         {
-            throw new QBittorrentException($"Cannot reach qBittorrent at {_http.BaseAddress}: {ex.Message}", ex);
+            throw new QBittorrentException($"Cannot reach qBittorrent at {_http.BaseAddress}: {PublicError.Describe(ex)}", ex);
         }
         catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
         {

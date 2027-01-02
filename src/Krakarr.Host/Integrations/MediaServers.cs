@@ -200,7 +200,7 @@ public sealed class MediaBrowserClient(IHttpClientFactory httpClientFactory, ILo
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or UriFormatException or InvalidOperationException)
         {
-            return new(false, Message: ex.Message);
+            return new(false, Message: PublicError.Describe(ex));
         }
     }
 
@@ -391,7 +391,7 @@ public sealed class PlexClient(IHttpClientFactory httpClientFactory, ILogger<Ple
         }
         catch (Exception ex) when (ex is HttpRequestException or XmlException or TaskCanceledException or UriFormatException or InvalidOperationException)
         {
-            return new(false, Message: ex.Message);
+            return new(false, Message: PublicError.Describe(ex));
         }
     }
 
@@ -594,7 +594,7 @@ public static class MediaServerEndpoints
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or UriFormatException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
         {
-            return Results.Problem($"Cannot list the {name} users: {ex.Message}", statusCode: StatusCodes.Status502BadGateway);
+            return Results.Problem($"Cannot list the {name} users: {PublicError.Describe(ex)}", statusCode: StatusCodes.Status502BadGateway);
         }
     }
 }

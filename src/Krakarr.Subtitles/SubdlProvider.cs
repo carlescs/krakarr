@@ -252,7 +252,7 @@ public sealed class SubdlProvider(IHttpClientFactory httpClientFactory, IConfigu
         }
         catch (HttpRequestException ex)
         {
-            throw new SubtitleProviderException($"Cannot reach SubDL: {ex.Message}");
+            throw new SubtitleProviderException($"Cannot reach SubDL: {PublicError.Describe(ex)}", ex);
         }
     }
 

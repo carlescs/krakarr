@@ -1,5 +1,6 @@
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
+using Krakarr.Core.Http;
 using Krakarr.Data;
 using Krakarr.Media.Parsing;
 using Microsoft.AspNetCore.Builder;
@@ -135,7 +136,7 @@ public static class IndexerEndpoints
         }
         catch (Exception ex) when (ex is IndexerException or HttpRequestException or TaskCanceledException)
         {
-            return Results.Ok(new IndexerTestResult(false, ex.Message, null));
+            return Results.Ok(new IndexerTestResult(false, PublicError.Describe(ex), null));
         }
     }
 
@@ -150,7 +151,7 @@ public static class IndexerEndpoints
         }
         catch (Exception ex) when (ex is IndexerException or HttpRequestException or TaskCanceledException)
         {
-            return Results.Ok(new IndexerTestResult(false, ex.Message, null));
+            return Results.Ok(new IndexerTestResult(false, PublicError.Describe(ex), null));
         }
     }
 
@@ -168,7 +169,7 @@ public static class IndexerEndpoints
         }
         catch (Exception ex) when (ex is IndexerException or HttpRequestException or TaskCanceledException)
         {
-            return Results.Ok(new ProwlarrListResult(false, ex.Message, []));
+            return Results.Ok(new ProwlarrListResult(false, PublicError.Describe(ex), []));
         }
     }
 
@@ -184,7 +185,7 @@ public static class IndexerEndpoints
         }
         catch (Exception ex) when (ex is IndexerException or HttpRequestException or TaskCanceledException)
         {
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["url"] = [ex.Message] });
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["url"] = [PublicError.Describe(ex)] });
         }
 
         var wanted = input.IndexerIds.ToHashSet();

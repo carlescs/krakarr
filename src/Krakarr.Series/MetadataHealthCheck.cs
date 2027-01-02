@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Health;
+using Krakarr.Core.Http;
 using Krakarr.Core.Metadata;
 using Krakarr.Data;
 
@@ -60,7 +61,7 @@ public sealed class MetadataHealthCheck(ISettingsService settings, TmdbApi tmdb,
         }
         catch (Exception ex) when (ex is MetadataException or HttpRequestException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
-            return new HealthProblem("tmdb", HealthSeverity.Warning, $"Could not reach TMDB to check the API key: {ex.Message}", "/settings/metadata");
+            return new HealthProblem("tmdb", HealthSeverity.Warning, $"Could not reach TMDB to check the API key: {PublicError.Describe(ex)}", "/settings/metadata");
         }
     }
 
@@ -77,7 +78,7 @@ public sealed class MetadataHealthCheck(ISettingsService settings, TmdbApi tmdb,
         }
         catch (Exception ex) when (ex is MetadataException or HttpRequestException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
-            return new HealthProblem("tvdb", HealthSeverity.Warning, $"Could not reach TheTVDB to check the API key: {ex.Message}", "/settings/metadata");
+            return new HealthProblem("tvdb", HealthSeverity.Warning, $"Could not reach TheTVDB to check the API key: {PublicError.Describe(ex)}", "/settings/metadata");
         }
     }
 }

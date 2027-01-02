@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using Krakarr.Core.Domain;
+using Krakarr.Core.Http;
 using Krakarr.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -32,7 +33,7 @@ public static class LibraryDownloadCleanup
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                return $"Could not remove the download {download.Name}: {ex.Message}";
+                return $"Could not remove the download {download.Name}: {PublicError.Describe(ex)}";
             }
         }
 
