@@ -6,12 +6,13 @@ import { Toasts } from '../../../core/toast';
 import { AppearanceSettings } from '../appearance/appearance';
 import { PasskeySettings } from '../passkeys/passkeys';
 import { PushSettings } from '../push/push';
+import { TwoFactorSettings } from '../two-factor/two-factor';
 import { ROLE_INFO } from '../users/users';
 
-/** The signed-in user's own username, password, passkeys, push notifications and theme. */
+/** The signed-in user's own username, password, two-factor sign-in, passkeys, push notifications and theme. */
 @Component({
   selector: 'kr-account-settings',
-  imports: [FormsModule, AppearanceSettings, PasskeySettings, PushSettings],
+  imports: [FormsModule, AppearanceSettings, PasskeySettings, PushSettings, TwoFactorSettings],
   templateUrl: './account.html',
   styleUrl: './account.scss',
 })

@@ -1,6 +1,7 @@
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Data;
+using Krakarr.Host.Auth.TwoFactor;
 using Krakarr.Host.Integrations;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +10,9 @@ namespace Krakarr.Host.Auth;
 
 /// <param name="JellyfinUserId">The Jellyfin account whose watched state the user sees; null = the one with the same name.</param>
 /// <param name="EmbyUserId">The same for Emby.</param>
-public sealed record UserDto(int Id, string Username, UserRole Role, DateTimeOffset CreatedAt, string? JellyfinUserId = null, string? EmbyUserId = null);
+/// <param name="TwoFactorEnabled">Whether signing in with the password also asks for a code.</param>
+public sealed record UserDto(int Id, string Username, UserRole Role, DateTimeOffset CreatedAt, string? JellyfinUserId = null, string? EmbyUserId = null,
+    bool TwoFactorEnabled = false);
 
 public sealed record CreateUserRequest(string Username, string Password, UserRole Role, string? JellyfinUserId = null, string? EmbyUserId = null);
 
@@ -35,6 +38,7 @@ public static class UserEndpoints
         group.MapPost("/", CreateAsync);
         group.MapPut("/{id:int}", UpdateAsync);
         group.MapDelete("/{id:int}", DeleteAsync);
+        group.MapDelete("/{id:int}/two-factor", ResetTwoFactorAsync);
 
         return app;
     }
@@ -42,7 +46,7 @@ public static class UserEndpoints
     private static Task<List<UserDto>> List(KrakarrDbContext db, CancellationToken ct) =>
         db.Users.AsNoTracking()
             .OrderBy(u => u.Role).ThenBy(u => u.Username)
-            .Select(u => new UserDto(u.Id, u.Username, u.Role, u.CreatedAt, u.JellyfinUserId, u.EmbyUserId))
+            .Select(u => new UserDto(u.Id, u.Username, u.Role, u.CreatedAt, u.JellyfinUserId, u.EmbyUserId, u.TotpSecret != null))
             .ToListAsync(ct);
 
     private static async Task<MediaServerAccountsDto> ListMediaServerAccountsAsync(ISettingsService settings, MediaServerAccounts accounts, CancellationToken ct)
@@ -131,7 +135,26 @@ public static class UserEndpoints
         return Results.NoContent();
     }
 
-    private static UserDto ToDto(User u) => new(u.Id, u.Username, u.Role, u.CreatedAt, u.JellyfinUserId, u.EmbyUserId);
+    /// <summary>For a user who lost their authenticator app and recovery codes. Signs them out everywhere.</summary>
+    private static async Task<IResult> ResetTwoFactorAsync(int id, HttpContext http, KrakarrDbContext db, TwoFactorService twoFactor,
+        UserSessions sessions, ILoggerFactory loggers, CancellationToken ct)
+    {
+        // Your own needs the password or a code, which the account page asks for.
+        if (id == http.User.GetUserId()) return Conflict("Turn off your own two-factor sign-in on your account page.");
+
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
+        if (user is null) return Results.NotFound();
+        if (user.TotpSecret is null) return Results.NoContent();
+
+        user.SecurityStamp = User.NewSecurityStamp();
+        await twoFactor.DisableAsync(user, ct);
+        sessions.Invalidate(id);
+        loggers.CreateLogger(AuthEndpoints.LogCategory).LogWarning("{Admin} reset the two-factor sign-in of {Username} from {Ip}",
+            http.User.Identity?.Name, user.Username, AuthEndpoints.ClientIp(http));
+        return Results.NoContent();
+    }
+
+    private static UserDto ToDto(User u) => new(u.Id, u.Username, u.Role, u.CreatedAt, u.JellyfinUserId, u.EmbyUserId, u.TotpSecret is not null);
 
     /// <summary>Longest media server account id stored (Jellyfin and Emby use 32-character GUIDs).</summary>
     private const int MaxAccountIdLength = 64;

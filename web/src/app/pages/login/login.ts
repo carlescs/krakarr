@@ -1,7 +1,7 @@
-import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, OnInit, effect, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { errorMessage } from '../../core/api';
+import { errorMessage, needsTwoFactorCode } from '../../core/api';
 import { Auth } from '../../core/auth';
 import { passkeyErrorMessage, passkeysSupported } from '../../core/passkeys';
 
@@ -19,9 +19,18 @@ export class LoginPage implements OnInit {
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly passkeys = passkeysSupported();
+  /** The account has two-factor sign-in: its code is asked before the password is checked. */
+  protected readonly codeStep = signal(false);
+  protected code = '';
   protected username = '';
   protected password = '';
   protected setupToken = '';
+
+  private readonly codeInput = viewChild<ElementRef<HTMLInputElement>>('codeInput');
+
+  constructor() {
+    effect(() => this.codeInput()?.nativeElement.focus());
+  }
 
   async ngOnInit() {
     const status = this.auth.status() ?? (await this.auth.refresh());
@@ -40,13 +49,22 @@ export class LoginPage implements OnInit {
     this.error.set(null);
     try {
       if (this.setup()) await this.auth.setup(this.username, this.password, this.setupToken.trim());
-      else await this.auth.login(this.username, this.password);
+      else await this.auth.login(this.username, this.password, this.codeStep() ? this.code.trim() : undefined);
       this.router.navigateByUrl(this.setup() ? '/settings' : '/');
     } catch (e) {
-      this.error.set(errorMessage(e));
+      this.code = '';
+      if (needsTwoFactorCode(e)) this.codeStep.set(true);
+      else this.error.set(errorMessage(e));
     } finally {
       this.busy.set(false);
     }
+  }
+
+  /** Back from the code to the username and password, where a wrong one can be corrected. */
+  protected back() {
+    this.codeStep.set(false);
+    this.error.set(null);
+    this.code = '';
   }
 
   async signInWithPasskey() {

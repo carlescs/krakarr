@@ -15,7 +15,7 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230155108_ContinuousNumbering";
+    public override string LastMigrationId => "20270102081925_TwoFactor";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1491,6 +1491,16 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(64)
                     .HasColumnType("TEXT");
 
+                b.Property<long?>("TotpEnabledAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("TotpLastStep")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("TotpSecret")
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("Username")
                     .IsRequired()
                     .HasMaxLength(100)
@@ -1549,6 +1559,27 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UserId");
 
                 b.ToTable("UserPasskeys");
+            });
+
+        modelBuilder.Entity("Krakarr.Core.Domain.UserRecoveryCode", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<byte[]>("CodeHash")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("BLOB");
+
+                b.Property<int>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId");
+
+                b.ToTable("UserRecoveryCodes");
             });
 
         modelBuilder.Entity("Krakarr.Core.Domain.WatchedMovie", b =>
@@ -1849,6 +1880,17 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
             });
 
         modelBuilder.Entity("Krakarr.Core.Domain.UserPasskey", b =>
+            {
+                b.HasOne("Krakarr.Core.Domain.User", "User")
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("User");
+            });
+
+        modelBuilder.Entity("Krakarr.Core.Domain.UserRecoveryCode", b =>
             {
                 b.HasOne("Krakarr.Core.Domain.User", "User")
                     .WithMany()
