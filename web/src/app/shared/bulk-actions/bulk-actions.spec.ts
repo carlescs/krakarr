@@ -25,8 +25,8 @@ async function render(role: UserRole = 'Admin', mediaType: MediaType = 'Movie') 
       subscriptions: async () => [],
       bulkEdit: async () => ({ affected: 2, errors: [] }),
       bulkSearch: async () => ({ id: 'c', name: 'Search: 2 movie(s)', status: 'Queued', queued: '' }),
-      moviesOrganizePreview: async () => ({ checked: 2, movies: 1, folders: 1, files: 0, items: [{ id: 1, title: 'Heat', year: 1995, path: '/m/heat', newPath: '/m/Heat (1995)' }] }),
-      organizeMovies: async () => ({ id: 'c', name: 'Organize: 2 movie(s)', status: 'Queued', queued: '' }),
+      bulkOrganizePreview: async () => ({ checked: 2, titles: 1, titlesWithFiles: 0, folders: 1, files: 0, items: [{ id: 1, title: 'Heat', year: 1995, path: '/m/heat', newPath: '/m/Heat (1995)', files: [], fileCount: 0 }] }),
+      bulkOrganize: async () => ({ id: 'c', name: 'Organize: 2 movie(s)', status: 'Queued', queued: '' }),
       bulkDelete: async () => ({ affected: 2, errors: [] }),
       qualityProfiles: async () => [{ id: 4, name: 'HD' }],
       movies: async () => ({ items: [], page: 1, pageSize: 60, total: 0, libraryTotal: 0 }),
@@ -106,23 +106,25 @@ describe('BulkActions', () => {
     expect(text(el)).not.toContain('Move to library');
   });
 
-  it('organizes the files of selected movies, but not series', async () => {
+  it('organizes the files of the selected titles', async () => {
     const { api, fixture, el } = await render();
     button(el, 'More bulk actions').click();
     await settle(fixture);
     button(el, 'Organize files…').click();
     await settle(fixture);
-    expect(api.moviesOrganizePreview).toHaveBeenCalledWith([1, 3]);
+    expect(api.bulkOrganizePreview).toHaveBeenCalledWith('Movie', [1, 3]);
     button(el.querySelector('[role="dialog"]') as HTMLElement, 'Organize').click();
     await settle(fixture);
-    expect(api.organizeMovies).toHaveBeenCalledWith([1, 3], true);
+    expect(api.bulkOrganize).toHaveBeenCalledWith('Movie', [1, 3], true);
     expect(el.querySelector('[role="dialog"]')).toBeNull();
 
     TestBed.resetTestingModule();
     const series = await render('Admin', 'Series');
     button(series.el, 'More bulk actions').click();
     await settle(series.fixture);
-    expect(text(series.el)).not.toContain('Organize files');
+    button(series.el, 'Organize files…').click();
+    await settle(series.fixture);
+    expect(series.api.bulkOrganizePreview).toHaveBeenCalledWith('Series', [1, 3]);
   });
 
   it('deletes after confirming, optionally with files', async () => {

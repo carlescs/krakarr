@@ -19,7 +19,7 @@ import { Toasts } from '../../../core/toast';
 import { gridMetrics, gridSlots, observeContainerWidth, KrVirtualTable } from '../../../core/virtual-scroll';
 import { BulkActions } from '../../../shared/bulk-actions/bulk-actions';
 import { MoreMenu } from '../../../shared/more-menu/more-menu';
-import { OrganizeMoviesDialog } from '../../../shared/organize-movies/organize-movies';
+import { OrganizeTitlesDialog } from '../../../shared/organize-titles/organize-titles';
 import { PosterGridSkeleton } from '../../../shared/poster-grid/poster-grid';
 import { Poster } from '../../../shared/poster/poster';
 import { Progress } from '../../../shared/progress/progress';
@@ -67,7 +67,7 @@ interface MovieTableRow {
     Progress,
     PosterGridSkeleton,
     MoreMenu,
-    OrganizeMoviesDialog,
+    OrganizeTitlesDialog,
     BulkActions,
     ViewToggle,
     SortHeader,

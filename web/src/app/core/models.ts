@@ -3,7 +3,7 @@ export type DownloadState = 'Queued' | 'FetchingMetadata' | 'Downloading' | 'Pau
 export type MovieStatus = 'Announced' | 'InCinemas' | 'Released';
 export type MinimumAvailability = 'Announced' | 'InCinemas' | 'Released';
 export type ReleaseDateType = 'Theatrical' | 'Digital' | 'Physical';
-export type HistoryEventType = 'Grabbed' | 'DownloadFailed' | 'Imported' | 'FileDeleted' | 'SubtitleDownloaded';
+export type HistoryEventType = 'Grabbed' | 'DownloadFailed' | 'Imported' | 'FileDeleted' | 'SubtitleDownloaded' | 'Renamed';
 export type CommandStatus = 'Queued' | 'Running' | 'Completed' | 'Failed';
 export type SearchType = 'Generic' | 'Movie' | 'Tv';
 
@@ -427,10 +427,10 @@ export interface GeneralSettings { apiKey: string; instanceName: string; allowAp
 /** A file of a movie or series whose path differs from what the naming settings produce. */
 export interface OrganizeItem { existing: string; new: string; problem?: string | null; }
 export interface OrganizePreview { path: string; newPath?: string | null; files: OrganizeItem[]; }
-/** What organizing one movie of several would change: its folder, its file or both. */
-export interface MovieOrganizeChange { id: number; title: string; year: number; path: string; newPath?: string | null; file?: OrganizeItem | null; }
-/** What organizing several movies would change; `items` holds the first changes, the numbers count them all. */
-export interface MovieOrganizePreview { checked: number; movies: number; folders: number; files: number; items: MovieOrganizeChange[]; }
+/** What organizing one title of several would change; `files` holds the first renames, `fileCount` counts them all. */
+export interface BulkOrganizeChange { id: number; title: string; year: number; path: string; newPath?: string | null; files: OrganizeItem[]; fileCount: number; }
+/** What organizing several titles would change; `items` holds the first changes, the numbers count them all. */
+export interface BulkOrganizePreview { checked: number; titles: number; titlesWithFiles: number; folders: number; files: number; items: BulkOrganizeChange[]; }
 
 export interface MediaManagementSettings {
   renameFiles: boolean; movieFolderFormat: string; movieFileFormat: string; useHardlinks: boolean; minimumVideoFileSizeMb: number;

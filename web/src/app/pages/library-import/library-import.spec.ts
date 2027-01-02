@@ -42,7 +42,7 @@ describe('LibraryImportPage', () => {
     button(el, 'Import 1 selected').click();
     await settle(fixture);
     expect(api.importMovies).toHaveBeenCalledWith([
-      { path: '/movies/Alien (1979)', tmdbId: 348, qualityProfileId: 7, monitored: true, searchForMovie: false, minimumAvailability: 'Released' },
+      { path: '/movies/Alien (1979)', tmdbId: 348, qualityProfileId: 7, monitored: true, searchForMovie: false, minimumAvailability: 'Released', rename: false },
     ]);
     expect(navigate).toHaveBeenCalledWith('/movies');
   });
@@ -64,6 +64,23 @@ describe('LibraryImportPage', () => {
     await settle(fixture);
     expect(el.querySelector('[role="dialog"]')).toBeNull();
     expect(text(el)).toContain('Import 2 selected');
+  });
+
+  it('renames imported series when asked', async () => {
+    const api = mockApi({
+      rootFolders: async () => folders, qualityProfiles: async () => [{ id: 7, name: 'HD' }], importSeries: async () => undefined,
+      scanSeriesImport: async () => [{ folderName: 'dark', path: '/tv/dark', parsedTitle: 'dark', confidence: 'High', alreadyInLibrary: false,
+        match: { tmdbId: 70523, title: 'Dark', year: 2017 }, videoFileCount: 26, episodeFileCount: 26 }],
+    });
+    const { fixture, el } = await render('series', api);
+    el.querySelector<HTMLInputElement>('[data-rename]')!.click();
+    button(el, 'Scan folder').click();
+    await settle(fixture);
+    button(el, 'Import 1 selected').click();
+    await settle(fixture);
+    expect(api.importSeries).toHaveBeenCalledWith([
+      { path: '/tv/dark', tmdbId: 70523, tvdbId: undefined, qualityProfileId: 7, monitor: 'All', searchForMissing: false, rename: true },
+    ]);
   });
 
   it('asks for a series root folder first', async () => {

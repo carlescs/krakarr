@@ -57,6 +57,7 @@ public sealed class RoleAccessTests
     [InlineData("GET", "/api/v1/movies/3/organize", UserRole.Manager)]
     [InlineData("POST", "/api/v1/movies/3/organize", UserRole.Manager)]
     [InlineData("POST", "/api/v1/movies/bulk/organize", UserRole.Manager)]
+    [InlineData("POST", "/api/v1/series/bulk/organize", UserRole.Manager)]
     [InlineData("PUT", "/api/v1/episodes/1", UserRole.Manager)]
     [InlineData("GET", "/api/v1/history", UserRole.Manager)]
     [InlineData("GET", "/api/v1/downloads", UserRole.Manager)]

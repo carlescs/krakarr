@@ -1,5 +1,6 @@
 import { Component, input } from '@angular/core';
 import { AgoPipe } from '../../core/format';
+import { HISTORY_EVENTS } from '../../core/history';
 import { HistoryItem } from '../../core/models';
 
 /** What happened to a title (grabs, imports, deletions…), collapsed until opened. */
@@ -10,5 +11,6 @@ import { HistoryItem } from '../../core/models';
   styleUrl: './title-history.scss',
 })
 export class TitleHistory {
+  protected readonly events = HISTORY_EVENTS;
   readonly items = input.required<HistoryItem[]>();
 }

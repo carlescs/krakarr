@@ -11,18 +11,18 @@ import { Dialogs } from '../../core/dialogs';
 import { Toasts } from '../../core/toast';
 import { Modal } from '../modal/modal';
 import { MoreMenu } from '../more-menu/more-menu';
-import { OrganizeMoviesDialog } from '../organize-movies/organize-movies';
+import { OrganizeTitlesDialog } from '../organize-titles/organize-titles';
 
 /** Searches above this many titles ask first: each one is a separate indexer search. */
 const CONFIRM_SEARCH_ABOVE = 25;
 
 /**
  * Toolbar for a multi-selection of library titles: every user follows and unfollows; staff also change monitoring,
- * quality profile and library, search, refresh, organize (movies) and delete.
+ * quality profile and library, search, refresh, organize files and delete.
  */
 @Component({
   selector: 'kr-bulk-actions',
-  imports: [FormsModule, Modal, MoreMenu, OrganizeMoviesDialog],
+  imports: [FormsModule, Modal, MoreMenu, OrganizeTitlesDialog],
   templateUrl: './bulk-actions.html',
   styleUrl: './bulk-actions.scss',
 })
