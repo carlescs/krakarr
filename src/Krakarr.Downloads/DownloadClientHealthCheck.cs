@@ -21,7 +21,7 @@ public sealed class DownloadClientHealthCheck(DownloadClientRouter router) : IHe
                 ? new HealthProblem(c.Kind.ToString(), HealthSeverity.Error,
                     $"{Label(c.Kind)} is not working, so nothing can be downloaded: {c.LastError}", "/settings/downloads")
                 : new HealthProblem(c.Kind.ToString(), HealthSeverity.Warning,
-                    $"{Label(c.Kind)} still has downloads from before switching clients but is not working: {c.LastError}", "/downloads"))
+                    c.Kind == DownloadClientKind.Direct ? $"Direct downloads are not working: {c.LastError}" : $"{Label(c.Kind)} still has downloads from before switching clients but is not working: {c.LastError}", "/downloads"))
             .ToList();
         return problems;
     }

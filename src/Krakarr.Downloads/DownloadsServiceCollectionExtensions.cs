@@ -1,6 +1,7 @@
 using Krakarr.Core.Health;
 using Krakarr.Core.Http;
 using Krakarr.Core.Jobs;
+using Krakarr.Downloads.Direct;
 using Krakarr.Downloads.QBittorrent;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -23,6 +24,18 @@ public static class DownloadsServiceCollectionExtensions
         services.AddSingleton<QBittorrentEngine>();
         services.AddSingleton<IDownloadClientImpl>(sp => sp.GetRequiredService<QBittorrentEngine>());
         services.AddHostedService(sp => sp.GetRequiredService<QBittorrentEngine>());
+
+        // Direct HTTP downloads: always available, next to the selected torrent client.
+        services.AddSingleton<DirectDownloadEngine>();
+        services.AddSingleton<IDirectDownloads>(sp => sp.GetRequiredService<DirectDownloadEngine>());
+        services.AddSingleton<IDownloadClientImpl>(sp => sp.GetRequiredService<DirectDownloadEngine>());
+        services.AddHostedService(sp => sp.GetRequiredService<DirectDownloadEngine>());
+        services.AddHttpClient(DirectDownloadEngine.HttpClientName, c =>
+            {
+                c.Timeout = Timeout.InfiniteTimeSpan; // files take hours; DirectSource times out on silence instead
+                c.DefaultRequestHeaders.UserAgent.ParseAdd("Krakarr/0.1");
+            })
+            .ConfigurePrimaryHttpMessageHandler(() => DirectAddressGuard.CreateHandler());
 
         // Everyone else goes through the router: new torrents to the selected client, the rest to the owning client.
         services.AddSingleton<DownloadClientRouter>();
