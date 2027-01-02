@@ -329,7 +329,17 @@ public sealed class QBittorrentEngine(
                 await api.CreateCategoryAsync(category, ct);
             }
 
-            await api.AddAsync(magnet, file, settings.Tag, category, savePath, options.Paused, seeding?.SeedRatio, seeding?.SeedTimeMinutes, ct);
+            await api.AddAsync(new NewTorrent
+            {
+                Magnet = magnet,
+                File = file,
+                Tag = settings.Tag,
+                Category = category,
+                SavePath = savePath,
+                Paused = options.Paused,
+                SeedRatio = seeding?.SeedRatio,
+                SeedMinutes = seeding?.SeedTimeMinutes,
+            }, ct);
         }
         catch (QBittorrentException ex)
         {

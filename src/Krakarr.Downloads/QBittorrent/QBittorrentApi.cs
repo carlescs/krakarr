@@ -210,51 +210,50 @@ public sealed class QBittorrentApi : IDisposable
         }
     }
 
-    /// <summary>Adds a torrent from a magnet link or from .torrent bytes, tagged with <paramref name="tag"/>.</summary>
-    /// <param name="seedRatio">The torrent's own ratio limit (0 = none); null = qBittorrent's global one.</param>
-    /// <param name="seedMinutes">The torrent's own seeding time limit (0 = none); null = qBittorrent's global one.</param>
-    public async Task AddAsync(string? magnet, byte[]? torrentFile, string tag, string? category, string? savePath, bool paused,
-        double? seedRatio = null, int? seedMinutes = null, CancellationToken ct = default)
+    public async Task AddAsync(NewTorrent torrent, CancellationToken ct = default)
     {
-        var body = await SendStringAsync(() =>
-        {
-            var form = new MultipartFormDataContent();
-            if (magnet is not null)
-            {
-                form.Add(TextPart(magnet), "urls");
-            }
-            else if (torrentFile is not null)
-            {
-                var file = new ByteArrayContent(torrentFile);
-                file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/x-bittorrent");
-                form.Add(file, "torrents", "krakarr.torrent");
-            }
-            else
-            {
-                throw new ArgumentException("Either a magnet link or a torrent file is required");
-            }
-
-            form.Add(TextPart(tag), "tags");
-            if (!string.IsNullOrWhiteSpace(category)) form.Add(TextPart(category), "category");
-            if (!string.IsNullOrWhiteSpace(savePath)) form.Add(TextPart(savePath), "savepath");
-            if (paused)
-            {
-                form.Add(TextPart("true"), "paused");   // qBittorrent 4.x
-                form.Add(TextPart("true"), "stopped");  // qBittorrent 5.x
-            }
-
-            // In qBittorrent -1 is "no limit" and a limit of 0 would stop the torrent at once.
-            if (seedRatio is { } ratio) form.Add(TextPart(ratio > 0 ? ratio.ToString(CultureInfo.InvariantCulture) : "-1"), "ratioLimit");
-            if (seedMinutes is { } minutes) form.Add(TextPart(minutes > 0 ? minutes.ToString(CultureInfo.InvariantCulture) : "-1"), "seedingTimeLimit");
-
-            return new HttpRequestMessage(HttpMethod.Post, "api/v2/torrents/add") { Content = form };
-        }, ct);
-
+        var body = await SendStringAsync(
+            () => new HttpRequestMessage(HttpMethod.Post, "api/v2/torrents/add") { Content = AddForm(torrent) }, ct);
         if (body.Trim().Equals("Fails.", StringComparison.OrdinalIgnoreCase))
         {
             throw new QBittorrentException("qBittorrent refused to add the torrent (invalid or duplicate?)");
         }
     }
+
+    private static MultipartFormDataContent AddForm(NewTorrent torrent)
+    {
+        var form = new MultipartFormDataContent();
+        AddSource(form, torrent);
+        form.Add(TextPart(torrent.Tag), "tags");
+        if (!string.IsNullOrWhiteSpace(torrent.Category)) form.Add(TextPart(torrent.Category), "category");
+        if (!string.IsNullOrWhiteSpace(torrent.SavePath)) form.Add(TextPart(torrent.SavePath), "savepath");
+        if (torrent.Paused)
+        {
+            form.Add(TextPart("true"), "paused");   // qBittorrent 4.x
+            form.Add(TextPart("true"), "stopped");  // qBittorrent 5.x
+        }
+
+        if (torrent.SeedRatio is { } ratio) form.Add(TextPart(ShareLimit(ratio)), "ratioLimit");
+        if (torrent.SeedMinutes is { } minutes) form.Add(TextPart(ShareLimit(minutes)), "seedingTimeLimit");
+        return form;
+    }
+
+    private static void AddSource(MultipartFormDataContent form, NewTorrent torrent)
+    {
+        if (torrent.Magnet is not null)
+        {
+            form.Add(TextPart(torrent.Magnet), "urls");
+            return;
+        }
+
+        if (torrent.File is null) throw new ArgumentException("Either a magnet link or a torrent file is required", nameof(torrent));
+        var file = new ByteArrayContent(torrent.File);
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/x-bittorrent");
+        form.Add(file, "torrents", "krakarr.torrent");
+    }
+
+    /// <summary>In qBittorrent -1 is "no limit", and a limit of 0 would stop the torrent at once.</summary>
+    private static string ShareLimit(double limit) => limit > 0 ? limit.ToString(CultureInfo.InvariantCulture) : "-1";
 
     public async Task PauseAsync(string hash, CancellationToken ct = default)
     {
