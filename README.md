@@ -388,6 +388,29 @@ keeps its name, and the task result says so.
   follows it in the tasks menu of the top bar (automatic syncs show there for admins and managers) (progress, time left, cancel, then the outcome). Subtitles (SRT, VTT,
   ASS/SSA) can also be shifted by hand by ± ms.
 
+#### Subtitle plugins
+
+More providers can be added as .NET libraries, without rebuilding Krakarr:
+
+1. Put the plugin in `/config/plugins/subtitles`: either `Name.dll`, or a folder `Name` with `Name.dll` and the libraries
+   it needs.
+2. Press **Settings → Subtitles → Scan for plugins**, or restart. Its providers appear next to the built-in ones, with
+   their own switch, keys and **Test** button.
+
+**Unload** takes a plugin's providers away while Krakarr runs (searches already using it finish first) and keeps it
+unloaded after a restart, until **Load**. To update one, replace its files and scan again; to remove it, delete them and
+scan. A plugin that can't be loaded shows why there and under *Health*.
+
+> A plugin is code that runs with all of Krakarr's rights: only add ones you trust. There is deliberately no upload in the
+> UI or API. To keep anything inside the container from adding one, mount the folder read-only:
+> `-v ./plugins:/config/plugins/subtitles:ro`. Backups don't include plugins.
+
+To write one, start from [`samples/Krakarr.Subtitles.SamplePlugin`](samples/Krakarr.Subtitles.SamplePlugin): implement
+`ISubtitleProvider`, build it against the Krakarr version you run, and copy the DLL (with the DLLs of any packages it uses)
+from its output folder. Its memory is freed after unloading unless something outside still refers to it, such as a timer or
+thread it started, an event it subscribed to, or its own types serialized with the default `JsonSerializerOptions` (use
+`JsonDocument`, or an options instance of its own); stop those in `Dispose`.
+
 ### Re-encoding (H.264 → HEVC / AV1)
 
 Off by default. Re-encodes library files that match your rules to a more efficient codec, with the GPU when there is

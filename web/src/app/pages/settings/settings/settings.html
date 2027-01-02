@@ -423,6 +423,9 @@
                     </div>
                     <div class="flex flex-wrap items-center gap-1.5 text-xs">
                       <span class="badge bg-surface-700/80 text-slate-300">{{ mediaLabel(p.media) }}</span>
+                      @if (p.plugin) {
+                        <span class="badge bg-surface-700/80 text-slate-300">Plugin</span>
+                      }
                       @if (p.languagesNote) {
                         <span class="badge bg-accent-500/10 text-accent-300">{{ p.languagesNote }}</span>
                       }
@@ -484,6 +487,8 @@
           }
         </div>
       </div>
+
+      <kr-subtitle-plugins (changed)="loadSubtitleProviders()" />
     </div>
   }
 }

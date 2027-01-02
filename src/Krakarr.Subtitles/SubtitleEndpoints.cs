@@ -5,6 +5,7 @@ using Krakarr.Core.Http;
 using Krakarr.Core.Jobs;
 using Krakarr.Data;
 using Krakarr.Media.Files;
+using Krakarr.Subtitles.Plugins;
 using Krakarr.Subtitles.Sync;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -22,6 +23,7 @@ public sealed record SubtitleFileDto(int Id, int? MovieFileId, int? EpisodeFileI
 public sealed record SubtitleSyncToolsDto(bool Alass, bool Ffsubsync, bool Ffmpeg);
 public sealed record SubtitleShiftRequest(int OffsetMs);
 
+/// <param name="Plugin">Id of the plugin it comes from; null when it is built in.</param>
 public sealed record SubtitleProviderDto(
     string Name,
     string DisplayName,
@@ -31,7 +33,10 @@ public sealed record SubtitleProviderDto(
     bool DefaultEnabled,
     IReadOnlyList<SubtitleProviderField> Fields,
     string? LanguagesNote = null,
-    string? FooterHint = null);
+    string? FooterHint = null,
+    string? Plugin = null);
+/// <param name="Directory">The folder on the server plugins are put in.</param>
+public sealed record SubtitlePluginListDto(string Directory, IReadOnlyList<SubtitlePluginInfo> Plugins);
 /// <param name="NotFound">Searching all wanted files only: true = only files marked "not found", false = only unmarked files, null = all.</param>
 public sealed record SubtitleSearchRequest(int? MovieFileId, int? EpisodeFileId, int? MovieId = null, int? SeriesId = null, IReadOnlyList<string>? Providers = null, bool? NotFound = null);
 /// <summary>Files missing a wanted language: still searched automatically, and marked "not found".</summary>
@@ -66,6 +71,12 @@ public static class SubtitleEndpoints
         group.MapGet("/languages", ListLanguages);
         group.MapGet("/providers", ListProvidersAsync);
         group.MapPost("/providers/test", TestProvidersAsync);
+
+        // Providers from DLLs in the plugins folder. They are only ever put there by hand: there is no upload.
+        group.MapGet("/plugins", ListPlugins);
+        group.MapPost("/plugins/scan", ScanPluginsAsync);
+        group.MapPost("/plugins/{id}/load", LoadPluginAsync);
+        group.MapPost("/plugins/{id}/unload", UnloadPluginAsync);
 
         // Subtitle files for a movie, a whole series or one video file, plus the subtitle tracks inside the videos (Provider "embedded", Id 0).
         group.MapGet("/files", ListFilesAsync);
@@ -122,7 +133,8 @@ public static class SubtitleEndpoints
             var d = p.Descriptor;
             return new SubtitleProviderDto(
                 p.Name, p.DisplayName, p.IsConfigured(s),
-                d.Media, d.Description, d.DefaultEnabled, d.Fields ?? [], d.LanguagesNote, d.FooterHint);
+                d.Media, d.Description, d.DefaultEnabled, d.Fields ?? [], d.LanguagesNote, d.FooterHint,
+                (p as PluginSubtitleProvider)?.PluginId);
         });
     }
 
@@ -146,6 +158,20 @@ public static class SubtitleEndpoints
 
         return results;
     }
+
+    private static SubtitlePluginListDto ListPlugins(SubtitlePlugins plugins) => new(plugins.PluginsDirectory, plugins.List());
+
+    private static async Task<SubtitlePluginListDto> ScanPluginsAsync(SubtitlePlugins plugins, CancellationToken ct)
+    {
+        await plugins.ScanAsync(ct);
+        return ListPlugins(plugins);
+    }
+
+    private static async Task<IResult> LoadPluginAsync(string id, SubtitlePlugins plugins, CancellationToken ct) =>
+        await plugins.LoadAsync(id, ct) ? Results.Ok(ListPlugins(plugins)) : Results.NotFound();
+
+    private static async Task<IResult> UnloadPluginAsync(string id, SubtitlePlugins plugins, CancellationToken ct) =>
+        await plugins.UnloadAsync(id, ct) ? Results.Ok(ListPlugins(plugins)) : Results.NotFound();
 
     private static async Task<IResult> ListFilesAsync(int? movieId, int? seriesId, int? movieFileId, int? episodeFileId, KrakarrDbContext db, CancellationToken ct)
     {

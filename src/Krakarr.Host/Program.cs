@@ -28,6 +28,7 @@ using Krakarr.Movies;
 using Krakarr.Notifications;
 using Krakarr.Series;
 using Krakarr.Subtitles;
+using Krakarr.Subtitles.Plugins;
 using Krakarr.Transcoding;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
@@ -251,6 +252,9 @@ using (var scope = app.Services.CreateScope())
     app.Services.GetRequiredService<SetupTokenStore>().Initialize(setupRequired);
     await TwoFactorResetFile.ApplyAsync(paths, scope.ServiceProvider.GetRequiredService<TwoFactorService>(), app.Logger);
 }
+
+// Before background work starts: the subtitle search would take a plugin that isn't loaded yet for a removed provider.
+await app.Services.GetRequiredService<SubtitlePlugins>().ScanAsync();
 
 if (restoreOutcome is { } restored)
 {
