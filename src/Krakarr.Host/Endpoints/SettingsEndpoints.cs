@@ -5,6 +5,7 @@ using Krakarr.Core.Files;
 using Krakarr.Core.Http;
 using Krakarr.Core.Logging;
 using Krakarr.Data;
+using Krakarr.Host.Auth;
 using Krakarr.Media.Files;
 using Microsoft.EntityFrameworkCore;
 
@@ -21,10 +22,11 @@ public static class SettingsEndpoints
     {
         var paths = app.ServiceProvider.GetRequiredService<KrakarrPaths>();
         var settings = app.MapGroup("/api/v1/settings").WithTags("Settings");
-        MapSection<GeneralSettings>(settings, "general", (current, incoming) => incoming with { ApiKey = current.ApiKey });
+        MapSection<GeneralSettings>(settings, "general", (current, incoming) => incoming with { ApiKey = current.ApiKey },
+            validateAsync: ValidateGeneralAsync);
         MapSection<MediaManagementSettings>(settings, "media",
             merge: (_, incoming) => incoming with { RecycleBinPath = NormalizeFolder(incoming.RecycleBinPath) },
-            validateAsync: (s, db, ct) => ValidateMediaManagementAsync(s, paths, db, ct));
+            validateAsync: (s, http) => ValidateMediaManagementAsync(s, paths, http.RequestServices.GetRequiredService<KrakarrDbContext>(), http.RequestAborted));
         MapSection<MetadataSettings>(settings, "metadata",
             merge: (current, incoming) => incoming.WithSecretsFrom(current) with { ReleaseRegion = MovieReleases.NormalizeRegion(incoming.ReleaseRegion) },
             present: s => s.Masked(),
@@ -272,18 +274,28 @@ public static class SettingsEndpoints
         }
     }
 
+    /// <summary>An admin without a second factor would take their own access away by requiring one.</summary>
+    private static async Task<string?> ValidateGeneralAsync(GeneralSettings settings, HttpContext http)
+    {
+        if (!settings.RequireSecondFactorForStaff || http.User.GetUserId() is not { } id) return null;
+        var caller = await http.RequestServices.GetRequiredService<UserSessions>().GetAsync(id, http.RequestAborted);
+        return caller is { HasSecondFactor: true }
+            ? null
+            : "Set up two-factor sign-in for yourself, or turn off your password sign-in, before you require it of others.";
+    }
+
     private static void MapSection<T>(
         RouteGroupBuilder group,
         string name,
         Func<T, T, T>? merge = null,
         Func<T, T>? present = null,
         Func<T, string?>? validate = null,
-        Func<T, KrakarrDbContext, CancellationToken, Task<string?>>? validateAsync = null)
+        Func<T, HttpContext, Task<string?>>? validateAsync = null)
         where T : class, ISettingsSection, new()
     {
         present ??= v => v;
         group.MapGet($"/{name}", async (ISettingsService s, CancellationToken ct) => present(await s.GetAsync<T>(ct)));
-        group.MapPut($"/{name}", async (T input, ISettingsService s, KrakarrDbContext db, CancellationToken ct) =>
+        group.MapPut($"/{name}", async (T input, ISettingsService s, HttpContext http, CancellationToken ct) =>
         {
             var value = merge is null ? input : merge(await s.GetAsync<T>(ct), input);
             if (validate?.Invoke(value) is { } error)
@@ -291,7 +303,7 @@ public static class SettingsEndpoints
                 return Results.Problem(error, statusCode: StatusCodes.Status400BadRequest);
             }
 
-            if (validateAsync is not null && await validateAsync(value, db, ct) is { } problem)
+            if (validateAsync is not null && await validateAsync(value, http) is { } problem)
             {
                 return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
             }

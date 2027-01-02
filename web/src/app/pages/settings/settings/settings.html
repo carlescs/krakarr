@@ -694,6 +694,10 @@
           <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="g.allowApiKeyInFeedUrl" /> Allow the API key in calendar feed URLs</label>
           <p class="hint">Calendar apps can't send headers, so the iCal feed takes the key in its URL, where proxies may log it. Turn this off if you don't use the feed; subscribed calendars stop updating.</p>
         </div>
+        <div>
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="g.requireSecondFactorForStaff" /> Require a second factor for admins and managers</label>
+          <p class="hint">Until they turn on two-factor sign-in, or turn password sign-in off in favour of a passkey, they only get a plain user's access. Set up your own first. The API key isn't affected.</p>
+        </div>
       </section>
     }
     @if (status(); as s) {

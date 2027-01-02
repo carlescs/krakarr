@@ -119,6 +119,10 @@ export class Api {
   renamePasskey(id: number, name: string) { return this.put<Passkey>(`auth/passkeys/${id}`, { name }); }
   deletePasskey(id: number) { return this.delete<void>(`auth/passkeys/${id}`); }
 
+  /** Whether the user can sign in with their password, or only with passkeys. */
+  passwordSignIn() { return this.get<{ enabled: boolean }>('auth/password-sign-in'); }
+  setPasswordSignIn(enabled: boolean, currentPassword: string) { return this.put<void>('auth/password-sign-in', { enabled, currentPassword }); }
+
   // Two-factor sign-in
   twoFactor() { return this.get<TwoFactorStatus>('auth/two-factor'); }
   /** Starts turning it on; needs the current password. Nothing changes until `enableTwoFactor`. */

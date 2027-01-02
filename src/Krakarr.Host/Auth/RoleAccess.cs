@@ -142,7 +142,10 @@ public static class RoleAccessMiddleware
         if (http.User.Identity?.IsAuthenticated == true
             && !RoleAccess.IsAllowed(http.User.GetRole(), http.Request.Method, http.Request.Path.Value ?? "/"))
         {
-            await Results.Problem("You don't have permission to do this.", statusCode: StatusCodes.Status403Forbidden).ExecuteAsync(http);
+            var message = await http.RequestServices.GetRequiredService<UserSessions>().NeedsSecondFactorAsync(http.User, http.RequestAborted)
+                ? "Set up a second factor on your account page first: Krakarr requires one for your role."
+                : "You don't have permission to do this.";
+            await Results.Problem(message, statusCode: StatusCodes.Status403Forbidden).ExecuteAsync(http);
             return;
         }
 

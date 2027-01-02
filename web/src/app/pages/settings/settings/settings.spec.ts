@@ -397,15 +397,15 @@ describe('SettingsPage', () => {
     const api = setupTest({
       providers: routed,
       api: mockApi({
-        settings: async (section: string) => (section === 'general' ? { apiKey: 'old', instanceName: 'Krakarr', allowApiKeyInFeedUrl: true } : {}),
+        settings: async (section: string) => (section === 'general' ? { apiKey: 'old', instanceName: 'Krakarr', allowApiKeyInFeedUrl: true, requireSecondFactorForStaff: false } : {}),
         qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}), subtitleLanguages: async () => [],
-        regenerateApiKey: async () => ({ apiKey: 'new', instanceName: 'Krakarr', allowApiKeyInFeedUrl: true }),
+        regenerateApiKey: async () => ({ apiKey: 'new', instanceName: 'Krakarr', allowApiKeyInFeedUrl: true, requireSecondFactorForStaff: false }),
         saveSettings: async (_: string, value: unknown) => value,
       }),
     });
     vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     const { fixture, el } = await render('/settings/general');
-    el.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+    el.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach(box => box.click());
     await settle(fixture);
     expect(text(el)).toContain('Unsaved changes');
 
@@ -416,7 +416,7 @@ describe('SettingsPage', () => {
 
     button(el, 'Save').click();
     await settle(fixture);
-    expect(api.saveSettings).toHaveBeenCalledWith('general', { apiKey: 'new', instanceName: 'Krakarr', allowApiKeyInFeedUrl: false });
+    expect(api.saveSettings).toHaveBeenCalledWith('general', { apiKey: 'new', instanceName: 'Krakarr', allowApiKeyInFeedUrl: false, requireSecondFactorForStaff: true });
     expect(text(el)).not.toContain('Unsaved changes');
   });
 

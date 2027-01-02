@@ -6,11 +6,12 @@ import { relativeTime } from '../../../core/format';
 import { Passkey, credentialToJson, passkeyErrorMessage, passkeysSupported, toCreationOptions } from '../../../core/passkeys';
 import { Dialogs } from '../../../core/dialogs';
 import { Toasts } from '../../../core/toast';
+import { PasswordSignIn } from '../password-sign-in/password-sign-in';
 
 /** The signed-in user's passkeys: add (after confirming the password), rename and remove. */
 @Component({
   selector: 'kr-passkey-settings',
-  imports: [FormsModule, DatePipe],
+  imports: [FormsModule, DatePipe, PasswordSignIn],
   templateUrl: './passkeys.html',
   styleUrl: './passkeys.scss',
 })

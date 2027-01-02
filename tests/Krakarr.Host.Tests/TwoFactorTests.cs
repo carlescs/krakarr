@@ -333,6 +333,15 @@ public abstract class TwoFactorTests(KrakarrFactory factory, ManualTimeProvider 
         Assert.True((await JsonAsync(await LoginAsync(NewClient(), "reset-password", OtherPassword))).GetProperty("twoFactorRequired").GetBoolean());
     }
 
+    /// <summary>What a start does with the reset file.</summary>
+    private async Task ResetWithFileAsync(string username)
+    {
+        await File.WriteAllTextAsync(Path.Combine(factory.ConfigDirectory, TwoFactorResetFile.FileName), username + "\n", Ct);
+        await using var scope = factory.Services.CreateAsyncScope();
+        await TwoFactorResetFile.ApplyAsync(factory.Services.GetRequiredService<KrakarrPaths>(),
+            scope.ServiceProvider.GetRequiredService<TwoFactorService>(), NullLogger.Instance, Ct);
+    }
+
     [Fact]
     public async Task A_file_in_the_config_folder_resets_it_once()
     {
@@ -340,20 +349,11 @@ public abstract class TwoFactorTests(KrakarrFactory factory, ManualTimeProvider 
         await TurnOnAsync(owner);
         var path = Path.Combine(factory.ConfigDirectory, TwoFactorResetFile.FileName);
 
-        async Task StartAsync()
-        {
-            await using var scope = factory.Services.CreateAsyncScope();
-            await TwoFactorResetFile.ApplyAsync(factory.Services.GetRequiredService<KrakarrPaths>(),
-                scope.ServiceProvider.GetRequiredService<TwoFactorService>(), NullLogger.Instance, Ct);
-        }
-
-        await File.WriteAllTextAsync(path, "somebody-else\n", Ct);
-        await StartAsync();
+        await ResetWithFileAsync("somebody-else");
         Assert.False(File.Exists(path));
         Assert.True((await JsonAsync(await LoginAsync(NewClient(), "locked-out", Password))).GetProperty("twoFactorRequired").GetBoolean());
 
-        await File.WriteAllTextAsync(path, "Locked-Out\n", Ct);
-        await StartAsync();
+        await ResetWithFileAsync("Locked-Out");
         Assert.False(File.Exists(path));
         Assert.Equal(HttpStatusCode.NoContent, (await LoginAsync(NewClient(), "locked-out", Password)).StatusCode);
     }
@@ -364,15 +364,153 @@ public abstract class TwoFactorTests(KrakarrFactory factory, ManualTimeProvider 
         var (owner, _) = await UserAsync("passkey-user");
         await TurnOnAsync(owner);
         using var key = new SoftwareAuthenticator();
-        var options = await JsonAsync(await owner.PostAsJsonAsync("/api/v1/auth/passkeys/register/options", new { currentPassword = Password }, Ct));
-        key.UserHandle = Auth.Passkeys.WebAuthn.FromBase64Url(options.GetProperty("user").GetProperty("id").GetString());
-        var added = await owner.PostAsJsonAsync("/api/v1/auth/passkeys", key.RegistrationRequest("Phone", options.GetProperty("challenge").GetString()!), Ct);
-        Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+        await AddPasskeyAsync(owner, key);
 
         var client = NewClient();
-        var challenge = (await JsonAsync(await client.PostAsync("/api/v1/auth/passkeys/login/options", null, Ct))).GetProperty("challenge").GetString()!;
-        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/v1/auth/passkeys/login", key.SignInRequest(challenge), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await PasskeyLoginAsync(client, key)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/movies", Ct)).StatusCode);
+    }
+
+    private static async Task<int> AddPasskeyAsync(HttpClient client, SoftwareAuthenticator key)
+    {
+        var options = await JsonAsync(await client.PostAsJsonAsync("/api/v1/auth/passkeys/register/options", new { currentPassword = Password }, Ct));
+        key.UserHandle = Auth.Passkeys.WebAuthn.FromBase64Url(options.GetProperty("user").GetProperty("id").GetString());
+        var added = await client.PostAsJsonAsync("/api/v1/auth/passkeys", key.RegistrationRequest("Phone", options.GetProperty("challenge").GetString()!), Ct);
+        Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+        return (await JsonAsync(added)).GetProperty("id").GetInt32();
+    }
+
+    private static async Task<HttpResponseMessage> PasskeyLoginAsync(HttpClient client, SoftwareAuthenticator key)
+    {
+        var challenge = (await JsonAsync(await client.PostAsync("/api/v1/auth/passkeys/login/options", null, Ct))).GetProperty("challenge").GetString()!;
+        return await client.PostAsJsonAsync("/api/v1/auth/passkeys/login", key.SignInRequest(challenge), Ct);
+    }
+
+    private static Task<HttpResponseMessage> SetPasswordSignInAsync(HttpClient client, bool enabled, string? currentPassword) =>
+        client.PutAsJsonAsync("/api/v1/auth/password-sign-in", new { enabled, currentPassword }, Ct);
+
+    private static async Task<bool> PasswordSignInAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/password-sign-in", Ct)).GetProperty("enabled").GetBoolean();
+
+    [Fact]
+    public async Task Password_sign_in_can_be_turned_off_once_there_is_a_passkey()
+    {
+        var (owner, _) = await UserAsync("passkey-only");
+        var elsewhere = NewClient();
+        await LoginAsync(elsewhere, "passkey-only", Password);
+        Assert.Equal(HttpStatusCode.Conflict, (await SetPasswordSignInAsync(owner, false, Password)).StatusCode);
+
+        using var phone = new SoftwareAuthenticator();
+        var phoneId = await AddPasskeyAsync(owner, phone);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SetPasswordSignInAsync(owner, false, OtherPassword)).StatusCode);
+        Assert.True(await PasswordSignInAsync(owner));
+        Assert.Equal(HttpStatusCode.NoContent, (await SetPasswordSignInAsync(owner, false, Password)).StatusCode);
+        Assert.False(await PasswordSignInAsync(owner));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await elsewhere.GetAsync("/api/v1/movies", Ct)).StatusCode);
+
+        // The right password is answered exactly like a wrong one.
+        var right = await LoginAsync(NewClient(), "passkey-only", Password);
+        var wrong = await LoginAsync(NewClient(), "passkey-only", OtherPassword);
+        Assert.Equal(HttpStatusCode.Unauthorized, right.StatusCode);
+        Assert.Equal((await JsonAsync(wrong)).GetProperty("detail").GetString(), (await JsonAsync(right)).GetProperty("detail").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, (await PasskeyLoginAsync(NewClient(), phone)).StatusCode);
+
+        // The last passkey is the only way in.
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.DeleteAsync($"/api/v1/auth/passkeys/{phoneId}", Ct)).StatusCode);
+        using var laptop = new SoftwareAuthenticator();
+        var laptopId = await AddPasskeyAsync(owner, laptop);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"/api/v1/auth/passkeys/{phoneId}", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.DeleteAsync($"/api/v1/auth/passkeys/{phoneId}", Ct)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await SetPasswordSignInAsync(owner, true, Password)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await LoginAsync(NewClient(), "passkey-only", Password)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"/api/v1/auth/passkeys/{laptopId}", Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_code_doesnt_get_around_password_sign_in_being_off()
+    {
+        var (owner, _) = await UserAsync("both-factors");
+        var (secret, _) = await TurnOnAsync(owner);
+        using var key = new SoftwareAuthenticator();
+        await AddPasskeyAsync(owner, key);
+        Assert.Equal(HttpStatusCode.NoContent, (await SetPasswordSignInAsync(owner, false, Password)).StatusCode);
+        await AssertInvalidAsync(await LoginAsync(NewClient(), "both-factors", Password, NextCode(secret)));
+    }
+
+    [Fact]
+    public async Task A_password_reset_or_the_reset_file_allows_password_sign_in_again()
+    {
+        var (owner, id) = await UserAsync("lost-passkey");
+        using var key = new SoftwareAuthenticator();
+        await AddPasskeyAsync(owner, key);
+        await SetPasswordSignInAsync(owner, false, Password);
+        await ResetWithFileAsync("lost-passkey");
+        Assert.Equal(HttpStatusCode.NoContent, (await LoginAsync(owner, "lost-passkey", Password)).StatusCode);
+
+        await SetPasswordSignInAsync(owner, false, Password);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(NewClient(), "lost-passkey", Password)).StatusCode);
+        var body = new { username = "lost-passkey", role = "User", password = OtherPassword };
+        Assert.Equal(HttpStatusCode.OK, (await (await AdminAsync()).PutAsJsonAsync($"/api/v1/users/{id}", body, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await LoginAsync(NewClient(), "lost-passkey", OtherPassword)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Staff_need_a_second_factor_when_it_is_required()
+    {
+        var (bossClient, bossId) = await UserAsync("boss");
+        var (managerClient, managerId) = await UserAsync("keeper");
+        var admin = await AdminAsync();
+        await admin.PutAsJsonAsync($"/api/v1/users/{bossId}", new { username = "boss", role = "Admin" }, Ct);
+        await admin.PutAsJsonAsync($"/api/v1/users/{managerId}", new { username = "keeper", role = "Manager" }, Ct);
+
+        static async Task<(string? Role, bool Required)> StatusAsync(HttpClient client)
+        {
+            var status = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/status", Ct);
+            return (status.GetProperty("role").GetString(), status.GetProperty("secondFactorRequired").GetBoolean());
+        }
+
+        static Task<HttpResponseMessage> RequireAsync(HttpClient client, bool required) => client.PutAsJsonAsync("/api/v1/settings/general",
+            new { instanceName = "Krakarr", allowApiKeyInFeedUrl = true, requireSecondFactorForStaff = required }, Ct);
+
+        // Not without one of your own: that would take your access away.
+        Assert.Equal(HttpStatusCode.BadRequest, (await RequireAsync(bossClient, true)).StatusCode);
+        await TurnOnAsync(bossClient);
+        Assert.Equal(HttpStatusCode.OK, (await RequireAsync(bossClient, true)).StatusCode);
+        try
+        {
+            Assert.Equal(("Admin", false), await StatusAsync(bossClient));
+
+            // A passkey next to a working password isn't enough.
+            using var key = new SoftwareAuthenticator();
+            await AddPasskeyAsync(managerClient, key);
+            await PasskeyLoginAsync(managerClient, key);
+            Assert.Equal(("User", true), await StatusAsync(managerClient));
+            Assert.Equal(HttpStatusCode.OK, (await managerClient.GetAsync("/api/v1/movies", Ct)).StatusCode);
+            var refused = await managerClient.GetAsync("/api/v1/downloads", Ct);
+            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+            Assert.Contains("second factor", (await JsonAsync(refused)).GetProperty("detail").GetString());
+
+            Assert.Equal(HttpStatusCode.NoContent, (await SetPasswordSignInAsync(managerClient, false, Password)).StatusCode);
+            Assert.Equal(("Manager", false), await StatusAsync(managerClient));
+            Assert.Equal(HttpStatusCode.OK, (await managerClient.GetAsync("/api/v1/downloads", Ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await SetPasswordSignInAsync(managerClient, true, Password)).StatusCode);
+            Assert.Equal(("User", true), await StatusAsync(managerClient));
+
+            await TurnOnAsync(managerClient);
+            Assert.Equal(("Manager", false), await StatusAsync(managerClient));
+
+            // Plain users aren't asked, and an admin without one can't manage users or settings.
+            Assert.Equal(("User", true), await StatusAsync(admin));
+            Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync("/api/v1/users", Ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await RequireAsync(admin, false)).StatusCode);
+        }
+        finally
+        {
+            await RequireAsync(bossClient, false);
+        }
+
+        Assert.Equal(("Admin", false), await StatusAsync(admin));
     }
 
     [Fact]

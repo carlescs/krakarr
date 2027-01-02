@@ -7,8 +7,11 @@ namespace Krakarr.Host.Auth;
 /// <summary>Checks a user's password and two-factor code, to sign in or to confirm a change to the account.</summary>
 public sealed class CredentialCheck(IPasswordHasher<User> hasher, TwoFactorService twoFactor, LoginThrottle throttle)
 {
+    private const string PasswordOff = "password sign-in is off for this user";
+
     /// <param name="PasswordCorrect">For the log only; the caller must not learn which of the two was wrong.</param>
-    public readonly record struct SignInResult(bool PasswordCorrect, bool Succeeded);
+    /// <param name="Reason">Why a correct password wasn't enough; for the log only too.</param>
+    public readonly record struct SignInResult(bool PasswordCorrect, bool Succeeded, string? Reason = null);
 
     /// <summary>
     /// Checks the password and, when the user has two-factor sign-in, the code. Upgrades an outdated password hash on
@@ -29,8 +32,14 @@ public sealed class CredentialCheck(IPasswordHasher<User> hasher, TwoFactorServi
         {
             // Looked up even after a wrong password, so the answer takes as long; used up only when both are right.
             var match = await twoFactor.FindAsync(user, code, ct);
-            if (!correct || match is null || !await twoFactor.UseAsync(user, match, ct)) return new SignInResult(correct, false);
+            if (!correct || match is null || user.PasswordSignInDisabled || !await twoFactor.UseAsync(user, match, ct))
+            {
+                return new SignInResult(correct, false, user.PasswordSignInDisabled ? PasswordOff : "the two-factor code wasn't");
+            }
         }
+
+        // Answered like a wrong password, so nobody learns that they guessed it.
+        if (user.PasswordSignInDisabled) return new SignInResult(correct, false, PasswordOff);
 
         if (result == PasswordVerificationResult.SuccessRehashNeeded) user.PasswordHash = hasher.HashPassword(user, password);
         return new SignInResult(correct, correct);

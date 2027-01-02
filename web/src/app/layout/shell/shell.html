@@ -138,6 +138,12 @@
       </div>
     </header>
     <main #main tabindex="-1" class="page-transition flex-1 outline-none pt-6 pr-[max(1rem,env(safe-area-inset-right))] pb-tabbar pl-[max(1rem,env(safe-area-inset-left))] lg:px-8 lg:pb-6">
+      @if (auth.status()?.secondFactorRequired) {
+        <div role="alert" class="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-500/5 px-4 py-3 text-sm text-amber-200">
+          <p class="min-w-0 flex-1">Your role needs a second factor. Turn on two-factor sign-in, or turn off password sign-in once you have a passkey. Until then you only have a plain user's access.</p>
+          <a routerLink="/account" class="btn-secondary btn-sm">Set it up</a>
+        </div>
+      }
       <router-outlet />
     </main>
   </div>
