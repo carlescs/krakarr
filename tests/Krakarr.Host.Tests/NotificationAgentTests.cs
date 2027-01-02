@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
 using Krakarr.Data;
@@ -47,6 +48,7 @@ public sealed class NotificationAgentFactory : KrakarrFactory
 public sealed class NotificationAgentTests(NotificationAgentFactory factory) : IClassFixture<NotificationAgentFactory>
 {
     private const string Agents = "/api/v1/notification-agents";
+    private static readonly string AppToken = Guid.NewGuid().ToString("N");
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static object Gotify(string? token, string url = "https://gotify.example.com", string name = "Phone", int id = 0) =>
@@ -62,29 +64,29 @@ public sealed class NotificationAgentTests(NotificationAgentFactory factory) : I
     public async Task Agents_are_created_edited_tested_and_deleted_without_showing_their_token()
     {
         var client = await factory.AdminClientAsync(Ct);
-        var created = await client.PostAsJsonAsync(Agents, Gotify("secret-1"), Ct);
+        var created = await client.PostAsJsonAsync(Agents, Gotify(AppToken), Ct);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetInt32();
 
         var list = await client.GetStringAsync(Agents, Ct);
-        Assert.DoesNotContain("secret-1", list, StringComparison.Ordinal);
+        Assert.DoesNotContain(AppToken, list, StringComparison.Ordinal);
         var listed = JsonDocument.Parse(list).RootElement.EnumerateArray().Single(a => a.GetProperty("id").GetInt32() == id);
-        Assert.Equal("********", listed.GetProperty("settings").GetProperty("token").GetString());
+        Assert.Equal(Secrets.Mask, listed.GetProperty("settings").GetProperty("token").GetString());
         Assert.Equal(["Imported", "Failed"], listed.GetProperty("events").EnumerateArray().Select(e => e.GetString()));
 
         // The mask stands for the stored token, in the form's test as well...
-        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync($"{Agents}/{id}", Gotify("********", name: "Renamed"), Ct)).StatusCode);
-        Assert.Equal("secret-1", await StoredTokenAsync(id));
-        var test = await (await client.PostAsJsonAsync($"{Agents}/test", Gotify("********", id: id), Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync($"{Agents}/{id}", Gotify(Secrets.Mask, name: "Renamed"), Ct)).StatusCode);
+        Assert.Equal(AppToken, await StoredTokenAsync(id));
+        var test = await (await client.PostAsJsonAsync($"{Agents}/test", Gotify(Secrets.Mask, id: id), Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
         Assert.True(test.GetProperty("success").GetBoolean());
-        Assert.Equal((new Uri("https://gotify.example.com/message"), "secret-1"), factory.Fakes.Requests.Last());
+        Assert.Equal((new Uri("https://gotify.example.com/message"), AppToken), factory.Fakes.Requests.Last());
 
         // ...but never goes to another server or kind of service.
         var sent = factory.Fakes.Requests.Count;
-        var elsewhere = Gotify("********", "https://elsewhere.example.com", id: id);
+        var elsewhere = Gotify(Secrets.Mask, "https://elsewhere.example.com", id: id);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"{Agents}/{id}", elsewhere, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"{Agents}/test", elsewhere, Ct)).StatusCode);
-        var webhook = new { id, name = "Hook", type = "Webhook", enabled = true, events = Array.Empty<string>(), settings = new { url = "https://gotify.example.com", token = "********" } };
+        var webhook = new { id, name = "Hook", type = "Webhook", enabled = true, events = Array.Empty<string>(), settings = new { url = "https://gotify.example.com", token = Secrets.Mask } };
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"{Agents}/{id}", webhook, Ct)).StatusCode);
         Assert.Equal(sent, factory.Fakes.Requests.Count);
 
@@ -103,7 +105,7 @@ public sealed class NotificationAgentTests(NotificationAgentFactory factory) : I
     public async Task Incomplete_agents_are_refused()
     {
         var client = await factory.AdminClientAsync(Ct);
-        foreach (var bad in new[] { Gotify("t", name: " "), Gotify("t", name: new string('n', 101)), Gotify(null), Gotify("t", url: "nowhere"), Gotify("********") })
+        foreach (var bad in new[] { Gotify("t", name: " "), Gotify("t", name: new string('n', 101)), Gotify(null), Gotify("t", url: "nowhere"), Gotify(Secrets.Mask) })
             Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(Agents, bad, Ct)).StatusCode);
     }
 

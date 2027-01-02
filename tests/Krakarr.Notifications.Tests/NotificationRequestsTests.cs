@@ -78,10 +78,11 @@ public sealed class NotificationRequestsTests
     [Fact]
     public async Task Telegram_gets_escaped_html_and_the_poster_as_preview()
     {
-        var settings = new NotificationAgentSettings { Token = "123:AbC-d_e", ChatId = "-100123" };
+        var bot = $"123:{Guid.NewGuid():N}-d_e";
+        var settings = new NotificationAgentSettings { Token = bot, ChatId = "-100123" };
         var (request, body) = await BuildAsync(NotificationAgentType.Telegram, settings, Failed);
 
-        Assert.Equal("https://api.telegram.org/bot123:AbC-d_e/sendMessage", request.RequestUri!.ToString());
+        Assert.Equal($"https://api.telegram.org/bot{bot}/sendMessage", request.RequestUri!.ToString());
         Assert.Equal("-100123", body.GetProperty("chat_id").GetString());
         Assert.Equal("HTML", body.GetProperty("parse_mode").GetString());
         Assert.Equal("<b>Download failed: Tom &amp; &lt;Jerry&gt; S01E02</b>\nReason: Stalled\nRelease: Tom.S01E02", body.GetProperty("text").GetString());
