@@ -82,11 +82,11 @@ public sealed class MovieRssSyncTask(
             return;
         }
 
-        var existing = movie.MovieFile is null ? null : Qualities.FindById(movie.MovieFile.QualityId);
-        var existingScore = movie.MovieFile is null ? 0 : formats.ScoreOf(movie.MovieFile, movie.QualityProfile);
+        var existing = movie.MovieFile is null ? null : ExistingFile.From(movie.MovieFile, movie.QualityProfile, formats);
+        var revisions = RevisionRules.For(await settings.GetAsync<AutomationSettings>(ct), (time ?? TimeProvider.System).GetUtcNow(), automatic: true);
         var blocklist = await Downloads.FailedDownloads.ForMovieAsync(db, movie.Id, ct);
         var best = MovieDecisionEngine.Evaluate(movie, movie.QualityProfile, existing, candidates,
-                new(languageSettings.For(movie.Languages), formats, blocklist), existingScore)
+                new(languageSettings.For(movie.Languages), formats, blocklist, revisions))
             .FirstOrDefault(d => d.Approved);
         if (best is not null)
         {

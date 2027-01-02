@@ -341,6 +341,27 @@ public sealed class SeriesImportTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Files_of_a_proper_pack_are_propers_even_if_their_names_do_not_say_so()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using (var scope = _services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ISettingsService>().SaveAsync(new MediaManagementSettings { MinimumVideoFileSizeMb = 0 }, ct);
+        }
+
+        const string pack = "Test.Show.S01.PROPER.1080p.WEB-DL.x264-KRK";
+        WriteFile($"{pack}/Test.Show.S01E01.1080p.WEB-DL.x264-KRK.mkv");
+        WriteFile($"{pack}/Test.Show.S01E02.REPACK2.1080p.WEB-DL.x264-KRK.mkv");
+        await AddDownloadAsync(pack, Qualities.WebDl1080.Id);
+
+        await RunImportAsync();
+
+        using var check = _services.CreateScope();
+        var files = await check.ServiceProvider.GetRequiredService<KrakarrDbContext>().EpisodeFiles.OrderBy(f => f.RelativePath).ToListAsync(ct);
+        Assert.Equal([2, 3], files.Select(f => f.Revision));
+    }
+
+    [Fact]
     public async Task Upgrade_replaces_old_file_and_worse_quality_is_skipped()
     {
         using (var scope = _services.CreateScope())

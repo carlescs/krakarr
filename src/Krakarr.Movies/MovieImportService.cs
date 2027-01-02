@@ -113,7 +113,7 @@ public sealed class MovieImportService(
             return;
         }
 
-        var placed = await PlaceAsync(movie, new(videoPath, quality, parsed.ReleaseGroup, download.Name, download.IndexerName, mode, mediaInfo, summary), media, ct);
+        var placed = await PlaceAsync(movie, new(videoPath, quality, parsed.ReleaseGroup, download.Name, download.IndexerName, mode, mediaInfo, summary, Revision: download.Revision), media, ct);
         download.Imported = true;
         download.ImportedAt = DateTimeOffset.UtcNow;
         var entry = ImportedEntry(movie, quality, download.Name, download.IndexerName,
@@ -126,8 +126,9 @@ public sealed class MovieImportService(
 
     /// <summary>A video to put in the library as a movie's file.</summary>
     /// <param name="Mode">How it goes there; null = as the settings say.</param>
+    /// <param name="Revision">The grabbed release's (<see cref="Download.Revision"/>); the name may say a higher one.</param>
     private sealed record MovieSource(string Path, Quality Quality, string? ReleaseGroup, string SceneName, string? Indexer, TransferMode? Mode,
-        MediaInfo MediaInfo, MediaInfoSummary? Summary, IReadOnlyList<string>? Languages = null, IReadOnlySet<string>? Reserved = null);
+        MediaInfo MediaInfo, MediaInfoSummary? Summary, IReadOnlyList<string>? Languages = null, IReadOnlySet<string>? Reserved = null, int? Revision = null);
 
     private sealed record Placed(string Destination, TransferMode Mode, bool Upgraded);
 
@@ -159,6 +160,7 @@ public sealed class MovieImportService(
             QualityId = source.Quality.Id,
             ReleaseGroup = source.ReleaseGroup,
             SceneName = source.SceneName,
+            Revision = Math.Max(source.Revision ?? 1, ReleaseParser.Parse(source.SceneName).Revision),
             MediaInfo = MediaInfoSummary.Serialize(source.Summary),
             EmbeddedSubtitles = EmbeddedSubtitleList.Format(EmbeddedSubtitleList.FromTracks(source.MediaInfo.Subtitles)),
         };

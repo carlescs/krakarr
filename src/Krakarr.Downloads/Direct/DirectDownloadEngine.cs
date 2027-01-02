@@ -434,6 +434,7 @@ public sealed class DirectDownloadEngine(
             SeriesId = options.SeriesId,
             EpisodeIds = options.EpisodeIds.ToList(),
             QualityId = options.QualityId,
+            Revision = options.Revision,
             IndexerName = options.IndexerName,
         };
 

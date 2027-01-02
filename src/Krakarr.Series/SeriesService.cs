@@ -526,6 +526,7 @@ public sealed class SeriesService(
     // ---- Search & grab -----------------------------------------------------------------------
 
     /// <summary>Searches indexers for a season or a single episode and evaluates every release.</summary>
+    /// <param name="requireMonitored">Automatic searches, which only grab monitored episodes.</param>
     public async Task<(IReadOnlyList<EpisodeDecision> Decisions, IReadOnlyList<IndexerError> Errors, IReadOnlyList<IndexerQueryStatus> Indexers)> SearchAsync(
         Core.Domain.Series series, int? seasonNumber, Episode? episode, bool requireMonitored, CancellationToken ct = default)
     {
@@ -540,9 +541,14 @@ public sealed class SeriesService(
         var languages = (await settings.GetAsync<LanguageSettings>(ct)).For(series.Languages);
         var formats = await FormatsAsync(ct);
         var blocklist = await FailedDownloads.ForSeriesAsync(db, series.Id, ct);
-        var decisions = EpisodeDecisionEngine.Evaluate(series, series.QualityProfile!, result.Releases, scope, requireMonitored, Today, new(languages, formats, blocklist));
+        var decisions = EpisodeDecisionEngine.Evaluate(series, series.QualityProfile!, result.Releases, scope, requireMonitored, Today,
+            new(languages, formats, blocklist, await RevisionRulesAsync(automatic: requireMonitored, ct)));
         return (decisions, result.Errors, result.Indexers);
     }
+
+    /// <param name="automatic">Krakarr grabs the best release itself: a PROPER or REPACK then only replaces recent files.</param>
+    private async Task<RevisionRules> RevisionRulesAsync(bool automatic, CancellationToken ct) =>
+        RevisionRules.For(await settings.GetAsync<AutomationSettings>(ct), time.GetUtcNow(), automatic);
 
     /// <summary>Interactive search for a season or an episode that hands out evaluated releases as each indexer answers (see <see cref="SearchStream"/>).</summary>
     public async IAsyncEnumerable<SearchStreamEvent<EpisodeReleaseDto>> SearchStreamAsync(
@@ -554,13 +560,14 @@ public sealed class SeriesService(
         var formats = await FormatsAsync(ct);
         var blocklist = await FailedDownloads.ForSeriesAsync(db, series.Id, ct);
 
+        var criteria = new ReleaseCriteria(languages, formats, blocklist, await RevisionRulesAsync(automatic: false, ct));
         var run = await indexerSearch.StartAsync(Criteria(series, season, episode), ct: ct);
         series.LastSearched = time.GetUtcNow();
         if (episode is not null) episode.LastSearched = series.LastSearched;
         await db.SaveChangesAsync(ct);
 
         var events = run.EventsAsync(
-            releases => EpisodeDecisionEngine.Evaluate(series, series.QualityProfile!, releases, scope, requireMonitored: false, Today, new(languages, formats, blocklist))
+            releases => EpisodeDecisionEngine.Evaluate(series, series.QualityProfile!, releases, scope, requireMonitored: false, Today, criteria)
                 .Select(EpisodeReleaseDto.From).ToList(),
             row => row.Release, ct);
         await foreach (var e in events) yield return e;
@@ -721,7 +728,8 @@ public sealed class SeriesService(
 
     public async Task<Download> GrabAsync(Core.Domain.Series series, ReleaseInfo release, IReadOnlyList<Episode> episodes, CancellationToken ct = default)
     {
-        var quality = ReleaseParser.ParseQuality(release.Title);
+        var parsed = ReleaseParser.Parse(release.Title);
+        var quality = parsed.Quality;
         var download = await downloads.GrabAsync(release, new AddTorrentOptions
         {
             Category = "tv",
@@ -729,6 +737,7 @@ public sealed class SeriesService(
             SeriesId = series.Id,
             EpisodeIds = episodes.Select(e => e.Id).ToList(),
             QualityId = quality.Id,
+            Revision = parsed.Revision,
             DisplayName = release.Title,
         }, ct);
 

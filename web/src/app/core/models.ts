@@ -512,8 +512,10 @@ export interface DownloadClientSettings {
   downloadDirectory?: string; listenPort: number; maxDownloadRateKiB: number; maxUploadRateKiB: number; maxConnections: number;
   seedRatioLimit: number; seedTimeLimitMinutes: number; seedLimitAction: SeedLimitAction; enableDht: boolean; enablePortForwarding: boolean;
 }
+/** What to do with PROPER and REPACK releases, which replace a faulty release of the same quality. */
+export type ProperHandling = 'PreferAndUpgrade' | 'PreferOnly' | 'Ignore';
 export interface AutomationSettings {
-  rssSyncIntervalMinutes: number; searchOnAdd: boolean;
+  rssSyncIntervalMinutes: number; searchOnAdd: boolean; propers: ProperHandling;
   /** After a failed download: remove it (with its data) and search for another release. */
   redownloadFailed: boolean;
   /** Minutes a torrent may look for metadata before it fails; 0 = never. */

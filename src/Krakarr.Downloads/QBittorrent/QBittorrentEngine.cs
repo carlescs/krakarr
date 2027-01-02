@@ -361,6 +361,7 @@ public sealed class QBittorrentEngine(
             SeriesId = options.SeriesId,
             EpisodeIds = options.EpisodeIds.ToList(),
             QualityId = options.QualityId,
+            Revision = options.Revision,
             IndexerName = options.IndexerName,
             IndexerId = options.IndexerId,
         };

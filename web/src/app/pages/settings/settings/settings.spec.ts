@@ -308,6 +308,27 @@ describe('SettingsPage', () => {
     expect(el.querySelector('[data-http-warning]') !== null).toBe(warned);
   });
 
+  it('saves what to do with propers and repacks', async () => {
+    const automation = { rssSyncIntervalMinutes: 15, propers: 'PreferAndUpgrade' };
+    const api = setupTest({
+      providers: routed,
+      api: mockApi({
+        settings: async (section: string) => ({ downloads: { client: 'Embedded', qBittorrent: {}, direct: { maxActive: 3, maxDownloadRateKiB: 0 } }, automation, languages: { preferred: [] } })[section] ?? {},
+        rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
+        saveSettings: async (_: string, value: unknown) => value,
+      }),
+    });
+    const { fixture, el } = await render();
+    await open(fixture, 'downloads');
+    const select = el.querySelector<HTMLSelectElement>('#settings-propers')!;
+    expect(select.value).toBe('PreferAndUpgrade');
+    select.value = 'Ignore';
+    select.dispatchEvent(new Event('change'));
+    button(el, 'Save').click();
+    await settle(fixture);
+    expect(api.saveSettings).toHaveBeenCalledWith('automation', { ...automation, propers: 'Ignore' });
+  });
+
   it('shows the backlog search options once it is turned on', async () => {
     const automation = { rssSyncIntervalMinutes: 15, backlogSearchEnabled: false, backlogSearchIntervalHours: 24, backlogSearchMaxItems: 20, backlogSearchCutoffUnmet: true };
     const api = setupTest({

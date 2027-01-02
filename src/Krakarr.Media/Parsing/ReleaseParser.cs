@@ -42,8 +42,9 @@ public static partial class ReleaseParser
             Title = mediaTitle,
             Year = year,
             Quality = ParseQuality(normalized),
-            IsProper = ProperRegex().IsMatch(normalized),
-            IsRepack = RepackRegex().IsMatch(normalized),
+            IsProper = ProperRegex().IsMatch(tail),
+            IsRepack = RepackRegex().IsMatch(tail),
+            Revision = ParseRevision(tail),
             ReleaseGroup = group,
             SeasonNumber = season,
             EpisodeNumbers = episodes,
@@ -61,6 +62,19 @@ public static partial class ReleaseParser
             HasHardcodedSubs = tags.HardcodedSubs,
             IsUpscaled = tags.Upscaled,
         };
+    }
+
+    /// <summary>The highest revision a (separator-normalized) release name is tagged with, see <see cref="ParsedRelease.Revision"/>.</summary>
+    private static int ParseRevision(string text)
+    {
+        var revision = 1;
+        foreach (Match m in RevisionRegex().Matches(text))
+        {
+            var number = m.Groups["number"] is { Success: true } n ? n.Value[0] - '0' : 1;
+            revision = Math.Max(revision, 1 + number + (m.Groups["real"].Success ? 1 : 0));
+        }
+
+        return revision;
     }
 
     /// <summary>Audio languages tagged in a (separator-normalized) release name, in order of appearance.</summary>
@@ -364,7 +378,7 @@ public static partial class ReleaseParser
     [GeneratedRegex(@"(?<![a-z0-9])[\(\[]?(?<year>(?:19|20)\d{2})[\)\]]?(?![a-z0-9])", RegexOptions.IgnoreCase)]
     private static partial Regex YearRegex();
 
-    [GeneratedRegex(@"(?<![a-z0-9])(?:2160p|1080[pi]|720p|576p|480p|4k|uhd|bluray|blu-ray|web-?dl|webrip|web|hdtv|dvdrip|bdrip|brrip|remux|x264|x265|h ?26[45]|hevc|proper|repack|internal|multi|complete)(?![a-z0-9])", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?<![a-z0-9])(?:2160p|1080[pi]|720p|576p|480p|4k|uhd|bluray|blu-ray|web-?dl|webrip|web|hdtv|dvdrip|bdrip|brrip|remux|x264|x265|h ?26[45]|hevc|proper[2-9]?|repack[2-9]?|rerip[2-9]?|internal|multi|complete)(?![a-z0-9])", RegexOptions.IgnoreCase)]
     private static partial Regex TechnicalTokenRegex();
 
     [GeneratedRegex(@"(?<![a-z0-9])S(?<season>\d{1,2})(?:\s?E(?<episode>\d{1,3}))+(?:-E?(?<rangeEnd>\d{1,3}))?(?![0-9])|(?<![a-z0-9])(?<season>\d{1,2})x(?<episode>\d{2,3})(?![0-9])", RegexOptions.IgnoreCase)]
@@ -418,11 +432,14 @@ public static partial class ReleaseParser
     [GeneratedRegex(@"(?<![a-z0-9])(?:dvd|dvdrip|dvd5|dvd9|dvdr|xvid|divx|ntsc|pal)(?![a-z0-9])", RegexOptions.IgnoreCase)]
     private static partial Regex DvdRegex();
 
-    [GeneratedRegex(@"(?<![a-z0-9])proper(?![a-z0-9])", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?<![a-z0-9])proper[2-9]?(?![a-z0-9])", RegexOptions.IgnoreCase)]
     private static partial Regex ProperRegex();
 
-    [GeneratedRegex(@"(?<![a-z0-9])(?:repack|rerip)(?![a-z0-9])", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?<![a-z0-9])(?:repack|rerip)[2-9]?(?![a-z0-9])", RegexOptions.IgnoreCase)]
     private static partial Regex RepackRegex();
+
+    [GeneratedRegex(@"(?<![a-z0-9])(?<real>real )?(?:proper|repack|rerip)(?<number>[2-9])?(?![a-z0-9])", RegexOptions.IgnoreCase)]
+    private static partial Regex RevisionRegex();
 
     [GeneratedRegex(@"-(?<group>[a-z0-9]+)(?:\[[^\]]*\])?\s*$", RegexOptions.IgnoreCase)]
     private static partial Regex ReleaseGroupRegex();

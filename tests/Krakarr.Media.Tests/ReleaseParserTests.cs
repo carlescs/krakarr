@@ -91,6 +91,17 @@ public class ReleaseParserTests
     }
 
     [Theory]
+    [InlineData("Movie.2020.1080p.WEB-DL-GRP", 1)]
+    [InlineData("Movie.2020.PROPER.1080p.WEB-DL-GRP", 2)]
+    [InlineData("Movie.2020.RERIP.1080p.WEB-DL-GRP", 2)]
+    [InlineData("Movie.2020.REPACK2.1080p.WEB-DL-GRP", 3)]
+    [InlineData("Movie.2020.REAL.PROPER.1080p.WEB-DL-GRP", 3)]
+    [InlineData("Movie.2020.PROPER.REPACK.1080p.WEB-DL-GRP", 2)]
+    [InlineData("Show.S01E02.REPACK3.1080p.WEB-DL-GRP", 4)]
+    [InlineData("A.Proper.Man.2020.1080p.WEB-DL-GRP", 1)]
+    public void Reads_the_revision(string title, int revision) => Assert.Equal(revision, ReleaseParser.Parse(title).Revision);
+
+    [Theory]
     [InlineData("The Matrix", "matrix")]
     [InlineData("Amélie", "amelie")]
     [InlineData("Fast & Furious", "fastandfurious")]
