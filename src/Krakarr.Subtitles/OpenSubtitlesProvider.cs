@@ -160,10 +160,13 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
 
     public async Task<SubtitleContent> DownloadAsync(SubtitleCandidate candidate, SubtitleSettings settings, CancellationToken ct = default)
     {
+        if (!int.TryParse(candidate.Payload, NumberStyles.None, CultureInfo.InvariantCulture, out var fileId))
+            throw new SubtitleProviderException("OpenSubtitles returned an unexpected subtitle id");
+
         var session = await LoginAsync(settings, ct);
         var baseUrl = session?.BaseUrl ?? DefaultBaseUrl;
         using var request = NewRequest(HttpMethod.Post, baseUrl + "download", settings);
-        request.Content = JsonContent.Create(new { file_id = int.Parse(candidate.Payload, CultureInfo.InvariantCulture) });
+        request.Content = JsonContent.Create(new { file_id = fileId });
         if (session is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Value.Token);
 
         using var response = await SendAsync(request, ct);
@@ -194,14 +197,7 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
     /// Addresses in the API's answers are only used on OpenSubtitles' own hosts (or the configured API's), so a tampered
     /// answer can't send requests, or the login token, elsewhere.
     /// </summary>
-    private bool IsTrustedLink(string link)
-    {
-        if (!Uri.TryCreate(link, UriKind.Absolute, out var uri)) return false;
-        var api = new Uri(DefaultBaseUrl);
-        if (uri.Scheme == api.Scheme && uri.Authority.Equals(api.Authority, StringComparison.OrdinalIgnoreCase)) return true;
-        return uri.Scheme == Uri.UriSchemeHttps && Array.Exists(TrustedDomains, d =>
-            uri.Host.Equals(d, StringComparison.OrdinalIgnoreCase) || uri.Host.EndsWith("." + d, StringComparison.OrdinalIgnoreCase));
-    }
+    private bool IsTrustedLink(string link) => SubtitleHttp.IsTrustedLink(link, DefaultBaseUrl, TrustedDomains);
 
     private static readonly string[] TrustedDomains = ["opensubtitles.com", "opensubtitles.org"];
 

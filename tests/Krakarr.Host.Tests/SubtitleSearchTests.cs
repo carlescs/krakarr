@@ -205,6 +205,15 @@ public sealed class SubtitleSearchTests(KrakarrFactory factory) : IClassFixture<
         var auth = status.GetProperty("setupRequired").GetBoolean() ? "/api/v1/auth/setup" : "/api/v1/auth/login";
         (await client.PostAsJsonAsync(auth, new { username = "admin", password = "correct-horse", setupToken = KrakarrFactory.TestSetupToken }, ct)).EnsureSuccessStatusCode();
 
+        // The language ends up in a file name: a made-up one is refused.
+        var invalid = await client.PostAsJsonAsync("/api/v1/subtitles/download", new
+        {
+            movieFileId = fileId,
+            candidate = new { provider = "recording", payload = "1", language = "../../evil", releaseNames = Array.Empty<string>() },
+        }, ct);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.Contains("candidate.language", await invalid.Content.ReadAsStringAsync(ct));
+
         // One video file: its own external subtitle plus its embedded track, nothing from the other file.
         var files = (await client.GetFromJsonAsync<JsonElement>($"/api/v1/subtitles/files?movieFileId={fileId}", ct)).EnumerateArray().ToList();
         Assert.Equal(["en", "fr"], files.Select(f => f.GetProperty("language").GetString()).Order());

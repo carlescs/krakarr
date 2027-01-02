@@ -173,6 +173,19 @@ public class SubdlProviderTests
         Assert.Contains(api.Requests, r => r.Url == "https://dl.subdl.test/subtitle/3197651-3213944.zip");
     }
 
+    [Theory]
+    [InlineData("https://192.0.2.1/admin")]
+    [InlineData("https://subdl.com.evil.test/a.zip")]
+    [InlineData("https://evilsubdl.com/a.zip")]
+    public async Task Never_downloads_from_another_address(string payload)
+    {
+        var api = new FakeApi { DownloadBytes = Zip(("a.srt", "x")) };
+        var candidate = new SubtitleCandidate { Provider = "subdl", Payload = payload, Language = "en" };
+
+        await Assert.ThrowsAsync<SubtitleProviderException>(() => Provider(api).DownloadAsync(candidate, Settings, TestContext.Current.CancellationToken));
+        Assert.Empty(api.Requests);
+    }
+
     [Fact]
     public async Task Tests_api_key()
     {

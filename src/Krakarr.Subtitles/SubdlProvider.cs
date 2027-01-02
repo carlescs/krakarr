@@ -26,6 +26,7 @@ public sealed class SubdlProvider(IHttpClientFactory httpClientFactory, IConfigu
         ]);
 
     private string DefaultBaseUrl => (configuration["Subdl:BaseUrl"] ?? "https://api.subdl.com/api/v1/").TrimEnd('/') + "/";
+    private static readonly string[] TrustedDomains = ["subdl.com"];
     private string DefaultDownloadBaseUrl => (configuration["Subdl:DownloadBaseUrl"] ?? "https://dl.subdl.com").TrimEnd('/');
 
     private static SubtitleProviderSettings Config(SubtitleSettings settings) => settings.GetProvider(ProviderName, defaultEnabled: true);
@@ -192,6 +193,9 @@ public sealed class SubdlProvider(IHttpClientFactory httpClientFactory, IConfigu
                    || candidate.Payload.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
             ? candidate.Payload
             : $"{DefaultDownloadBaseUrl}/{candidate.Payload.TrimStart('/')}";
+        // A manual download takes the candidate from the client: never fetch an address outside SubDL for it.
+        if (!SubtitleHttp.IsTrustedLink(link, DefaultDownloadBaseUrl, TrustedDomains))
+            throw new SubtitleProviderException("SubDL returned a download link to an unexpected address");
 
         using var request = NewRequest(HttpMethod.Get, link);
         using var response = await SendAsync(request, ct);
