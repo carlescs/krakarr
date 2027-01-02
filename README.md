@@ -130,7 +130,8 @@ A PROPER or REPACK replaces a faulty release of the same quality. *Settings → 
   the alternate titles in its default language and the ones without a language.
 - **TheXEM** (*Settings → Metadata*, off by default): reads scene names and scene season/episode numbering from
   thexem.info when series refresh. Releases and downloaded files are matched by scene numbers first, and searches use
-  them. Numbering applies only with TheTVDB as the series source, since TheXEM maps TheTVDB's episode order.
+  them. Numbering applies only with a series source in TheTVDB's episode order, such as TheTVDB itself, since that is
+  what TheXEM maps.
 
 ### Media info
 
@@ -262,6 +263,13 @@ can be configured as any other.
   id is resolved automatically, and episodes keep their files: they are matched by id, else by season and episode number.
   Shows that the two sources number differently (often anime) may end up with different episode numbers.
   Series are refreshed every 12 hours; new episodes inherit their season's monitoring.
+- **Source plugins:** every source but TMDB is a plugin, listed at the end of *Settings → Metadata*. They work like
+  [subtitle plugins](#subtitle-plugins), in `/config/plugins/series`, so another source can be added without rebuilding Krakarr.
+  While the plugin of the selected source is unloaded, its settings are kept and refreshes fail with a message that says why:
+  series and episodes stay as they are, and *Health* reports it. To write one, implement `ISeriesMetadataSource`
+  ([`Krakarr.Series.Tvdb`](src/Plugins/Krakarr.Series.Tvdb) is the example): test, search, and a show with all its episodes. It
+  has to know shows by their TMDB or TheTVDB id, as those are the ids Krakarr keeps. Posters load from TMDB and TheTVDB only,
+  so a source with images elsewhere also needs its host in `Krakarr__ContentSecurityPolicy`.
 - **Monitoring** on add: all, future, missing, first season, latest season or none. Specials are never monitored automatically.
   Seasons and episodes can be toggled individually.
 - **Searching:** *Search & download missing* searches each season with wanted episodes. It prefers season packs, never grabs
@@ -834,7 +842,8 @@ admins' notification bell until it is fixed (a dismissed problem comes back if i
 - Downloads and root folders on different filesystems while hardlinks are on, so imports copy instead.
 - A download client that can't be reached, and a download folder that is missing or read-only.
 - No enabled indexer, indexers that keep failing, or whose plugin isn't loaded.
-- A missing or rejected TMDB or TheTVDB key, and subtitles on without a working provider. Keys are validated against
+- A missing or rejected TMDB key, a series metadata source that isn't set up, rejects its settings or whose plugin isn't
+  loaded, and subtitles on without a working provider. Keys are validated against
   the service when they change, then daily (hourly after a failure); *Check now* validates them again.
 
 The checks run every 5 minutes and right after settings, root folders, indexers or the download client change.
@@ -974,7 +983,7 @@ src/
   Krakarr.Indexers/      Indexers (each type a plugin: Torznab, Newznab) + aggregated search (Prowlarr)
   Krakarr.Downloads/     MonoTorrent engine wrapper, external clients (each a plugin), grab-from-indexer (qBittorrent)
   Krakarr.Movies/        TMDB, decision engine, search/grab, import, RSS sync (Radarr)
-  Krakarr.Series/        TMDB/TVDB, episode decisions, search/grab, import, RSS    (Sonarr)
+  Krakarr.Series/        TMDB or another metadata source (each a plugin: TheTVDB), episode decisions, search/grab, import, RSS (Sonarr)
   Krakarr.Subtitles/     Subtitle providers, scoring, search task, files  (Bazarr)
   Krakarr.Notifications/ Discord, Telegram, ntfy, Gotify and webhook messages about grabs, imports and failures (each a plugin)
   Krakarr.MediaServers/  Jellyfin, Emby and Plex: folder rescans, play status, links to titles (each a plugin)

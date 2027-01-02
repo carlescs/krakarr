@@ -384,27 +384,12 @@
         <input id="settings-tmdb-api-key" class="input font-mono" type="password" autocomplete="off" [(ngModel)]="m.tmdbApiKey" />
         <p class="hint">Free at themoviedb.org → Settings → API. Always used for movies.</p>
       </div>
-      <div class="max-w-xs">
-        <label class="label" for="settings-series-source">Series metadata source</label>
-        <select id="settings-series-source" class="input" [(ngModel)]="m.seriesSource">
-          <option value="Tmdb">TMDB</option>
-          <option value="Tvdb">TheTVDB</option>
-        </select>
-        <p class="hint">Where shows, seasons and episodes come from. Existing series switch on their next refresh.</p>
-      </div>
-      @if (m.seriesSource === 'Tvdb') {
-        <div>
-          <label class="label" for="settings-tvdb-api-key">TheTVDB API key</label>
-          <input id="settings-tvdb-api-key" class="input font-mono" type="password" autocomplete="off" [(ngModel)]="m.tvdbApiKey" />
-          <p class="hint">From thetvdb.com → Dashboard → API keys.</p>
-        </div>
-        <div class="max-w-xs"><label class="label" for="settings-tvdb-pin">TheTVDB subscriber PIN (optional)</label><input id="settings-tvdb-pin" class="input" [(ngModel)]="m.tvdbPin" /></div>
-      }
+      <kr-series-source-settings #seriesSource [settings]="m" />
       <div>
         <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="m.sceneMapping" /> Use TheXEM scene mapping for series</label>
         <p class="hint">
           Reads the names and season/episode numbers scene releases use (often different for anime) from thexem.info when series refresh.
-          Scene numbering only applies with TheTVDB as the series source, because TheXEM maps TheTVDB's episode order; scene names always help.
+          Scene numbering only applies with a series source in TheTVDB's episode order, such as TheTVDB itself, because that is what TheXEM maps; scene names always help.
         </p>
       </div>
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
@@ -413,7 +398,7 @@
           <input id="settings-omdb-api-key" class="input font-mono" type="password" autocomplete="off" [(ngModel)]="m.omdbApiKey" />
           <p class="hint">
             Free at omdbapi.com. Adds IMDb, Rotten Tomatoes and Metacritic scores, content ratings, credits, awards and box office to movies
-            and series, and lets you sort and filter the library by score. TMDB/TheTVDB stay the metadata sources; OMDb only adds to them.
+            and series, and lets you sort and filter the library by score. Titles and episodes still come from the metadata sources; OMDb only adds to them.
           </p>
         </div>
         <div>
@@ -431,6 +416,7 @@
         </div>
       </div>
     </section>
+    <kr-plugins class="mt-6 block" kind="series" (changed)="seriesSource.load()" />
   }
 }
 

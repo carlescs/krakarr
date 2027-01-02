@@ -36,6 +36,8 @@
                       Link="plugins/downloads/%(Filename).dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="../Plugins/Krakarr.Indexers.*/*.csproj" ReferenceOutputAssembly="false" OutputItemType="Content"
                       Link="plugins/indexers/%(Filename).dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <ProjectReference Include="../Plugins/Krakarr.Series.*/*.csproj" ReferenceOutputAssembly="false" OutputItemType="Content"
+                      Link="plugins/series/%(Filename).dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" />
     <PackageReference Include="OpenTelemetry" />

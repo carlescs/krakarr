@@ -95,7 +95,7 @@ public sealed class SeriesImportTests : IAsyncLifetime
     private sealed class Unused : ISeriesMetadata, IIndexerSearchService, IDownloadService
     {
         public Task<IReadOnlyList<SeriesLookup>> SearchAsync(string query, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<SeriesMetadataSource> SourceAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> UsesTvdbOrderAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<SeriesInfo> GetSeriesAsync(SeriesIds ids, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<IndexerSearchResult> SearchAsync(SearchCriteria criteria, IReadOnlyCollection<int>? indexerIds = null, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<IndexerSearchRun> StartAsync(SearchCriteria criteria, IReadOnlyCollection<int>? indexerIds = null, CancellationToken ct = default) => throw new NotSupportedException();

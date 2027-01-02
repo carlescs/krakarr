@@ -444,7 +444,8 @@ export interface MediaManagementSettings {
   /** Days files stay in the recycle bin; 0 = forever. */
   recycleBinCleanupDays?: number;
 }
-export type SeriesMetadataSource = 'Tmdb' | 'Tvdb';
+/** Where series come from: TMDB, which is built in, or a plugin. */
+export interface SeriesSource { name: string; displayName: string; hint?: string | null; available: boolean; fields: PluginField[]; }
 /** Scores and facts from OMDb (looked up by IMDb id); each is null when OMDb has none. */
 export interface OmdbInfo {
   imdb: number | null; imdbVotes: number | null; rottenTomatoes: number | null; metacritic: number | null; rottenTomatoesUrl: string | null;
@@ -456,7 +457,7 @@ export interface OmdbInfo {
 /** Minimum IMDb ratings offered by the library filters. */
 export const MIN_RATINGS = [5, 6, 7, 8] as const;
 export interface MetadataSettings {
-  tmdbApiKey?: string; seriesSource: SeriesMetadataSource; tvdbApiKey?: string; tvdbPin?: string; omdbApiKey?: string;
+  tmdbApiKey?: string; seriesSource: string; seriesSources: Record<string, Record<string, unknown>>; omdbApiKey?: string;
   /** OMDb requests the background refresh may make per day; 0 = off. */
   omdbDailyLimit?: number;
   language: string; releaseRegion?: string | null; sceneMapping?: boolean;

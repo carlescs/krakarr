@@ -1,3 +1,4 @@
+using Krakarr.Series.Tvdb;
 using System.Text.Json;
 using Krakarr.Core.Domain;
 using static Krakarr.Series.Tests.TestData;
@@ -158,6 +159,6 @@ public class AlternateTitleAndSceneTests
         Assert.Equal(
             [new AlternateTitleInfo("Shingeki no Kyojin", "ja"), new AlternateTitleInfo("Ataque a los titanes", "es"),
              new AlternateTitleInfo("Unknown lang"), new AlternateTitleInfo("Bare name")],
-            TvdbClient.MapAlternateTitles(doc.RootElement));
+            TvdbSource.MapAlternateTitles(doc.RootElement));
     }
 }

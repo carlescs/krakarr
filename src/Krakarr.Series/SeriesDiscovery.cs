@@ -157,7 +157,7 @@ public sealed class TmdbSeriesDiscovery(TmdbApi api, ISettingsService settings, 
             {
                 TvdbId = show.ExternalIds?.TvdbId is > 0 and var tvdb ? tvdb : null,
                 Network = show.Networks.Select(n => Blank(n.Name)).FirstOrDefault(n => n is not null),
-                Status = TmdbTvClient.NormalizeStatus(show.Status),
+                Status = SeriesSourceTools.NormalizeStatus(show.Status),
             },
             FanartUrl = TmdbApi.Image(show.BackdropPath, "original"),
             ImdbId = Blank(show.ExternalIds?.ImdbId),

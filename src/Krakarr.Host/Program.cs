@@ -251,6 +251,7 @@ using (var scope = app.Services.CreateScope())
     if (instance.IsActive) await BackupRestore.ImportPendingSettingsAsync(
         scope.ServiceProvider.GetRequiredService<KrakarrDbContext>(), paths, app.Services.GetRequiredService<SettingsCache>());
     await LegacyDownloadClientSettings.ConvertAsync(scope.ServiceProvider.GetRequiredService<KrakarrDbContext>(), app.Services.GetRequiredService<SettingsCache>());
+    await LegacySeriesSourceSettings.ConvertAsync(scope.ServiceProvider.GetRequiredService<KrakarrDbContext>(), app.Services.GetRequiredService<SettingsCache>());
     await LegacyMediaServerSettings.ConvertAsync(scope.ServiceProvider.GetRequiredService<KrakarrDbContext>(), app.Services.GetRequiredService<SettingsCache>());
     var setupRequired = !await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().Users.AnyAsync();
     app.Services.GetRequiredService<SetupTokenStore>().Initialize(setupRequired);

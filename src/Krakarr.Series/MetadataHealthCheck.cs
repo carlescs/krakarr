@@ -8,11 +8,11 @@ using Krakarr.Data;
 namespace Krakarr.Series;
 
 /// <summary>
-/// TMDB key (movies, Discover, and series when TMDB is the series source) and TheTVDB key (when it is) missing or
-/// rejected. Validations go through <see cref="HealthValidationCache"/>, so the services are only asked when a key
+/// TMDB key (movies, Discover, and series when TMDB is the series source) missing or rejected, and the same for what
+/// another series source needs, or its plugin isn't loaded. Validations go through <see cref="HealthValidationCache"/>, so the services are only asked when a key
 /// changes, daily after a success and hourly after a failure.
 /// </summary>
-public sealed class MetadataHealthCheck(ISettingsService settings, TmdbApi tmdb, ITvdbClient tvdb, HealthValidationCache cache) : IHealthCheck
+public sealed class MetadataHealthCheck(ISettingsService settings, TmdbApi tmdb, SeriesSourceDirectory sources, HealthValidationCache cache) : IHealthCheck
 {
     public string Id => "metadata";
     public string Name => "Metadata";
@@ -32,19 +32,7 @@ public sealed class MetadataHealthCheck(ISettingsService settings, TmdbApi tmdb,
             problems.Add(tmdbProblem);
         }
 
-        if (meta.SeriesSource == SeriesMetadataSource.Tvdb)
-        {
-            if (string.IsNullOrWhiteSpace(meta.TvdbApiKey))
-            {
-                problems.Add(new HealthProblem("tvdb", HealthSeverity.Error,
-                    "TheTVDB is the series metadata source but no TheTVDB API key is set, so series can't be added or refreshed.", "/settings/metadata"));
-            }
-            else if (await cache.GetAsync("tvdb", $"{meta.TvdbApiKey.Trim()}\n{meta.TvdbPin}", ValidateTvdbAsync, ct) is { } tvdbProblem)
-            {
-                problems.Add(tvdbProblem);
-            }
-        }
-
+        if (meta.SeriesSource != MetadataSettings.Tmdb && await CheckSourceAsync(meta, ct) is { } sourceProblem) problems.Add(sourceProblem);
         return problems;
     }
 
@@ -65,20 +53,32 @@ public sealed class MetadataHealthCheck(ISettingsService settings, TmdbApi tmdb,
         }
     }
 
-    private async Task<HealthProblem?> ValidateTvdbAsync(CancellationToken ct)
+    private async Task<HealthProblem?> CheckSourceAsync(MetadataSettings meta, CancellationToken ct)
+    {
+        HealthProblem Error(string message) => new(meta.SeriesSource, HealthSeverity.Error, message, "/settings/metadata");
+
+        if (sources.Find(meta.SeriesSource) is not { } source)
+            return Error($"The plugin of the series metadata source '{meta.SeriesSource}' isn't loaded, so series can't be added or refreshed.");
+        var connection = SeriesSourceDirectory.Connection(source, meta);
+        if (SeriesSourceDirectory.Problem(source, connection.Settings) is { } problem)
+            return Error($"{source.DisplayName} is the series metadata source but isn't set up, so series can't be added or refreshed: {problem}");
+        return await cache.GetAsync("series", $"{source.Name}\n{JsonSerializer.Serialize(connection.Settings)}", token => ValidateSourceAsync(source, connection, token), ct);
+    }
+
+    private static async Task<HealthProblem?> ValidateSourceAsync(ISeriesMetadataSource source, SeriesSourceConnection connection, CancellationToken ct)
     {
         try
         {
-            await tvdb.LoginAsync(ct);
+            await source.TestAsync(connection, ct);
             return null;
         }
         catch (MetadataException ex) when (ex.IsAuthenticationFailure)
         {
-            return new HealthProblem("tvdb", HealthSeverity.Error, "TheTVDB rejected the API key or PIN. Check them in Settings → Metadata.", "/settings/metadata");
+            return new HealthProblem(source.Name, HealthSeverity.Error, $"{source.DisplayName} rejected its settings. Check them in Settings → Metadata.", "/settings/metadata");
         }
         catch (Exception ex) when (ex is MetadataException or HttpRequestException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
-            return new HealthProblem("tvdb", HealthSeverity.Warning, $"Could not reach TheTVDB to check the API key: {PublicError.Describe(ex)}", "/settings/metadata");
+            return new HealthProblem(source.Name, HealthSeverity.Warning, $"Could not reach {source.DisplayName} to check its settings: {PublicError.Describe(ex)}", "/settings/metadata");
         }
     }
 }

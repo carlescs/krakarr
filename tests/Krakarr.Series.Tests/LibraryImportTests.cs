@@ -141,12 +141,9 @@ public sealed class SeriesLibraryImportTests : IAsyncLifetime
     }
 
     /// <summary>TheTVDB's view of the same show: different episode ids, and a renamed second episode.</summary>
-    private sealed class FakeTvdb : ITvdbClient
+    private readonly FakeSource _tvdb = new()
     {
-        public Task<IReadOnlyList<SeriesLookup>> SearchAsync(string query, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<SeriesLookup>>([new SeriesLookup { TvdbId = 424242, Title = "Test Show", Year = 2021 }]);
-
-        public Task<SeriesInfo> GetSeriesAsync(int tvdbId, CancellationToken ct = default) => Task.FromResult(new SeriesInfo
+        Shows = _ => new SeriesInfo
         {
             TvdbId = 424242, Title = "Test Show (TVDB)", Year = 2021, OriginalLanguage = "ja",
             AlternateTitles = [new AlternateTitleInfo("Tesuto Sho", "ja"), new AlternateTitleInfo("Serie de prueba", "es"), new AlternateTitleInfo("Testserie", "de")],
@@ -155,9 +152,8 @@ public sealed class SeriesLibraryImportTests : IAsyncLifetime
                 new EpisodeInfo { TvdbId = 71, SeasonNumber = 1, EpisodeNumber = 1, AirDate = new DateOnly(2021, 1, 1) },
                 new EpisodeInfo { TvdbId = 72, SeasonNumber = 1, EpisodeNumber = 2, Title = "Renamed", AirDate = new DateOnly(2021, 1, 8) },
             ],
-        });
-        public Task LoginAsync(CancellationToken ct = default) => Task.CompletedTask;
-    }
+        },
+    };
 
     /// <summary>TheXEM: scene season 2 starts at TheTVDB's S01E02.</summary>
     private sealed class FakeXem : IXemClient
@@ -184,7 +180,7 @@ public sealed class SeriesLibraryImportTests : IAsyncLifetime
         services.AddDbContext<KrakarrDbContext>(o => o.UseSqlite(_connection));
         services.AddKrakarrData();
         services.AddSingleton<ITmdbTvClient, FakeTmdb>();
-        services.AddSingleton<ITvdbClient, FakeTvdb>();
+        services.AddSingleton<SeriesSourceDirectory>(new FakeSourceDirectory(_tvdb));
         services.AddSingleton<IXemClient, FakeXem>();
         services.AddScoped<ISeriesMetadata, SeriesMetadata>();
         services.AddSingleton<IIndexerSearchService, Unused>();
@@ -316,7 +312,7 @@ public sealed class SeriesLibraryImportTests : IAsyncLifetime
         var added = await service.AddAsync(new AddSeriesRequest(9001, null, 1, "/tv"), ct);
         var s01e02 = added.Episodes.Single(e => e is { SeasonNumber: 1, EpisodeNumber: 2 }).Id;
 
-        await scope.ServiceProvider.GetRequiredService<ISettingsService>().SaveAsync(new MetadataSettings { SeriesSource = SeriesMetadataSource.Tvdb }, ct);
+        await scope.ServiceProvider.GetRequiredService<ISettingsService>().SaveAsync(Values.FromTvdb(), ct);
         await service.RefreshAsync((await service.LoadAsync(added.Id, ct))!, ct);
 
         var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
@@ -332,6 +328,27 @@ public sealed class SeriesLibraryImportTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Refresh_keeps_the_episodes_when_the_source_is_not_loaded_or_knows_none()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var scope = _services.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<SeriesService>();
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        var added = await service.AddAsync(new AddSeriesRequest(9001, null, 1, "/tv"), ct);
+        var before = await db.Episodes.CountAsync(ct);
+        await scope.ServiceProvider.GetRequiredService<ISettingsService>().SaveAsync(Values.FromTvdb(), ct);
+
+        _tvdb.Shows = id => new SeriesInfo { TvdbId = id, Title = "Test Show" };
+        await service.RefreshAsync((await service.LoadAsync(added.Id, ct))!, ct);
+        Assert.Equal(before, await db.Episodes.CountAsync(ct));
+
+        ((FakeSourceDirectory)scope.ServiceProvider.GetRequiredService<SeriesSourceDirectory>()).Loaded.Clear();
+        var error = await Assert.ThrowsAsync<Krakarr.Core.Metadata.MetadataException>(async () => await service.RefreshAsync((await service.LoadAsync(added.Id, ct))!, ct));
+        Assert.Contains("isn't loaded", error.Message);
+        Assert.Equal(before, await db.Episodes.CountAsync(ct));
+    }
+
+    [Fact]
     public async Task Refresh_stores_alternate_titles_and_scene_mapping_and_keeps_user_titles()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -344,7 +361,7 @@ public sealed class SeriesLibraryImportTests : IAsyncLifetime
         added.AlternateTitles.Add(new AlternateTitle { Title = "Mine", NormalizedTitle = "mine", Source = AlternateTitleSource.User });
         await db.SaveChangesAsync(ct);
 
-        await settings.SaveAsync(new MetadataSettings { SeriesSource = SeriesMetadataSource.Tvdb, SceneMapping = true }, ct);
+        await settings.SaveAsync(Values.FromTvdb() with { SceneMapping = true }, ct);
         db.ChangeTracker.Clear();
         await service.RefreshAsync((await service.LoadAsync(added.Id, ct))!, ct);
 
@@ -360,7 +377,7 @@ public sealed class SeriesLibraryImportTests : IAsyncLifetime
         Assert.Equal([(1, 1), (2, 1)], episodes.Select(e => (e.SceneSeasonNumber!.Value, e.SceneEpisodeNumber!.Value)));
 
         // Turning scene mapping off forgets XEM's data and keeps the rest.
-        await settings.SaveAsync(new MetadataSettings { SeriesSource = SeriesMetadataSource.Tvdb }, ct);
+        await settings.SaveAsync(Values.FromTvdb(), ct);
         db.ChangeTracker.Clear();
         await service.RefreshAsync((await service.LoadAsync(added.Id, ct))!, ct);
         Assert.Equal(["Mine", "Serie de prueba", "Tesuto Sho"],
@@ -424,7 +441,7 @@ public sealed class SeriesLibraryImportTests : IAsyncLifetime
         await db.SaveChangesAsync(ct);
         Assert.Equal("Test Show", loaded.Title);
         Assert.False(SeriesService.HasCustomTitle(loaded));
-        await scope.ServiceProvider.GetRequiredService<ISettingsService>().SaveAsync(new MetadataSettings { SeriesSource = SeriesMetadataSource.Tvdb }, ct);
+        await scope.ServiceProvider.GetRequiredService<ISettingsService>().SaveAsync(Values.FromTvdb(), ct);
         await service.RefreshAsync(loaded, ct);
         Assert.Equal("Test Show (TVDB)", (await db.Series.AsNoTracking().SingleAsync(ct)).Title);
     }

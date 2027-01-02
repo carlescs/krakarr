@@ -29,4 +29,8 @@
     <ProjectReference Include="$(MSBuildThisFileDirectory)../Krakarr.Indexers/Krakarr.Indexers.csproj" Private="false" ExcludeAssets="runtime" />
     <InternalsVisibleTo Include="Krakarr.Indexers.Tests" />
   </ItemGroup>
+  <ItemGroup Condition="$(MSBuildProjectName.StartsWith('Krakarr.Series.'))">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../Krakarr.Series/Krakarr.Series.csproj" Private="false" ExcludeAssets="runtime" />
+    <InternalsVisibleTo Include="Krakarr.Series.Tests" />
+  </ItemGroup>
 </Project>

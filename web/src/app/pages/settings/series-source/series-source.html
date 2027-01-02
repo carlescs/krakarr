@@ -1,0 +1,18 @@
+<div class="max-w-xs">
+  <label class="label" for="settings-series-source">Series metadata source</label>
+  <select id="settings-series-source" class="input" [ngModel]="settings().seriesSource" (ngModelChange)="select($event)">
+    @for (source of sources(); track source.name) { <option [value]="source.name">{{ source.displayName }}</option> }
+  </select>
+  <p class="hint">Where shows, seasons and episodes come from. Existing series switch on their next refresh.</p>
+</div>
+@if (error(); as message) { <p class="text-sm text-rose-300">{{ message }}</p> }
+@if (selected(); as source) {
+  @if (source.hint) { <p class="hint">{{ source.hint }}</p> }
+  @if (!source.available) {
+    <p class="text-sm text-amber-300" data-unavailable>
+      Its plugin isn't loaded, so series can't be added or refreshed. Those you have stay as they are. Load the plugin below, or select another source.
+    </p>
+  } @else if (settings().seriesSources[source.name]; as values) {
+    <kr-plugin-fields [fields]="source.fields" [values]="values" [idPrefix]="'settings-' + source.name" />
+  }
+}

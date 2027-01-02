@@ -70,6 +70,7 @@ public sealed class PluginValues : Dictionary<string, JsonElement>
 public static partial class PluginFields
 {
     public const int MaxPathMappings = 20;
+    private const int ShortestSecret = 4;
 
     [GeneratedRegex("^[a-z][A-Za-z0-9]{0,31}$", RegexOptions.CultureInvariant)]
     private static partial Regex FieldKey();
@@ -89,6 +90,18 @@ public static partial class PluginFields
         }
 
         return null;
+    }
+
+    /// <summary>A plugin's message without the secrets it was given, as they are or escaped for a URL. Very short ones would hide half the text.</summary>
+    public static string Redact(IReadOnlyList<PluginField> fields, PluginValues values, string message)
+    {
+        foreach (var field in fields.Where(f => f.Type == PluginFieldType.Secret))
+        {
+            if (values.Text(field.Key) is not { Length: >= ShortestSecret } secret) continue;
+            message = message.Replace(secret, Secrets.Mask, StringComparison.Ordinal).Replace(Uri.EscapeDataString(secret), Secrets.Mask, StringComparison.Ordinal);
+        }
+
+        return message;
     }
 
     /// <summary>A copy for the API: secrets are masked, and so is any text whose field isn't known.</summary>

@@ -8,6 +8,7 @@ using Krakarr.Data;
 using Krakarr.Downloads.Clients;
 using Krakarr.Host.Auth;
 using Krakarr.Media.Files;
+using Krakarr.Series;
 using Krakarr.Subtitles.Plugins;
 using Microsoft.EntityFrameworkCore;
 
@@ -25,6 +26,7 @@ public static class SettingsEndpoints
         var paths = app.ServiceProvider.GetRequiredService<KrakarrPaths>();
         var subtitles = app.ServiceProvider.GetRequiredService<SubtitlePlugins>();
         var downloadClients = app.ServiceProvider.GetRequiredService<DownloadClientDirectory>();
+        var seriesSources = app.ServiceProvider.GetRequiredService<SeriesSourceDirectory>();
         var settings = app.MapGroup("/api/v1/settings").WithTags("Settings");
         MapSection<GeneralSettings>(settings, "general", (current, incoming) => incoming with { ApiKey = current.ApiKey },
             validateAsync: ValidateGeneralAsync);
@@ -32,9 +34,10 @@ public static class SettingsEndpoints
             merge: (_, incoming) => incoming with { RecycleBinPath = NormalizeFolder(incoming.RecycleBinPath) },
             validateAsync: (s, http) => ValidateMediaManagementAsync(s, paths, http.RequestServices.GetRequiredService<KrakarrDbContext>(), http.RequestAborted));
         MapSection<MetadataSettings>(settings, "metadata",
-            merge: (current, incoming) => incoming.WithSecretsFrom(current) with { ReleaseRegion = MovieReleases.NormalizeRegion(incoming.ReleaseRegion) },
-            present: s => s.Masked(),
-            validate: ValidateMetadata);
+            merge: (current, incoming) => seriesSources.Restore(incoming, current) with { ReleaseRegion = MovieReleases.NormalizeRegion(incoming.ReleaseRegion) },
+            present: seriesSources.Hide,
+            validate: s => ValidateMetadata(s) ?? seriesSources.Problem(s));
+        settings.MapGet("/series-sources", async (ISettingsService s, CancellationToken ct) => seriesSources.List(await s.GetAsync<MetadataSettings>(ct)));
         MapSection<DownloadClientSettings>(settings, "downloads",
             merge: (current, incoming) => downloadClients.Restore(incoming, current),
             present: downloadClients.Hide,

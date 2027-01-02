@@ -11,12 +11,13 @@ namespace Krakarr.Series.Tests;
 public sealed class MetadataHealthCheckTests
 {
     private readonly Tmdb _tmdb = new();
-    private readonly Tvdb _tvdb = new();
+    private readonly FakeSource _tvdb = new();
+    private readonly FakeSourceDirectory _sources;
     private readonly Clock _time = new();
     private readonly HealthValidationCache _cache;
     private MetadataSettings _meta = new() { TmdbApiKey = "good" };
 
-    public MetadataHealthCheckTests() => _cache = new HealthValidationCache(_time);
+    public MetadataHealthCheckTests() => (_cache, _sources) = (new HealthValidationCache(_time), new FakeSourceDirectory(_tvdb));
 
     /// <summary>Answers 401 unless the API key is "good"; counts the requests.</summary>
     private sealed class Tmdb : HttpMessageHandler
@@ -32,20 +33,6 @@ public sealed class MetadataHealthCheckTests
             return Task.FromResult(ok
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "application/json") }
                 : new HttpResponseMessage(HttpStatusCode.Unauthorized));
-        }
-    }
-
-    private sealed class Tvdb : ITvdbClient
-    {
-        public Exception? Failure { get; set; }
-        public int Logins { get; private set; }
-        public Task<IReadOnlyList<SeriesLookup>> SearchAsync(string query, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<SeriesInfo> GetSeriesAsync(int tvdbId, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task LoginAsync(CancellationToken ct = default)
-        {
-            Logins++;
-            return Failure is null ? Task.CompletedTask : Task.FromException(Failure);
         }
     }
 
@@ -67,7 +54,7 @@ public sealed class MetadataHealthCheckTests
     }
 
     private Task<IReadOnlyList<HealthProblem>> CheckAsync() =>
-        new MetadataHealthCheck(new Settings(() => _meta), new TmdbApi(new Factory(_tmdb), new ConfigurationBuilder().Build()), _tvdb, _cache)
+        new MetadataHealthCheck(new Settings(() => _meta), new TmdbApi(new Factory(_tmdb), new ConfigurationBuilder().Build()), _sources, _cache)
             .CheckAsync(TestContext.Current.CancellationToken);
 
     [Fact]
@@ -120,25 +107,41 @@ public sealed class MetadataHealthCheckTests
     }
 
     [Fact]
-    public async Task TheTvdb_is_only_checked_when_it_is_the_series_source()
+    public async Task Another_source_is_only_checked_when_it_is_the_series_source()
     {
         _tvdb.Failure = new MetadataException("TheTVDB login failed (HTTP 401)", HttpStatusCode.Unauthorized);
         Assert.Empty(await CheckAsync());
-        Assert.Equal(0, _tvdb.Logins);
+        Assert.Empty(_tvdb.Calls);
 
-        _meta = _meta with { SeriesSource = SeriesMetadataSource.Tvdb };
+        _meta = Values.FromTvdb() with { TmdbApiKey = "good" };
         var missing = Assert.Single(await CheckAsync());
         Assert.Equal(("tvdb", HealthSeverity.Error), (missing.Key, missing.Severity));
-        Assert.Contains("no TheTVDB API key", missing.Message);
+        Assert.Contains("TheTVDB needs: API key", missing.Message);
+        Assert.Empty(_tvdb.Calls);
 
-        _meta = _meta with { TvdbApiKey = "key" };
+        _meta = Values.FromTvdb(("apiKey", "first")) with { TmdbApiKey = "good" };
         var rejected = Assert.Single(await CheckAsync());
-        Assert.Contains("rejected the API key or PIN", rejected.Message);
+        Assert.Contains("TheTVDB rejected its settings", rejected.Message);
 
-        // Changing the PIN is a new configuration, validated again.
+        // Any other setting is a new configuration, validated again.
         _tvdb.Failure = null;
-        _meta = _meta with { TvdbPin = "1234" };
+        _meta = Values.FromTvdb(("apiKey", "first"), ("pin", "1234")) with { TmdbApiKey = "good" };
         Assert.Empty(await CheckAsync());
-        Assert.Equal(2, _tvdb.Logins);
+        Assert.Empty(await CheckAsync());
+        Assert.Equal(["test first", "test first"], _tvdb.Calls);
+
+        _tvdb.Failure = new MetadataException("Cannot reach TheTVDB");
+        _meta = Values.FromTvdb(("apiKey", "second")) with { TmdbApiKey = "good" };
+        Assert.Equal(HealthSeverity.Warning, Assert.Single(await CheckAsync()).Severity);
+    }
+
+    [Fact]
+    public async Task A_source_whose_plugin_is_not_loaded_is_an_error()
+    {
+        _meta = Values.FromTvdb(("apiKey", "first")) with { TmdbApiKey = "good" };
+        _sources.Loaded.Clear();
+        var problem = Assert.Single(await CheckAsync());
+        Assert.Equal(("tvdb", HealthSeverity.Error), (problem.Key, problem.Severity));
+        Assert.Contains("isn't loaded", problem.Message);
     }
 }

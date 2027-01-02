@@ -76,7 +76,7 @@ public sealed class TmdbTvClient(TmdbApi api, ISettingsService settings) : ITmdb
             }
         }
 
-        episodes = WithAbsoluteNumbers(episodes);
+        episodes = SeriesSourceTools.WithAbsoluteNumbers(episodes); // TMDB has none
         var firstAired = Date(show.FirstAirDate);
         var runtime = show.EpisodeRunTime.FirstOrDefault(r => r > 0);
         if (runtime == 0)
@@ -95,7 +95,7 @@ public sealed class TmdbTvClient(TmdbApi api, ISettingsService settings) : ITmdb
             PosterUrl = TmdbApi.Image(show.PosterPath, "w500"),
             FanartUrl = TmdbApi.Image(show.BackdropPath, "original"),
             Network = show.Networks.Select(n => Blank(n.Name)).FirstOrDefault(n => n is not null),
-            Status = NormalizeStatus(show.Status),
+            Status = SeriesSourceTools.NormalizeStatus(show.Status),
             Runtime = runtime,
             ImdbId = Blank(show.ExternalIds?.ImdbId),
             FirstAired = firstAired,
@@ -122,24 +122,6 @@ public sealed class TmdbTvClient(TmdbApi api, ISettingsService settings) : ITmdb
 
         return list;
     }
-
-    /// <summary>For sources without absolute numbers (TMDB has none): number regular episodes in season/episode order (specials get none).</summary>
-    internal static List<EpisodeInfo> WithAbsoluteNumbers(List<EpisodeInfo> episodes)
-    {
-        var absolute = 0;
-        return episodes
-            .OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber)
-            .Select(e => e.SeasonNumber > 0 ? e with { AbsoluteNumber = ++absolute } : e)
-            .ToList();
-    }
-
-    /// <summary>TMDB statuses: Returning Series, In Production, Planned, Pilot, Ended, Canceled (TheTVDB: Continuing, Ended, Upcoming).</summary>
-    public static string NormalizeStatus(string? status) => status?.ToLowerInvariant() switch
-    {
-        "ended" or "canceled" or "cancelled" => "Ended",
-        "planned" or "in production" or "pilot" or "upcoming" => "Upcoming",
-        _ => "Continuing",
-    };
 
     internal static SeriesLookup Map(TvResult r)
     {

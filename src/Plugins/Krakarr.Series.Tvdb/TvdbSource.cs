@@ -2,39 +2,50 @@ using System.Collections.Frozen;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
-using Krakarr.Core.Configuration;
+using System.Text.Json.Nodes;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Http;
 using Krakarr.Core.Metadata;
-using Krakarr.Data;
+using Krakarr.Core.Plugins;
+using Microsoft.Extensions.Configuration;
 
-namespace Krakarr.Series;
+namespace Krakarr.Series.Tvdb;
 
-public interface ITvdbClient
+/// <summary>TheTVDB v4: search, series details (with translations and artwork) and the default episode order.</summary>
+public sealed class TvdbSource(IHttpClientFactory httpClientFactory, IConfiguration configuration, TimeProvider time) : ISeriesMetadataSource, IDisposable
 {
-    Task<IReadOnlyList<SeriesLookup>> SearchAsync(string query, CancellationToken ct = default);
-    Task<SeriesInfo> GetSeriesAsync(int tvdbId, CancellationToken ct = default);
+    private const string ApiKey = "apiKey";
+    private const string Pin = "pin";
 
-    /// <summary>Logs in with the configured API key and PIN; throws <see cref="MetadataException"/> when that fails.</summary>
-    Task LoginAsync(CancellationToken ct = default);
-}
+    /// <summary>Upper bound for one answer; the longest shows take a few MB.</summary>
+    private const long MaxResponseBytes = 32 * 1024 * 1024;
 
-/// <summary>TheTVDB v4 client (optional series metadata source): search, series details (with translations and artwork) and the default episode order.</summary>
-public sealed class TvdbClient(IHttpClientFactory httpClientFactory, ISettingsService settings) : ITvdbClient
-{
-    public const string HttpClientName = "tvdb";
-    private static readonly SemaphoreSlim TokenLock = new(1, 1);
-    private static (string Key, string Token, DateTimeOffset Expires)? _token;
+    /// <summary>TheTVDB's tokens last a month.</summary>
+    private static readonly TimeSpan TokenLifetime = TimeSpan.FromDays(25);
 
-    public async Task LoginAsync(CancellationToken ct = default) =>
-        await GetTokenAsync(httpClientFactory.CreateClient(HttpClientName), force: true, ct);
+    private readonly string _baseUrl = (configuration["Tvdb:BaseUrl"] ?? "https://api4.thetvdb.com/v4").TrimEnd('/') + "/";
+    private readonly SemaphoreSlim _tokenLock = new(1, 1);
+    private (string Key, string? Pin, string Token, DateTimeOffset Expires)? _token;
 
-    public async Task<IReadOnlyList<SeriesLookup>> SearchAsync(string query, CancellationToken ct = default)
+    public string Name => "tvdb";
+    public string DisplayName => "TheTVDB";
+
+    public SeriesSourceDescriptor Descriptor => new(
+    [
+        new PluginField { Key = ApiKey, Label = "API key", Type = PluginFieldType.Secret, Required = true, Hint = "From thetvdb.com → Dashboard → API keys." },
+        new PluginField { Key = Pin, Label = "Subscriber PIN (optional)", Type = PluginFieldType.Secret },
+    ], SeriesIdKind.Tvdb, TvdbOrder: true);
+
+    public void Dispose() => _tokenLock.Dispose();
+
+    public async Task TestAsync(SeriesSourceConnection connection, CancellationToken ct = default) => await GetTokenAsync(connection.Settings, force: true, ct);
+
+    public async Task<IReadOnlyList<SeriesLookup>> SearchAsync(SeriesSourceConnection connection, string query, CancellationToken ct = default)
     {
-        var lang = await LanguageAsync(ct);
-        using var doc = await GetJsonAsync($"search?query={Uri.EscapeDataString(query)}&type=series&limit=25", ct);
+        var lang = ToTvdbLanguage(connection.Language);
+        using var doc = await GetJsonAsync(connection, $"search?query={Uri.EscapeDataString(query)}&type=series&limit=25", ct);
         var results = new List<SeriesLookup>();
         if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
         {
@@ -61,11 +72,11 @@ public sealed class TvdbClient(IHttpClientFactory httpClientFactory, ISettingsSe
     }
 
     /// <summary>The series' name and overview in <paramref name="lang"/>; nulls when it has no such translation.</summary>
-    private async Task<(string? Title, string? Overview)> TranslationAsync(string id, string lang, CancellationToken ct)
+    private async Task<(string? Title, string? Overview)> TranslationAsync(SeriesSourceConnection connection, string id, string lang, CancellationToken ct)
     {
         try
         {
-            using var tr = await GetJsonAsync($"series/{id}/translations/{lang}", ct);
+            using var tr = await GetJsonAsync(connection, $"series/{id}/translations/{lang}", ct);
             return tr.RootElement.TryGetProperty("data", out var t) ? (Str(t, "name"), Str(t, "overview")) : (null, null);
         }
         catch (MetadataException)
@@ -93,15 +104,15 @@ public sealed class TvdbClient(IHttpClientFactory httpClientFactory, ISettingsSe
         return (imdb, tmdb);
     }
 
-    public async Task<SeriesInfo> GetSeriesAsync(int tvdbId, CancellationToken ct = default)
+    public async Task<SeriesInfo> GetSeriesAsync(SeriesSourceConnection connection, int tvdbId, CancellationToken ct = default)
     {
-        var lang = await LanguageAsync(ct);
+        var lang = ToTvdbLanguage(connection.Language);
         var id = tvdbId.ToString(CultureInfo.InvariantCulture);
 
-        using var doc = await GetJsonAsync($"series/{id}/extended", ct);
+        using var doc = await GetJsonAsync(connection, $"series/{id}/extended", ct);
         var s = doc.RootElement.GetProperty("data");
 
-        var (title, overview) = await TranslationAsync(id, lang, ct);
+        var (title, overview) = await TranslationAsync(connection, id, lang, ct);
         var firstAired = Date(Str(s, "firstAired"));
         var status = ObjectName(s, "status");
         var network = ObjectName(s, "originalNetwork") ?? ObjectName(s, "latestNetwork");
@@ -117,11 +128,11 @@ public sealed class TvdbClient(IHttpClientFactory httpClientFactory, ISettingsSe
             PosterUrl = Artwork(s, 2, lang) ?? Str(s, "image"),
             FanartUrl = Artwork(s, 3, lang),
             Network = network,
-            Status = status is null ? null : TmdbTvClient.NormalizeStatus(status),
+            Status = status is null ? null : SeriesSourceTools.NormalizeStatus(status),
             Runtime = Int(Str(s, "averageRuntime")) ?? 0,
             ImdbId = imdb,
             FirstAired = firstAired,
-            Episodes = await GetEpisodesAsync(id, lang, ct),
+            Episodes = await GetEpisodesAsync(connection, id, lang, ct),
             OriginalLanguage = FromTvdbLanguage(Str(s, "originalLanguage")),
             AlternateTitles = MapAlternateTitles(s),
         };
@@ -145,7 +156,6 @@ public sealed class TvdbClient(IHttpClientFactory httpClientFactory, ISettingsSe
         return list;
     }
 
-    /// <summary>Krakarr language code for a TheTVDB language ("spa", ISO 639-2); null when unknown.</summary>
     /// <summary>TheTVDB's three-letter codes and their ISO 639-1 (or region) language codes.</summary>
     private static readonly FrozenDictionary<string, string> FromTvdbCodes = new Dictionary<string, string>
     {
@@ -158,6 +168,7 @@ public sealed class TvdbClient(IHttpClientFactory httpClientFactory, ISettingsSe
         ["eus"] = "eu", ["glg"] = "gl",
     }.ToFrozenDictionary();
 
+    /// <summary>Krakarr language code for a TheTVDB language ("spa", ISO 639-2); null when unknown.</summary>
     public static string? FromTvdbLanguage(string? code)
     {
         var key = code?.Trim().ToLowerInvariant();
@@ -165,12 +176,12 @@ public sealed class TvdbClient(IHttpClientFactory httpClientFactory, ISettingsSe
         return FromTvdbCodes.TryGetValue(key, out var language) ? language : MediaLanguages.Normalize(key);
     }
 
-    private async Task<List<EpisodeInfo>> GetEpisodesAsync(string seriesId, string lang, CancellationToken ct)
+    private async Task<List<EpisodeInfo>> GetEpisodesAsync(SeriesSourceConnection connection, string seriesId, string lang, CancellationToken ct)
     {
         var episodes = new List<EpisodeInfo>();
         for (var page = 0; page < 100; page++)
         {
-            using var doc = await GetJsonAsync($"series/{seriesId}/episodes/default/{lang}?page={page}", ct);
+            using var doc = await GetJsonAsync(connection, $"series/{seriesId}/episodes/default/{lang}?page={page}", ct);
             var root = doc.RootElement;
             if (root.TryGetProperty("data", out var data) && data.TryGetProperty("episodes", out var eps) && eps.ValueKind == JsonValueKind.Array)
             {
@@ -183,7 +194,7 @@ public sealed class TvdbClient(IHttpClientFactory httpClientFactory, ISettingsSe
         if (episodes.Any(e => e.SeasonNumber > 0 && e.AbsoluteNumber is not null)) return episodes;
 
         // TheTVDB numbers mostly anime absolutely; count the episodes of shows it doesn't. Its own order stays.
-        var numbers = TmdbTvClient.WithAbsoluteNumbers(episodes).ToLookup(e => (e.SeasonNumber, e.EpisodeNumber), e => e.AbsoluteNumber);
+        var numbers = SeriesSourceTools.WithAbsoluteNumbers(episodes).ToLookup(e => (e.SeasonNumber, e.EpisodeNumber), e => e.AbsoluteNumber);
         return episodes.Select(e => e with { AbsoluteNumber = numbers[(e.SeasonNumber, e.EpisodeNumber)].First() }).ToList();
     }
 
@@ -210,87 +221,86 @@ public sealed class TvdbClient(IHttpClientFactory httpClientFactory, ISettingsSe
         && links.TryGetProperty("next", out var next)
         && next.ValueKind is JsonValueKind.String or JsonValueKind.Number;
 
-    private async Task<JsonDocument> GetJsonAsync(string relative, CancellationToken ct)
+    private async Task<JsonDocument> GetJsonAsync(SeriesSourceConnection connection, string relative, CancellationToken ct)
     {
-        var http = httpClientFactory.CreateClient(HttpClientName);
         for (var attempt = 0; ; attempt++)
         {
-            var token = await GetTokenAsync(http, force: attempt > 0, ct);
-            using var request = new HttpRequestMessage(HttpMethod.Get, relative);
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            HttpResponseMessage response;
-            try
-            {
-                response = await http.SendAsync(request, ct);
-            }
-            catch (HttpRequestException ex)
-            {
-                throw new MetadataException($"Cannot reach TheTVDB: {PublicError.Describe(ex)}", inner: ex);
-            }
-
-            using (response)
-            {
-                if (response.StatusCode == HttpStatusCode.Unauthorized && attempt == 0) continue; // token expired
-                if (!response.IsSuccessStatusCode)
-                {
-                    throw new MetadataException($"TheTVDB request failed with HTTP {(int)response.StatusCode}", response.StatusCode);
-                }
-
-                return await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
-            }
+            using var request = new HttpRequestMessage(HttpMethod.Get, _baseUrl + relative);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await GetTokenAsync(connection.Settings, force: attempt > 0, ct));
+            using var response = await SendAsync(request, ct);
+            if (response.StatusCode == HttpStatusCode.Unauthorized && attempt == 0) continue; // token expired
+            if (!response.IsSuccessStatusCode) throw new MetadataException($"TheTVDB request failed with HTTP {(int)response.StatusCode}", response.StatusCode);
+            return await ReadAsync(response, ct);
         }
     }
 
-    /// <summary>Replaces the token all instances share. Only call it while holding <see cref="TokenLock"/>.</summary>
-    private static void SetToken(string key, string token, DateTimeOffset expires) => _token = (key, token, expires);
-
-    private async Task<string> GetTokenAsync(HttpClient http, bool force, CancellationToken ct)
+    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
-        var meta = await settings.GetAsync<MetadataSettings>(ct);
-        if (string.IsNullOrWhiteSpace(meta.TvdbApiKey))
-        {
-            throw new MetadataException("TheTVDB API key is not configured (Settings → Metadata)");
-        }
-
-        await TokenLock.WaitAsync(ct);
         try
         {
-            if (!force && _token is { } t && t.Key == meta.TvdbApiKey && t.Expires > DateTimeOffset.UtcNow)
-            {
-                return t.Token;
-            }
+            return await httpClientFactory.CreateClient(SeriesSourceTools.HttpClientName).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new MetadataException($"Cannot reach TheTVDB: {PublicError.Describe(ex)}", inner: ex);
+        }
+    }
 
-            object body = string.IsNullOrWhiteSpace(meta.TvdbPin) ? new { apikey = meta.TvdbApiKey } : new { apikey = meta.TvdbApiKey, pin = meta.TvdbPin };
-            using var response = await http.PostAsJsonAsync("login", body, ct);
+    private static async Task<JsonDocument> ReadAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            await using var body = await response.Content.ReadAsBoundedStreamAsync(MaxResponseBytes, ct);
+            return await JsonDocument.ParseAsync(body, cancellationToken: ct);
+        }
+        catch (Exception ex) when (ex is JsonException or HttpRequestException or IOException)
+        {
+            throw new MetadataException($"TheTVDB returned an invalid response: {PublicError.Describe(ex)}", inner: ex);
+        }
+    }
+
+    private async Task<string> GetTokenAsync(PluginValues settings, bool force, CancellationToken ct)
+    {
+        if (settings.Text(ApiKey)?.Trim() is not { Length: > 0 } key) throw new MetadataException("TheTVDB API key is not configured (Settings → Metadata)");
+        var pin = settings.Text(Pin)?.Trim();
+
+        await _tokenLock.WaitAsync(ct);
+        try
+        {
+            if (!force && _token is { } known && known.Key == key && known.Pin == pin && known.Expires > time.GetUtcNow()) return known.Token;
+
+            var login = new JsonObject { ["apikey"] = key };
+            if (!string.IsNullOrEmpty(pin)) login["pin"] = pin;
+            using var request = new HttpRequestMessage(HttpMethod.Post, _baseUrl + "login");
+            request.Content = new StringContent(login.ToJsonString(), Encoding.UTF8, "application/json");
+            using var response = await SendAsync(request, ct);
             if (!response.IsSuccessStatusCode)
             {
                 throw new MetadataException($"TheTVDB login failed (HTTP {(int)response.StatusCode}); check the API key/PIN", response.StatusCode);
             }
 
-            using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
-            var token = doc.RootElement.TryGetProperty("data", out var d) ? Str(d, "token") : null;
-            if (string.IsNullOrEmpty(token)) throw new MetadataException("TheTVDB login returned no token");
-            SetToken(meta.TvdbApiKey, token, DateTimeOffset.UtcNow.AddDays(25));
+            using var doc = await ReadAsync(response, ct);
+            var token = doc.RootElement.TryGetProperty("data", out var data) ? Str(data, "token") : null;
+            if (token is null) throw new MetadataException("TheTVDB login returned no token");
+            _token = (key, pin, token, time.GetUtcNow() + TokenLifetime);
             return token;
         }
         finally
         {
-            TokenLock.Release();
+            _tokenLock.Release();
         }
     }
 
-    private async Task<string> LanguageAsync(CancellationToken ct) => ToTvdbLanguage((await settings.GetAsync<MetadataSettings>(ct)).Language);
-
-    /// <summary>TheTVDB uses ISO 639-2 codes ("eng"); settings use culture names ("en-US").</summary>
     /// <summary>ISO 639-1 language codes and TheTVDB's three-letter codes.</summary>
     private static readonly FrozenDictionary<string, string> ToTvdbCodes = new Dictionary<string, string>
     {
         ["en"] = "eng", ["es"] = "spa", ["fr"] = "fra", ["de"] = "deu", ["it"] = "ita", ["pt"] = "por", ["nl"] = "nld",
-        ["ca"] = "cat", ["sv"] = "swe", ["da"] = "dan", ["nb"] = "nor", ["no"] = "nor", ["nb"] = "nor", ["fi"] = "fin",
+        ["ca"] = "cat", ["sv"] = "swe", ["da"] = "dan", ["nb"] = "nor", ["no"] = "nor", ["fi"] = "fin",
         ["pl"] = "pol", ["ru"] = "rus", ["ja"] = "jpn", ["ko"] = "kor", ["zh"] = "zho", ["cs"] = "ces", ["hu"] = "hun",
         ["tr"] = "tur", ["el"] = "ell", ["he"] = "heb",
     }.ToFrozenDictionary();
 
+    /// <summary>TheTVDB uses ISO 639-2 codes ("eng"); settings use culture names ("en-US").</summary>
     public static string ToTvdbLanguage(string? culture)
     {
         var two = (culture ?? "en").Split('-', '_')[0].ToLowerInvariant();

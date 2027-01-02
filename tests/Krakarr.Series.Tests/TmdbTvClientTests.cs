@@ -134,5 +134,5 @@ public class TmdbTvClientTests
     [InlineData("In Production", "Upcoming")]
     [InlineData("Planned", "Upcoming")]
     [InlineData(null, "Continuing")]
-    public void Normalizes_status(string? tmdb, string expected) => Assert.Equal(expected, TmdbTvClient.NormalizeStatus(tmdb));
+    public void Normalizes_status(string? tmdb, string expected) => Assert.Equal(expected, SeriesSourceTools.NormalizeStatus(tmdb));
 }
