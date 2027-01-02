@@ -106,10 +106,8 @@ public static partial class PluginFields
         foreach (var field in fields)
         {
             if (incoming is null || !incoming.TryGetValue(field.Key, out var value)) continue;
-            if (field.Type == PluginFieldType.Secret && sameTargets && incoming.Text(field.Key) == Secrets.Mask)
-            {
-                if (stored is null || !stored.TryGetValue(field.Key, out value)) continue;
-            }
+            var reuse = field.Type == PluginFieldType.Secret && sameTargets && incoming.Text(field.Key) == Secrets.Mask;
+            if (reuse && (stored is null || !stored.TryGetValue(field.Key, out value))) continue;
 
             if (Clean(field, value) is { } clean) result[field.Key] = clean;
         }

@@ -52,8 +52,11 @@ public sealed class SampleProvider(ILogger<SampleProvider> logger) : ISubtitlePr
         Task.FromResult(new SubtitleContent(Encoding.UTF8.GetBytes($"1\n00:00:01,000 --> 00:00:03,000\n{candidate.Payload}\n"), ".srt"));
 
     /// <summary>The Test button. Throw a SubtitleProviderException to say what is wrong.</summary>
-    public Task<string> TestAsync(SubtitleSettings settings, CancellationToken ct = default) =>
-        string.IsNullOrEmpty(settings.GetProvider(Name).ApiKey)
-            ? throw new SubtitleProviderException("Enter an API key")
-            : Task.FromResult(settings.GetProvider(Name).Values?.Text("server") is { } server ? $"The sample plugin works with {server}" : "The sample plugin works");
+    public Task<string> TestAsync(SubtitleSettings settings, CancellationToken ct = default)
+    {
+        var own = settings.GetProvider(Name);
+        if (string.IsNullOrEmpty(own.ApiKey)) throw new SubtitleProviderException("Enter an API key");
+        var server = own.Values?.Text("server");
+        return Task.FromResult(server is null ? "The sample plugin works" : $"The sample plugin works with {server}");
+    }
 }
