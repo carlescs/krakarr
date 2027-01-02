@@ -50,7 +50,7 @@ public sealed class NotificationDispatcherTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        await _connection.OpenAsync();
+        await _connection.OpenAsync(Ct);
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<TimeProvider>(_time);
@@ -60,11 +60,11 @@ public sealed class NotificationDispatcherTests : IAsyncLifetime
         _services = services.BuildServiceProvider();
         await using var scope = _services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
-        await db.Database.EnsureCreatedAsync();
+        await db.Database.EnsureCreatedAsync(Ct);
         var profile = new QualityProfile { Name = "Any" };
         db.Movies.Add(new Movie { Id = 1, Title = "Dune", Year = 2021, TmdbId = 1, Path = "/m/Dune", PosterUrl = "https://image.tmdb.org/dune.jpg", QualityProfile = profile });
         db.Series.Add(new Series { Id = 1, Title = "Severance", Year = 2022, TmdbId = 2, Path = "/s/Severance", PosterUrl = "/local.jpg", QualityProfile = profile });
-        await db.SaveChangesAsync();
+        await db.SaveChangesAsync(Ct);
     }
 
     public async ValueTask DisposeAsync()
