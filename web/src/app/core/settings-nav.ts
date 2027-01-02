@@ -2,7 +2,7 @@
 export type SettingsTab =
   | 'media' | 'libraries' | 'profiles' | 'formats'
   | 'reencoding' | 'reencoding-rules' | 'encoders'
-  | 'downloads' | 'subtitles' | 'metadata' | 'media-servers'
+  | 'downloads' | 'subtitles' | 'metadata' | 'media-servers' | 'notifications'
   | 'users' | 'health' | 'tasks' | 'backups' | 'database' | 'telemetry' | 'general';
 
 export interface SettingsSection { id: SettingsTab; label: string; }
@@ -30,6 +30,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       { id: 'subtitles', label: 'Subtitles' },
       { id: 'metadata', label: 'Metadata' },
       { id: 'media-servers', label: 'Media servers' },
+      { id: 'notifications', label: 'Notifications' },
     ],
   },
   {

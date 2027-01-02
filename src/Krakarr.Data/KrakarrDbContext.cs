@@ -42,6 +42,7 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
     public DbSet<WatchedMovie> WatchedMovies => Set<WatchedMovie>();
     public DbSet<AlternateTitle> AlternateTitles => Set<AlternateTitle>();
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
+    public DbSet<NotificationAgent> NotificationAgents => Set<NotificationAgent>();
     public DbSet<TranscodeJob> TranscodeJobs => Set<TranscodeJob>();
     public DbSet<TranscodeStat> TranscodeStats => Set<TranscodeStat>();
 
@@ -263,6 +264,7 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
         {
             e.HasIndex(x => x.Date);
             e.HasIndex(x => x.MovieId);
+            e.Ignore(x => x.Notice);
         });
 
         modelBuilder.Entity<BlocklistEntry>(e =>
@@ -351,6 +353,15 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.Property(x => x.Name).HasMaxLength(PushSubscriptionLimits.Name);
             e.HasIndex(x => x.UserId);
             e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<NotificationAgent>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(NotificationAgent.MaxNameLength);
+            // Stored as a JSON text column: an immutable record, read as a whole and never queried into.
+            e.Property(x => x.Settings).HasConversion(
+                v => JsonSerializer.Serialize(v, JsonColumn),
+                v => JsonSerializer.Deserialize<NotificationAgentSettings>(v, JsonColumn) ?? new NotificationAgentSettings());
         });
 
         modelBuilder.Entity<TranscodeJob>(e =>

@@ -22,6 +22,9 @@ public static class KrakarrTelemetry
     public static readonly ActivitySource ActivitySource = new(Name, Version);
     public static readonly Meter Meter = new(Name, Version);
 
+    /// <summary>Set on requests whose address holds a secret (a bot token, a webhook URL), which traces would otherwise record.</summary>
+    public static readonly HttpRequestOptionsKey<bool> Untraced = new("Krakarr.Untraced");
+
     /// <summary>
     /// Starts a span named <paramref name="name"/> under the current one (or <paramref name="parentContext"/>); null with
     /// nothing listening. The names show in dashboards, so callers give them rather than the compiler filling them in.

@@ -23,6 +23,22 @@ public sealed class SeriesImportTests : IAsyncLifetime
     private readonly RecordingNotifier _mediaServers = new();
     private readonly RecordingPush _push = new();
 
+    private readonly RecordingHistory _history = new();
+
+    /// <summary>Keeps the history entries that were announced.</summary>
+    private sealed class RecordingHistory : IEventHub
+    {
+        public List<HistoryEntry> Entries { get; } = [];
+
+        public Task PublishAsync(string eventName, object? payload, CancellationToken cancellationToken = default)
+        {
+            if (payload is HistoryEntry entry) Entries.Add(entry);
+            return Task.CompletedTask;
+        }
+
+        public Task PublishToUserAsync(int userId, string eventName, object? payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
     private sealed class RecordingPush : Krakarr.Core.Push.IPushNotifier
     {
         public List<Krakarr.Core.Push.PushMessage> Sent { get; } = [];
@@ -100,7 +116,7 @@ public sealed class SeriesImportTests : IAsyncLifetime
         services.AddSingleton<IIndexerSearchService>(unused);
         services.AddSingleton<IDownloadService>(unused);
         services.AddSingleton<ITorrentEngine>(_engine);
-        services.AddSingleton<IEventHub, NullEventHub>();
+        services.AddSingleton<IEventHub>(_history);
         services.AddSingleton<Krakarr.Core.MediaServers.IMediaServerNotifier>(_mediaServers);
         services.AddSingleton<Krakarr.Core.Push.IPushNotifier>(_push);
         services.AddSingleton(TimeProvider.System);
@@ -321,6 +337,7 @@ public sealed class SeriesImportTests : IAsyncLifetime
         Assert.Equal("S01E01E02E03 downloaded in WEBDL-1080p", push.Body);
         Assert.Equal($"/series/{series.Id}", push.Link);
         Assert.Equal(series.Id, push.SeriesId);
+        Assert.Equal(new HistoryNotice(Upgrade: false, Episodes: "S01E01E02E03"), Assert.Single(_history.Entries).Notice);
     }
 
     [Fact]
@@ -360,6 +377,10 @@ public sealed class SeriesImportTests : IAsyncLifetime
         var last = await finalDb.Downloads.OrderBy(d => d.Id).LastAsync(TestContext.Current.CancellationToken);
         Assert.False(last.Imported);
         Assert.Contains("existing file is better", last.ImportMessage);
+
+        // New, then an upgrade, then a failure.
+        Assert.Equal([HistoryEventType.Imported, HistoryEventType.Imported, HistoryEventType.DownloadFailed], _history.Entries.Select(e => e.EventType));
+        Assert.Equal([false, true, null], _history.Entries.Select(e => e.Notice?.Upgrade));
     }
 
     [Fact]

@@ -386,6 +386,7 @@ public sealed class SeriesService(
             SourceTitle = Path.GetFileName(Path.TrimEndingDirectorySeparator(series.Path)),
             SeriesId = series.Id,
             Message = $"Imported existing files: {Codes(linked)}",
+            Notice = new(Silent: true),
         };
         db.History.Add(imported);
         historyEntries.Add(imported);
@@ -739,6 +740,7 @@ public sealed class SeriesService(
             QualityId = quality.Id,
             Indexer = release.IndexerName,
             Message = Codes(episodes),
+            Notice = new(Episodes: Codes(episodes)),
         };
         db.History.Add(entry);
         await db.SaveChangesAsync(ct);

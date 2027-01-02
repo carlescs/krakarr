@@ -811,7 +811,16 @@ public class HistoryEntry
     public string? Message { get; set; }
     /// <summary>Subtitle language for <see cref="HistoryEventType.SubtitleDownloaded"/> entries.</summary>
     public string? Language { get; set; }
+    /// <summary>What notifications say beyond the entry itself. Only set while the event is announced: neither stored nor sent to the UI.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public HistoryNotice? Notice { get; set; }
 }
+
+/// <summary>What only the code that recorded a <see cref="HistoryEntry"/> knows about it.</summary>
+/// <param name="Upgrade">The import replaced a file the library already had.</param>
+/// <param name="Episodes">The episodes it is about, e.g. "S01E02, S01E03".</param>
+/// <param name="Silent">Not news: the user did it themselves, or a rescan found files that were there already.</param>
+public sealed record HistoryNotice(bool Upgrade = false, string? Episodes = null, bool Silent = false);
 
 public enum RequestStatus
 {
@@ -977,4 +986,59 @@ public static class PushSubscriptionLimits
     public const int Endpoint = 2048;
     public const int Key = 200;
     public const int Name = 100;
+}
+
+public enum NotificationAgentType
+{
+    Webhook = 0,
+    Discord = 1,
+    Telegram = 2,
+    Ntfy = 3,
+    Gotify = 4,
+}
+
+/// <summary>What an agent is told about.</summary>
+[Flags]
+public enum NotificationEvents
+{
+    None = 0,
+    Grabbed = 1,
+    /// <summary>A download was imported for something the library didn't have yet.</summary>
+    Imported = 2,
+    /// <summary>An import replaced a file the library had.</summary>
+    Upgraded = 4,
+    /// <summary>A download failed, or couldn't be imported.</summary>
+    Failed = 8,
+    SubtitleDownloaded = 16,
+
+    All = Grabbed | Imported | Upgraded | Failed | SubtitleDownloaded,
+}
+
+/// <summary>Where an agent sends to; which values it needs depends on its <see cref="NotificationAgentType"/>.</summary>
+public sealed record NotificationAgentSettings
+{
+    /// <summary>Webhook address, or the ntfy or Gotify server.</summary>
+    public string? Url { get; init; }
+    /// <summary>
+    /// The secret: Discord webhook URL (whoever has it can post), Telegram bot token, ntfy access token, Gotify application
+    /// token, or the webhook's <c>Authorization</c> header.
+    /// </summary>
+    public string? Token { get; init; }
+    /// <summary>Telegram chat id, or a channel's @name.</summary>
+    public string? ChatId { get; init; }
+    /// <summary>ntfy topic.</summary>
+    public string? Topic { get; init; }
+}
+
+/// <summary>An outside service (Discord, Telegram, a webhook…) that is told about grabs, imports and failures.</summary>
+public class NotificationAgent
+{
+    public const int MaxNameLength = 100;
+
+    public int Id { get; set; }
+    public required string Name { get; set; }
+    public NotificationAgentType Type { get; set; }
+    public bool Enabled { get; set; } = true;
+    public NotificationEvents Events { get; set; }
+    public NotificationAgentSettings Settings { get; set; } = new();
 }

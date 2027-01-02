@@ -80,6 +80,7 @@ public sealed class SeriesDownloadLinker(KrakarrDbContext db, IEventHub eventHub
             QualityId = qualityId,
             Indexer = download.IndexerName,
             Message = episodes.Count > 0 ? $"{SeriesService.Codes(episodes)} (manual download)" : "Manual download",
+            Notice = new(Episodes: episodes.Count > 0 ? SeriesService.Codes(episodes) : null),
         };
         db.History.Add(entry);
         await db.SaveChangesAsync(ct);

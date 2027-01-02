@@ -21,6 +21,7 @@ import { HealthSettings } from '../health/health';
 import { BackupSettingsPanel } from '../backups/backups';
 import { DatabaseSettings } from '../database/database';
 import { LibrarySettings } from '../libraries/libraries';
+import { NotificationAgents } from '../notification-agents/notification-agents';
 import { MediaServerSettings } from '../media-servers/media-servers';
 import { CustomFormats } from '../custom-formats/custom-formats';
 import { SETTINGS_SECTIONS, SettingsTab, settingsTitle } from '../../../core/settings-nav';
@@ -98,7 +99,7 @@ type Tab = SettingsTab;
 
 @Component({
   selector: 'kr-settings',
-  imports: [RouterLink, LanguagePicker, FormsModule, Modal, UsersSettings, LibrarySettings, HealthSettings, BackupSettingsPanel, DatabaseSettings, MediaServerSettings, SortHeader, CustomFormats, TranscodeSettingsForm, TranscodeRules, TranscodeEncoders],
+  imports: [RouterLink, LanguagePicker, FormsModule, Modal, UsersSettings, LibrarySettings, HealthSettings, BackupSettingsPanel, DatabaseSettings, MediaServerSettings, NotificationAgents, SortHeader, CustomFormats, TranscodeSettingsForm, TranscodeRules, TranscodeEncoders],
   templateUrl: './settings.html',
   host: {
     // After the forms' own handlers, as events bubble up to the page.

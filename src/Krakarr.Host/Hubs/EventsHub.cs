@@ -23,16 +23,23 @@ public sealed class EventsHub : Hub
     }
 }
 
-public sealed class SignalREventHub(IHubContext<EventsHub> hub) : IEventHub
+public sealed class SignalREventHub(IHubContext<EventsHub> hub, IEnumerable<IHistoryObserver> historyObservers) : IEventHub
 {
     /// <summary>Library changes every signed-in user may see; everything else (downloads, commands, history) is staff only.</summary>
     private static readonly HashSet<string> PublicEvents =
         [EventNames.MovieUpdated, EventNames.SeriesUpdated, EventNames.SubtitlesUpdated, EventNames.RequestsUpdated, EventNames.NotificationsUpdated,
          EventNames.LibrariesUpdated];
 
-    public Task PublishAsync(string eventName, object? payload, CancellationToken cancellationToken = default) =>
-        (PublicEvents.Contains(eventName) ? hub.Clients.All : hub.Clients.Group(EventsHub.StaffGroup))
+    public Task PublishAsync(string eventName, object? payload, CancellationToken cancellationToken = default)
+    {
+        if (eventName == EventNames.HistoryAdded && payload is HistoryEntry entry)
+        {
+            foreach (var observer in historyObservers) observer.Added(entry);
+        }
+
+        return (PublicEvents.Contains(eventName) ? hub.Clients.All : hub.Clients.Group(EventsHub.StaffGroup))
             .SendAsync(eventName, payload, cancellationToken);
+    }
 
     /// <summary>SignalR's user id is the sign-in's NameIdentifier claim, i.e. the Krakarr user id.</summary>
     public Task PublishToUserAsync(int userId, string eventName, object? payload, CancellationToken cancellationToken = default) =>

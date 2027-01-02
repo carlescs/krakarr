@@ -223,6 +223,17 @@ public sealed class SeriesImportService(
     private static int Runtime(Core.Domain.Series series, IReadOnlyList<Episode> episodes) =>
         episodes.Sum(e => e.Runtime > 0 ? e.Runtime : series.Runtime);
 
+    /// <summary>Episodes whose file the running import replaced: an import that only replaced files is an upgrade.</summary>
+    private readonly HashSet<int> _replaced = [];
+
+    /// <summary>What to tell about an import of <paramref name="episodes"/>, and starts afresh for the next one.</summary>
+    private HistoryNotice TakeNotice(List<Episode> episodes)
+    {
+        var upgrade = episodes.TrueForAll(e => _replaced.Contains(e.Id));
+        _replaced.Clear();
+        return new(upgrade, SeriesService.Codes(episodes));
+    }
+
     /// <summary>Puts one video in the series folder in place of the files its episodes had. Returns where it went and how.</summary>
     private async Task<(string Destination, TransferMode Mode)> ImportFileAsync(Core.Domain.Series series, EpisodeFileSource source, MediaManagementSettings media,
         CancellationToken ct)
@@ -246,6 +257,7 @@ public sealed class SeriesImportService(
 
             foreach (var e in series.Episodes.Where(e => e.EpisodeFileId == old.Id))
             {
+                _replaced.Add(e.Id);
                 e.EpisodeFileId = null;
                 e.EpisodeFile = null;
             }
@@ -409,6 +421,7 @@ public sealed class SeriesImportService(
             QualityId = choice.Quality.Id,
             Indexer = source.Indexer,
             Message = $"Manual import of {codes}: {mode} → {destination}",
+            Notice = TakeNotice(episodes),
         };
         db.History.Add(entry);
         await db.SaveChangesAsync(ct);
@@ -440,6 +453,7 @@ public sealed class SeriesImportService(
                 Indexer = download.IndexerName,
                 Message = $"Imported {SeriesService.Codes(imported)}" + (problems.Count > 0 ? $" · skipped: {string.Join("; ", problems)}" : string.Empty)
                     + (notes.Count > 0 ? $" · {string.Join("; ", notes)}" : string.Empty),
+                Notice = TakeNotice(imported),
             };
         }
         else

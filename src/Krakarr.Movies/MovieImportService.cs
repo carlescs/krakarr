@@ -189,6 +189,7 @@ public sealed class MovieImportService(
     {
         mediaServers.PathChanged(movie.Path);
         await eventHub.PublishAsync(EventNames.MovieUpdated, new { movie.Id }, ct);
+        entry.Notice = new(Upgrade: upgraded);
         await eventHub.PublishAsync(EventNames.HistoryAdded, entry, ct);
         push.Send(ImportedPush(movie, quality, upgraded));
     }
