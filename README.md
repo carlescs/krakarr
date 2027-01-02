@@ -571,7 +571,7 @@ Scripts and other tools use the key from *Settings → General*, sent in the `X-
 except for these, which need a signed-in admin so that a leaked key is harder to turn into lasting access:
 
 - reading or regenerating the key, or changing the other *General* settings;
-- changing users, passwords, passkeys or two-factor sign-in;
+- changing users, passwords, passkeys, password sign-in or two-factor sign-in;
 - downloading, restoring or deleting backups (they hold the accounts and sign-in keys), or switching database.
 
 URLs end up in proxy logs and browser history, so `?apikey=` is only accepted by the [calendar feed](#calendar), because
@@ -594,6 +594,11 @@ Krakarr keeps only their public keys.
   created on, so add one per name if you reach Krakarr under several.
 - Each user can rename or remove their own passkeys. An admin resetting someone's password also removes that user's
   passkeys, so a lost or stolen device can't sign in afterwards.
+- With a passkey in place you can **turn off password sign-in** in the same card, so a guessed or leaked password no
+  longer gets anyone in. The password still confirms changes to your account, and your last passkey can't be removed
+  while it is off. An attempt with the password is answered like a wrong one; only the log says why.
+- **Lost your passkeys with password sign-in off?** An admin's password reset turns it back on. If you are the only admin,
+  use the [`reset-two-factor` file](#two-factor-sign-in).
 
 ### Two-factor sign-in
 
@@ -611,11 +616,17 @@ scan the QR code and enter a code to turn it on; every other session is signed o
   Backups hold both the database and those keys, so keep them private. Codes depend on the server's clock being right.
 - **Lost the app and the recovery codes?** An admin can reset it in *Settings → Users → Edit*. Resetting the password
   doesn't. If you are the only admin, put your username in a file called `reset-two-factor` in the config folder and
-  restart Krakarr; it deletes the file, turns two-factor off for you and logs it. You still need your password:
+  restart Krakarr; it deletes the file, turns two-factor off and password sign-in on for you, and logs it. You still need your password:
   ```bash
   docker exec krakarr sh -c 'echo admin > /config/reset-two-factor'
   docker restart krakarr
   ```
+
+**Requiring it for staff.** With *Settings → General → Require a second factor for admins and managers*, they only get a
+plain user's access while their password alone signs them in. Turning on two-factor sign-in or turning off password
+sign-in gives their role back right away. A passkey next to a working password doesn't count, as the password would still
+be enough. You need your own second factor to turn this on, *Settings → Users* marks staff without one as *Password only*,
+and the API key isn't affected.
 
 ### Requests
 
@@ -796,7 +807,7 @@ With [Muelle](https://github.com/carlescs/muelle), label the service `muelle.rol
 - **Reverse proxies must be trusted explicitly.** `X-Forwarded-For`/`X-Forwarded-Proto` are only honoured from loopback
   and `Krakarr__TrustedProxies`, so clients cannot fake their IP (rate limits, logs) or HTTPS. If your proxy runs in
   another container or host, add its address or network; Krakarr logs a warning naming the address it ignored.
-- **A second factor.** Turn on [two-factor sign-in](#two-factor-sign-in) or use [passkeys](#passkeys), at least for admins.
+- **A second factor.** Turn on [two-factor sign-in](#two-factor-sign-in) or use [passkeys](#passkeys) with password sign-in off, and require it for admins and managers in *Settings → General*.
 - **Sessions can be revoked.** Every request re-checks the account, so deleting a user, changing a role or changing a
   password applies at once, and a password change signs out every other session. *Settings → Account → Sign out other
   sessions* does the same without changing the password. Sign-ins also expire 30 days after the password (or passkey)

@@ -172,6 +172,14 @@ export class Shell implements OnInit, OnDestroy {
         if (settingsSectionOf(url)) this.settingsUrl.set(url.split(/[?#]/)[0]);
       });
     });
+    // The server picks the live events to send when the connection opens: reopen it once the role is given back (or held back).
+    let staff = this.auth.isStaff();
+    effect(() => {
+      const now = this.auth.isStaff();
+      if (now === staff) return;
+      staff = now;
+      if (untracked(() => this.auth.status()?.authenticated)) void this.events.stop().then(() => this.events.start());
+    });
   }
 
   /** The Settings entry opens the settings menu in place; in the mobile drawer, it stays open to pick a section. */

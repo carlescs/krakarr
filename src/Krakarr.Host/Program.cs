@@ -284,6 +284,7 @@ app.MapOpenApi("/api/openapi/{documentName}.json");
 app.MapAuthEndpoints();
 app.MapPasskeyEndpoints();
 app.MapTwoFactorEndpoints();
+app.MapPasswordSignInEndpoints();
 app.MapUserEndpoints();
 app.MapSystemEndpoints();
 app.MapHealthEndpoints();

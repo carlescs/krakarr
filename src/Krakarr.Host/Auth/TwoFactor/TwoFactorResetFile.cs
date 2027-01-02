@@ -4,8 +4,9 @@ using Krakarr.Core.Logging;
 namespace Krakarr.Host.Auth.TwoFactor;
 
 /// <summary>
-/// The way back in for an admin who lost their authenticator app and recovery codes, with no other admin to reset it: a
-/// file in the config folder holding their username turns their two-factor sign-in off at the next start. Like the setup
+/// The way back in for an admin who lost their authenticator app and recovery codes, or their only passkey, with no other
+/// admin to reset it: a file in the config folder holding their username turns their two-factor sign-in off and password
+/// sign-in on at the next start. Like the setup
 /// token, it proves access to the server. The password is still needed.
 /// </summary>
 public static class TwoFactorResetFile
@@ -31,7 +32,7 @@ public static class TwoFactorResetFile
         }
 
         if (await twoFactor.ResetAsync(username, ct))
-            logger.LogWarning("Turned off two-factor sign-in for {Username}, as asked by {Path}", LogValue.Clean(username), path);
+            logger.LogWarning("Turned off two-factor sign-in and allowed password sign-in for {Username}, as asked by {Path}", LogValue.Clean(username), path);
         else
             logger.LogError("Two-factor sign-in was not reset: {Path} named no existing user ({Username})", path, LogValue.Clean(username));
     }

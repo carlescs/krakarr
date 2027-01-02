@@ -128,13 +128,16 @@ public sealed class TwoFactorService(KrakarrDbContext db, IDataProtectionProvide
                 .ExecuteUpdateAsync(s => s.SetProperty(u => u.TotpLastStep, step), ct) == 1;
     }
 
-    /// <summary>Turns it off for the user with this name (ignoring case) and signs them out. False when there is no such user.</summary>
+    /// <summary>
+    /// Turns it off for the user with this name (ignoring case), lets them sign in with their password and signs them out. False when there is no such user.
+    /// </summary>
     public async Task<bool> ResetAsync(string username, CancellationToken ct)
     {
         var lower = username.ToLowerInvariant();
         var user = await db.Users.FirstOrDefaultAsync(u => u.Username.ToLower() == lower, ct);
         if (user is null) return false;
         user.SecurityStamp = User.NewSecurityStamp();
+        user.PasswordSignInDisabled = false; // their passkey may be what they lost
         await DisableAsync(user, ct);
         return true;
     }

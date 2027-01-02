@@ -8,8 +8,9 @@ export type CommandStatus = 'Queued' | 'Running' | 'Completed' | 'Failed';
 export type SearchType = 'Generic' | 'Movie' | 'Tv';
 
 export type UserRole = 'Admin' | 'Manager' | 'User';
-export interface AuthStatus { setupRequired: boolean; authenticated: boolean; username?: string; role?: UserRole | null; }
-export interface UserAccount { id: number; username: string; role: UserRole; createdAt: string; jellyfinUserId?: string | null; embyUserId?: string | null; twoFactorEnabled?: boolean; }
+/** `secondFactorRequired`: the user is staff, but only has a plain user's `role` until they set up a second factor. */
+export interface AuthStatus { setupRequired: boolean; authenticated: boolean; username?: string; role?: UserRole | null; secondFactorRequired?: boolean; }
+export interface UserAccount { id: number; username: string; role: UserRole; createdAt: string; jellyfinUserId?: string | null; embyUserId?: string | null; twoFactorEnabled?: boolean; passwordSignInDisabled?: boolean; }
 /** The signed-in user's own two-factor sign-in. */
 export interface TwoFactorStatus { enabled: boolean; enabledAt: string | null; recoveryCodesLeft: number; }
 /** A key for the authenticator app, not in use until a code is sent back with `token`. `qr.path` is an SVG path in a `size` × `size` view box. */
@@ -412,7 +413,7 @@ export interface ScheduledTaskInfo {
 }
 export interface CommandInfo { id: string; name: string; status: CommandStatus; message?: string; queued: string; started?: string; ended?: string; }
 
-export interface GeneralSettings { apiKey: string; instanceName: string; allowApiKeyInFeedUrl: boolean; }
+export interface GeneralSettings { apiKey: string; instanceName: string; allowApiKeyInFeedUrl: boolean; requireSecondFactorForStaff: boolean; }
 /** A file of a movie or series whose path differs from what the naming settings produce. */
 export interface OrganizeItem { existing: string; new: string; problem?: string | null; }
 export interface OrganizePreview { path: string; newPath?: string | null; files: OrganizeItem[]; }

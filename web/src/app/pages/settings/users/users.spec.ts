@@ -41,6 +41,18 @@ describe('UsersSettings', () => {
     expect(el.querySelector('#user-name')).toBeNull();
   });
 
+  it('shows which staff sign in with just a password', async () => {
+    const list = [
+      { ...users[0], role: 'Admin' as const, passwordSignInDisabled: true }, { ...users[0], id: 8, username: 'max', role: 'Manager' as const },
+      { ...users[0], id: 9, username: 'zoe', role: 'User' as const },
+    ];
+    setupTest({ api: mockApi({ users: async () => list }) });
+    const fixture = TestBed.createComponent(UsersSettings);
+    await settle(fixture);
+    const rows = [...(fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr')].map(r => text(r as HTMLElement));
+    expect(rows.map(r => [r.includes('Passkey only'), r.includes('Password only')])).toEqual([[true, false], [false, true], [false, false]]);
+  });
+
   it('resets the two-factor sign-in of others', async () => {
     const confirm = vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     const list = users.map(u => ({ ...u, twoFactorEnabled: true }));
