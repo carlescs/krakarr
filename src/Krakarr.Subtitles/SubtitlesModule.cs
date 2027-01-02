@@ -1,5 +1,6 @@
 using Krakarr.Core.Health;
 using Krakarr.Core.Jobs;
+using Krakarr.Plugins;
 using Krakarr.Subtitles.Plugins;
 using Krakarr.Subtitles.Sync;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,7 +15,7 @@ public static class SubtitlesModule
         services.TryAddSingleton(TimeProvider.System);
         services.AddHttpClient();
         // The providers themselves are plugins (src/Plugins), which SubtitlePlugins loads.
-        services.AddSingleton<SubtitlePlugins>();
+        services.AddPluginHost<SubtitlePlugins>();
         services.AddScoped<SubtitleService>();
         services.AddScoped<IHealthCheck, SubtitleHealthCheck>();
         services.AddScheduledTask<SubtitleSearchTask>();

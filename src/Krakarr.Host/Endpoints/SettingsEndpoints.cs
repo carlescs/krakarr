@@ -7,6 +7,7 @@ using Krakarr.Core.Logging;
 using Krakarr.Data;
 using Krakarr.Host.Auth;
 using Krakarr.Media.Files;
+using Krakarr.Subtitles.Plugins;
 using Microsoft.EntityFrameworkCore;
 
 namespace Krakarr.Host.Endpoints;
@@ -21,6 +22,7 @@ public static class SettingsEndpoints
     public static IEndpointRouteBuilder MapSettingsEndpoints(this IEndpointRouteBuilder app)
     {
         var paths = app.ServiceProvider.GetRequiredService<KrakarrPaths>();
+        var subtitles = app.ServiceProvider.GetRequiredService<SubtitlePlugins>();
         var settings = app.MapGroup("/api/v1/settings").WithTags("Settings");
         MapSection<GeneralSettings>(settings, "general", (current, incoming) => incoming with { ApiKey = current.ApiKey },
             validateAsync: ValidateGeneralAsync);
@@ -38,9 +40,9 @@ public static class SettingsEndpoints
         MapSection<AutomationSettings>(settings, "automation",
             validate: s => s.Validate());
         MapSection<SubtitleSettings>(settings, "subtitles",
-            merge: MergeSubtitles,
-            present: PresentSubtitles,
-            validate: ValidateSubtitles);
+            merge: (current, incoming) => incoming.WithUnmaskedSecrets(current, subtitles.ExtraFields),
+            present: s => s.Masked(subtitles.ExtraFields),
+            validate: s => ValidateSubtitles(s, subtitles));
 
         MapSection<JellyfinSettings>(settings, "jellyfin",
             merge: (current, incoming) => incoming.WithSecretsFrom(current),
@@ -127,12 +129,6 @@ public static class SettingsEndpoints
             return $"Cannot create the recycle bin: {PublicError.Describe(ex)}";
         }
     }
-
-    private static SubtitleSettings MergeSubtitles(SubtitleSettings current, SubtitleSettings incoming) =>
-        incoming.WithUnmaskedSecrets(current);
-
-    private static SubtitleSettings PresentSubtitles(SubtitleSettings s) =>
-        s.Masked();
 
     private static TelemetrySettings MergeTelemetry(TelemetrySettings current, TelemetrySettings incoming) => incoming with
     {
@@ -354,10 +350,13 @@ public static class SettingsEndpoints
         return valid ? null : "qBittorrent URL must be an absolute http(s) URL";
     }
 
-    private static string? ValidateSubtitles(SubtitleSettings s)
+    private static string? ValidateSubtitles(SubtitleSettings s, SubtitlePlugins plugins)
     {
         if (s.Languages.Any(string.IsNullOrWhiteSpace)) return "Languages must not be empty";
-        return s.MinimumScoreMovies is < 0 or > 100 || s.MinimumScoreEpisodes is < 0 or > 100 ? "Minimum scores must be between 0 and 100" : null;
+        if (s.MinimumScoreMovies is < 0 or > 100 || s.MinimumScoreEpisodes is < 0 or > 100) return "Minimum scores must be between 0 and 100";
+        return s.Providers
+            .Select(p => p.Value.Problem(plugins.ExtraFields(p.Key)) is { } problem ? $"{p.Key}: {problem}" : null)
+            .FirstOrDefault(problem => problem is not null);
     }
 
     private static string? ValidateBackup(BackupSettings s)

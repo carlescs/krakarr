@@ -25,7 +25,8 @@ import { NotificationAgents } from '../notification-agents/notification-agents';
 import { MediaServerSettings } from '../media-servers/media-servers';
 import { CustomFormats } from '../custom-formats/custom-formats';
 import { SETTINGS_SECTIONS, SettingsTab, settingsTitle } from '../../../core/settings-nav';
-import { SubtitlePlugins } from '../subtitle-plugins/subtitle-plugins';
+import { PluginFields } from '../../../shared/plugin-fields/plugin-fields';
+import { Plugins } from '../../../shared/plugins/plugins';
 import { TranscodeSettingsForm } from '../transcode-settings/transcode-settings';
 import { TranscodeRules } from '../transcode-rules/transcode-rules';
 import { TranscodeEncoders } from '../transcode-encoders/transcode-encoders';
@@ -96,11 +97,14 @@ export function buildName(format: string, values: Record<string, string>): strin
   return result.replace(/\s{2,}/g, ' ').trim();
 }
 
+/** Subtitle provider fields stored as properties of `SubtitleProviderSettings`. */
+const STANDARD_FIELDS = ['apiKey', 'username', 'password'];
+
 type Tab = SettingsTab;
 
 @Component({
   selector: 'kr-settings',
-  imports: [RouterLink, LanguagePicker, FormsModule, Modal, UsersSettings, LibrarySettings, HealthSettings, BackupSettingsPanel, DatabaseSettings, MediaServerSettings, NotificationAgents, SortHeader, CustomFormats, SubtitlePlugins, TranscodeSettingsForm, TranscodeRules, TranscodeEncoders],
+  imports: [RouterLink, LanguagePicker, FormsModule, Modal, UsersSettings, LibrarySettings, HealthSettings, BackupSettingsPanel, DatabaseSettings, MediaServerSettings, NotificationAgents, SortHeader, CustomFormats, PluginFields, Plugins, TranscodeSettingsForm, TranscodeRules, TranscodeEncoders],
   templateUrl: './settings.html',
   host: {
     // After the forms' own handlers, as events bubble up to the page.
@@ -145,7 +149,6 @@ export class SettingsPage implements OnInit {
   protected readonly subtitleProviders = signal<SubtitleProvider[]>([]);
   /** Which subtitle sync tools the server found (null while loading). */
   protected readonly syncTools = signal<SubtitleSyncTools | null>(null);
-  protected readonly revealedSecrets = signal<ReadonlySet<string>>(new Set());
   protected readonly telemetry = signal<TelemetrySettings | null>(null);
   protected readonly telemetryStatus = signal<TelemetryStatus | null>(null);
   protected readonly saving = signal(false);
@@ -379,13 +382,22 @@ export class SettingsPage implements OnInit {
   private ensureProviderEntries(subs: SubtitleSettings, providers: SubtitleProvider[]) {
     subs.providers ??= {};
     for (const p of providers) {
-      if (subs.providers[p.name]) continue;
-      if (p.name === 'opensubtitles' && subs.openSubtitles) subs.providers[p.name] = { ...subs.openSubtitles };
-      else if (p.name === 'subdl' && subs.subdl) subs.providers[p.name] = { ...subs.subdl };
-      else if (p.name === 'gestdown' && subs.gestdown) subs.providers[p.name] = { ...subs.gestdown };
-      else subs.providers[p.name] = { enabled: p.defaultEnabled ?? false };
+      if (!subs.providers[p.name]) subs.providers[p.name] = this.defaultEntry(subs, p);
+      if (this.extraFields(p).length) subs.providers[p.name].values ??= {};
     }
   }
+
+  private defaultEntry(subs: SubtitleSettings, p: SubtitleProvider): SubtitleProviderSettings {
+    if (p.name === 'opensubtitles' && subs.openSubtitles) return { ...subs.openSubtitles };
+    if (p.name === 'subdl' && subs.subdl) return { ...subs.subdl };
+    if (p.name === 'gestdown' && subs.gestdown) return { ...subs.gestdown };
+    return { enabled: p.defaultEnabled ?? false };
+  }
+
+  /** The API key and account are properties of a provider's settings; any other field it declares is in their `values`. */
+  protected standardFields(provider: SubtitleProvider) { return (provider.fields ?? []).filter(f => STANDARD_FIELDS.includes(f.key)); }
+  protected extraFields(provider: SubtitleProvider) { return (provider.fields ?? []).filter(f => !STANDARD_FIELDS.includes(f.key)); }
+  protected standardValues(cfg: SubtitleProviderSettings) { return cfg as unknown as Record<string, unknown>; }
 
   protected providerSettings(subs: SubtitleSettings, provider: SubtitleProvider): SubtitleProviderSettings {
     subs.providers ??= {};
@@ -398,7 +410,8 @@ export class SettingsPage implements OnInit {
   protected isProviderReady(subs: SubtitleSettings, provider: SubtitleProvider): boolean {
     const cfg = this.providerSettings(subs, provider);
     if (!cfg.enabled) return false;
-    return (provider.fields ?? []).every(f => !f.required || !!cfg[f.key]?.trim());
+    const filled = (value: unknown) => typeof value === 'string' ? !!value.trim() : value !== undefined && value !== null;
+    return (provider.fields ?? []).every(f => !f.required || filled(STANDARD_FIELDS.includes(f.key) ? this.standardValues(cfg)[f.key] : cfg.values?.[f.key]));
   }
 
   protected providerStatus(subs: SubtitleSettings, provider: SubtitleProvider): { label: string; cls: string } {
@@ -418,23 +431,6 @@ export class SettingsPage implements OnInit {
       case 'EpisodesOnly': return 'TV only';
       default: return 'Movies & TV';
     }
-  }
-
-  /** What the server returns for a stored secret (`Secrets.Mask`); there is nothing to reveal until it is replaced. */
-  protected readonly secretMask = '********';
-
-  protected isSecretRevealed(providerName: string, fieldKey: string): boolean {
-    return this.revealedSecrets().has(`${providerName}.${fieldKey}`);
-  }
-
-  protected toggleSecret(providerName: string, fieldKey: string) {
-    const key = `${providerName}.${fieldKey}`;
-    this.revealedSecrets.update(s => {
-      const next = new Set(s);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
   }
 
   async testSubtitles(settings: SubtitleSettings, provider: SubtitleProviderName) {

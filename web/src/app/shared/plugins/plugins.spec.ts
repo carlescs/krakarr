@@ -1,34 +1,35 @@
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it, vi } from 'vitest';
-import { SubtitlePlugin, SubtitlePluginList } from '../../../core/models';
-import { button, mockApi, settle, setupTest, text } from '../../../../testing/test-setup';
-import { SubtitlePlugins } from './subtitle-plugins';
+import { Plugin, PluginList } from '../../core/models';
+import { button, mockApi, settle, setupTest, text } from '../../../testing/test-setup';
+import { Plugins } from './plugins';
 
-const list = (...plugins: Partial<SubtitlePlugin>[]): SubtitlePluginList => ({
-  directory: '/config/plugins/subtitles',
+const list = (...plugins: Partial<Plugin>[]): PluginList => ({
+  kind: 'subtitles', directory: '/config/plugins/subtitles',
   plugins: plugins.map(p => ({ id: 'podnapisi', state: 'Loaded', version: '1.2.0', error: null, providers: ['Podnapisi'], bundled: false, ...p })),
 });
 const unloaded = list({ state: 'Unloaded', version: null, providers: [] });
 
 async function render(overrides: Record<string, (...args: never[]) => unknown>) {
   const api = setupTest({ api: mockApi(overrides) });
-  const fixture = TestBed.createComponent(SubtitlePlugins);
+  const fixture = TestBed.createComponent(Plugins);
+  fixture.componentRef.setInput('kind', 'subtitles');
   const changed = vi.fn();
   fixture.componentInstance.changed.subscribe(changed);
   await settle(fixture);
   return { api, fixture, changed, el: fixture.nativeElement as HTMLElement };
 }
 
-describe('SubtitlePlugins', () => {
+describe('Plugins', () => {
   it('unloads a plugin and loads it again', async () => {
     const { api, fixture, changed, el } = await render({
-      subtitlePlugins: async () => list({}), unloadSubtitlePlugin: async () => unloaded, loadSubtitlePlugin: async () => list({}),
+      plugins: async () => list({}), unloadPlugin: async () => unloaded, loadPlugin: async () => list({}),
     });
     expect(text(el, '[data-plugin="podnapisi"]')).toMatch(/podnapisi ?Added ?1.2.0 ?Loaded ?Podnapisi/);
 
     button(el, 'Unload podnapisi').click();
     await settle(fixture);
-    expect(api.unloadSubtitlePlugin).toHaveBeenCalledWith('podnapisi');
+    expect(api.unloadPlugin).toHaveBeenCalledWith('subtitles', 'podnapisi');
     expect(text(el, '[data-plugin="podnapisi"] .badge:last-child')).toBe('Unloaded');
     expect(changed).toHaveBeenCalledTimes(1);
 
@@ -40,16 +41,16 @@ describe('SubtitlePlugins', () => {
 
   it('tells the bundled plugins from added ones and shortens their name', async () => {
     const { api, el } = await render({
-      subtitlePlugins: async () => list({ id: 'Krakarr.Subtitles.Subdl', providers: ['SubDL'], bundled: true }),
+      plugins: async () => list({ id: 'Krakarr.Subtitles.Subdl', providers: ['SubDL'], bundled: true }),
     });
     expect(text(el, '[data-plugin="Krakarr.Subtitles.Subdl"]')).toMatch(/^Subdl ?Included/);
     button(el, 'Unload Subdl').click();
-    expect(api.unloadSubtitlePlugin).toHaveBeenCalledWith('Krakarr.Subtitles.Subdl');
+    expect(api.unloadPlugin).toHaveBeenCalledWith('subtitles', 'Krakarr.Subtitles.Subdl');
   });
 
   it('says where plugins go and scans for them', async () => {
     const { fixture, changed, el } = await render({
-      subtitlePlugins: async () => list(), scanSubtitlePlugins: async () => list({ state: 'Failed', version: null, providers: [], error: 'It isn\'t a .NET library.' }),
+      plugins: async () => list(), scanPlugins: async () => list({ state: 'Failed', version: null, providers: [], error: 'It isn\'t a .NET library.' }),
     });
     expect(text(el)).toContain('/config/plugins/subtitles');
     expect(text(el)).toContain('No plugins found.');
@@ -63,7 +64,7 @@ describe('SubtitlePlugins', () => {
 
   it('keeps the list when a request fails', async () => {
     const { fixture, changed, el } = await render({
-      subtitlePlugins: async () => list({}), unloadSubtitlePlugin: async () => { throw new Error('offline'); },
+      plugins: async () => list({}), unloadPlugin: async () => { throw new Error('offline'); },
     });
     button(el, 'Unload podnapisi').click();
     await settle(fixture);

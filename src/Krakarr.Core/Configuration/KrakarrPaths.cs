@@ -14,10 +14,10 @@ public sealed class KrakarrPaths
     public string TorrentFilesDirectory => Path.Combine(ConfigDirectory, "torrents");
     public string LogsDirectory => Path.Combine(ConfigDirectory, "logs");
     public string BackupsDirectory => Path.Combine(ConfigDirectory, "Backups");
-    /// <summary>Subtitle providers added as DLLs. Code in here runs with Krakarr's rights.</summary>
-    public string SubtitlePluginsDirectory => Path.Combine(ConfigDirectory, "plugins", "subtitles");
-    /// <summary>The subtitle providers Krakarr comes with, as plugins next to the application.</summary>
-    public string BundledSubtitlePluginsDirectory { get; init; } = Path.Combine(AppContext.BaseDirectory, "plugins", "subtitles");
+    /// <summary>Plugins added as DLLs, in a folder for each kind ("subtitles"). Code in here runs with Krakarr's rights.</summary>
+    public string PluginsDirectory => Path.Combine(ConfigDirectory, "plugins");
+    /// <summary>The plugins Krakarr comes with, in the same folders next to the application.</summary>
+    public string BundledPluginsDirectory { get; init; } = Path.Combine(AppContext.BaseDirectory, "plugins");
     /// <summary>ASP.NET Core data-protection keys (cookies, protected secrets).</summary>
     public string KeysDirectory => Path.Combine(ConfigDirectory, "keys");
     /// <summary>Optional bootstrap configuration (port, database, URL base); environment variables win over it.</summary>
@@ -48,15 +48,6 @@ public sealed class KrakarrPaths
         catch (UnauthorizedAccessException)
         {
             // Download dir may be a mount we can't create; surfaced later when used.
-        }
-
-        try
-        {
-            Directory.CreateDirectory(SubtitlePluginsDirectory);
-        }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
-        {
-            // Mounted read-only, as it should be when there are plugins; without the folder there are none.
         }
     }
 }

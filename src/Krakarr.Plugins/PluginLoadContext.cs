@@ -1,19 +1,19 @@
 using System.Reflection;
 using System.Runtime.Loader;
 
-namespace Krakarr.Subtitles.Plugins;
+namespace Krakarr.Plugins;
 
 /// <summary>
 /// Holds one plugin and the libraries next to it, apart from Krakarr's own, so they can be unloaded again. Assemblies are
 /// read into memory rather than mapped, so their files can be replaced while the plugin runs.
 /// </summary>
-internal sealed class PluginLoadContext(string id, string mainFile) : AssemblyLoadContext(NamePrefix + id, isCollectible: true)
+internal sealed class PluginLoadContext(string kind, string id, string mainFile) : AssemblyLoadContext(NameOf(kind, id), isCollectible: true)
 {
-    public const string NamePrefix = "subtitle-plugin:";
+    public static string NameOf(string kind, string id) => $"plugin:{kind}:{id}";
 
     /// <summary>
     /// Types a plugin exchanges with Krakarr live in these assemblies: a copy next to the plugin must not win, or its
-    /// <see cref="ISubtitleProvider"/> would be another type than ours.
+    /// contract would be another type than ours.
     /// </summary>
     private static readonly string[] SharedPrefixes = ["Krakarr.", "Microsoft.Extensions.", "System."];
 

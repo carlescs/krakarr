@@ -7,7 +7,7 @@ using Krakarr.Subtitles.Plugins;
 namespace Krakarr.Subtitles;
 
 /// <summary>
-/// Subtitles are on but no provider has an API key, a provider rejects its key, or a plugin can't be loaded. Provider tests go through
+/// Subtitles are on but no provider has an API key, or a provider rejects its key. Provider tests go through
 /// <see cref="HealthValidationCache"/>, so they run when the provider settings change, daily after a success and
 /// hourly after a failure, and never while a provider asked us to back off.
 /// </summary>
@@ -23,9 +23,7 @@ public sealed class SubtitleHealthCheck(ISettingsService settings, IEnumerable<I
         var s = await settings.GetAsync<SubtitleSettings>(ct);
         if (!s.Enabled) return [];
 
-        var problems = (plugins?.List() ?? []).Where(p => p.State == SubtitlePluginState.Failed)
-            .Select(p => new HealthProblem($"plugin.{p.Id}", HealthSeverity.Warning, $"The subtitle plugin {p.Id} could not be loaded: {p.Error}", "/settings/subtitles"))
-            .ToList();
+        var problems = new List<HealthProblem>();
         List<ISubtitleProvider> providers = [.. builtIn, .. plugins?.Providers ?? []];
         var configured = providers.Where(p => p.IsConfigured(s)).ToList();
         if (configured.Count == 0)

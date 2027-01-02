@@ -584,6 +584,8 @@ export interface DirectoryListing { path: string; parent?: string; directories: 
 export type HearingImpairedMode = 'PreferNormal' | 'PreferHearingImpaired' | 'ExcludeHearingImpaired';
 export interface SubtitleProviderSettings {
   enabled: boolean; apiKey?: string; username?: string; password?: string;
+  /** Any other field the provider declares, by key. */
+  values?: Record<string, unknown> | null;
 }
 export interface SubtitleSettings {
   enabled: boolean; languages: string[]; hearingImpaired: HearingImpairedMode; minimumScoreMovies: number; minimumScoreEpisodes: number;
@@ -669,23 +671,25 @@ export interface RedundantSubtitlePage { items: RedundantSubtitle[]; offset: num
 /** The subtitle languages Krakarr looks for (Settings › Subtitles). */
 export interface WantedSubtitleLanguages { enabled: boolean; useEmbeddedSubtitles: boolean; languages: string[]; }
 export type SubtitleProviderMedia = 'MoviesAndEpisodes' | 'MoviesOnly' | 'EpisodesOnly';
-export interface SubtitleProviderField {
-  key: 'apiKey' | 'username' | 'password'; label: string; type: string;
-  hint?: string | null; placeholder?: string | null; required?: boolean;
-}
 export interface SubtitleProvider {
   name: string; displayName: string; configured: boolean;
   media?: SubtitleProviderMedia; description?: string; defaultEnabled?: boolean;
-  fields?: SubtitleProviderField[]; languagesNote?: string | null; footerHint?: string | null;
+  fields?: PluginField[]; languagesNote?: string | null; footerHint?: string | null;
   /** Id of the added plugin it comes from; empty when it comes with Krakarr. */
   plugin?: string | null;
 }
 /** A DLL (or folder), bundled or from the server's plugins folder; `id` is its name. */
-export interface SubtitlePlugin {
+export interface Plugin {
   id: string; state: 'Loaded' | 'Unloaded' | 'Failed'; version: string | null; error: string | null; providers: string[];
   bundled: boolean;
 }
-export interface SubtitlePluginList { directory: string; plugins: SubtitlePlugin[]; }
+/** The plugins of one kind (e.g. "subtitles"). */
+export interface PluginList { kind: string; directory: string; plugins: Plugin[]; }
+/** A setting a plugin declares. */
+export interface PluginField {
+  key: string; label: string; type: 'Text' | 'Secret' | 'Url' | 'Number' | 'Switch' | 'Choice' | 'PathMappings';
+  hint?: string | null; placeholder?: string | null; required?: boolean; options?: { value: string; label: string }[] | null;
+}
 export interface SubtitleFileRef { movieFileId?: number; episodeFileId?: number; }
 
 export type MatchConfidence = 'None' | 'Low' | 'Medium' | 'High' | 'Exact';

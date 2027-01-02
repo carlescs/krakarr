@@ -146,18 +146,18 @@ describe('SettingsPage', () => {
       name: 'opensubtitles', displayName: 'OpenSubtitles', configured: true, media: 'MoviesAndEpisodes',
       description: 'Movies and episodes via OpenSubtitles.com API.', defaultEnabled: true,
       fields: [
-        { key: 'apiKey', label: 'API key', type: 'password', required: true },
-        { key: 'username', label: 'Username (optional)', type: 'text' },
-        { key: 'password', label: 'Password', type: 'password' },
+        { key: 'apiKey', label: 'API key', type: 'Secret', required: true },
+        { key: 'username', label: 'Username (optional)', type: 'Text' },
+        { key: 'password', label: 'Password', type: 'Secret' },
       ],
     },
     {
       name: 'subdl', displayName: 'SubDL', configured: true, media: 'MoviesAndEpisodes',
       description: 'Movies and episodes via SubDL.com API.', defaultEnabled: true,
-      fields: [{ key: 'apiKey', label: 'API key', type: 'password', required: true }],
+      fields: [{ key: 'apiKey', label: 'API key', type: 'Secret', required: true }],
     },
     { name: 'yifysubtitles', displayName: 'YIFY Subtitles', configured: false, media: 'MoviesOnly', description: 'Movies only.', defaultEnabled: false, fields: [] },
-    { name: 'subdivx', displayName: 'Subdivx (SubX)', configured: false, media: 'MoviesAndEpisodes', description: 'Spanish via SubX.', defaultEnabled: false, languagesNote: 'Spanish only', fields: [{ key: 'apiKey', label: 'SubX API key', type: 'password', required: true }] },
+    { name: 'subdivx', displayName: 'Subdivx (SubX)', configured: false, media: 'MoviesAndEpisodes', description: 'Spanish via SubX.', defaultEnabled: false, languagesNote: 'Spanish only', fields: [{ key: 'apiKey', label: 'SubX API key', type: 'Secret', required: true }] },
     { name: 'subtitulamos', displayName: 'Subtitulamos.tv', configured: false, media: 'EpisodesOnly', description: 'Episodes only.', defaultEnabled: false, fields: [] },
     { name: 'gestdown', displayName: 'Addic7ed (Gestdown)', configured: false, media: 'EpisodesOnly', description: 'Episodes only.', defaultEnabled: false, fields: [] },
   ];
@@ -201,17 +201,18 @@ describe('SettingsPage', () => {
       includeAiTranslated: false, useEmbeddedSubtitles: true, upgradeDays: 7, upgradeBelowScore: 90,
       sync: { automatic: false, belowScore: 90, timeoutSeconds: 300 }, providers: {},
     };
-    const plugins = (state: string) => ({ directory: '/plugins', plugins: [{ id: 'sample', state, version: null, error: null, providers: [], bundled: false }] });
+    const plugins = (state: string) => ({ kind: 'subtitles', directory: '/plugins', plugins: [{ id: 'sample', state, version: null, error: null, providers: [], bundled: false }] });
     let loaded = true;
-    setupTest({
+    const api = setupTest({
       providers: routed,
       api: mockApi({
         settings: async (section: string) => ({ subtitles: structuredClone(subtitles), languages: { preferred: [] } })[section] ?? {},
         subtitleLanguages: async () => [],
-        subtitleProviders: async () => loaded ? [...mockProviders, { name: 'sample', displayName: 'Sample', configured: false, plugin: 'sample' }] : mockProviders,
-        subtitlePlugins: async () => plugins('Loaded'),
-        unloadSubtitlePlugin: async () => { loaded = false; return plugins('Unloaded'); },
-        loadSubtitlePlugin: async () => { loaded = true; return plugins('Loaded'); },
+        subtitleProviders: async () => loaded ? [...mockProviders, { name: 'sample', displayName: 'Sample', configured: false, plugin: 'sample', fields: [{ key: 'server', label: 'Server', type: 'Url' }] }] : mockProviders,
+        plugins: async () => plugins('Loaded'),
+        unloadPlugin: async () => { loaded = false; return plugins('Unloaded'); },
+        loadPlugin: async () => { loaded = true; return plugins('Loaded'); },
+        saveSettings: async (_: string, value: unknown) => value,
         rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
       }),
     });
@@ -228,6 +229,17 @@ describe('SettingsPage', () => {
     expect(el.querySelector('[data-provider-card="sample"]')).toBeNull();
     await click('Load sample');
     expect(el.querySelector('[data-provider-card="sample"]')).not.toBeNull();
+
+    // A field only this plugin has is saved by its key.
+    const server = el.querySelector('#settings-sample-server') as HTMLInputElement;
+    server.value = 'https://one.example';
+    server.dispatchEvent(new Event('input'));
+    await settle(fixture);
+    button(el, 'Save').click();
+    await settle(fixture);
+    expect(api.saveSettings).toHaveBeenCalledWith('subtitles', expect.objectContaining({
+      providers: expect.objectContaining({ sample: expect.objectContaining({ values: { server: 'https://one.example' } }) }),
+    }));
   });
 
   it('tests each subtitle provider on its own', async () => {

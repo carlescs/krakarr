@@ -10,6 +10,7 @@
     <Project Path="src/Krakarr.Media/Krakarr.Media.csproj" />
     <Project Path="src/Krakarr.Movies/Krakarr.Movies.csproj" />
     <Project Path="src/Krakarr.Notifications/Krakarr.Notifications.csproj" />
+    <Project Path="src/Krakarr.Plugins/Krakarr.Plugins.csproj" />
     <Project Path="src/Krakarr.Series/Krakarr.Series.csproj" />
     <Project Path="src/Krakarr.Subtitles/Krakarr.Subtitles.csproj" />
     <Project Path="src/Krakarr.Transcoding/Krakarr.Transcoding.csproj" />

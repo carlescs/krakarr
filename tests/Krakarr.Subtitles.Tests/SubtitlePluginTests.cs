@@ -4,6 +4,7 @@ using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Health;
 using Krakarr.Data;
+using Krakarr.Plugins;
 using Krakarr.Subtitles.Plugins;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -65,20 +66,22 @@ public sealed class SubtitlePluginTests : IDisposable
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private KrakarrPaths Paths => new()
     {
-        ConfigDirectory = _config, DefaultDownloadDirectory = _config, BundledSubtitlePluginsDirectory = Path.Combine(_config, "bundled"),
+        ConfigDirectory = _config, DefaultDownloadDirectory = _config, BundledPluginsDirectory = Path.Combine(_config, "bundled"),
     };
+
+    private string PluginsDirectory => Path.Combine(Paths.PluginsDirectory, "subtitles");
 
     private SubtitlePlugins Create()
     {
-        Directory.CreateDirectory(Paths.SubtitlePluginsDirectory);
+        Directory.CreateDirectory(PluginsDirectory);
         return new SubtitlePlugins(Paths, _services.GetRequiredService<IServiceScopeFactory>(), _services, NullLogger<SubtitlePlugins>.Instance);
     }
 
-    private string PathOf(params string[] parts) => Path.Combine([Paths.SubtitlePluginsDirectory, .. parts]);
+    private string PathOf(params string[] parts) => Path.Combine([PluginsDirectory, .. parts]);
 
     private void AddBundled(string id, string dll = SampleDll)
     {
-        var path = Path.Combine(Paths.BundledSubtitlePluginsDirectory, id + ".dll");
+        var path = Path.Combine(Paths.BundledPluginsDirectory, "subtitles", id + ".dll");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.Copy(Path.Combine(AppContext.BaseDirectory, dll), path);
     }
@@ -91,7 +94,7 @@ public sealed class SubtitlePluginTests : IDisposable
         return path;
     }
 
-    private static bool InMemory(string id) => AssemblyLoadContext.All.Any(c => c.Name == PluginLoadContext.NamePrefix + id);
+    private static bool InMemory(string id) => AssemblyLoadContext.All.Any(c => c.Name == PluginLoadContext.NameOf("subtitles", id));
 
     private static async Task AssertFreedAsync(string id)
     {
@@ -114,7 +117,7 @@ public sealed class SubtitlePluginTests : IDisposable
 
         await plugins.ScanAsync(Ct);
 
-        Assert.Equivalent(new SubtitlePluginInfo(_prefix, SubtitlePluginState.Loaded, "1.0.0", null, ["Sample plugin"]), Assert.Single(plugins.List()), strict: true);
+        Assert.Equivalent(new PluginInfo(_prefix, PluginState.Loaded, "1.0.0", null, ["Sample plugin"]), Assert.Single(plugins.List()), strict: true);
         var provider = Assert.Single(plugins.Providers);
         Assert.False(provider.IsConfigured(new SubtitleSettings()));
         Assert.True(provider.IsConfigured(Settings));
@@ -141,7 +144,7 @@ public sealed class SubtitlePluginTests : IDisposable
 
         // Neither a scan nor a restart brings it back.
         await plugins.ScanAsync(Ct);
-        Assert.Equal(SubtitlePluginState.Unloaded, Assert.Single(plugins.List()).State);
+        Assert.Equal(PluginState.Unloaded, Assert.Single(plugins.List()).State);
         using (var restarted = Create())
         {
             await restarted.ScanAsync(Ct);
@@ -176,9 +179,10 @@ public sealed class SubtitlePluginTests : IDisposable
     public void A_running_call_ends_before_the_plugin_is_released()
     {
         var file = AddSample(_prefix);
-        var plugin = LoadedPlugin.Load(_prefix, file, false, new HashSet<string>(), _services, NullLogger.Instance);
+        var plugin = LoadedPlugin.Load(new PluginFile("subtitles", _prefix, file, false), typeof(ISubtitleProvider),
+            (p, provider) => new PluginSubtitleProvider(p, (ISubtitleProvider)provider, NullLogger.Instance), [], new HashSet<string>(), _services, NullLogger.Instance);
         var unloading = false;
-        AssemblyLoadContext.All.Single(c => c.Name == PluginLoadContext.NamePrefix + _prefix).Unloading += _ => unloading = true;
+        AssemblyLoadContext.All.Single(c => c.Name == PluginLoadContext.NameOf("subtitles", _prefix)).Unloading += _ => unloading = true;
 
         Assert.True(plugin.TryEnter());
         plugin.Retire();
@@ -222,17 +226,21 @@ public sealed class SubtitlePluginTests : IDisposable
         await plugins.ScanAsync(Ct);
 
         Assert.Single(plugins.Providers);
-        var errors = plugins.List().Where(p => p.State == SubtitlePluginState.Failed).ToDictionary(p => p.Id, p => p.Error);
+        var errors = plugins.List().Where(p => p.State == PluginState.Failed).ToDictionary(p => p.Id, p => p.Error);
         Assert.Equal("There is already a provider named 'sample'.", errors[_prefix + "-2"]);
         Assert.Equal("It isn't a .NET library.", errors["garbage"]);
         Assert.Equal("It has no class that implements ISubtitleProvider.", errors["other"]);
         Assert.Equal("Its folder has no empty.dll.", errors["empty"]);
         await AssertFreedAsync(_prefix + "-2");
 
-        // Health names them; the working one is checked like any provider.
+        // Health names them once subtitles are on; the working one is checked like any provider.
+        var health = new PluginHealthCheck([plugins], _settings);
+        Assert.Empty(await health.CheckAsync(Ct));
         await _settings.SaveAsync(Settings, Ct);
-        var problems = await new SubtitleHealthCheck(_settings, [], new HealthValidationCache(TimeProvider.System), TimeProvider.System, plugins).CheckAsync(Ct);
-        Assert.Equivalent(errors.Keys.Select(id => "plugin." + id), problems.Select(p => p.Key), strict: true);
+        var problems = await health.CheckAsync(Ct);
+        Assert.Equivalent(errors.Keys.Select(id => "subtitles." + id), problems.Select(p => p.Key), strict: true);
+        Assert.All(problems, p => Assert.Equal("/settings/subtitles", p.Link));
+        Assert.Empty(await new SubtitleHealthCheck(_settings, [], new HealthValidationCache(TimeProvider.System), TimeProvider.System, plugins).CheckAsync(Ct));
     }
 
     [Fact]
@@ -242,7 +250,7 @@ public sealed class SubtitlePluginTests : IDisposable
         using var plugins = Create();
         AddSample(_prefix);
         await plugins.ScanAsync(Ct);
-        Assert.Equal(SubtitlePluginState.Failed, Assert.Single(plugins.List()).State);
+        Assert.Equal(PluginState.Failed, Assert.Single(plugins.List()).State);
         Assert.Empty(plugins.Providers);
     }
 
@@ -273,11 +281,11 @@ public sealed class SubtitlePluginTests : IDisposable
         AddBundled(bundled);
         AddSample(added);
         await plugins.ScanAsync(Ct);
-        Assert.Equal([(bundled, SubtitlePluginState.Loaded), (added, SubtitlePluginState.Failed)], plugins.List().Select(p => (p.Id, p.State)));
+        Assert.Equal([(bundled, PluginState.Loaded), (added, PluginState.Failed)], plugins.List().Select(p => (p.Id, p.State)));
 
         await plugins.UnloadAsync(bundled, Ct);
         await plugins.LoadAsync(added, Ct);
-        Assert.Equal([(bundled, SubtitlePluginState.Unloaded), (added, SubtitlePluginState.Loaded)], plugins.List().Select(p => (p.Id, p.State)));
+        Assert.Equal([(bundled, PluginState.Unloaded), (added, PluginState.Loaded)], plugins.List().Select(p => (p.Id, p.State)));
     }
 
     /// <summary>Answers every request the same way, and notes that one was made.</summary>

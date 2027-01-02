@@ -449,32 +449,11 @@
                   <p class="hint">{{ p.description }}</p>
                 }
 
-                @if (p.fields?.length) {
-                  <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    @for (f of p.fields; track f.key) {
-                      <div [class]="f.key === 'apiKey' ? 'sm:col-span-2' : ''">
-                        <label class="label" [attr.for]="'settings-' + p.name + '-' + f.key">{{ f.label }}</label>
-                        <div class="relative flex items-center">
-                          <input
-                            [id]="'settings-' + p.name + '-' + f.key"
-                            class="input w-full"
-                            [class]="f.type === 'password' ? 'pr-14 font-mono' : ''"
-                            [type]="f.type === 'password' && !isSecretRevealed(p.name, f.key) ? 'password' : 'text'"
-                            [attr.autocomplete]="f.key === 'password' ? 'new-password' : 'off'"
-                            [placeholder]="f.placeholder ?? ''"
-                            [(ngModel)]="cfg[f.key]" />
-                          @if (f.type === 'password' && cfg[f.key] !== secretMask) {
-                            <button type="button" class="absolute right-2 rounded px-1.5 py-0.5 text-xs text-slate-400 hover:text-white" (click)="toggleSecret(p.name, f.key)">
-                              {{ isSecretRevealed(p.name, f.key) ? 'Hide' : 'Show' }}
-                            </button>
-                          }
-                        </div>
-                        @if (f.hint) {
-                          <p class="hint mt-1">{{ f.hint }}</p>
-                        }
-                      </div>
-                    }
-                  </div>
+                @if (standardFields(p).length) {
+                  <kr-plugin-fields [fields]="standardFields(p)" [values]="standardValues(cfg)" [idPrefix]="'settings-' + p.name" />
+                }
+                @if (extraFields(p).length && cfg.values) {
+                  <kr-plugin-fields [fields]="extraFields(p)" [values]="cfg.values" [idPrefix]="'settings-' + p.name" />
                 }
 
                 @if (p.footerHint) {
@@ -497,7 +476,7 @@
         </div>
       </div>
 
-      <kr-subtitle-plugins (changed)="loadSubtitleProviders()" />
+      <kr-plugins kind="subtitles" (changed)="loadSubtitleProviders()" />
     </div>
   }
 }
