@@ -30,14 +30,16 @@ internal sealed partial class LoadedPlugin
     private int _calls;
     private bool _retired;
 
-    private LoadedPlugin(string id, PluginLoadContext context, ILogger logger)
+    private LoadedPlugin(string id, bool bundled, PluginLoadContext context, ILogger logger)
     {
         Id = id;
+        Bundled = bundled;
         _context = context;
         _logger = logger;
     }
 
     public string Id { get; }
+    public bool Bundled { get; }
     public string? Version { get; private set; }
     public IReadOnlyList<PluginSubtitleProvider> Providers { get; private set; } = [];
 
@@ -46,9 +48,9 @@ internal sealed partial class LoadedPlugin
     private static partial Regex ProviderName();
 
     /// <summary>Loads the plugin and creates its providers; anything that goes wrong is thrown, with nothing left loaded.</summary>
-    public static LoadedPlugin Load(string id, string file, IReadOnlySet<string> takenNames, IServiceProvider services, ILogger logger)
+    public static LoadedPlugin Load(string id, string file, bool bundled, IReadOnlySet<string> takenNames, IServiceProvider services, ILogger logger)
     {
-        var plugin = new LoadedPlugin(id, new PluginLoadContext(id, file), logger);
+        var plugin = new LoadedPlugin(id, bundled, new PluginLoadContext(id, file), logger);
         try
         {
             plugin.CreateProviders(takenNames, new PluginServices(services));
@@ -182,6 +184,7 @@ internal sealed class PluginSubtitleProvider : ISubtitleProvider
     }
 
     public string PluginId => _plugin.Id;
+    public bool Bundled => _plugin.Bundled;
     public string Name { get; }
     public string DisplayName { get; }
     public SubtitleProviderDescriptor Descriptor { get; }

@@ -3,7 +3,7 @@ import { Api, errorMessage } from '../../../core/api';
 import { SubtitlePlugin, SubtitlePluginList } from '../../../core/models';
 import { Toasts } from '../../../core/toast';
 
-/** Subtitle providers added as DLLs in the server's plugins folder: what was found there, and loading or unloading it. */
+/** The plugins subtitle providers come from, bundled or added as DLLs on the server: loading and unloading them. */
 @Component({
   selector: 'kr-subtitle-plugins',
   templateUrl: './subtitle-plugins.html',
@@ -28,6 +28,9 @@ export class SubtitlePlugins implements OnInit {
       this.error.set(errorMessage(e));
     }
   }
+
+  /** Bundled ones are all named Krakarr.Subtitles.Something. */
+  protected name(plugin: SubtitlePlugin) { return plugin.bundled ? plugin.id.replace('Krakarr.Subtitles.', '') : plugin.id; }
 
   protected scan() { return this.update(() => this.api.scanSubtitlePlugins()); }
   protected load(plugin: SubtitlePlugin) { return this.update(() => this.api.loadSubtitlePlugin(plugin.id)); }

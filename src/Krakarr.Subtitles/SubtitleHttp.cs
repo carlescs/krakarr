@@ -3,10 +3,20 @@ using Krakarr.Core.Http;
 
 namespace Krakarr.Subtitles;
 
-/// <summary>HTTP plumbing shared by the keyless providers: errors come out as <see cref="SubtitleProviderException"/>.</summary>
-internal static class SubtitleHttp
+/// <summary>HTTP plumbing for providers: errors come out as <see cref="SubtitleProviderException"/>.</summary>
+public static class SubtitleHttp
 {
     public const string UserAgent = "Krakarr v0.1.0";
+
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>A client that gives up after 30 seconds. Plugins can't register a named client of their own, so it is set here.</summary>
+    public static HttpClient CreateClient(IHttpClientFactory factory, string name)
+    {
+        var client = factory.CreateClient(name);
+        client.Timeout = Timeout;
+        return client;
+    }
 
     public static HttpRequestMessage Get(string url, bool json = false)
     {

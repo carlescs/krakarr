@@ -6,7 +6,7 @@ using Krakarr.Core.Domain;
 using Krakarr.Core.Http;
 using Microsoft.Extensions.Configuration;
 
-namespace Krakarr.Subtitles;
+namespace Krakarr.Subtitles.YifySubtitles;
 
 /// <summary>
 /// YIFY Subtitles (yifysubtitles.ch). Movies only, no account or API key needed.
@@ -195,7 +195,7 @@ public sealed partial class YifySubtitlesProvider(IHttpClientFactory httpClientF
         }
     }
 
-    private HttpClient Client => httpClientFactory.CreateClient(HttpClientName);
+    private HttpClient Client => SubtitleHttp.CreateClient(httpClientFactory, HttpClientName);
 
     private static HttpRequestMessage NewRequest(string url)
     {

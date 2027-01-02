@@ -17,7 +17,8 @@ public enum SubtitlePluginState
 /// <param name="Id">Name of the plugin's folder, or of its DLL without the extension.</param>
 /// <param name="Error">Why it isn't loaded, when <paramref name="State"/> is <see cref="SubtitlePluginState.Failed"/>.</param>
 /// <param name="Providers">Display names of the providers it added.</param>
-public sealed record SubtitlePluginInfo(string Id, SubtitlePluginState State, string? Version, string? Error, IReadOnlyList<string> Providers);
+/// <param name="Bundled">Comes with Krakarr, rather than from the plugins folder.</param>
+public sealed record SubtitlePluginInfo(string Id, SubtitlePluginState State, string? Version, string? Error, IReadOnlyList<string> Providers, bool Bundled = false);
 
 /// <summary>Plugins an admin unloaded, by id.</summary>
 public sealed record SubtitlePluginSettings : ISettingsSection
@@ -28,14 +29,15 @@ public sealed record SubtitlePluginSettings : ISettingsSection
 }
 
 /// <summary>
-/// Subtitle providers from DLLs in <see cref="KrakarrPaths.SubtitlePluginsDirectory"/>: either <c>Name.dll</c>, or
-/// <c>Name/Name.dll</c> with the libraries it needs next to it. They are found at startup and by <see cref="ScanAsync"/>,
+/// Subtitle providers from DLLs: those Krakarr comes with (<see cref="KrakarrPaths.BundledSubtitlePluginsDirectory"/>) and those
+/// added in <see cref="KrakarrPaths.SubtitlePluginsDirectory"/>, where one with the same file name replaces a bundled one. Each is
+/// either <c>Name.dll</c>, or <c>Name/Name.dll</c> with the libraries it needs next to it. They are found at startup and by <see cref="ScanAsync"/>,
 /// and can be unloaded and loaded while Krakarr runs. A plugin is code with all of Krakarr's rights, so the folder can't be
 /// written through the API: it takes access to the server.
 /// </summary>
 public sealed class SubtitlePlugins(KrakarrPaths paths, IServiceScopeFactory scopes, IServiceProvider services, ILogger<SubtitlePlugins> logger) : IDisposable
 {
-    private sealed record Found(string Id, string? File, string? Problem, string Stamp);
+    private sealed record Found(string Id, string? File, string? Problem, string Stamp, bool Bundled = false);
 
     private sealed record Entry(Found Found, LoadedPlugin? Plugin, string? Error)
     {
@@ -47,7 +49,7 @@ public sealed class SubtitlePlugins(KrakarrPaths paths, IServiceScopeFactory sco
         };
 
         public SubtitlePluginInfo Info => new(
-            Found.Id, State, Plugin?.Version, Error, Plugin?.Providers.Select(p => p.DisplayName).ToList() ?? []);
+            Found.Id, State, Plugin?.Version, Error, Plugin?.Providers.Select(p => p.DisplayName).ToList() ?? [], Found.Bundled);
     }
 
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -113,7 +115,8 @@ public sealed class SubtitlePlugins(KrakarrPaths paths, IServiceScopeFactory sco
         }
 
         var names = builtIn.Concat(_providers.Select(p => p.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var plugin in found.Where(f => !kept.Any(k => SameId(k.Found.Id, f.Id))))
+        // Bundled ones first, so an added plugin can't take the name of a bundled provider unless that one is unloaded.
+        foreach (var plugin in found.Where(f => !kept.Any(k => SameId(k.Found.Id, f.Id))).OrderByDescending(f => f.Bundled))
         {
             var entry = unloaded.Contains(plugin.Id) ? new Entry(plugin, null, null) : Load(plugin, names);
             names.UnionWith(entry.Plugin?.Providers.Select(p => p.Name) ?? []);
@@ -125,7 +128,7 @@ public sealed class SubtitlePlugins(KrakarrPaths paths, IServiceScopeFactory sco
 
     private void Publish(List<Entry> entries)
     {
-        _entries = entries.OrderBy(e => e.Found.Id, StringComparer.OrdinalIgnoreCase).ToList();
+        _entries = entries.OrderByDescending(e => e.Found.Bundled).ThenBy(e => e.Found.Id, StringComparer.OrdinalIgnoreCase).ToList();
         _providers = _entries.SelectMany(e => e.Plugin?.Providers ?? []).ToList<ISubtitleProvider>();
     }
 
@@ -136,7 +139,7 @@ public sealed class SubtitlePlugins(KrakarrPaths paths, IServiceScopeFactory sco
         {
             try
             {
-                var plugin = LoadedPlugin.Load(found.Id, found.File, names, services, logger);
+                var plugin = LoadedPlugin.Load(found.Id, found.File, found.Bundled, names, services, logger);
                 logger.LogInformation("Subtitle plugin {Plugin} {Version} loaded: {Providers}",
                     found.Id, plugin.Version, string.Join(", ", plugin.Providers.Select(p => p.DisplayName)));
                 return new Entry(found, plugin, null);
@@ -161,9 +164,16 @@ public sealed class SubtitlePlugins(KrakarrPaths paths, IServiceScopeFactory sco
         _ => ex.Message,
     };
 
-    private List<Found> Discover()
+    /// <summary>A plugin in the plugins folder wins over the bundled one of the same name.</summary>
+    private List<Found> Discover() =>
+        DiscoverIn(PluginsDirectory)
+            .Concat(DiscoverIn(paths.BundledSubtitlePluginsDirectory).Select(f => f with { Bundled = true }))
+            .DistinctBy(f => f.Id, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    private List<Found> DiscoverIn(string directory)
     {
-        var root = new DirectoryInfo(PluginsDirectory);
+        var root = new DirectoryInfo(directory);
         if (!root.Exists) return [];
         try
         {
@@ -171,12 +181,12 @@ public sealed class SubtitlePlugins(KrakarrPaths paths, IServiceScopeFactory sco
             return root.EnumerateDirectories().Where(d => !d.Name.StartsWith('.')).Select(InFolder)
                 .Concat(Libraries(root).Select(f => new Found(Path.GetFileNameWithoutExtension(f.Name), f.FullName, null, Stamp([f]))))
                 .DistinctBy(f => f.Id, StringComparer.OrdinalIgnoreCase)
-                .OrderBy(f => f.Id, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(f => f.Id, StringComparer.OrdinalIgnoreCase) // the same one wins each time when two have the same provider
                 .ToList();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogWarning("Cannot read the subtitle plugins in {Directory}: {Message}", PluginsDirectory, ex.Message);
+            logger.LogWarning("Cannot read the subtitle plugins in {Directory}: {Message}", directory, ex.Message);
             return [];
         }
     }

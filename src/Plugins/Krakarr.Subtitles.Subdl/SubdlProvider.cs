@@ -5,7 +5,7 @@ using Krakarr.Core.Domain;
 using Krakarr.Core.Http;
 using Microsoft.Extensions.Configuration;
 
-namespace Krakarr.Subtitles;
+namespace Krakarr.Subtitles.Subdl;
 
 /// <summary>SubDL.com REST API (v1). Searches by IMDb/TMDB id or title and downloads zip archives from dl.subdl.com.</summary>
 public sealed class SubdlProvider(IHttpClientFactory httpClientFactory, IConfiguration configuration) : ISubtitleProvider
@@ -248,7 +248,7 @@ public sealed class SubdlProvider(IHttpClientFactory httpClientFactory, IConfigu
     {
         try
         {
-            return await httpClientFactory.CreateClient(HttpClientName).SendAsync(request, ct);
+            return await SubtitleHttp.CreateClient(httpClientFactory, HttpClientName).SendAsync(request, ct);
         }
         catch (HttpRequestException ex)
         {

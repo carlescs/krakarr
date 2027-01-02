@@ -7,7 +7,7 @@ using Krakarr.Core.Domain;
 using Krakarr.Core.Http;
 using Microsoft.Extensions.Configuration;
 
-namespace Krakarr.Subtitles;
+namespace Krakarr.Subtitles.Subdivx;
 
 /// <summary>
 /// Subdivx via the SubX REST API (<c>https://subx-api.duckdns.org</c>).
@@ -174,7 +174,7 @@ public sealed class SubdivxProvider(IHttpClientFactory httpClientFactory, IConfi
         && !id.Contains('\\')
         && !id.Contains("..", StringComparison.Ordinal);
 
-    private HttpClient Client => httpClientFactory.CreateClient(HttpClientName);
+    private HttpClient Client => SubtitleHttp.CreateClient(httpClientFactory, HttpClientName);
 
     private static HttpRequestMessage NewRequest(string url, string apiKey, bool json = true)
     {

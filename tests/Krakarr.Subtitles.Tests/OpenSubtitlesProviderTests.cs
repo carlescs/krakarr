@@ -3,9 +3,8 @@ using System.Net;
 using System.Text;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
+using Krakarr.Subtitles.OpenSubtitles;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Http.Resilience;
-using Polly;
 
 namespace Krakarr.Subtitles.Tests;
 
@@ -70,16 +69,10 @@ public class OpenSubtitlesProviderTests
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private static OpenSubtitlesProvider Provider(FakeApi api, OpenSubtitlesBackoff? backoff = null, TimeProvider? time = null)
-    {
-        time ??= TimeProvider.System;
-        backoff ??= new OpenSubtitlesBackoff(time);
-        // Same pipeline as SubtitlesModule registers on the named client.
-        var pipeline = new ResiliencePipelineBuilder<HttpResponseMessage>().AddOpenSubtitlesBackoff(backoff, time).Build();
-        return new(new Factory(new ResilienceHandler(pipeline) { InnerHandler = api }),
-            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["OpenSubtitles:BaseUrl"] = "https://os.test/api/v1/" }).Build(),
-            backoff);
-    }
+    private static OpenSubtitlesProvider Provider(FakeApi api, TimeProvider? time = null) => new(
+        new Factory(api),
+        new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["OpenSubtitles:BaseUrl"] = "https://os.test/api/v1/" }).Build(),
+        time ?? TimeProvider.System);
 
     private static readonly SubtitleQuery MatrixQuery = new() { MediaType = MediaType.Movie, Title = "The Matrix", ImdbId = "tt0133093", Languages = ["en"] };
     private static readonly SubtitleSettings AnonymousSettings = new() { OpenSubtitles = new OpenSubtitlesSettings { ApiKey = "key123" } };

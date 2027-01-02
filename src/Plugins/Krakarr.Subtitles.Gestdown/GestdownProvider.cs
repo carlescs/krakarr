@@ -7,7 +7,7 @@ using Krakarr.Core.Http;
 using Krakarr.Media.Parsing;
 using Microsoft.Extensions.Configuration;
 
-namespace Krakarr.Subtitles;
+namespace Krakarr.Subtitles.Gestdown;
 
 /// <summary>
 /// Gestdown, a JSON API in front of Addic7ed's TV subtitles. No account needed; episodes only. Finds the show by its
@@ -160,7 +160,7 @@ public sealed class GestdownProvider(IHttpClientFactory httpClientFactory, IConf
         return shows.Count > 0 ? "Gestdown is reachable" : "Gestdown is reachable, but found nothing for a test search";
     }
 
-    private HttpClient Client => httpClientFactory.CreateClient(HttpClientName);
+    private HttpClient Client => SubtitleHttp.CreateClient(httpClientFactory, HttpClientName);
 
     private static HttpRequestMessage NewRequest(string url) => SubtitleHttp.Get(url, json: true);
 

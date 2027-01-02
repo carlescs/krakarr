@@ -6,7 +6,7 @@ import { SubtitlePlugins } from './subtitle-plugins';
 
 const list = (...plugins: Partial<SubtitlePlugin>[]): SubtitlePluginList => ({
   directory: '/config/plugins/subtitles',
-  plugins: plugins.map(p => ({ id: 'podnapisi', state: 'Loaded', version: '1.2.0', error: null, providers: ['Podnapisi'], ...p })),
+  plugins: plugins.map(p => ({ id: 'podnapisi', state: 'Loaded', version: '1.2.0', error: null, providers: ['Podnapisi'], bundled: false, ...p })),
 });
 const unloaded = list({ state: 'Unloaded', version: null, providers: [] });
 
@@ -24,18 +24,27 @@ describe('SubtitlePlugins', () => {
     const { api, fixture, changed, el } = await render({
       subtitlePlugins: async () => list({}), unloadSubtitlePlugin: async () => unloaded, loadSubtitlePlugin: async () => list({}),
     });
-    expect(text(el, '[data-plugin="podnapisi"]')).toMatch(/podnapisi ?1.2.0 ?Loaded ?Podnapisi/);
+    expect(text(el, '[data-plugin="podnapisi"]')).toMatch(/podnapisi ?Added ?1.2.0 ?Loaded ?Podnapisi/);
 
     button(el, 'Unload podnapisi').click();
     await settle(fixture);
     expect(api.unloadSubtitlePlugin).toHaveBeenCalledWith('podnapisi');
-    expect(text(el, '[data-plugin="podnapisi"] .badge')).toBe('Unloaded');
+    expect(text(el, '[data-plugin="podnapisi"] .badge:last-child')).toBe('Unloaded');
     expect(changed).toHaveBeenCalledTimes(1);
 
     button(el, 'Load podnapisi').click();
     await settle(fixture);
-    expect(text(el, '[data-plugin="podnapisi"] .badge')).toBe('Loaded');
+    expect(text(el, '[data-plugin="podnapisi"] .badge:last-child')).toBe('Loaded');
     expect(changed).toHaveBeenCalledTimes(2);
+  });
+
+  it('tells the bundled plugins from added ones and shortens their name', async () => {
+    const { api, el } = await render({
+      subtitlePlugins: async () => list({ id: 'Krakarr.Subtitles.Subdl', providers: ['SubDL'], bundled: true }),
+    });
+    expect(text(el, '[data-plugin="Krakarr.Subtitles.Subdl"]')).toMatch(/^Subdl ?Included/);
+    button(el, 'Unload Subdl').click();
+    expect(api.unloadSubtitlePlugin).toHaveBeenCalledWith('Krakarr.Subtitles.Subdl');
   });
 
   it('says where plugins go and scans for them', async () => {
@@ -58,7 +67,7 @@ describe('SubtitlePlugins', () => {
     });
     button(el, 'Unload podnapisi').click();
     await settle(fixture);
-    expect(text(el, '[data-plugin="podnapisi"] .badge')).toBe('Loaded');
+    expect(text(el, '[data-plugin="podnapisi"] .badge:last-child')).toBe('Loaded');
     expect(button(el, 'Unload podnapisi').disabled).toBe(false);
     expect(changed).not.toHaveBeenCalled();
   });

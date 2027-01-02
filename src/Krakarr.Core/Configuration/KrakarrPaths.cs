@@ -16,6 +16,8 @@ public sealed class KrakarrPaths
     public string BackupsDirectory => Path.Combine(ConfigDirectory, "Backups");
     /// <summary>Subtitle providers added as DLLs. Code in here runs with Krakarr's rights.</summary>
     public string SubtitlePluginsDirectory => Path.Combine(ConfigDirectory, "plugins", "subtitles");
+    /// <summary>The subtitle providers Krakarr comes with, as plugins next to the application.</summary>
+    public string BundledSubtitlePluginsDirectory { get; init; } = Path.Combine(AppContext.BaseDirectory, "plugins", "subtitles");
     /// <summary>ASP.NET Core data-protection keys (cookies, protected secrets).</summary>
     public string KeysDirectory => Path.Combine(ConfigDirectory, "keys");
     /// <summary>Optional bootstrap configuration (port, database, URL base); environment variables win over it.</summary>
