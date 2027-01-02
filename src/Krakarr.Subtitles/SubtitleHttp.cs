@@ -65,6 +65,12 @@ public static class SubtitleHttp
     {
         using var request = Get(url);
         using var response = await SendAsync(client, request, providerName, ct);
+        return await ReadSubtitleAsync(response, candidate, providerName, ct);
+    }
+
+    /// <summary>Reads the answer to a download (bounded) and picks the file out of it when it is a zip archive.</summary>
+    public static async Task<SubtitleContent> ReadSubtitleAsync(HttpResponseMessage response, SubtitleCandidate candidate, string providerName, CancellationToken ct)
+    {
         if (!response.IsSuccessStatusCode)
             throw new SubtitleProviderException($"{providerName} subtitle download failed with HTTP {(int)response.StatusCode}");
 

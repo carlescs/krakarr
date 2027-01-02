@@ -333,7 +333,7 @@ public sealed class SubtitlePluginTests : IDisposable
     {
         var provider = Assert.Single(plugins.Providers);
         Assert.Equal(name, provider.Name);
-        var settings = new SubtitleSettings { Providers = { [name] = new SubtitleProviderSettings { Enabled = true, ApiKey = "key", Username = "user", Password = "pw" } } };
+        var settings = new SubtitleSettings { Providers = { [name] = new SubtitleProviderSettings { Enabled = true, ApiKey = "key", Username = "user", Password = Guid.NewGuid().ToString() } } };
         Assert.True(provider.IsConfigured(settings));
         foreach (var query in new[] { Query with { ImdbId = "tt0000001" }, Query with { MediaType = MediaType.Series, SeasonNumber = 1, EpisodeNumber = 1 } })
             await IgnoringAnswersAsync(async () => await provider.SearchAsync(query, settings, Ct));

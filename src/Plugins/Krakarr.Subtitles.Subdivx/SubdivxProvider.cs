@@ -6,6 +6,7 @@ using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Http;
 using Microsoft.Extensions.Configuration;
+using static Krakarr.Subtitles.SubtitleJson;
 
 namespace Krakarr.Subtitles.Subdivx;
 
@@ -137,20 +138,7 @@ public sealed class SubdivxProvider(IHttpClientFactory httpClientFactory, IConfi
         using var response = await SubtitleHttp.SendAsync(Client, request, DisplayName, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new SubtitleProviderException("SubX rejected the API key");
-        if (!response.IsSuccessStatusCode)
-            throw new SubtitleProviderException($"{DisplayName} subtitle download failed with HTTP {(int)response.StatusCode}");
-
-        byte[] bytes;
-        try
-        {
-            bytes = await response.Content.ReadAsByteArrayAsync(BoundedContent.MaxSubtitleBytes, ct);
-        }
-        catch (ResponseTooLargeException ex)
-        {
-            throw new SubtitleProviderException($"{DisplayName} subtitle download failed: {ex.Message}");
-        }
-
-        return SubtitleArchive.Extract(bytes, candidate, DisplayName);
+        return await SubtitleHttp.ReadSubtitleAsync(response, candidate, DisplayName, ct);
     }
 
     public async Task<string> TestAsync(SubtitleSettings settings, CancellationToken ct = default)
@@ -182,11 +170,6 @@ public sealed class SubdivxProvider(IHttpClientFactory httpClientFactory, IConfi
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
         return request;
     }
-
-    private static string? Str(JsonElement e, string name) =>
-        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString())
-            ? v.GetString()
-            : null;
 
     private static int? Int(JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.TryGetInt32(out var n)

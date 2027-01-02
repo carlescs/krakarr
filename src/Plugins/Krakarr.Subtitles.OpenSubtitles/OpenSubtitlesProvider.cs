@@ -8,6 +8,7 @@ using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Http;
 using Microsoft.Extensions.Configuration;
+using static Krakarr.Subtitles.SubtitleJson;
 
 namespace Krakarr.Subtitles.OpenSubtitles;
 
@@ -313,25 +314,6 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
             _ => new SubtitleProviderException($"OpenSubtitles request failed with HTTP {(int)response.StatusCode}{(message is null ? "" : $": {message}")}"),
         };
     }
-
-    private static string? Str(JsonElement e, string name) =>
-        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString())
-            ? v.GetString()
-            : null;
-
-    private static string? Raw(JsonElement e, string name)
-    {
-        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(name, out var v)) return null;
-        return v.ValueKind switch
-        {
-            JsonValueKind.String => v.GetString(),
-            JsonValueKind.Number => v.GetRawText(),
-            _ => null,
-        };
-    }
-
-    private static bool Bool(JsonElement e, string name) =>
-        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
 
     private static int? Int(string? s) => int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : null;
 

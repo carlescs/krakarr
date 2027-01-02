@@ -4,6 +4,7 @@ using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Http;
 using Microsoft.Extensions.Configuration;
+using static Krakarr.Subtitles.SubtitleJson;
 
 namespace Krakarr.Subtitles.Subdl;
 
@@ -199,24 +200,8 @@ public sealed class SubdlProvider(IHttpClientFactory httpClientFactory, IConfigu
 
         using var request = NewRequest(HttpMethod.Get, link);
         using var response = await SendAsync(request, ct);
-        if (!response.IsSuccessStatusCode)
-            throw new SubtitleProviderException($"SubDL subtitle download failed with HTTP {(int)response.StatusCode}");
-
-        byte[] bytes;
-        try
-        {
-            bytes = await response.Content.ReadAsByteArrayAsync(BoundedContent.MaxSubtitleBytes, ct);
-        }
-        catch (ResponseTooLargeException ex)
-        {
-            throw new SubtitleProviderException($"SubDL subtitle download failed: {ex.Message}");
-        }
-
-        return ExtractSubtitle(bytes, candidate);
+        return await SubtitleHttp.ReadSubtitleAsync(response, candidate, DisplayName, ct);
     }
-
-    internal static SubtitleContent ExtractSubtitle(byte[] bytes, SubtitleCandidate candidate) =>
-        SubtitleArchive.Extract(bytes, candidate, "SubDL");
 
     public async Task<string> TestAsync(SubtitleSettings settings, CancellationToken ct = default)
     {
@@ -282,25 +267,6 @@ public sealed class SubdlProvider(IHttpClientFactory httpClientFactory, IConfigu
             _ => new SubtitleProviderException($"SubDL request failed with HTTP {(int)response.StatusCode}{(message is null ? "" : $": {message}")}"),
         };
     }
-
-    private static string? Str(JsonElement e, string name) =>
-        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString())
-            ? v.GetString()
-            : null;
-
-    private static string? Raw(JsonElement e, string name)
-    {
-        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(name, out var v)) return null;
-        return v.ValueKind switch
-        {
-            JsonValueKind.String => v.GetString(),
-            JsonValueKind.Number => v.GetRawText(),
-            _ => null,
-        };
-    }
-
-    private static bool Bool(JsonElement e, string name) =>
-        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
 
     private static int? PositiveInt(string? s) =>
         int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) && v > 0 ? v : null;

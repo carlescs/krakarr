@@ -6,6 +6,7 @@ using Krakarr.Core.Domain;
 using Krakarr.Core.Http;
 using Krakarr.Media.Parsing;
 using Microsoft.Extensions.Configuration;
+using static Krakarr.Subtitles.SubtitleJson;
 
 namespace Krakarr.Subtitles.Gestdown;
 
@@ -167,12 +168,4 @@ public sealed class GestdownProvider(IHttpClientFactory httpClientFactory, IConf
     private Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => SubtitleHttp.SendAsync(Client, request, "Gestdown", ct);
 
     private static void EnsureSuccess(HttpResponseMessage response) => SubtitleHttp.EnsureSuccess(response, "Gestdown");
-
-    private static string? Str(JsonElement e, string name) =>
-        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString())
-            ? v.GetString()
-            : null;
-
-    private static bool Bool(JsonElement e, string name) =>
-        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
 }
