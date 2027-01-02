@@ -6,7 +6,7 @@ using Krakarr.Core.Domain;
 using Krakarr.Core.Http;
 using Microsoft.Extensions.Configuration;
 
-namespace Krakarr.Subtitles;
+namespace Krakarr.Subtitles.YifySubtitles;
 
 /// <summary>
 /// YIFY Subtitles (yifysubtitles.ch). Movies only, no account or API key needed.
@@ -112,20 +112,7 @@ public sealed partial class YifySubtitlesProvider(IHttpClientFactory httpClientF
         using var request = NewRequest($"{BaseUrl}/subtitle/{Uri.EscapeDataString(candidate.Payload)}.zip");
         request.Headers.Referrer = new Uri($"{BaseUrl}/subtitles/{Uri.EscapeDataString(candidate.Payload)}");
         using var response = await SubtitleHttp.SendAsync(Client, request, DisplayName, ct);
-        if (!response.IsSuccessStatusCode)
-            throw new SubtitleProviderException($"{DisplayName} subtitle download failed with HTTP {(int)response.StatusCode}");
-
-        byte[] bytes;
-        try
-        {
-            bytes = await response.Content.ReadAsByteArrayAsync(BoundedContent.MaxSubtitleBytes, ct);
-        }
-        catch (ResponseTooLargeException ex)
-        {
-            throw new SubtitleProviderException($"{DisplayName} subtitle download failed: {ex.Message}");
-        }
-
-        return SubtitleArchive.Extract(bytes, candidate, DisplayName);
+        return await SubtitleHttp.ReadSubtitleAsync(response, candidate, DisplayName, ct);
     }
 
     public async Task<string> TestAsync(SubtitleSettings settings, CancellationToken ct = default)
@@ -195,7 +182,7 @@ public sealed partial class YifySubtitlesProvider(IHttpClientFactory httpClientF
         }
     }
 
-    private HttpClient Client => httpClientFactory.CreateClient(HttpClientName);
+    private HttpClient Client => SubtitleHttp.CreateClient(httpClientFactory, HttpClientName);
 
     private static HttpRequestMessage NewRequest(string url)
     {

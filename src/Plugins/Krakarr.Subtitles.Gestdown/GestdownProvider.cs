@@ -6,8 +6,9 @@ using Krakarr.Core.Domain;
 using Krakarr.Core.Http;
 using Krakarr.Media.Parsing;
 using Microsoft.Extensions.Configuration;
+using static Krakarr.Subtitles.SubtitleJson;
 
-namespace Krakarr.Subtitles;
+namespace Krakarr.Subtitles.Gestdown;
 
 /// <summary>
 /// Gestdown, a JSON API in front of Addic7ed's TV subtitles. No account needed; episodes only. Finds the show by its
@@ -160,19 +161,11 @@ public sealed class GestdownProvider(IHttpClientFactory httpClientFactory, IConf
         return shows.Count > 0 ? "Gestdown is reachable" : "Gestdown is reachable, but found nothing for a test search";
     }
 
-    private HttpClient Client => httpClientFactory.CreateClient(HttpClientName);
+    private HttpClient Client => SubtitleHttp.CreateClient(httpClientFactory, HttpClientName);
 
     private static HttpRequestMessage NewRequest(string url) => SubtitleHttp.Get(url, json: true);
 
     private Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => SubtitleHttp.SendAsync(Client, request, "Gestdown", ct);
 
     private static void EnsureSuccess(HttpResponseMessage response) => SubtitleHttp.EnsureSuccess(response, "Gestdown");
-
-    private static string? Str(JsonElement e, string name) =>
-        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString())
-            ? v.GetString()
-            : null;
-
-    private static bool Bool(JsonElement e, string name) =>
-        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
 }

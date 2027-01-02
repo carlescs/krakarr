@@ -201,7 +201,7 @@ describe('SettingsPage', () => {
       includeAiTranslated: false, useEmbeddedSubtitles: true, upgradeDays: 7, upgradeBelowScore: 90,
       sync: { automatic: false, belowScore: 90, timeoutSeconds: 300 }, providers: {},
     };
-    const plugins = (state: string) => ({ directory: '/plugins', plugins: [{ id: 'sample', state, version: null, error: null, providers: [] }] });
+    const plugins = (state: string) => ({ directory: '/plugins', plugins: [{ id: 'sample', state, version: null, error: null, providers: [], bundled: false }] });
     let loaded = true;
     setupTest({
       providers: routed,

@@ -9,12 +9,6 @@ public class SubtitleProviderException(string message, Exception? inner = null) 
 public sealed class SubtitleRateLimitException(string message, DateTimeOffset until) : SubtitleProviderException(message)
 {
     public DateTimeOffset Until { get; } = until;
-
-    public static SubtitleRateLimitException RateLimited(DateTimeOffset until) =>
-        new($"OpenSubtitles rate limit reached; paused until {until.ToLocalTime():HH:mm:ss}", until);
-
-    public static SubtitleRateLimitException QuotaReached(DateTimeOffset until) =>
-        new($"OpenSubtitles download quota reached; downloads paused until {until.ToLocalTime():g}", until);
 }
 
 /// <summary>What we know about the video we need subtitles for.</summary>

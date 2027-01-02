@@ -59,7 +59,7 @@ public sealed class SubtitleService(
 {
     private readonly List<ISubtitleProvider> _builtIn = providers.ToList();
 
-    /// <summary>The built-in providers and those of the plugins loaded right now, which can change while a long search runs.</summary>
+    /// <summary>Any registered in the container (Krakarr registers none itself) and those of the plugins loaded right now, which can change while a long search runs.</summary>
     public IReadOnlyList<ISubtitleProvider> Providers => [.. _builtIn, .. plugins?.Providers ?? []];
 
     // ---- Targets -----------------------------------------------------------------------------

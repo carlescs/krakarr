@@ -11,6 +11,27 @@ namespace Krakarr.Host.Tests;
 public sealed class SubtitlePluginApiTests(KrakarrFactory factory) : IClassFixture<KrakarrFactory>
 {
     [Fact]
+    public async Task The_providers_Krakarr_comes_with_are_plugins_too()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = await factory.AdminClientAsync(ct);
+
+        var plugins = (await client.GetFromJsonAsync<JsonElement>("/api/v1/subtitles/plugins", ct)).GetProperty("plugins").EnumerateArray()
+            .Where(p => p.GetProperty("bundled").GetBoolean()).ToList();
+        Assert.Equal(6, plugins.Count);
+        Assert.All(plugins, p => Assert.Equal("Loaded", p.GetProperty("state").GetString()));
+
+        var providers = (await client.GetFromJsonAsync<JsonElement>("/api/v1/subtitles/providers", ct)).EnumerateArray()
+            .Where(p => p.GetProperty("plugin").ValueKind == JsonValueKind.Null).Select(p => p.GetProperty("name").GetString());
+        Assert.Equal(["gestdown", "opensubtitles", "subdivx", "subdl", "subtitulamos", "yifysubtitles"], providers);
+
+        (await client.PostAsync("/api/v1/subtitles/plugins/Krakarr.Subtitles.Gestdown/unload", null, ct)).EnsureSuccessStatusCode();
+        Assert.DoesNotContain("\"gestdown\"", await client.GetStringAsync("/api/v1/subtitles/providers", ct));
+        (await client.PostAsync("/api/v1/subtitles/plugins/Krakarr.Subtitles.Gestdown/load", null, ct)).EnsureSuccessStatusCode();
+        Assert.Contains("\"gestdown\"", await client.GetStringAsync("/api/v1/subtitles/providers", ct));
+    }
+
+    [Fact]
     public async Task A_dll_in_the_plugins_folder_becomes_a_provider_until_it_is_unloaded()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -42,7 +63,7 @@ public sealed class SubtitlePluginApiTests(KrakarrFactory factory) : IClassFixtu
         Assert.Equal("Loaded", State(await PostAsync("sample/load")));
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync("/api/v1/subtitles/plugins/nope/unload", null, ct)).StatusCode);
 
-        string? State(JsonElement l) => Assert.Single(l.GetProperty("plugins").EnumerateArray()).GetProperty("state").GetString();
+        string? State(JsonElement l) => Assert.Single(l.GetProperty("plugins").EnumerateArray(), p => p.GetProperty("id").GetString() == "sample").GetProperty("state").GetString();
         async Task<List<JsonElement>> ProvidersAsync() => (await client.GetFromJsonAsync<JsonElement>("/api/v1/subtitles/providers", ct)).EnumerateArray().ToList();
         async Task<JsonElement> PostAsync(string path)
         {

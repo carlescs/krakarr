@@ -23,6 +23,9 @@
     <ProjectReference Include="../Krakarr.Subtitles/Krakarr.Subtitles.csproj" />
     <ProjectReference Include="../Krakarr.Notifications/Krakarr.Notifications.csproj" />
     <ProjectReference Include="../Krakarr.Transcoding/Krakarr.Transcoding.csproj" />
+    <!-- The subtitle providers: built and put in plugins/subtitles, but not referenced, so they can be unloaded. -->
+    <ProjectReference Include="../Plugins/*/*.csproj" ReferenceOutputAssembly="false" OutputItemType="Content"
+                      Link="plugins/subtitles/%(Filename).dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" />
     <PackageReference Include="OpenTelemetry" />

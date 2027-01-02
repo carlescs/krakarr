@@ -63,7 +63,10 @@ public sealed class SubtitlePluginTests : IDisposable
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-    private KrakarrPaths Paths => new() { ConfigDirectory = _config, DefaultDownloadDirectory = _config };
+    private KrakarrPaths Paths => new()
+    {
+        ConfigDirectory = _config, DefaultDownloadDirectory = _config, BundledSubtitlePluginsDirectory = Path.Combine(_config, "bundled"),
+    };
 
     private SubtitlePlugins Create()
     {
@@ -72,6 +75,13 @@ public sealed class SubtitlePluginTests : IDisposable
     }
 
     private string PathOf(params string[] parts) => Path.Combine([Paths.SubtitlePluginsDirectory, .. parts]);
+
+    private void AddBundled(string id, string dll = SampleDll)
+    {
+        var path = Path.Combine(Paths.BundledSubtitlePluginsDirectory, id + ".dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.Copy(Path.Combine(AppContext.BaseDirectory, dll), path);
+    }
 
     private string AddSample(string id, bool inFolder = false)
     {
@@ -166,7 +176,7 @@ public sealed class SubtitlePluginTests : IDisposable
     public void A_running_call_ends_before_the_plugin_is_released()
     {
         var file = AddSample(_prefix);
-        var plugin = LoadedPlugin.Load(_prefix, file, new HashSet<string>(), _services, NullLogger.Instance);
+        var plugin = LoadedPlugin.Load(_prefix, file, false, new HashSet<string>(), _services, NullLogger.Instance);
         var unloading = false;
         AssemblyLoadContext.All.Single(c => c.Name == PluginLoadContext.NamePrefix + _prefix).Unloading += _ => unloading = true;
 
@@ -234,6 +244,113 @@ public sealed class SubtitlePluginTests : IDisposable
         await plugins.ScanAsync(Ct);
         Assert.Equal(SubtitlePluginState.Failed, Assert.Single(plugins.List()).State);
         Assert.Empty(plugins.Providers);
+    }
+
+    [Fact]
+    public async Task An_added_plugin_replaces_the_bundled_one_of_the_same_name()
+    {
+        using var plugins = Create();
+        AddBundled(_prefix);
+        await plugins.ScanAsync(Ct);
+        Assert.True(Assert.Single(plugins.List()).Bundled);
+
+        var own = AddSample(_prefix);
+        await plugins.ScanAsync(Ct);
+        Assert.False(Assert.Single(plugins.List()).Bundled);
+        Assert.Single(plugins.Providers);
+
+        File.Delete(own);
+        await plugins.ScanAsync(Ct);
+        Assert.True(Assert.Single(plugins.List()).Bundled);
+        Assert.Single(plugins.Providers);
+    }
+
+    [Fact]
+    public async Task An_added_plugin_takes_over_a_bundled_provider_once_that_is_unloaded()
+    {
+        var (added, bundled) = (_prefix + "-a", _prefix + "-b"); // "a" would load first if bundled ones didn't
+        using var plugins = Create();
+        AddBundled(bundled);
+        AddSample(added);
+        await plugins.ScanAsync(Ct);
+        Assert.Equal([(bundled, SubtitlePluginState.Loaded), (added, SubtitlePluginState.Failed)], plugins.List().Select(p => (p.Id, p.State)));
+
+        await plugins.UnloadAsync(bundled, Ct);
+        await plugins.LoadAsync(added, Ct);
+        Assert.Equal([(bundled, SubtitlePluginState.Unloaded), (added, SubtitlePluginState.Loaded)], plugins.List().Select(p => (p.Id, p.State)));
+    }
+
+    /// <summary>Answers every request the same way, and notes that one was made.</summary>
+    private sealed class FakeHttp(string body) : HttpMessageHandler, IHttpClientFactory
+    {
+        public int Requests { get; private set; }
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests++;
+            return Task.FromResult(new HttpResponseMessage { Content = new StringContent(body) });
+        }
+    }
+
+    private const string YifyPage = """
+        <tr data-id="1"><td class="rating-cell"><span class="label">3</span></td><td><span class="sub-lang">English</span></td>
+        <td><a href="/subtitles/movie-english-yify-1"><span class="text-muted">subtitle</span> Movie.2020</a></td><td class="other-cell"></td></tr>
+        """;
+
+    /// <summary>The providers Krakarr comes with, run as plugins: they answer under their stored name and leave nothing behind.</summary>
+    [Theory]
+    [InlineData("OpenSubtitles", "opensubtitles", """{"token":"t","data":[{"attributes":{"language":"en","files":[{"file_id":1}]}}]}""")]
+    [InlineData("Subdl", "subdl", """{"status":true,"subtitles":[{"language":"EN","url":"/subtitle/1-2.zip"}]}""")]
+    [InlineData("YifySubtitles", "yifysubtitles", YifyPage)]
+    [InlineData("Subdivx", "subdivx", """{"items":[]}""")]
+    [InlineData("Subtitulamos", "subtitulamos", """[{"show_id":1,"show_name":"Movie"}]""")]
+    [InlineData("Gestdown", "gestdown", """{"shows":[{"id":"1","name":"Movie"}]}""")]
+    public async Task Bundled_providers_are_freed_after_use(string plugin, string provider, string answer)
+    {
+        using var http = new FakeHttp(answer);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddSingleton<ISettingsService>(_settings);
+        services.AddSingleton<IHttpClientFactory>(http);
+        await using var provided = services.BuildServiceProvider();
+        using var plugins = new SubtitlePlugins(Paths, provided.GetRequiredService<IServiceScopeFactory>(), provided, NullLogger<SubtitlePlugins>.Instance);
+        AddBundled(_prefix, $"Krakarr.Subtitles.{plugin}.dll");
+        await plugins.ScanAsync(Ct);
+        Assert.Null(Assert.Single(plugins.List()).Error);
+
+        await UseAsync(plugins, provider);
+        Assert.True(http.Requests > 0);
+
+        await plugins.UnloadAsync(_prefix, Ct);
+        await AssertFreedAsync(_prefix);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static async Task UseAsync(SubtitlePlugins plugins, string name)
+    {
+        var provider = Assert.Single(plugins.Providers);
+        Assert.Equal(name, provider.Name);
+        var settings = new SubtitleSettings { Providers = { [name] = new SubtitleProviderSettings { Enabled = true, ApiKey = "key", Username = "user", Password = Guid.NewGuid().ToString() } } };
+        Assert.True(provider.IsConfigured(settings));
+        foreach (var query in new[] { Query with { ImdbId = "tt0000001" }, Query with { MediaType = MediaType.Series, SeasonNumber = 1, EpisodeNumber = 1 } })
+            await IgnoringAnswersAsync(async () => await provider.SearchAsync(query, settings, Ct));
+        await IgnoringAnswersAsync(async () => await provider.DownloadAsync(new SubtitleCandidate { Provider = name, Payload = "1", Language = "en" }, settings, Ct));
+        await IgnoringAnswersAsync(async () => await provider.TestAsync(settings, Ct));
+    }
+
+    /// <summary>The fake answers don't fit every request; how each provider reads them is tested elsewhere.</summary>
+    private static async Task IgnoringAnswersAsync(Func<Task> call)
+    {
+        try
+        {
+            await call();
+        }
+        catch (SubtitleProviderException)
+        {
+            // Expected for an answer that doesn't fit.
+        }
     }
 
     [Fact]

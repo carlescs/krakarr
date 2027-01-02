@@ -17,6 +17,14 @@ namespace Krakarr.Host.Tests;
 /// <summary>Listing subtitle providers and filtering "search all missing" by selected providers.</summary>
 public sealed class SubtitleSearchTests(KrakarrFactory factory) : IClassFixture<KrakarrFactory>
 {
+    /// <summary>Leaves only the providers a test registers itself.</summary>
+    private void WithoutPlugins(IServiceCollection services) => services.Replace(ServiceDescriptor.Singleton(new KrakarrPaths
+    {
+        ConfigDirectory = factory.ConfigDirectory,
+        DefaultDownloadDirectory = Path.Combine(factory.ConfigDirectory, "downloads"),
+        BundledSubtitlePluginsDirectory = Path.Combine(factory.ConfigDirectory, "no-plugins"),
+    }));
+
     private sealed class StubProvider(string name, string displayName, Func<SubtitleSettings, bool> isConfigured) : ISubtitleProvider
     {
         public int Searches { get; private set; }
@@ -50,7 +58,7 @@ public sealed class SubtitleSearchTests(KrakarrFactory factory) : IClassFixture<
         var subdl = new StubProvider("subdl", "SubDL", _ => true);
         using var app = factory.WithWebHostBuilder(b => b.ConfigureServices(s =>
         {
-            s.RemoveAll<ISubtitleProvider>();
+            WithoutPlugins(s);
             s.AddSingleton<ISubtitleProvider>(openSubtitles);
             s.AddSingleton<ISubtitleProvider>(subdl);
         }));
@@ -82,7 +90,7 @@ public sealed class SubtitleSearchTests(KrakarrFactory factory) : IClassFixture<
         using var app = factory.WithWebHostBuilder(b => b.ConfigureServices(s =>
         {
             s.AddHostedService(sp => sp.GetRequiredService<CommandQueue>());
-            s.RemoveAll<ISubtitleProvider>();
+            WithoutPlugins(s);
             s.AddSingleton<ISubtitleProvider>(openSubtitles);
             s.AddSingleton<ISubtitleProvider>(subdl);
         }));
@@ -174,7 +182,7 @@ public sealed class SubtitleSearchTests(KrakarrFactory factory) : IClassFixture<
         var provider = new RecordingProvider();
         using var app = factory.WithWebHostBuilder(b => b.ConfigureServices(s =>
         {
-            s.RemoveAll<ISubtitleProvider>();
+            WithoutPlugins(s);
             s.AddSingleton<ISubtitleProvider>(provider);
         }));
 

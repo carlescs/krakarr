@@ -3,7 +3,7 @@
     <div class="min-w-0">
       <h2 class="font-semibold text-white">Plugins</h2>
       <p class="hint">
-        More providers, as .NET libraries.
+        Every provider is a plugin that can be unloaded, and more can be added as .NET libraries.
         @if (list(); as l) {
           Put <code>Name.dll</code>, or a folder <code>Name</code> with the libraries it needs, in <code class="wrap-anywhere">{{ l.directory }}</code> on the server and scan.
         }
@@ -22,7 +22,12 @@
         <li class="flex items-center justify-between gap-3 py-2.5" [attr.data-plugin]="p.id">
           <div class="min-w-0 space-y-1">
             <div class="flex flex-wrap items-center gap-2">
-              <span class="font-medium text-slate-200 wrap-anywhere">{{ p.id }}</span>
+              <span class="font-medium text-slate-200 wrap-anywhere">{{ name(p) }}</span>
+              @if (p.bundled) {
+                <span class="badge bg-surface-700/80 text-slate-300">Included</span>
+              } @else {
+                <span class="badge bg-accent-500/15 text-accent-300">Added</span>
+              }
               @if (p.version) {
                 <span class="text-xs text-slate-400">{{ p.version }}</span>
               }
@@ -39,9 +44,9 @@
             }
           </div>
           @if (p.state === 'Loaded') {
-            <button type="button" class="btn-secondary shrink-0 px-3 py-1 text-xs" [attr.aria-label]="'Unload ' + p.id" [disabled]="busy()" (click)="unload(p)">Unload</button>
+            <button type="button" class="btn-secondary shrink-0 px-3 py-1 text-xs" [attr.aria-label]="'Unload ' + name(p)" [disabled]="busy()" (click)="unload(p)">Unload</button>
           } @else {
-            <button type="button" class="btn-secondary shrink-0 px-3 py-1 text-xs" [attr.aria-label]="'Load ' + p.id" [disabled]="busy()" (click)="load(p)">{{ p.state === 'Failed' ? 'Try again' : 'Load' }}</button>
+            <button type="button" class="btn-secondary shrink-0 px-3 py-1 text-xs" [attr.aria-label]="'Load ' + name(p)" [disabled]="busy()" (click)="load(p)">{{ p.state === 'Failed' ? 'Try again' : 'Load' }}</button>
           }
         </li>
       }

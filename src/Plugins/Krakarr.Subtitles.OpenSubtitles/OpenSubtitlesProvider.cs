@@ -1,17 +1,19 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Http;
 using Microsoft.Extensions.Configuration;
+using static Krakarr.Subtitles.SubtitleJson;
 
-namespace Krakarr.Subtitles;
+namespace Krakarr.Subtitles.OpenSubtitles;
 
 /// <summary>OpenSubtitles.com REST API (v1). Needs a consumer API key; an account raises the daily download quota.</summary>
-public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, IConfiguration configuration, OpenSubtitlesBackoff backoff) : ISubtitleProvider
+public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, IConfiguration configuration, TimeProvider time) : ISubtitleProvider, IDisposable
 {
     public const string ProviderName = "opensubtitles";
     public const string HttpClientName = "opensubtitles";
@@ -20,8 +22,10 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
     private const long MaxResponseBytes = 8 * 1024 * 1024;
     private const string UserAgent = "Krakarr v0.1.0";
 
-    private static readonly SemaphoreSlim LoginLock = new(1, 1);
-    private static (string User, string Token, string BaseUrl, DateTimeOffset Expires)? _session;
+    private readonly OpenSubtitlesBackoff _backoff = new(time);
+    private readonly SemaphoreSlim _loginLock = new(1, 1);
+    /// <summary>Shared by every call, and only replaced while holding <see cref="_loginLock"/>.</summary>
+    private (string User, string Token, string BaseUrl, DateTimeOffset Expires)? _session;
 
     public string Name => ProviderName;
     public string DisplayName => "OpenSubtitles";
@@ -38,7 +42,7 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
         FooterHint: "Without an account, downloads are limited to a few per day; a free account raises the quota.");
 
     /// <summary>Automatic searches pause while either requests or downloads are blocked: a search we cannot act on still uses up the request quota.</summary>
-    public DateTimeOffset? BackoffUntil => backoff.DownloadsBlockedUntil;
+    public DateTimeOffset? BackoffUntil => _backoff.DownloadsBlockedUntil;
 
     private string DefaultBaseUrl => (configuration["OpenSubtitles:BaseUrl"] ?? "https://api.opensubtitles.com/api/v1/").TrimEnd('/') + "/";
 
@@ -166,7 +170,7 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
         var session = await LoginAsync(settings, ct);
         var baseUrl = session?.BaseUrl ?? DefaultBaseUrl;
         using var request = NewRequest(HttpMethod.Post, baseUrl + "download", settings);
-        request.Content = JsonContent.Create(new { file_id = fileId });
+        request.Content = Json(new JsonObject { ["file_id"] = fileId });
         if (session is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Value.Token);
 
         using var response = await SendAsync(request, ct);
@@ -176,8 +180,8 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
         if (!IsTrustedLink(link)) throw new SubtitleProviderException("OpenSubtitles returned a download link to an unexpected address");
         var fileName = Str(doc.RootElement, "file_name") ?? candidate.FileName ?? "subtitle.srt";
 
-        var http = httpClientFactory.CreateClient(HttpClientName);
-        using var fileResponse = await http.GetAsync(link, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var fileRequest = new HttpRequestMessage(HttpMethod.Get, link);
+        using var fileResponse = await SendAsync(fileRequest, ct, HttpCompletionOption.ResponseHeadersRead);
         if (!fileResponse.IsSuccessStatusCode)
             throw new SubtitleProviderException($"Subtitle download failed with HTTP {(int)fileResponse.StatusCode}");
         byte[] bytes;
@@ -225,22 +229,19 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
         return "API key OK (anonymous: limited daily downloads)";
     }
 
-    /// <summary>Replaces the login all instances share. Only call it while holding <see cref="LoginLock"/>.</summary>
-    private static void SetSession((string User, string Token, string BaseUrl, DateTimeOffset Expires)? session) => _session = session;
-
     private async Task<(string User, string Token, string BaseUrl, DateTimeOffset Expires)?> LoginAsync(SubtitleSettings settings, CancellationToken ct, bool fresh = false)
     {
         var os = Config(settings);
         if (string.IsNullOrWhiteSpace(os.Username) || string.IsNullOrEmpty(os.Password)) return null;
 
-        await LoginLock.WaitAsync(ct);
+        await _loginLock.WaitAsync(ct);
         try
         {
-            if (fresh) SetSession(null);
+            if (fresh) _session = null;
             if (_session is { } s && s.User == os.Username && s.Expires > DateTimeOffset.UtcNow) return s;
 
             using var request = NewRequest(HttpMethod.Post, DefaultBaseUrl + "login", settings);
-            request.Content = JsonContent.Create(new { username = os.Username, password = os.Password });
+            request.Content = Json(new JsonObject { ["username"] = os.Username, ["password"] = os.Password });
             using var response = await SendAsync(request, ct);
             if (response.StatusCode == HttpStatusCode.Unauthorized)
                 throw new SubtitleProviderException("OpenSubtitles rejected the username or password");
@@ -254,12 +255,12 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
                 ? $"https://{host.Trim('/')}/api/v1/"
                 : DefaultBaseUrl;
             var session = (os.Username, token, baseUrl, DateTimeOffset.UtcNow.AddHours(23));
-            SetSession(session);
+            _session = session;
             return session;
         }
         finally
         {
-            LoginLock.Release();
+            _loginLock.Release();
         }
     }
 
@@ -272,11 +273,18 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
         return request;
     }
 
-    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    /// <summary>A body without serializing a type of this plugin, which would keep the plugin in the serializer's caches after unloading.</summary>
+    private static StringContent Json(JsonObject body) => new(body.ToJsonString(), Encoding.UTF8, "application/json");
+
+    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct,
+        HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead)
     {
+        _backoff.ThrowIfBlocked(request);
         try
         {
-            return await httpClientFactory.CreateClient(HttpClientName).SendAsync(request, ct);
+            var response = await SubtitleHttp.CreateClient(httpClientFactory, HttpClientName).SendAsync(request, completion, ct);
+            await _backoff.ObserveAsync(request, response, ct);
+            return response;
         }
         catch (HttpRequestException ex)
         {
@@ -307,24 +315,7 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
         };
     }
 
-    private static string? Str(JsonElement e, string name) =>
-        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString())
-            ? v.GetString()
-            : null;
-
-    private static string? Raw(JsonElement e, string name)
-    {
-        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(name, out var v)) return null;
-        return v.ValueKind switch
-        {
-            JsonValueKind.String => v.GetString(),
-            JsonValueKind.Number => v.GetRawText(),
-            _ => null,
-        };
-    }
-
-    private static bool Bool(JsonElement e, string name) =>
-        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
-
     private static int? Int(string? s) => int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : null;
+
+    public void Dispose() => _loginLock.Dispose();
 }

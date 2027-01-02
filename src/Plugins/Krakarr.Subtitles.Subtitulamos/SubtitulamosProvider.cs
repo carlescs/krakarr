@@ -8,7 +8,7 @@ using Krakarr.Core.Http;
 using Krakarr.Media.Parsing;
 using Microsoft.Extensions.Configuration;
 
-namespace Krakarr.Subtitles;
+namespace Krakarr.Subtitles.Subtitulamos;
 
 /// <summary>
 /// Subtitulamos.tv: episodes only, no account or API key needed. Mostly Spanish and English subtitles.
@@ -254,7 +254,7 @@ public sealed partial class SubtitulamosProvider(IHttpClientFactory httpClientFa
         }
     }
 
-    private HttpClient Client => httpClientFactory.CreateClient(HttpClientName);
+    private HttpClient Client => SubtitleHttp.CreateClient(httpClientFactory, HttpClientName);
 
     [GeneratedRegex(@"id=""episode-numbers""[^>]*>\s*\((?<season>\d+)x(?<episode>\d+)\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex EpisodeNumbersPattern();

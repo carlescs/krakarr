@@ -6,7 +6,7 @@ using Krakarr.Media.Parsing;
 namespace Krakarr.Subtitles;
 
 /// <summary>Turns a downloaded subtitle (a plain file or a zip archive) into the one subtitle file that fits the candidate.</summary>
-internal static class SubtitleArchive
+public static class SubtitleArchive
 {
     /// <param name="providerName">Display name of the provider, for error messages.</param>
     public static SubtitleContent Extract(byte[] bytes, SubtitleCandidate candidate, string providerName)

@@ -14,6 +14,14 @@
     <Project Path="src/Krakarr.Subtitles/Krakarr.Subtitles.csproj" />
     <Project Path="src/Krakarr.Transcoding/Krakarr.Transcoding.csproj" />
   </Folder>
+  <Folder Name="/src/Plugins/">
+    <Project Path="src/Plugins/Krakarr.Subtitles.Gestdown/Krakarr.Subtitles.Gestdown.csproj" />
+    <Project Path="src/Plugins/Krakarr.Subtitles.OpenSubtitles/Krakarr.Subtitles.OpenSubtitles.csproj" />
+    <Project Path="src/Plugins/Krakarr.Subtitles.Subdivx/Krakarr.Subtitles.Subdivx.csproj" />
+    <Project Path="src/Plugins/Krakarr.Subtitles.Subdl/Krakarr.Subtitles.Subdl.csproj" />
+    <Project Path="src/Plugins/Krakarr.Subtitles.Subtitulamos/Krakarr.Subtitles.Subtitulamos.csproj" />
+    <Project Path="src/Plugins/Krakarr.Subtitles.YifySubtitles/Krakarr.Subtitles.YifySubtitles.csproj" />
+  </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Krakarr.Subtitles.SamplePlugin/Krakarr.Subtitles.SamplePlugin.csproj" />
   </Folder>

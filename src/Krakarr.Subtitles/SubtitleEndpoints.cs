@@ -23,7 +23,7 @@ public sealed record SubtitleFileDto(int Id, int? MovieFileId, int? EpisodeFileI
 public sealed record SubtitleSyncToolsDto(bool Alass, bool Ffsubsync, bool Ffmpeg);
 public sealed record SubtitleShiftRequest(int OffsetMs);
 
-/// <param name="Plugin">Id of the plugin it comes from; null when it is built in.</param>
+/// <param name="Plugin">Id of the added plugin it comes from; null when it comes with Krakarr.</param>
 public sealed record SubtitleProviderDto(
     string Name,
     string DisplayName,
@@ -134,7 +134,7 @@ public static class SubtitleEndpoints
             return new SubtitleProviderDto(
                 p.Name, p.DisplayName, p.IsConfigured(s),
                 d.Media, d.Description, d.DefaultEnabled, d.Fields ?? [], d.LanguagesNote, d.FooterHint,
-                (p as PluginSubtitleProvider)?.PluginId);
+                p is PluginSubtitleProvider { Bundled: false } added ? added.PluginId : null);
         });
     }
 
