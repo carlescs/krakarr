@@ -27,6 +27,7 @@
     <Project Path="src/Plugins/Krakarr.Notifications.Ntfy/Krakarr.Notifications.Ntfy.csproj" />
     <Project Path="src/Plugins/Krakarr.Notifications.Telegram/Krakarr.Notifications.Telegram.csproj" />
     <Project Path="src/Plugins/Krakarr.Notifications.Webhook/Krakarr.Notifications.Webhook.csproj" />
+    <Project Path="src/Plugins/Krakarr.Series.Tvdb/Krakarr.Series.Tvdb.csproj" />
     <Project Path="src/Plugins/Krakarr.Subtitles.Gestdown/Krakarr.Subtitles.Gestdown.csproj" />
     <Project Path="src/Plugins/Krakarr.Subtitles.OpenSubtitles/Krakarr.Subtitles.OpenSubtitles.csproj" />
     <Project Path="src/Plugins/Krakarr.Subtitles.Subdivx/Krakarr.Subtitles.Subdivx.csproj" />

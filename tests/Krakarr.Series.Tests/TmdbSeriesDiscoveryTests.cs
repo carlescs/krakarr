@@ -67,7 +67,7 @@ public class TmdbSeriesDiscoveryTests
     private sealed class Settings : ISettingsService
     {
         public Task<T> GetAsync<T>(CancellationToken ct = default) where T : class, ISettingsSection, new() =>
-            Task.FromResult(new MetadataSettings { TmdbApiKey = "v3key", SeriesSource = SeriesMetadataSource.Tvdb } as T ?? new T());
+            Task.FromResult(new MetadataSettings { TmdbApiKey = "v3key", SeriesSource = FakeSource.SourceName } as T ?? new T());
         public Task SaveAsync<T>(T value, CancellationToken ct = default) where T : class, ISettingsSection, new() => Task.CompletedTask;
     }
 

@@ -239,7 +239,9 @@ public sealed class SeriesService(
                 throw new MetadataException($"{series.Title}: another series in the library has the same TMDB/TheTVDB id");
             ApplyInfo(series, info);
 
-            seen = MergeEpisodes(series, info.Episodes);
+            // A show that suddenly has no episodes at all is more likely a faulty answer: keep those there are.
+            var merged = MergeEpisodes(series, info.Episodes);
+            seen = info.Episodes.Count > 0 ? merged : null;
 
             var titles = db.Entry(series).Collection(x => x.AlternateTitles);
             if (!titles.IsLoaded) await titles.LoadAsync(ct);
@@ -418,8 +420,8 @@ public sealed class SeriesService(
     }
 
     /// <summary>
-    /// Reads scene names and numbering from TheXEM when enabled (numbering only with TheTVDB metadata, whose order XEM
-    /// maps). The result is kept on the series until the next refresh; when XEM cannot be reached the previous mapping
+    /// Reads scene names and numbering from TheXEM when enabled (numbering only with metadata in TheTVDB's order, which
+    /// XEM maps). The result is kept on the series until the next refresh; when XEM cannot be reached the previous mapping
     /// stays. <see cref="Core.Domain.Series.AlternateTitles"/> must be loaded. Does not save.
     /// </summary>
     private async Task ApplySceneMappingAsync(Core.Domain.Series series, CancellationToken ct)
@@ -437,7 +439,7 @@ public sealed class SeriesService(
             var names = (await xem.GetNamesAsync(tvdbId, ct)).Select(n => new AlternateTitleInfo(n));
             var titles = AlternateTitles.Select(names, [series.Title, series.MetadataTitle], NormalizeTitle);
             db.AlternateTitles.RemoveRange(AlternateTitles.Sync(series.AlternateTitles, AlternateTitleSource.Scene, titles, NormalizeTitle));
-            var mappings = meta.SeriesSource == SeriesMetadataSource.Tvdb ? await xem.GetMappingsAsync(tvdbId, ct) : [];
+            var mappings = await metadata.UsesTvdbOrderAsync(ct) ? await xem.GetMappingsAsync(tvdbId, ct) : [];
             SceneNumbering.Apply(series.Episodes, mappings);
         }
         catch (MetadataException ex)

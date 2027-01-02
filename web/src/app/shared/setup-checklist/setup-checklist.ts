@@ -1,7 +1,7 @@
 import { Component, OnInit, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Api } from '../../core/api';
-import { MediaType } from '../../core/models';
+import { MediaType, MetadataSettings } from '../../core/models';
 
 interface SetupState { folder: boolean; metadata: boolean; indexer: boolean; }
 
@@ -40,14 +40,21 @@ export class SetupChecklist implements OnInit {
     ];
   });
 
+  /** Series can come from another source; movies always come from TMDB. */
+  private async hasMetadata(type: MediaType | null, metadata: MetadataSettings) {
+    if (type !== 'Series' || metadata.seriesSource === 'tmdb') return !!metadata.tmdbApiKey;
+    const source = (await this.api.seriesSources()).find(s => s.name === metadata.seriesSource);
+    const values = metadata.seriesSources[metadata.seriesSource] ?? {};
+    return !!source?.available && source.fields.every(f => !f.required || !!values[f.key]);
+  }
+
   async ngOnInit() {
     try {
       const [folders, metadata, indexers] = await Promise.all([this.api.rootFolders(), this.api.settings('metadata'), this.api.indexers()]);
       const type = this.mediaType();
       this.state.set({
         folder: folders.some(f => type === null || f.mediaType === type),
-        // Series can come from TheTVDB instead; movies always come from TMDB.
-        metadata: !!(type === 'Series' && metadata.seriesSource === 'Tvdb' ? metadata.tvdbApiKey : metadata.tmdbApiKey),
+        metadata: await this.hasMetadata(type, metadata),
         indexer: indexers.length > 0,
       });
     } catch {

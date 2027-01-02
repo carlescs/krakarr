@@ -51,21 +51,16 @@ public sealed record MediaManagementSettings : ISettingsSection
     public int RecycleBinCleanupDays { get; init; } = 7;
 }
 
-/// <summary>Where series, season and episode metadata comes from. Movies always use TMDB.</summary>
-public enum SeriesMetadataSource
-{
-    Tmdb = 0,
-    Tvdb = 1,
-}
-
 public sealed record MetadataSettings : ISettingsSection
 {
     public static string SectionKey => "metadata";
     /// <summary>TMDB v3 API key or v4 read access token. Used for movies, for series when <see cref="SeriesSource"/> is TMDB, and for Discover recommendations.</summary>
     public string? TmdbApiKey { get; init; }
-    public SeriesMetadataSource SeriesSource { get; init; } = SeriesMetadataSource.Tmdb;
-    public string? TvdbApiKey { get; init; }
-    public string? TvdbPin { get; init; }
+    /// <summary>Name of the source series, seasons and episodes come from: <see cref="Tmdb"/> or a plugin's. Movies always use TMDB.</summary>
+    public string SeriesSource { get; init; } = Tmdb;
+    public const string Tmdb = "tmdb";
+    /// <summary>What was entered for the sources that are plugins, by name. It stays here while the plugin isn't loaded.</summary>
+    public Dictionary<string, PluginValues> SeriesSources { get; init; } = [];
     /// <summary>
     /// OMDb API key (omdbapi.com). Optional: adds IMDb, Rotten Tomatoes and Metacritic scores, content ratings, awards, box
     /// office and credits to movies and series, so the library can be sorted and filtered by score.
@@ -82,25 +77,21 @@ public sealed record MetadataSettings : ISettingsSection
     public string? ReleaseRegion { get; init; }
     /// <summary>
     /// Read scene names and scene season/episode numbering from TheXEM (thexem.info) when series are refreshed. Numbering
-    /// applies only with TheTVDB as <see cref="SeriesSource"/>, because XEM maps TheTVDB's order; scene names always help.
+    /// applies only with a <see cref="SeriesSource"/> in TheTVDB's order, which is what XEM maps; scene names always help.
     /// </summary>
     public bool SceneMapping { get; init; }
 
-    /// <summary>Replaces masked keys (<see cref="Secrets.Mask"/>) with the stored ones.</summary>
+    /// <summary>Replaces masked keys (<see cref="Secrets.Mask"/>) with the stored ones. Not those of <see cref="SeriesSources"/>.</summary>
     public MetadataSettings WithSecretsFrom(MetadataSettings stored) => this with
     {
         TmdbApiKey = Secrets.Restore(TmdbApiKey, stored.TmdbApiKey),
-        TvdbApiKey = Secrets.Restore(TvdbApiKey, stored.TvdbApiKey),
-        TvdbPin = Secrets.Restore(TvdbPin, stored.TvdbPin),
         OmdbApiKey = Secrets.Restore(OmdbApiKey, stored.OmdbApiKey),
     };
 
-    /// <summary>Copy safe to return to the UI.</summary>
+    /// <summary>Copy safe to return to the UI but for <see cref="SeriesSources"/>, whose secrets only their plugins know.</summary>
     public MetadataSettings Masked() => this with
     {
         TmdbApiKey = Secrets.Hide(TmdbApiKey),
-        TvdbApiKey = Secrets.Hide(TvdbApiKey),
-        TvdbPin = Secrets.Hide(TvdbPin),
         OmdbApiKey = Secrets.Hide(OmdbApiKey),
     };
 }

@@ -31,8 +31,6 @@ public sealed class IndexerPlugins(KrakarrPaths paths, IServiceScopeFactory scop
 /// <summary>A plugin's type of indexer as the rest of Krakarr sees it.</summary>
 internal sealed class PluginIndexerClient : PluginProxy, IIndexerClient
 {
-    private const int ShortestSecret = 4;
-
     private readonly IIndexerClient _inner;
 
     public PluginIndexerClient(LoadedPlugin plugin, IIndexerClient inner, ILogger logger) : base(plugin, inner.Name, inner.DisplayName, logger)
@@ -73,21 +71,10 @@ internal sealed class PluginIndexerClient : PluginProxy, IIndexerClient
         {
             return await CallAsync(call, ct);
         }
-        catch (IndexerException ex) when (WithoutSecrets(ex.Message, indexer.Settings) is var message && message != ex.Message)
+        catch (IndexerException ex) when (PluginFields.Redact(Descriptor.Fields, indexer.Settings, ex.Message) is var message && message != ex.Message)
         {
             throw new IndexerException(message);
         }
-    }
-
-    private string WithoutSecrets(string message, PluginValues settings)
-    {
-        foreach (var field in Descriptor.Fields.Where(f => f.Type == PluginFieldType.Secret))
-        {
-            if (settings.Text(field.Key) is not { Length: >= ShortestSecret } secret) continue;
-            message = message.Replace(secret, Secrets.Mask, StringComparison.Ordinal).Replace(Uri.EscapeDataString(secret), Secrets.Mask, StringComparison.Ordinal);
-        }
-
-        return message;
     }
 
     protected override Exception Failure(string message) => new IndexerException(message);
