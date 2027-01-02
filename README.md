@@ -864,8 +864,10 @@ API documentation (OpenAPI) is served at `/api/openapi/v1.json`.
 
 ## Roadmap
 
-- **Series (Sonarr):** daily numbering, scene absolute numbering (TheXEM), anime naming tokens
-- **Subtitles (Bazarr):** more providers (Podnapisi, Addic7ed, …), embedded subtitle detection, per-series language profiles, encoding fixes
-- **Indexers (Prowlarr):** native tracker definitions (Cardigann-style), per-indexer stats, Torznab proxy for other apps
-- **Downloads:** per-torrent limits, file selection, Usenet (NZB) support
-- Lists (Trakt/IMDb), notifications to Discord, Telegram, ntfy and webhooks, per-season requests, optional renaming of imported libraries
+- **Series (Sonarr):** daily shows, matched by air date ([#3](https://github.com/carlescs/krakarr/issues/3))
+- **Movies and series:** import lists such as Trakt and IMDb ([#104](https://github.com/carlescs/krakarr/issues/104)), delay profiles ([#106](https://github.com/carlescs/krakarr/issues/106)), PROPER/REPACK upgrades ([#309](https://github.com/carlescs/krakarr/issues/309)), renaming during library import ([#4](https://github.com/carlescs/krakarr/issues/4)), import from Radarr and Sonarr ([#116](https://github.com/carlescs/krakarr/issues/116))
+- **Subtitles (Bazarr):** languages per library or title ([#311](https://github.com/carlescs/krakarr/issues/311)), encoding fixes ([#5](https://github.com/carlescs/krakarr/issues/5))
+- **Indexers (Prowlarr):** native tracker definitions, Cardigann-style ([#113](https://github.com/carlescs/krakarr/issues/113)), statistics ([#315](https://github.com/carlescs/krakarr/issues/315)), Torznab proxy for other apps
+- **Downloads:** per-torrent limits, queueing, file selection and speed schedules ([#112](https://github.com/carlescs/krakarr/issues/112)), VPN binding ([#111](https://github.com/carlescs/krakarr/issues/111)), seeding rules per indexer ([#102](https://github.com/carlescs/krakarr/issues/102)), Usenet ([#308](https://github.com/carlescs/krakarr/issues/308))
+- **Requests:** quotas, auto-approval, 4K and choosing seasons ([#115](https://github.com/carlescs/krakarr/issues/115)), problem reports ([#310](https://github.com/carlescs/krakarr/issues/310))
+- **Notifications:** Discord, Telegram, ntfy and webhooks ([#6](https://github.com/carlescs/krakarr/issues/6))
