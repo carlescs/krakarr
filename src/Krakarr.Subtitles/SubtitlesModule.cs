@@ -1,5 +1,6 @@
 using Krakarr.Core.Health;
 using Krakarr.Core.Jobs;
+using Krakarr.Subtitles.Plugins;
 using Krakarr.Subtitles.Sync;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -22,6 +23,7 @@ public static class SubtitlesModule
         services.AddSubtitleProvider<SubdivxProvider>(SubdivxProvider.HttpClientName);
         services.AddSubtitleProvider<SubtitulamosProvider>(SubtitulamosProvider.HttpClientName);
         services.AddSubtitleProvider<GestdownProvider>(GestdownProvider.HttpClientName);
+        services.AddSingleton<SubtitlePlugins>();
         services.AddScoped<SubtitleService>();
         services.AddScoped<IHealthCheck, SubtitleHealthCheck>();
         services.AddScheduledTask<SubtitleSearchTask>();

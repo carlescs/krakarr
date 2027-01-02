@@ -5,6 +5,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Krakarr.Host/Krakarr.Host.csproj" />
+    <!-- A plugin to load: built and copied here, but not referenced. -->
+    <ProjectReference Include="../../samples/Krakarr.Subtitles.SamplePlugin/Krakarr.Subtitles.SamplePlugin.csproj"
+                      ReferenceOutputAssembly="false" OutputItemType="None" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Respawn" />

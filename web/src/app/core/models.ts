@@ -675,7 +675,14 @@ export interface SubtitleProvider {
   name: string; displayName: string; configured: boolean;
   media?: SubtitleProviderMedia; description?: string; defaultEnabled?: boolean;
   fields?: SubtitleProviderField[]; languagesNote?: string | null; footerHint?: string | null;
+  /** Id of the plugin it comes from; empty when it is built in. */
+  plugin?: string | null;
 }
+/** A DLL (or folder) in the server's plugins folder; `id` is its name. */
+export interface SubtitlePlugin {
+  id: string; state: 'Loaded' | 'Unloaded' | 'Failed'; version: string | null; error: string | null; providers: string[];
+}
+export interface SubtitlePluginList { directory: string; plugins: SubtitlePlugin[]; }
 export interface SubtitleFileRef { movieFileId?: number; episodeFileId?: number; }
 
 export type MatchConfidence = 'None' | 'Low' | 'Medium' | 'High' | 'Exact';
