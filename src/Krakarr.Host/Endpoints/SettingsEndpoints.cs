@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Files;
+using Krakarr.Core.Http;
+using Krakarr.Core.Logging;
 using Krakarr.Data;
 using Krakarr.Media.Files;
 using Microsoft.EntityFrameworkCore;
@@ -119,7 +121,7 @@ public static class SettingsEndpoints
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return $"Cannot create the recycle bin: {ex.Message}";
+            return $"Cannot create the recycle bin: {PublicError.Describe(ex)}";
         }
     }
 
@@ -204,7 +206,7 @@ public static class SettingsEndpoints
     private static async Task<IEnumerable<RootFolderDto>> ListRootFoldersAsync(KrakarrDbContext db, CancellationToken ct) =>
         (await db.RootFolders.AsNoTracking().OrderBy(r => r.Path).ToListAsync(ct)).Select(ToDto);
 
-    private static async Task<IResult> AddRootFolderAsync(AddRootFolderRequest req, KrakarrDbContext db, ISettingsService settings, KrakarrPaths paths, CancellationToken ct)
+    private static async Task<IResult> AddRootFolderAsync(AddRootFolderRequest req, KrakarrDbContext db, ISettingsService settings, KrakarrPaths paths, ILoggerFactory logs, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(req.Path) || !Path.IsPathRooted(req.Path))
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["path"] = ["An absolute path is required"] });
@@ -225,7 +227,8 @@ public static class SettingsEndpoints
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return Results.Problem($"Cannot create folder: {ex.Message}", statusCode: StatusCodes.Status400BadRequest);
+            logs.CreateLogger("Krakarr.Settings").LogWarning(ex, "Could not create root folder {Path}", LogValue.Clean(path));
+            return Results.Problem($"Cannot create folder: {PublicError.Describe(ex)}", statusCode: StatusCodes.Status400BadRequest);
         }
 
         var library = req.LibraryId is { } libraryId

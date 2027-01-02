@@ -15,6 +15,9 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
 {
     public const string ProviderName = "opensubtitles";
     public const string HttpClientName = "opensubtitles";
+
+    /// <summary>Search results carry no subtitles, only their descriptions: well under this.</summary>
+    private const long MaxResponseBytes = 8 * 1024 * 1024;
     private const string UserAgent = "Krakarr v0.1.0";
 
     private static readonly SemaphoreSlim LoginLock = new(1, 1);
@@ -58,7 +61,7 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
         using var request = NewRequest(HttpMethod.Get, DefaultBaseUrl + "subtitles?" + parameters, settings);
         using var response = await SendAsync(request, ct);
         await EnsureSuccessAsync(response, ct);
-        using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+        using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsBoundedStreamAsync(MaxResponseBytes, ct), cancellationToken: ct);
         return ParseSearchResults(doc, query);
     }
 
@@ -165,8 +168,9 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
 
         using var response = await SendAsync(request, ct);
         await EnsureSuccessAsync(response, ct);
-        using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+        using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsBoundedStreamAsync(MaxResponseBytes, ct), cancellationToken: ct);
         var link = Str(doc.RootElement, "link") ?? throw new SubtitleProviderException("OpenSubtitles returned no download link");
+        if (!IsTrustedLink(link)) throw new SubtitleProviderException("OpenSubtitles returned a download link to an unexpected address");
         var fileName = Str(doc.RootElement, "file_name") ?? candidate.FileName ?? "subtitle.srt";
 
         var http = httpClientFactory.CreateClient(HttpClientName);
@@ -186,6 +190,21 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
         return new SubtitleContent(bytes, string.IsNullOrEmpty(ext) ? ".srt" : ext.ToLowerInvariant());
     }
 
+    /// <summary>
+    /// Addresses in the API's answers are only used on OpenSubtitles' own hosts (or the configured API's), so a tampered
+    /// answer can't send requests, or the login token, elsewhere.
+    /// </summary>
+    private bool IsTrustedLink(string link)
+    {
+        if (!Uri.TryCreate(link, UriKind.Absolute, out var uri)) return false;
+        var api = new Uri(DefaultBaseUrl);
+        if (uri.Scheme == api.Scheme && uri.Authority.Equals(api.Authority, StringComparison.OrdinalIgnoreCase)) return true;
+        return uri.Scheme == Uri.UriSchemeHttps && Array.Exists(TrustedDomains, d =>
+            uri.Host.Equals(d, StringComparison.OrdinalIgnoreCase) || uri.Host.EndsWith("." + d, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static readonly string[] TrustedDomains = ["opensubtitles.com", "opensubtitles.org"];
+
     public async Task<string> TestAsync(SubtitleSettings settings, CancellationToken ct = default)
     {
         EnsureConfigured(settings);
@@ -198,7 +217,7 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Value.Token);
             using var response = await SendAsync(request, ct);
             await EnsureSuccessAsync(response, ct);
-            using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+            using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsBoundedStreamAsync(MaxResponseBytes, ct), cancellationToken: ct);
             var user = doc.RootElement.TryGetProperty("data", out var d) ? d : default;
             var remaining = user.ValueKind == JsonValueKind.Object ? Raw(user, "remaining_downloads") : null;
             return remaining is null ? "Logged in" : $"Logged in · {remaining} downloads left today";
@@ -231,11 +250,11 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
                 throw new SubtitleProviderException("OpenSubtitles rejected the username or password");
             await EnsureSuccessAsync(response, ct);
 
-            using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+            using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsBoundedStreamAsync(MaxResponseBytes, ct), cancellationToken: ct);
             var token = Str(doc.RootElement, "token") ?? throw new SubtitleProviderException("OpenSubtitles login returned no token");
             var host = Str(doc.RootElement, "base_url");
             // The API may direct logged-in users to another host (e.g. vip-api.opensubtitles.com).
-            var baseUrl = !string.IsNullOrEmpty(host) && configuration["OpenSubtitles:BaseUrl"] is null
+            var baseUrl = !string.IsNullOrEmpty(host) && configuration["OpenSubtitles:BaseUrl"] is null && IsTrustedLink($"https://{host.Trim('/')}/")
                 ? $"https://{host.Trim('/')}/api/v1/"
                 : DefaultBaseUrl;
             var session = (os.Username, token, baseUrl, DateTimeOffset.UtcNow.AddHours(23));
@@ -265,7 +284,7 @@ public sealed class OpenSubtitlesProvider(IHttpClientFactory httpClientFactory, 
         }
         catch (HttpRequestException ex)
         {
-            throw new SubtitleProviderException($"Cannot reach OpenSubtitles: {ex.Message}");
+            throw new SubtitleProviderException($"Cannot reach OpenSubtitles: {PublicError.Describe(ex)}", ex);
         }
     }
 

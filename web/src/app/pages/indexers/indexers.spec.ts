@@ -27,10 +27,13 @@ describe('IndexersPage', () => {
     inputs[0].value = 'Jackett';
     inputs[0].dispatchEvent(new Event('input'));
     type(el, 'input[placeholder^="https://"]', 'https://jackett.test');
+    type(el, '#indexers-seed-ratio', '1.5');
+    type(el, '#indexers-seed-time', '60');
+    type(el, '#indexers-seed-time', ''); // emptied again: back to the download client's setting
     await settle(fixture);
     button(el, 'Save').click();
     await settle(fixture);
-    expect(api.saveIndexer).toHaveBeenCalledWith(expect.objectContaining({ id: 0, name: 'Jackett', baseUrl: 'https://jackett.test', movieCategories: [2000] }));
+    expect(api.saveIndexer).toHaveBeenCalledWith(expect.objectContaining({ id: 0, name: 'Jackett', baseUrl: 'https://jackett.test', movieCategories: [2000], seedRatio: 1.5, seedTimeMinutes: null }));
     expect(el.querySelector('[role="dialog"]')).toBeNull();
   });
 

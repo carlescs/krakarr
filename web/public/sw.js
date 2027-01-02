@@ -46,7 +46,7 @@ self.addEventListener('pushsubscriptionchange', event => {
     await fetch(new URL('api/v1/push/devices', self.registration.scope), {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'krakarr' },
       body: JSON.stringify({ endpoint: json.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth }),
     });
   })());

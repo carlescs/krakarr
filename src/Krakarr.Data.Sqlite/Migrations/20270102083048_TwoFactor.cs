@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Krakarr.Data.Sqlite.Migrations;
 
 /// <inheritdoc />
-public partial class _20270102081925_TwoFactor : Migration
+public partial class _20270102083048_TwoFactor : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

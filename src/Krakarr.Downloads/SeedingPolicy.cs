@@ -1,4 +1,3 @@
-using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 
 namespace Krakarr.Downloads;
@@ -10,7 +9,7 @@ public static class SeedingPolicy
     /// True once the torrent has completed, its media (if it belongs to a movie/series) has been imported,
     /// and the ratio or time limit has been reached.
     /// </summary>
-    public static bool IsDone(DownloadClientSettings settings, Download row, double ratio, DateTimeOffset now)
+    public static bool IsDone(SeedLimits limits, Download row, double ratio, DateTimeOffset now)
     {
         if (row.CompletedAt is not { } completed)
         {
@@ -22,12 +21,12 @@ public static class SeedingPolicy
             return false; // never pull files out from under a pending import
         }
 
-        if (settings.SeedRatioLimit > 0 && ratio >= settings.SeedRatioLimit)
+        if (limits.Ratio > 0 && ratio >= limits.Ratio)
         {
             return true;
         }
 
-        return settings.SeedTimeLimitMinutes > 0 && now - completed >= TimeSpan.FromMinutes(settings.SeedTimeLimitMinutes);
+        return limits.Minutes > 0 && now - completed >= TimeSpan.FromMinutes(limits.Minutes);
     }
 
     /// <summary>

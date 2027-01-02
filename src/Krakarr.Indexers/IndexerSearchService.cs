@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Threading.Channels;
 using Krakarr.Core.Domain;
+using Krakarr.Core.Http;
 using Krakarr.Core.Telemetry;
 using Krakarr.Data;
 using Microsoft.EntityFrameworkCore;
@@ -171,7 +172,7 @@ public sealed class IndexerSearchService(KrakarrDbContext db, ITorznabClient cli
             outcome = KrakarrTelemetry.Failure;
             queryActivity.RecordException(ex);
             // The caller's token isn't cancelled (see the filter), so a cancellation here is a timeout.
-            var message = ex is OperationCanceledException ? $"Timed out after {QueryTimeout.TotalSeconds:0} seconds" : ex.Message;
+            var message = ex is OperationCanceledException ? $"Timed out after {QueryTimeout.TotalSeconds:0} seconds" : PublicError.Describe(ex);
             logger.LogWarning("Search on {Indexer} failed: {Message}", indexer.Name, message);
             backoff.RecordFailure(indexer.Id, indexer.Name, message);
             results.TryWrite(new IndexerQueryResult(

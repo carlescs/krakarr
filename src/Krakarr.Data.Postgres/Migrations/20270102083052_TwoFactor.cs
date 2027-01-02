@@ -7,7 +7,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Krakarr.Data.Postgres.Migrations;
 
 /// <inheritdoc />
-public partial class _20270102081928_TwoFactor : Migration
+public partial class _20270102083052_TwoFactor : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

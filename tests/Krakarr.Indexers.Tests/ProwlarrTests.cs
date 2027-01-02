@@ -8,7 +8,10 @@ public class ProwlarrTests
         [
           {
             "id": 3, "name": "Nyaa", "protocol": "torrent", "enable": true, "priority": 10, "supportsRss": true,
-            "fields": [{ "name": "baseUrl", "value": "https://nyaa.si" }],
+            "fields": [
+              { "name": "baseUrl", "value": "https://nyaa.si" }, { "name": "torrentBaseSettings.appMinimumSeeders" },
+              { "name": "torrentBaseSettings.seedRatio", "value": 1.5 }, { "name": "torrentBaseSettings.seedTime", "value": 4320 }
+            ],
             "capabilities": { "categories": [
               { "id": 2000, "name": "Movies", "subCategories": [{ "id": 2040, "name": "Movies/HD" }] },
               { "id": 5000, "name": "TV", "subCategories": [{ "id": 5070, "name": "TV/Anime" }] }
@@ -29,6 +32,7 @@ public class ProwlarrTests
         Assert.False(usenet.Supported);
         Assert.Equal(25, usenet.Priority);
         Assert.Empty(usenet.Categories);
+        Assert.Equal((null, null), (usenet.SeedRatio, usenet.SeedTimeMinutes));
 
         var nyaa = indexers[1];
         Assert.True(nyaa.Supported);
@@ -36,6 +40,7 @@ public class ProwlarrTests
         Assert.Equal(10, nyaa.Priority);
         Assert.Equal([2000, 2040, 5000, 5070], nyaa.Categories.Select(c => c.Id));
         Assert.Equal(2000, nyaa.Categories[1].ParentId);
+        Assert.Equal((1.5, 4320), (nyaa.SeedRatio, nyaa.SeedTimeMinutes));
     }
 
     [Fact]

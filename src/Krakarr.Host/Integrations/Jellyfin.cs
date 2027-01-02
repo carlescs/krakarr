@@ -160,7 +160,7 @@ public sealed class JellyfinClient(IHttpClientFactory httpClientFactory, ILogger
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or UriFormatException)
         {
-            return new(false, Message: ex.Message);
+            return new(false, Message: PublicError.Describe(ex));
         }
     }
 

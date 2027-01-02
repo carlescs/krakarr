@@ -1,4 +1,5 @@
 using Krakarr.Core.Health;
+using Krakarr.Core.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -12,7 +13,7 @@ public static class IndexersServiceCollectionExtensions
         {
             c.Timeout = TimeSpan.FromSeconds(60);
             c.DefaultRequestHeaders.UserAgent.ParseAdd("Krakarr/0.1");
-        });
+        }).ConfigurePrimaryHttpMessageHandler(OutboundConnections.CreateHandler); // redirects: see IndexerRequests
         services.AddScoped<ITorznabClient, TorznabClient>();
         services.AddScoped<IProwlarrClient, ProwlarrClient>();
         services.AddScoped<IIndexerSearchService, IndexerSearchService>();

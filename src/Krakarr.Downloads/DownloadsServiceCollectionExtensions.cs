@@ -1,4 +1,5 @@
 using Krakarr.Core.Health;
+using Krakarr.Core.Http;
 using Krakarr.Core.Jobs;
 using Krakarr.Downloads.QBittorrent;
 using Microsoft.Extensions.DependencyInjection;
@@ -48,7 +49,7 @@ public static class DownloadsServiceCollectionExtensions
                 c.Timeout = TimeSpan.FromSeconds(60);
                 c.DefaultRequestHeaders.UserAgent.ParseAdd("Krakarr/0.1");
             })
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+            .ConfigurePrimaryHttpMessageHandler(OutboundConnections.CreateHandler);
         return services;
     }
 }

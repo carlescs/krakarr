@@ -19,6 +19,7 @@ public sealed record AddTorrentOptions
     public IReadOnlyList<int> EpisodeIds { get; init; } = [];
     public int? QualityId { get; init; }
     public string? IndexerName { get; init; }
+    public int? IndexerId { get; init; }
     public string? DisplayName { get; init; }
 }
 

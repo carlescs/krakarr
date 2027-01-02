@@ -1,4 +1,5 @@
 using Krakarr.Core.Domain;
+using Krakarr.Core.Http;
 using Krakarr.Core.Jobs;
 using Krakarr.Core.Metadata;
 using Microsoft.EntityFrameworkCore;
@@ -59,7 +60,7 @@ public static class LibraryBulkOperations
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    failures.Add(ex.Message);
+                    failures.Add(PublicError.Describe(ex));
                 }
             }
 
@@ -121,7 +122,7 @@ public static class LibraryBulkOperations
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                errors.Add($"{item.Title}: {ex.Message}");
+                errors.Add($"{item.Title}: {PublicError.Describe(ex)}");
             }
         }
 

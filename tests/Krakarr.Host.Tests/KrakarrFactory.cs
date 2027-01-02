@@ -71,6 +71,13 @@ public class KrakarrFactory : WebApplicationFactory<Program>
         });
     }
 
+    /// <summary>Sends what the web UI sends with every request (see <see cref="Auth.RequestForgery"/>).</summary>
+    protected override void ConfigureClient(HttpClient client)
+    {
+        base.ConfigureClient(client);
+        client.DefaultRequestHeaders.Add(Auth.RequestForgery.Header, "krakarr");
+    }
+
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);

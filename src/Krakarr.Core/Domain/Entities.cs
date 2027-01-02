@@ -283,6 +283,10 @@ public class Indexer
     /// (<see cref="MediaLanguages"/> code). Null = English, the scene convention.
     /// </summary>
     public string? DefaultLanguage { get; set; }
+    /// <summary>Ratio its torrents seed to (0 = no ratio limit); null = the download client's setting.</summary>
+    public double? SeedRatio { get; set; }
+    /// <summary>Minutes its torrents seed for after completion (0 = no time limit); null = the download client's setting.</summary>
+    public int? SeedTimeMinutes { get; set; }
     public DateTimeOffset Added { get; set; } = DateTimeOffset.UtcNow;
 }
 
@@ -740,6 +744,8 @@ public class Download
     public List<int> EpisodeIds { get; set; } = [];
     public int? QualityId { get; set; }
     public string? IndexerName { get; set; }
+    /// <summary>The indexer it was grabbed from, for that indexer's seeding limits. Not a foreign key: the indexer may be deleted.</summary>
+    public int? IndexerId { get; set; }
     public bool Imported { get; set; }
     public DateTimeOffset? ImportedAt { get; set; }
     /// <summary>Set when automatic import failed; import is not retried until cleared.</summary>

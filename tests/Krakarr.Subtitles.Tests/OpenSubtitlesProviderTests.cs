@@ -15,6 +15,7 @@ public class OpenSubtitlesProviderTests
     {
         public List<(HttpMethod Method, string Url, string? Body, string? Auth, string? ApiKey)> Requests { get; } = [];
         public HttpStatusCode DownloadStatus { get; set; } = HttpStatusCode.OK;
+        public string DownloadLink { get; set; } = "https://www.opensubtitles.com/download/4242";
         public string DownloadErrorBody { get; set; } = """{"message":"You have downloaded your allowed 20 subtitles for 24h"}""";
         /// <summary>When set, every request is answered with 429 and this Retry-After.</summary>
         public TimeSpan? RateLimited { get; set; }
@@ -49,8 +50,8 @@ public class OpenSubtitlesProviderTests
                 "/api/v1/login" => Json("""{"token":"jwt-token","base_url":"vip-api.opensubtitles.com","user":{"allowed_downloads":100}}"""),
                 "/api/v1/download" when DownloadStatus != HttpStatusCode.OK =>
                     new HttpResponseMessage(DownloadStatus) { Content = new StringContent(DownloadErrorBody) },
-                "/api/v1/download" => Json("""{"link":"https://dl.example/file/4242","file_name":"matrix.en.srt","remaining":19}"""),
-                "/file/4242" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent("1\n00:00:01,000 --> 00:00:02,000\nHello\n"u8.ToArray()) },
+                "/api/v1/download" => Json("""{"link":"LINK","file_name":"matrix.en.srt","remaining":19}""".Replace("LINK", DownloadLink, StringComparison.Ordinal)),
+                "/download/4242" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent("1\n00:00:01,000 --> 00:00:02,000\nHello\n"u8.ToArray()) },
                 _ => new HttpResponseMessage(HttpStatusCode.NotFound),
             };
         }
@@ -107,6 +108,20 @@ public class OpenSubtitlesProviderTests
         Assert.Null(provider.BackoffUntil);
         Assert.Equal(2, (await provider.SearchAsync(MatrixQuery, AnonymousSettings, ct)).Count);
         Assert.Equal(2, api.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData("http://169.254.169.254/latest/meta-data")]
+#pragma warning disable S5332 // plain http on purpose: the link must be refused
+    [InlineData("http://www.opensubtitles.com/download/4242")]
+#pragma warning restore S5332
+    [InlineData("https://opensubtitles.com.evil.test/download/4242")]
+    public async Task Ignores_download_links_to_other_hosts(string link)
+    {
+        var api = new FakeApi { DownloadLink = link };
+        var candidate = new SubtitleCandidate { Provider = "opensubtitles", Payload = "4242", Language = "en" };
+        await Assert.ThrowsAsync<SubtitleProviderException>(() => Provider(api).DownloadAsync(candidate, AnonymousSettings, TestContext.Current.CancellationToken));
+        Assert.Single(api.Requests); // the link was never opened
     }
 
     [Fact]

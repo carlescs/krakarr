@@ -56,7 +56,11 @@ Then open <http://localhost:8787>:
 2. **Settings → Libraries:** add a root folder to the *Movies* library, e.g. `/data/media/movies`.
 3. **Settings → Metadata:** paste a [TMDB API key](https://www.themoviedb.org/settings/api) (v3 key or v4 read token).
 4. **Indexers:** add one or more Torznab/Newznab feeds and press *Test*, or use *Import from Prowlarr* to add the
-   torrent indexers of an existing Prowlarr (they are searched through Prowlarr's Torznab feeds).
+   torrent indexers of an existing Prowlarr (they are searched through Prowlarr's Torznab feeds). **Torrents only:** there
+   is no usenet client, so add a *Newznab* feed only if its results are torrents (`.torrent` or magnet links). `.nzb`
+   results show up in searches but can't be grabbed.
+   Trackers with their own seeding rules can have a **seed ratio** and **seed time** per indexer (imported from Prowlarr
+   when set there). Empty uses the download client's limit, 0 means no limit, and whichever is reached first counts.
 5. **Movies → Add movie:** search, add, and Krakarr searches, downloads and imports it for you.
 6. **Already have a library?** *Movies → Import library* / *Series → Import library* scans a root folder and matches each
    sub-folder by its name (see [Library import](#library-import)).
@@ -487,6 +491,7 @@ With telemetry off, nothing listens to the instrumentation, so it costs next to 
   while Krakarr sees `/data/downloads`, set *Remote path* = `/downloads` and *Local path* = `/data/downloads`.
   For hardlinks, both containers should mount the same host directory.
 - **Seeding** follows Krakarr's seeding settings (ratio/time limit, then remove or stop). With both limits at 0, qBittorrent's own share limits apply.
+  An indexer's own seed ratio and time are also set on the torrent in qBittorrent when it is added.
 - Use **Test** to check the URL, credentials and tag before saving. The password is never sent back to the browser.
 
 Each download stays with the client that added it. Switching only changes where *new* torrents go: torrents
@@ -744,8 +749,22 @@ With [Muelle](https://github.com/carlescs/muelle), label the service `muelle.rol
   *Delete with files* only ever removes folders inside a root folder.
 - **Brute-force protection.** Credential endpoints are rate limited per IP, repeated failures lock the username
   temporarily, and failed logins are logged as warnings (with the client IP) for tools like fail2ban.
-- **Expose it carefully.** Krakarr serves plain HTTP. Put a TLS reverse proxy in front before exposing it to the
-  internet, and set `AllowedHosts`.
+- **Use HTTPS.** Krakarr serves plain HTTP, so without a proxy passwords and the login cookie travel unencrypted. Put a
+  TLS reverse proxy (Caddy, Traefik, nginx…) in front before using it outside a network you trust, and never forward port
+  8787 itself to the internet. With the proxy in place:
+  - publish the port only to the proxy: `127.0.0.1:8787:8787` when it runs on the same host, or no `ports:` entry at all
+    when it shares a Docker network with Krakarr;
+  - set `Krakarr__TrustedProxies` to the proxy's address, `Krakarr__SecureCookies=true` and `AllowedHosts` to your host
+    name.
+
+  With Caddy, the whole proxy configuration is:
+  ```
+  krakarr.example.com {
+      reverse_proxy krakarr:8787
+  }
+  ```
+- **Other services over HTTP.** The qBittorrent password (or API key) is sent as it is when its URL starts with `http://`.
+  That is fine on the same host or Docker network; use `https://` across any other network. Settings shows a reminder.
 - **Reverse proxies must be trusted explicitly.** `X-Forwarded-For`/`X-Forwarded-Proto` are only honoured from loopback
   and `Krakarr__TrustedProxies`, so clients cannot fake their IP (rate limits, logs) or HTTPS. If your proxy runs in
   another container or host, add its address or network; Krakarr logs a warning naming the address it ignored.

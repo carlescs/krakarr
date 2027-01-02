@@ -87,6 +87,8 @@ export interface Indexer {
   movieCategories: number[]; tvCategories: number[]; enabled: boolean; enableRss: boolean; priority: number; minimumSeeders: number;
   /** Audio language assumed for untagged releases from this indexer; null = English. */
   defaultLanguage?: string | null;
+  /** Ratio and minutes its torrents seed for; 0 = no limit, null = the download client's setting. */
+  seedRatio?: number | null; seedTimeMinutes?: number | null;
 }
 
 /** An indexer that failed its last query; searches skip it until `disabledUntil`. */

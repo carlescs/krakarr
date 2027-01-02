@@ -14,7 +14,9 @@ public sealed record ProwlarrIndexer(
     bool Enabled,
     int Priority,
     bool SupportsRss,
-    IReadOnlyList<IndexerCategory> Categories)
+    IReadOnlyList<IndexerCategory> Categories,
+    double? SeedRatio = null,
+    int? SeedTimeMinutes = null)
 {
     /// <summary>Only torrent indexers can be grabbed from; Krakarr has no usenet download client.</summary>
     public bool Supported => string.Equals(Protocol, "torrent", StringComparison.OrdinalIgnoreCase);
@@ -37,9 +39,12 @@ public sealed class ProwlarrClient(IHttpClientFactory httpClientFactory) : IProw
     public async Task<IReadOnlyList<ProwlarrIndexer>> GetIndexersAsync(ProwlarrConnection connection, CancellationToken ct = default)
     {
         var http = httpClientFactory.CreateClient(TorznabClient.HttpClientName);
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"{NormalizeUrl(connection.Url)}/api/v1/indexer");
-        request.Headers.Add("X-Api-Key", connection.ApiKey);
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var response = await IndexerRequests.SendAsync(http, new Uri($"{NormalizeUrl(connection.Url)}/api/v1/indexer"), url =>
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Add("X-Api-Key", connection.ApiKey);
+            return request;
+        }, ct);
         if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
         {
             throw new IndexerException("Prowlarr rejected the API key");
@@ -76,9 +81,18 @@ public sealed class ProwlarrClient(IHttpClientFactory httpClientFactory) : IProw
                 i.Enable,
                 i.Priority is >= 1 and <= 50 ? i.Priority : 25,
                 i.SupportsRss,
-                FlattenCategories(i.Capabilities?.Categories)))
+                FlattenCategories(i.Capabilities?.Categories),
+                Limit(i, "torrentBaseSettings.seedRatio"),
+                Limit(i, "torrentBaseSettings.seedTime") is { } minutes and <= int.MaxValue ? (int)minutes : null))
             .OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
+    }
+
+    /// <summary>A seeding limit from the indexer's settings (Prowlarr's seed time is in minutes too), or null when not set.</summary>
+    private static double? Limit(IndexerResource indexer, string field)
+    {
+        var value = indexer.Fields?.Find(f => f.Name == field)?.Value;
+        return value is { ValueKind: JsonValueKind.Number } number && number.TryGetDouble(out var limit) && limit > 0 ? limit : null;
     }
 
     private static List<IndexerCategory> FlattenCategories(List<CategoryResource>? categories)
@@ -120,6 +134,13 @@ public sealed class ProwlarrClient(IHttpClientFactory httpClientFactory) : IProw
         public int Priority { get; set; }
         public bool SupportsRss { get; set; }
         public CapabilitiesResource? Capabilities { get; set; }
+        public List<FieldResource>? Fields { get; set; }
+    }
+
+    private sealed class FieldResource
+    {
+        public string? Name { get; set; }
+        public JsonElement? Value { get; set; }
     }
 
     private sealed class CapabilitiesResource
