@@ -370,6 +370,8 @@ public static class SubtitleEndpoints
 
     private static async Task<IResult> DownloadAsync(SubtitleDownloadRequest req, SubtitleService service, CancellationToken ct)
     {
+        if (Languages.Normalize(req.Candidate.Language) is null)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["candidate.language"] = ["Unknown language"] });
         var target = await ResolveAsync(service, req.MovieFileId, req.EpisodeFileId, ct);
         if (target is null) return Results.NotFound();
         try
