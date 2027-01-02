@@ -1,4 +1,4 @@
-using Krakarr.Core.Configuration;
+using Krakarr.Core.Domain;
 using Krakarr.Core.Health;
 
 namespace Krakarr.Downloads;
@@ -16,20 +16,20 @@ public sealed class DownloadClientHealthCheck(DownloadClientRouter router) : IHe
     {
         var selected = (await router.GetSettingsAsync(ct)).Client;
         var problems = router.All
-            .Where(c => c.LastError is not null && (c.Kind == selected || c.IsActive))
-            .Select(c => c.Kind == selected
-                ? new HealthProblem(c.Kind.ToString(), HealthSeverity.Error,
-                    $"{Label(c.Kind)} is not working, so nothing can be downloaded: {c.LastError}", "/settings/downloads")
-                : new HealthProblem(c.Kind.ToString(), HealthSeverity.Warning,
-                    LeftoverProblem(c.Kind, c.LastError), "/downloads"))
+            .Where(c => c.LastError is not null && (c.Name == selected || c.IsActive))
+            .Select(c => c.Name == selected
+                ? new HealthProblem(c.Name, HealthSeverity.Error,
+                    $"{Label(c)} is not working, so nothing can be downloaded: {c.LastError}", "/settings/downloads")
+                : new HealthProblem(c.Name, HealthSeverity.Warning,
+                    LeftoverProblem(c), "/downloads"))
             .ToList();
         return problems;
     }
 
     /// <summary>What is wrong with a client that isn't the selected one but has downloads.</summary>
-    private static string LeftoverProblem(DownloadClientKind kind, string? error) => kind == DownloadClientKind.Direct
-        ? $"Direct downloads are not working: {error}"
-        : $"{Label(kind)} still has downloads from before switching clients but is not working: {error}";
+    private static string LeftoverProblem(IDownloadClientImpl client) => client.Name == DownloadClients.Direct
+        ? $"Direct downloads are not working: {client.LastError}"
+        : $"{Label(client)} still has downloads from before switching clients but is not working: {client.LastError}";
 
-    private static string Label(DownloadClientKind kind) => kind == DownloadClientKind.QBittorrent ? "qBittorrent" : "The built-in download client";
+    private static string Label(IDownloadClientImpl client) => client.Name == DownloadClients.Embedded ? "The built-in download client" : client.DisplayName;
 }

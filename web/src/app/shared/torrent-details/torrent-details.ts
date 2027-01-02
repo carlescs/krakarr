@@ -12,7 +12,7 @@ import { SortHeader } from '../sort-header/sort-header';
 
 type Tab = 'overview' | 'files' | 'peers' | 'trackers';
 
-/** Live details of one torrent (works for the built-in engine and qBittorrent) or direct download. */
+/** Live details of one torrent (works for the built-in engine and external clients) or direct download. */
 @Component({
   selector: 'kr-torrent-details',
   imports: [RouterLink, Modal, Progress, StateBadge, SortHeader, BytesPipe, SpeedPipe, DurationPipe, DatePipe, DecimalPipe],

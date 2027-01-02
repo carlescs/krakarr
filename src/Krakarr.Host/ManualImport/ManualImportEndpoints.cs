@@ -1,5 +1,5 @@
 using Krakarr.Core.Jobs;
-using Krakarr.Downloads.QBittorrent;
+using Krakarr.Downloads.Clients;
 using Krakarr.Host.Auth;
 
 namespace Krakarr.Host.ManualImport;
@@ -64,7 +64,7 @@ public static class ManualImportEndpoints
         {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
         }
-        catch (Exception ex) when (ex is QBittorrentException or HttpRequestException)
+        catch (Exception ex) when (ex is DownloadClientException or HttpRequestException)
         {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status502BadGateway);
         }

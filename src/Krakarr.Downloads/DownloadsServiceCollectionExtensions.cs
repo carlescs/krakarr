@@ -1,8 +1,9 @@
 using Krakarr.Core.Health;
 using Krakarr.Core.Http;
 using Krakarr.Core.Jobs;
+using Krakarr.Downloads.Clients;
 using Krakarr.Downloads.Direct;
-using Krakarr.Downloads.QBittorrent;
+using Krakarr.Plugins;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -19,11 +20,14 @@ public static class DownloadsServiceCollectionExtensions
         services.AddSingleton<IDownloadClientImpl>(sp => sp.GetRequiredService<EmbeddedTorrentEngine>());
         services.AddHostedService(sp => sp.GetRequiredService<EmbeddedTorrentEngine>());
 
-        // External qBittorrent (syncs while selected or while it owns downloads).
-        services.AddSingleton<QBittorrentApiFactory>();
-        services.AddSingleton<QBittorrentEngine>();
-        services.AddSingleton<IDownloadClientImpl>(sp => sp.GetRequiredService<QBittorrentEngine>());
-        services.AddHostedService(sp => sp.GetRequiredService<QBittorrentEngine>());
+        // External clients, from plugins (each syncs while selected or while it owns downloads).
+        services.AddPluginHost<DownloadClientPlugins>();
+        services.AddSingleton<DownloadClientDirectory>();
+        services.AddSingleton<ExternalDownloadClients>();
+        services.AddHostedService(sp => sp.GetRequiredService<ExternalDownloadClients>());
+        services.AddHttpClient(DownloadClientHttp.ClientName, c => c.DefaultRequestHeaders.UserAgent.ParseAdd("Krakarr/0.1"))
+            .ConfigurePrimaryHttpMessageHandler(DownloadClientHttp.CreateHandler)
+            .RemoveAllLoggers();
 
         // Direct HTTP downloads: always available, next to the selected torrent client.
         services.AddSingleton<DirectDownloadEngine>();

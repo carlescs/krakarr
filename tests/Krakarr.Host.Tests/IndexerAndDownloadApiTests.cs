@@ -107,7 +107,7 @@ public sealed class IndexerAndDownloadApiTests(KrakarrFactory factory) : IClassF
         Assert.Equal(JsonValueKind.Array, issues.ValueKind);
 
         var clientStatus = await client.GetFromJsonAsync<JsonElement>("/api/v1/downloads/client", ct);
-        Assert.True(clientStatus.TryGetProperty("kind", out _));
+        Assert.Equal(("embedded", "Built-in"), (clientStatus.GetProperty("name").GetString(), clientStatus.GetProperty("displayName").GetString()));
 
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/v1/downloads/0000000000000000000000000000000000000000/details", ct)).StatusCode);
 

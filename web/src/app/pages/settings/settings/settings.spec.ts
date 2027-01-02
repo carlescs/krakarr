@@ -286,7 +286,7 @@ describe('SettingsPage', () => {
       providers: routed,
       api: mockApi({
         settings: async (section: string) =>
-          ({ downloads: { client: 'Embedded', qBittorrent: {}, direct: { maxActive: 3, maxDownloadRateKiB: 0 } }, automation: { rssSyncIntervalMinutes: 15 }, languages: { preferred: [] } })[section] ?? {},
+          ({ downloads: { client: 'embedded', clients: {}, direct: { maxActive: 3, maxDownloadRateKiB: 0 } }, automation: { rssSyncIntervalMinutes: 15 }, languages: { preferred: [] } })[section] ?? {},
         rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
         saveSettings: async (_: string, value: unknown) => value,
       }),
@@ -295,29 +295,8 @@ describe('SettingsPage', () => {
     await open(fixture, 'downloads');
     button(el, 'Save').click();
     await settle(fixture);
-    expect(api.saveSettings).toHaveBeenCalledWith('downloads', expect.objectContaining({ client: 'Embedded' }));
+    expect(api.saveSettings).toHaveBeenCalledWith('downloads', expect.objectContaining({ client: 'embedded' }));
     expect(api.saveSettings).toHaveBeenCalledWith('automation', { rssSyncIntervalMinutes: 15 });
-  });
-
-  it.each([
-    ['http://qbittorrent:8080', true],
-    ['http://localhost:8080', false],
-    ['http://127.0.0.1:8080', false],
-    ['https://qbittorrent.example', false],
-    ['', false],
-  ])('warns that credentials for %s travel unencrypted: %s', async (url, warned) => {
-    setupTest({
-      providers: routed,
-      api: mockApi({
-        settings: async (section: string) =>
-          ({ downloads: { client: 'QBittorrent', qBittorrent: { url }, direct: { maxActive: 3, maxDownloadRateKiB: 0 } }, automation: {}, languages: { preferred: [] } })[section] ?? {},
-        rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
-      }),
-    });
-    const { fixture, el } = await render();
-    await open(fixture, 'downloads');
-    expect(el.querySelector('#settings-qbittorrent-webui-url')).not.toBeNull();
-    expect(el.querySelector('[data-http-warning]') !== null).toBe(warned);
   });
 
   it('saves what to do with propers and repacks', async () => {
@@ -325,7 +304,7 @@ describe('SettingsPage', () => {
     const api = setupTest({
       providers: routed,
       api: mockApi({
-        settings: async (section: string) => ({ downloads: { client: 'Embedded', qBittorrent: {}, direct: { maxActive: 3, maxDownloadRateKiB: 0 } }, automation, languages: { preferred: [] } })[section] ?? {},
+        settings: async (section: string) => ({ downloads: { client: 'embedded', clients: {}, direct: { maxActive: 3, maxDownloadRateKiB: 0 } }, automation, languages: { preferred: [] } })[section] ?? {},
         rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
         saveSettings: async (_: string, value: unknown) => value,
       }),
@@ -346,7 +325,7 @@ describe('SettingsPage', () => {
     const api = setupTest({
       providers: routed,
       api: mockApi({
-        settings: async (section: string) => ({ downloads: { client: 'Embedded', qBittorrent: {}, direct: { maxActive: 3, maxDownloadRateKiB: 0 } }, automation, languages: { preferred: [] } })[section] ?? {},
+        settings: async (section: string) => ({ downloads: { client: 'embedded', clients: {}, direct: { maxActive: 3, maxDownloadRateKiB: 0 } }, automation, languages: { preferred: [] } })[section] ?? {},
         rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
         saveSettings: async (_: string, value: unknown) => value,
       }),

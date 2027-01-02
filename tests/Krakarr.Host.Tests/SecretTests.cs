@@ -34,7 +34,7 @@ public sealed class SecretTests(KrakarrFactory factory) : IClassFixture<KrakarrF
     public void Same_target_ignores_only_spelling(string? a, string? b, bool same) => Assert.Equal(same, Secrets.SameTarget(a, b));
 
     [Theory]
-    [InlineData("downloads", "{\"client\":\"QBittorrent\",\"qBittorrent\":{\"url\":\"URL\",\"password\":\"SECRET\",\"tag\":\"krakarr\"}}", "downloads/client/test")]
+    [InlineData("downloads", "{\"client\":\"qbittorrent\",\"clients\":{\"qbittorrent\":{\"settings\":{\"url\":\"URL\",\"password\":\"SECRET\"}}}}", "downloads/client/test")]
     [InlineData("media-servers/jellyfin", "{\"settings\":{\"url\":\"URL\",\"apiKey\":\"SECRET\"}}", "settings/media-servers/jellyfin/test")]
     [InlineData("media-servers/emby", "{\"settings\":{\"url\":\"URL\",\"apiKey\":\"SECRET\"}}", "settings/media-servers/emby/test")]
     [InlineData("media-servers/plex", "{\"settings\":{\"url\":\"URL\",\"token\":\"SECRET\"}}", "settings/media-servers/plex/test")]

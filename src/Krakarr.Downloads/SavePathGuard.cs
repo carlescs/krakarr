@@ -9,18 +9,18 @@ namespace Krakarr.Downloads;
 public sealed class SavePathGuard(KrakarrDbContext db, ISettingsService settings, KrakarrPaths paths)
 {
     /// <summary>
-    /// The download directory, the root folders and, with qBittorrent, its save path and path mapping (as Krakarr sees them).
+    /// The download directory, the root folders and, with an external client, its save path and path mapping (as Krakarr sees them).
     /// Check a path against them with <see cref="PathGuard.IsInside"/>.
     /// </summary>
     public async Task<IReadOnlyList<string?>> AllowedFoldersAsync(CancellationToken ct)
     {
         var client = await settings.GetAsync<DownloadClientSettings>(ct);
         List<string?> allowed = await db.RootFolders.AsNoTracking().Select(r => (string?)r.Path).ToListAsync(ct);
-        allowed.Add(DownloadFolder.Resolve(client with { Client = DownloadClientKind.Embedded }, paths));
-        if (client.Client == DownloadClientKind.QBittorrent)
+        allowed.Add(DownloadFolder.BuiltIn(client, paths));
+        if (client.Clients.GetValueOrDefault(client.Client) is { } external)
         {
             allowed.Add(DownloadFolder.Resolve(client, paths));
-            allowed.Add(client.QBittorrent.LocalPathPrefix?.Trim());
+            allowed.Add(external.LocalPathPrefix);
         }
 
         return allowed;
@@ -28,7 +28,7 @@ public sealed class SavePathGuard(KrakarrDbContext db, ISettingsService settings
 
     /// <summary>
     /// The normalized save path (as Krakarr sees it), or null when none was asked for. Allowed are the download directory,
-    /// the root folders and, with qBittorrent, its save path and path mapping.
+    /// the root folders and, with an external client, its save path and path mapping.
     /// </summary>
     /// <exception cref="ArgumentException">The path is outside those folders, or in a protected one.</exception>
     public async Task<string?> CheckAsync(string? savePath, CancellationToken ct)

@@ -3,6 +3,8 @@ using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
 using Krakarr.Data;
+using Krakarr.Core.Plugins;
+using Krakarr.Downloads.Clients;
 using Krakarr.Downloads.QBittorrent;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -11,19 +13,19 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Krakarr.Downloads.Tests;
 
-public sealed class QBittorrentEngineTests : IAsyncLifetime
+/// <summary>The qBittorrent plugin together with the sync that works for every external client.</summary>
+public sealed class QBittorrentClientTests : IAsyncLifetime
 {
     private const string Hash = "0123456789abcdef0123456789abcdef01234567";
     private readonly SqliteConnection _connection = new("Data Source=:memory:");
     private readonly FakeQBittorrent _fake = new();
     private ServiceProvider _services = null!;
-    private QBittorrentEngine _engine = null!;
+    private ExternalDownloadClient _engine = null!;
     private DownloadClientSettings _settings = null!;
 
-    private sealed class FakeFactory(FakeQBittorrent fake) : QBittorrentApiFactory
-    {
-        public override QBittorrentApi Create(QBittorrentSettings settings) => new(settings, fake);
-    }
+    private const string QBittorrent = "qbittorrent";
+
+    private PluginValues Connecting(string? password = null) => Values.Of(("url", "https://qbt.local:8080"), ("username", "admin"), ("password", password ?? _fake.Password), ("tag", "krakarr"));
 
     public async ValueTask InitializeAsync()
     {
@@ -38,22 +40,18 @@ public sealed class QBittorrentEngineTests : IAsyncLifetime
             await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().Database.EnsureCreatedAsync();
             _settings = new DownloadClientSettings
             {
-                Client = DownloadClientKind.QBittorrent,
-                QBittorrent = new QBittorrentSettings
-                {
-                    Url = "http://qbt.local:8080", Username = "admin", Password = "secret", Tag = "krakarr",
-                    RemotePathPrefix = "/downloads", LocalPathPrefix = "/data/downloads",
-                },
+                Client = QBittorrent,
+                Clients = new() { [QBittorrent] = new() { Settings = Connecting(), RemotePathPrefix = "/downloads", LocalPathPrefix = "/data/downloads" } },
             };
             await scope.ServiceProvider.GetRequiredService<ISettingsService>().SaveAsync(_settings);
         }
 
-        _engine = new QBittorrentEngine(_services.GetRequiredService<IServiceScopeFactory>(), new FakeFactory(_fake), new DownloadStatusFeed(new NullEventHub()), NullLogger<QBittorrentEngine>.Instance);
+        _engine = new ExternalDownloadClient(QBittorrent, new FakeDirectory(new QBittorrentClient(_fake)), _services.GetRequiredService<IServiceScopeFactory>(),
+            new DownloadStatusFeed(new NullEventHub()), NullLogger.Instance);
     }
 
     public async ValueTask DisposeAsync()
     {
-        _engine.Dispose();
         await _services.DisposeAsync();
         await _connection.DisposeAsync();
     }
@@ -70,7 +68,7 @@ public sealed class QBittorrentEngineTests : IAsyncLifetime
         var ct = TestContext.Current.CancellationToken;
         var row = await _engine.AddMagnetAsync($"magnet:?xt=urn:btih:{Hash}&dn=Movie.2020.1080p", new AddTorrentOptions { Category = "movies", MovieId = 5 }, ct);
 
-        Assert.Equal(DownloadClients.QBittorrent, row.Client);
+        Assert.Equal(QBittorrent, row.Client);
         Assert.Equal(Hash, row.InfoHash);
         var add = _fake.Requests.Single(r => r.Path == "/api/v2/torrents/add");
         Assert.Contains("krakarr", add.Body);
@@ -129,12 +127,12 @@ public sealed class QBittorrentEngineTests : IAsyncLifetime
         {
             db.Downloads.Add(new Download
             {
-                Client = DownloadClients.QBittorrent, InfoHash = Hash, Name = "Gone", SavePath = "/x", MovieId = 3,
+                Client = QBittorrent, InfoHash = Hash, Name = "Gone", SavePath = "/x", MovieId = 3,
                 Added = DateTimeOffset.UtcNow.AddMinutes(-10),
             });
             db.Downloads.Add(new Download
             {
-                Client = DownloadClients.QBittorrent, InfoHash = "1111111111111111111111111111111111111111", Name = "Manual gone", SavePath = "/x",
+                Client = QBittorrent, InfoHash = "1111111111111111111111111111111111111111", Name = "Manual gone", SavePath = "/x",
                 Added = DateTimeOffset.UtcNow.AddMinutes(-10),
             });
             return await db.SaveChangesAsync(ct);
@@ -144,7 +142,7 @@ public sealed class QBittorrentEngineTests : IAsyncLifetime
 
         var rows = await WithDb(db => db.Downloads.ToListAsync(ct));
         var movieRow = Assert.Single(rows);
-        Assert.Equal(QBittorrentEngine.RemovedMessage, movieRow.ImportMessage);
+        Assert.Equal("Removed from qBittorrent", movieRow.ImportMessage);
     }
 
     private async Task AddRowAsync(string hash, int? movieId, bool imported, int? indexerId = null)
@@ -153,7 +151,7 @@ public sealed class QBittorrentEngineTests : IAsyncLifetime
         {
             db.Downloads.Add(new Download
             {
-                Client = DownloadClients.QBittorrent, InfoHash = hash, Name = hash[..4], SavePath = "/x", MovieId = movieId, Imported = imported, IndexerId = indexerId,
+                Client = QBittorrent, InfoHash = hash, Name = hash[..4], SavePath = "/x", MovieId = movieId, Imported = imported, IndexerId = indexerId,
                 Added = DateTimeOffset.UtcNow.AddDays(-1),
             });
             return await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -322,7 +320,7 @@ public sealed class QBittorrentEngineTests : IAsyncLifetime
         Assert.Contains("v4.6.3", result.Version);
         Assert.Contains("1 torrent", result.Message);
 
-        var bad = await _engine.TestAsync(_settings with { QBittorrent = _settings.QBittorrent with { Password = "wrong" } }, TestContext.Current.CancellationToken);
+        var bad = await _engine.TestAsync(_settings with { Clients = new() { [QBittorrent] = new() { Settings = Connecting(Guid.NewGuid().ToString("N")) } } }, TestContext.Current.CancellationToken);
         Assert.False(bad.Success);
     }
 

@@ -42,9 +42,9 @@ public sealed class EmbeddedTorrentEngine(
     /// <summary>How often a running engine checks whether it is still needed (selected or owning downloads).</summary>
     private const int ActiveCheckTicks = 30;
 
-    public DownloadClientKind Kind => DownloadClientKind.Embedded;
-
     public string Name => DownloadClients.Embedded;
+
+    public string DisplayName => "Built-in";
 
     public bool IsActive => _engine is not null;
 
@@ -120,7 +120,7 @@ public sealed class EmbeddedTorrentEngine(
                 }
 
                 var statuses = GetStatuses();
-                await statusFeed.PublishAsync(Kind, statuses, stoppingToken);
+                await statusFeed.PublishAsync(Name, statuses, stoppingToken);
 
                 // Persist state every 5 seconds.
                 if (tick % 5 == 0)
@@ -140,7 +140,7 @@ public sealed class EmbeddedTorrentEngine(
     {
         using var scope = scopeFactory.CreateScope();
         var settings = await scope.ServiceProvider.GetRequiredService<ISettingsService>().GetAsync<DownloadClientSettings>(ct);
-        return settings.Client == DownloadClientKind.Embedded
+        return settings.Client == DownloadClients.Embedded
             || await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().Downloads.AnyAsync(d => d.Client == DownloadClients.Embedded, ct);
     }
 
@@ -174,7 +174,7 @@ public sealed class EmbeddedTorrentEngine(
         _uploadBaseline.Clear();
         _downloadBaseline.Clear();
         _ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await statusFeed.PublishAsync(Kind, [], CancellationToken.None);
+        await statusFeed.PublishAsync(Name, [], CancellationToken.None);
     }
 
     private async Task StartEngineAsync(CancellationToken ct)

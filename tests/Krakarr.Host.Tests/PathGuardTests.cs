@@ -105,7 +105,7 @@ public sealed class RequestPathTests(KrakarrFactory factory) : IClassFixture<Kra
     }
 
     [Fact]
-    public async Task Save_paths_in_downloads_root_folders_and_the_qbittorrent_mapping_are_allowed()
+    public async Task Save_paths_in_downloads_root_folders_and_the_clients_mapping_are_allowed()
     {
         _ = factory.Services;
         using var scope = factory.Services.CreateScope();
@@ -124,8 +124,8 @@ public sealed class RequestPathTests(KrakarrFactory factory) : IClassFixture<Kra
 
             await settings.SaveAsync(new DownloadClientSettings
             {
-                Client = DownloadClientKind.QBittorrent,
-                QBittorrent = new QBittorrentSettings { RemotePathPrefix = "/downloads", LocalPathPrefix = "/guard-mapped", SavePath = "/guard-other" },
+                Client = "qbittorrent",
+                Clients = new() { ["qbittorrent"] = new() { RemotePathPrefix = "/downloads", LocalPathPrefix = "/guard-mapped", SavePath = "/guard-other" } },
             }, Ct);
             Assert.Equal("/guard-mapped/tv", await guard.CheckAsync("/guard-mapped/tv", Ct));
             Assert.Equal("/guard-other/tv", await guard.CheckAsync("/guard-other/tv", Ct));

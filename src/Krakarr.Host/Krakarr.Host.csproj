@@ -32,6 +32,8 @@
                       Link="plugins/notifications/%(Filename).dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="../Plugins/Krakarr.MediaServers.*/*.csproj" ReferenceOutputAssembly="false" OutputItemType="Content"
                       Link="plugins/mediaservers/%(Filename).dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <ProjectReference Include="../Plugins/Krakarr.Downloads.*/*.csproj" ReferenceOutputAssembly="false" OutputItemType="Content"
+                      Link="plugins/downloads/%(Filename).dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" />
     <PackageReference Include="OpenTelemetry" />

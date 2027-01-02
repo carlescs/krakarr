@@ -5,7 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Api, SettingsMap, errorMessage } from '../../../core/api';
 import { Events } from '../../../core/events';
 import {
-  AutomationSettings, Language, SubtitleProvider, SubtitleProviderMedia, SubtitleProviderName, SubtitleProviderSettings, SubtitleSettings, SubtitleSyncTools, DownloadClientKind, DownloadClientSettings, DownloadClientTestResult, GeneralSettings, MediaManagementSettings, MetadataSettings, OtlpProtocol, Quality,
+  AutomationSettings, Language, SubtitleProvider, SubtitleProviderMedia, SubtitleProviderName, SubtitleProviderSettings, SubtitleSettings, SubtitleSyncTools, DownloadClientSettings, GeneralSettings, MediaManagementSettings, MetadataSettings, OtlpProtocol, Quality,
   CustomFormat, QualityProfile, ScheduledTaskInfo, SystemStatus, TelemetrySettings, TelemetryStatus,
 } from '../../../core/models';
 import { Dialogs } from '../../../core/dialogs';
@@ -22,6 +22,7 @@ import { BackupSettingsPanel } from '../backups/backups';
 import { DatabaseSettings } from '../database/database';
 import { LibrarySettings } from '../libraries/libraries';
 import { NotificationAgents } from '../notification-agents/notification-agents';
+import { DownloadClientForm } from '../download-client/download-client';
 import { MediaServerSettings } from '../media-servers/media-servers';
 import { CustomFormats } from '../custom-formats/custom-formats';
 import { SETTINGS_SECTIONS, SettingsTab, settingsTitle } from '../../../core/settings-nav';
@@ -104,7 +105,7 @@ type Tab = SettingsTab;
 
 @Component({
   selector: 'kr-settings',
-  imports: [RouterLink, LanguagePicker, FormsModule, Modal, UsersSettings, LibrarySettings, HealthSettings, BackupSettingsPanel, DatabaseSettings, MediaServerSettings, NotificationAgents, SortHeader, CustomFormats, PluginFields, Plugins, TranscodeSettingsForm, TranscodeRules, TranscodeEncoders],
+  imports: [RouterLink, LanguagePicker, FormsModule, Modal, UsersSettings, LibrarySettings, HealthSettings, BackupSettingsPanel, DatabaseSettings, MediaServerSettings, DownloadClientForm, NotificationAgents, SortHeader, CustomFormats, PluginFields, Plugins, TranscodeSettingsForm, TranscodeRules, TranscodeEncoders],
   templateUrl: './settings.html',
   host: {
     // After the forms' own handlers, as events bubble up to the page.
@@ -140,11 +141,6 @@ export class SettingsPage implements OnInit {
   protected readonly profileForm = signal<QualityProfile | null>(null);
   /** Custom formats the profile editor scores. */
   protected readonly customFormats = signal<CustomFormat[]>([]);
-  protected readonly clientOptions: { id: DownloadClientKind; label: string; description: string }[] = [
-    { id: 'Embedded', label: 'Built-in', description: 'Krakarr downloads torrents itself. Nothing else to run.' },
-    { id: 'QBittorrent', label: 'qBittorrent', description: 'Use an existing qBittorrent via its WebUI; only tagged torrents are managed.' },
-  ];
-  protected readonly clientTest = signal<DownloadClientTestResult | null>(null);
   protected readonly subtitles = signal<SubtitleSettings | null>(null);
   protected readonly subtitleProviders = signal<SubtitleProvider[]>([]);
   /** Which subtitle sync tools the server found (null while loading). */
@@ -178,7 +174,6 @@ export class SettingsPage implements OnInit {
   protected readonly subtitleTests = signal<Partial<Record<SubtitleProviderName, { success: boolean; message: string }>>>({});
   /** Subtitle providers being tested; each Test button only waits for its own provider. */
   protected readonly testingSubtitles = signal<ReadonlySet<SubtitleProviderName>>(new Set());
-  protected readonly testingClient = signal(false);
   protected readonly selectableQualities = computed(() => this.qualities().filter(q => q.id !== 0));
   protected readonly tokenDocs = NAMING_TOKENS;
   protected readonly sampleMovie = { ...sampleValues(NAMING_TOKENS[0].tokens), ...sampleValues(NAMING_TOKENS[2].tokens) };
@@ -262,7 +257,6 @@ export class SettingsPage implements OnInit {
       case 'downloads':
         this.downloads.set(this.saved.get('downloads') ?? null);
         this.automation.set(this.saved.get('automation') ?? null);
-        this.clientTest.set(null);
         break;
       case 'subtitles': this.subtitles.set(this.saved.get('subtitles') ?? null); break;
       case 'metadata': this.metadata.set(this.saved.get('metadata') ?? null); break;
@@ -368,13 +362,6 @@ export class SettingsPage implements OnInit {
   protected languageName(code: string) { return this.languages().find(l => l.code === code)?.name ?? code; }
   protected addLanguage(list: string[], code: string) { return code && !list.includes(code) ? [...list, code] : list; }
   protected removeLanguage(list: string[], code: string) { return list.filter(c => c !== code); }
-
-  /** True for an http:// URL to another host, where the credentials sent with each request can be read on the way. */
-  protected sendsSecretsInClear(url: string | null | undefined) {
-    if (!url || !URL.canParse(url)) return false;
-    const { protocol, hostname } = new URL(url);
-    return protocol === 'http:' && !/^(localhost|127(\.\d+){3}|\[::1\])$/.test(hostname);
-  }
 
   protected isTestingSubtitles(provider: SubtitleProviderName) { return this.testingSubtitles().has(provider); }
   protected isTestingAnySubtitles() { return this.testingSubtitles().size > 0; }
@@ -518,13 +505,6 @@ export class SettingsPage implements OnInit {
     this.toasts.success('Settings saved');
     await new Promise(resolve => setTimeout(resolve, this.telemetryStatusDelayMs));
     this.telemetryStatus.set(await this.api.telemetryStatus());
-  }
-
-  async testClient(settings: DownloadClientSettings) {
-    this.testingClient.set(true);
-    try { this.clientTest.set(await this.api.testDownloadClient(settings)); }
-    catch (e) { this.clientTest.set({ success: false, message: errorMessage(e) }); }
-    finally { this.testingClient.set(false); }
   }
 
   // Profiles

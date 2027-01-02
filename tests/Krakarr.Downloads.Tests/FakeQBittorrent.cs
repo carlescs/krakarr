@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace Krakarr.Downloads.Tests;
 
 /// <summary>In-memory stand-in for the qBittorrent WebUI API.</summary>
-public sealed class FakeQBittorrent : HttpMessageHandler
+public sealed class FakeQBittorrent : HttpMessageHandler, IHttpClientFactory
 {
     public sealed record FakeTorrent(string Hash, string Name, string Tags, double Progress = 0, string State = "downloading", string SavePath = "/downloads/",
         string? V1 = null, string? V2 = null, double Ratio = 0);
@@ -13,11 +13,17 @@ public sealed class FakeQBittorrent : HttpMessageHandler
     public List<FakeTorrent> Torrents { get; } = [];
     public List<(string Method, string Path, string Query, string Body, string? Cookie)> Requests { get; } = [];
     public string WebApiVersion { get; set; } = "2.9.3";
-    public string Password { get; set; } = "secret";
+    /// <summary>Different on every run.</summary>
+    public string Password { get; } = Guid.NewGuid().ToString("N");
     public int ForbidNextRequests { get; set; }
     /// <summary>When set, requests carrying "Authorization: Bearer {ApiKey}" are accepted without a session.</summary>
     public string? ApiKey { get; set; }
+    /// <summary>When set, every request is answered with it.</summary>
+    public Func<HttpResponseMessage>? Answer { get; set; }
     private string _sid = "sid-1";
+
+    public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -26,7 +32,7 @@ public sealed class FakeQBittorrent : HttpMessageHandler
         var body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
         var cookie = request.Headers.TryGetValues("Cookie", out var c) ? string.Join(";", c) : null;
         Requests.Add((request.Method.Method, path, query, body, cookie));
-        return Authenticate(request, path, body, cookie) ?? Respond(path, query, body);
+        return Answer?.Invoke() ?? Authenticate(request, path, body, cookie) ?? Respond(path, query, body);
     }
 
     /// <summary>Handles the login, and refuses requests without a valid session or API key; null lets the request through.</summary>

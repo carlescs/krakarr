@@ -3,6 +3,7 @@ using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
 using Krakarr.Data;
+using Krakarr.Downloads.Clients;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -59,7 +60,7 @@ public sealed record TorrentStatus
     public bool Imported { get; init; }
     public string? ImportMessage { get; init; }
     public string? ErrorMessage { get; init; }
-    /// <summary>Which client owns the torrent (<see cref="DownloadClients"/>).</summary>
+    /// <summary>Name of the client that owns the torrent (<see cref="Download.Client"/>).</summary>
     public string Client { get; init; } = DownloadClients.Embedded;
     /// <summary>Connections a direct download uses right now; null for torrents.</summary>
     public int? Connections { get; init; }
@@ -212,12 +213,12 @@ public interface ITorrentEngine
     Task<TorrentDetails?> GetDetailsAsync(string infoHash, CancellationToken ct = default);
 }
 
-/// <summary>A concrete download client implementation.</summary>
+/// <summary>A download client Krakarr runs itself, or an external one (<see cref="ExternalDownloadClient"/>).</summary>
 public interface IDownloadClientImpl : ITorrentEngine
 {
-    DownloadClientKind Kind { get; }
     /// <summary>The <see cref="Download.Client"/> value of the torrents this client owns.</summary>
     string Name { get; }
+    string DisplayName { get; }
     /// <summary>
     /// True while the client runs: it is the selected client, or it still owns downloads (for example torrents left
     /// seeding after switching to another client).
@@ -225,6 +226,8 @@ public interface IDownloadClientImpl : ITorrentEngine
     bool IsActive { get; }
     /// <summary>Last connection/startup error, or null when healthy.</summary>
     string? LastError { get; }
+    /// <summary>Why nothing is known of its downloads, which must then be taken to still exist; null while it is there.</summary>
+    string? Unavailable => null;
     Task<DownloadClientTestResult> TestAsync(DownloadClientSettings settings, CancellationToken ct = default);
 }
 
@@ -236,12 +239,13 @@ public interface IDownloadClientImpl : ITorrentEngine
 public sealed class DownloadClientRouter(
     IEnumerable<IDownloadClientImpl> clients,
     SettingsCache settingsCache,
-    IServiceScopeFactory scopeFactory) : ITorrentEngine
+    IServiceScopeFactory scopeFactory,
+    ExternalDownloadClients? external = null) : ITorrentEngine
 {
-    private readonly IDownloadClientImpl[] _all = clients.ToArray();
-    private readonly IReadOnlyDictionary<DownloadClientKind, IDownloadClientImpl> _clients = clients.ToDictionary(c => c.Kind);
+    private readonly IDownloadClientImpl[] _builtIn = clients.ToArray();
 
-    public IReadOnlyList<IDownloadClientImpl> All => _all;
+    /// <summary>The built-in clients and the external ones in use.</summary>
+    public IReadOnlyList<IDownloadClientImpl> All => external is null ? _builtIn : [.. _builtIn, .. external.All];
 
     /// <summary>The download client settings, from the cache when they are in it.</summary>
     public async ValueTask<DownloadClientSettings> GetSettingsAsync(CancellationToken ct = default)
@@ -258,8 +262,8 @@ public sealed class DownloadClientRouter(
     /// <summary>The client new torrents are added to.</summary>
     public async ValueTask<IDownloadClientImpl> GetCurrentAsync(CancellationToken ct = default) => Get((await GetSettingsAsync(ct)).Client);
 
-    public IDownloadClientImpl Get(DownloadClientKind kind) =>
-        _clients.TryGetValue(kind, out var client) ? client : throw new InvalidOperationException($"Download client {kind} is not available");
+    public IDownloadClientImpl Get(string name) =>
+        Array.Find(_builtIn, c => c.Name == name) ?? external?.Get(name) ?? throw new InvalidOperationException($"Download client {name} is not available");
 
     /// <summary>The client that owns a torrent; the selected client when Krakarr doesn't track it.</summary>
     public async Task<IDownloadClientImpl> OwnerAsync(string infoHash, CancellationToken ct = default)
@@ -268,7 +272,7 @@ public sealed class DownloadClientRouter(
         var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
         var hash = infoHash.ToLowerInvariant();
         var name = await db.Downloads.AsNoTracking().Where(d => d.InfoHash == hash).Select(d => d.Client).FirstOrDefaultAsync(ct);
-        return Array.Find(_all, c => c.Name == name) ?? await GetCurrentAsync(ct);
+        return name is null ? await GetCurrentAsync(ct) : Get(name);
     }
 
     public Task<Download> AddMagnetAsync(string magnetUri, AddTorrentOptions options, CancellationToken ct = default) =>
@@ -278,8 +282,8 @@ public sealed class DownloadClientRouter(
         AddAsync(client => client.AddTorrentAsync(torrentData, options, ct), ct);
 
     /// <summary>
-    /// Adds to the selected client. Krakarr keeps a download row after its torrent left the client (removed in
-    /// qBittorrent, or a torrent the built-in engine couldn't restore), which would block grabbing the same torrent
+    /// Adds to the selected client. Krakarr keeps a download row after its torrent left the client (removed
+    /// there, or a torrent the built-in engine couldn't restore), which would block grabbing the same torrent
     /// again; such a row is forgotten and the add retried once.
     /// </summary>
     private async Task<Download> AddAsync(Func<IDownloadClientImpl, Task<Download>> add, CancellationToken ct)
@@ -305,10 +309,13 @@ public sealed class DownloadClientRouter(
         var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
         var hash = infoHash.ToLowerInvariant();
         var row = await db.Downloads.AsNoTracking().Where(d => d.InfoHash == hash)
-            .Select(d => new { d.Id, d.Name, d.Added }).FirstOrDefaultAsync(ct);
+            .Select(d => new { d.Id, d.Name, d.Added, d.Client }).FirstOrDefaultAsync(ct);
         if (row is null) return; // already gone
 
-        var live = _all.Any(c => c.GetStatuses().Any(s => string.Equals(s.InfoHash, hash, StringComparison.OrdinalIgnoreCase)));
+        var owner = Get(row.Client);
+        if (owner.Unavailable is { } why) throw new InvalidOperationException($"Torrent already exists: {row.Name}, in {owner.DisplayName}, which can't be asked about it because {why}");
+
+        var live = All.Any(c => c.GetStatuses().Any(s => string.Equals(s.InfoHash, hash, StringComparison.OrdinalIgnoreCase)));
         if (live || DateTimeOffset.UtcNow - row.Added < StaleGracePeriod)
         {
             throw new InvalidOperationException($"Torrent already exists: {row.Name}");
@@ -321,7 +328,7 @@ public sealed class DownloadClientRouter(
     public async Task ResumeAsync(string infoHash) => await (await OwnerAsync(infoHash)).ResumeAsync(infoHash);
     public async Task RemoveAsync(string infoHash, bool deleteData) => await (await OwnerAsync(infoHash)).RemoveAsync(infoHash, deleteData);
 
-    public IReadOnlyList<TorrentStatus> GetStatuses() => Merge(_all.Select(c => c.GetStatuses()));
+    public IReadOnlyList<TorrentStatus> GetStatuses() => Merge(All.Select(c => c.GetStatuses()));
 
     public async Task<IReadOnlyList<(string Path, long Length)>> GetFilesAsync(string infoHash, CancellationToken ct = default) =>
         await (await OwnerAsync(infoHash, ct)).GetFilesAsync(infoHash, ct);
@@ -329,7 +336,7 @@ public sealed class DownloadClientRouter(
     // Clients ignore torrents they don't own, so there's no need to look the owner up.
     public void MarkImported(string infoHash)
     {
-        foreach (var client in _all) client.MarkImported(infoHash);
+        foreach (var client in All) client.MarkImported(infoHash);
     }
 
     public async Task<TorrentDetails?> GetDetailsAsync(string infoHash, CancellationToken ct = default) =>
@@ -351,9 +358,9 @@ public sealed class DownloadClientRouter(
 /// </summary>
 public sealed class DownloadStatusFeed(IEventHub eventHub)
 {
-    private readonly ConcurrentDictionary<DownloadClientKind, IReadOnlyList<TorrentStatus>> _latest = new();
+    private readonly ConcurrentDictionary<string, IReadOnlyList<TorrentStatus>> _latest = new();
 
-    public Task PublishAsync(DownloadClientKind client, IReadOnlyList<TorrentStatus> statuses, CancellationToken ct = default)
+    public Task PublishAsync(string client, IReadOnlyList<TorrentStatus> statuses, CancellationToken ct = default)
     {
         if (statuses.Count == 0)
         {

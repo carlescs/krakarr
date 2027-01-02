@@ -12,9 +12,10 @@ public sealed class DownloadClientRouterTests : IAsyncLifetime
 {
     private const string EmbeddedHash = "1111111111111111111111111111111111111111";
     private const string QbtHash = "2222222222222222222222222222222222222222";
+    private const string QBittorrent = "qbittorrent";
     private readonly SqliteConnection _connection = new("Data Source=:memory:");
-    private readonly FakeClient _embedded = new(DownloadClientKind.Embedded, DownloadClients.Embedded);
-    private readonly FakeClient _qbt = new(DownloadClientKind.QBittorrent, DownloadClients.QBittorrent);
+    private readonly FakeClient _embedded = new(DownloadClients.Embedded, "Built-in");
+    private readonly FakeClient _qbt = new(QBittorrent, "qBittorrent");
     private ServiceProvider _services = null!;
     private DownloadClientRouter _router = null!;
 
@@ -31,10 +32,10 @@ public sealed class DownloadClientRouterTests : IAsyncLifetime
         await db.Database.EnsureCreatedAsync();
         db.Downloads.AddRange(
             new Download { Client = DownloadClients.Embedded, InfoHash = EmbeddedHash, Name = "Old", SavePath = "/d" },
-            new Download { Client = DownloadClients.QBittorrent, InfoHash = QbtHash, Name = "New", SavePath = "/d" });
+            new Download { Client = QBittorrent, InfoHash = QbtHash, Name = "New", SavePath = "/d" });
         await db.SaveChangesAsync();
         // qBittorrent is the selected client; the built-in one still owns a torrent.
-        await scope.ServiceProvider.GetRequiredService<ISettingsService>().SaveAsync(new DownloadClientSettings { Client = DownloadClientKind.QBittorrent });
+        await scope.ServiceProvider.GetRequiredService<ISettingsService>().SaveAsync(new DownloadClientSettings { Client = QBittorrent });
 
         _router = new DownloadClientRouter([_embedded, _qbt], _services.GetRequiredService<SettingsCache>(), _services.GetRequiredService<IServiceScopeFactory>());
     }
@@ -102,6 +103,22 @@ public sealed class DownloadClientRouterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_row_whose_client_cannot_be_asked_is_never_stale()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await AgeRowsAsync(ct);
+        using var scope = _services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<ISettingsService>().SaveAsync(new DownloadClientSettings(), ct);
+        _embedded.StaleHash = QbtHash; // qBittorrent's row, added again to the built-in client
+        _qbt.Unavailable = "its plugin isn't loaded";
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => _router.AddMagnetAsync("magnet:?xt=urn:btih:" + QbtHash, new AddTorrentOptions(), ct));
+
+        Assert.Equal("Torrent already exists: New, in qBittorrent, which can't be asked about it because its plugin isn't loaded", ex.Message);
+        Assert.True(await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().Downloads.AnyAsync(d => d.InfoHash == QbtHash, ct));
+    }
+
+    [Fact]
     public async Task A_freshly_added_row_is_not_treated_as_stale()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -127,7 +144,7 @@ public sealed class DownloadClientRouterTests : IAsyncLifetime
     public void Statuses_are_merged_from_every_client_newest_first()
     {
         _embedded.Torrents = [Status(EmbeddedHash, DownloadClients.Embedded, daysAgo: 3)];
-        _qbt.Torrents = [Status(QbtHash, DownloadClients.QBittorrent, daysAgo: 1)];
+        _qbt.Torrents = [Status(QbtHash, QBittorrent, daysAgo: 1)];
 
         Assert.Equal([QbtHash, EmbeddedHash], _router.GetStatuses().Select(s => s.InfoHash));
     }
@@ -139,16 +156,16 @@ public sealed class DownloadClientRouterTests : IAsyncLifetime
         var hub = new RecordingHub();
         var feed = new DownloadStatusFeed(hub);
 
-        await feed.PublishAsync(DownloadClientKind.Embedded, [Status(EmbeddedHash, DownloadClients.Embedded, daysAgo: 3)], ct);
-        await feed.PublishAsync(DownloadClientKind.QBittorrent, [Status(QbtHash, DownloadClients.QBittorrent, daysAgo: 1)], ct);
+        await feed.PublishAsync(DownloadClients.Embedded, [Status(EmbeddedHash, DownloadClients.Embedded, daysAgo: 3)], ct);
+        await feed.PublishAsync(QBittorrent, [Status(QbtHash, QBittorrent, daysAgo: 1)], ct);
         Assert.Equal([QbtHash, EmbeddedHash], hub.Last.Select(s => s.InfoHash));
 
-        await feed.PublishAsync(DownloadClientKind.QBittorrent, [], ct);
+        await feed.PublishAsync(QBittorrent, [], ct);
         Assert.Equal([EmbeddedHash], hub.Last.Select(s => s.InfoHash));
 
         // A client that had nothing and still has nothing doesn't publish.
         var count = hub.Count;
-        await feed.PublishAsync(DownloadClientKind.QBittorrent, [], ct);
+        await feed.PublishAsync(QBittorrent, [], ct);
         Assert.Equal(count, hub.Count);
     }
 
@@ -195,14 +212,15 @@ public sealed class DownloadClientRouterTests : IAsyncLifetime
         Assert.Empty(await check.CheckAsync(TestContext.Current.CancellationToken));
     }
 
-    private sealed class FakeClient(DownloadClientKind kind, string name) : IDownloadClientImpl
+    private sealed class FakeClient(string name, string displayName) : IDownloadClientImpl
     {
         public List<string> Calls { get; } = [];
         public IReadOnlyList<TorrentStatus> Torrents { get; set; } = [];
         /// <summary>When set, the first add reports an existing row for this hash, like the real clients do.</summary>
         public string? StaleHash { get; set; }
-        public DownloadClientKind Kind => kind;
         public string Name => name;
+        public string DisplayName => displayName;
+        public string? Unavailable { get; set; }
         public bool IsActive { get; set; } = true;
         public string? LastError { get; set; }
 

@@ -14,7 +14,7 @@ const torrents = [torrent({ movieId: 3 }), torrent({ id: 2, infoHash: 'h2', name
 
 async function render(extra: Record<string, (...args: never[]) => unknown> = {}, url?: string) {
   const api = setupTest({
-    api: mockApi({ downloadClientStatus: async () => ({ kind: 'BuiltIn' }), downloads: async () => torrents, ...extra }),
+    api: mockApi({ downloadClientStatus: async () => ({ name: 'embedded', displayName: 'Built-in' }), downloads: async () => torrents, ...extra }),
   });
   if (url) await TestBed.inject(Router).navigateByUrl(url);
   const fixture = TestBed.createComponent(DownloadsPage);
@@ -325,7 +325,7 @@ describe('DownloadsPage', () => {
     const done = torrent({ id: 6, infoHash: 'd2', name: 'Done.mkv', client: 'direct', state: 'Completed', progress: 100 });
     const { fixture, el } = await render({
       downloads: async () => [running, done],
-      downloadClientStatus: async () => ({ kind: 'Embedded', connected: true, others: [{ kind: 'Direct', connected: true }] }),
+      downloadClientStatus: async () => ({ name: 'embedded', displayName: 'Built-in', connected: true, others: [{ name: 'direct', displayName: 'Direct', connected: true }] }),
     });
     expect(text(el)).toContain('Connections 3 of 4');
     expect(text(el)).not.toContain('Ratio 0');
@@ -344,7 +344,7 @@ describe('DownloadsPage', () => {
   });
 
   it('reports an unreachable download client', async () => {
-    const { el } = await render({ downloadClientStatus: async () => ({ kind: 'QBittorrent', tag: 'krakarr', error: 'connection refused' }) });
+    const { el } = await render({ downloadClientStatus: async () => ({ name: 'qbittorrent', displayName: 'qBittorrent', scope: 'tag krakarr', error: 'connection refused' }) });
     expect(text(el)).toContain('qBittorrent · tag krakarr');
     expect(text(el)).toContain('Cannot reach the download client: connection refused');
   });
@@ -352,8 +352,8 @@ describe('DownloadsPage', () => {
   it('labels each torrent with its client when several clients own downloads', async () => {
     const { el } = await render({
       downloadClientStatus: async () => ({
-        kind: 'QBittorrent', tag: 'krakarr', connected: true,
-        others: [{ kind: 'Embedded', connected: false, error: 'port in use' }],
+        name: 'qbittorrent', displayName: 'qBittorrent', scope: 'tag krakarr', connected: true,
+        others: [{ name: 'embedded', displayName: 'Built-in', connected: false, error: 'port in use' }],
       }),
       downloads: async () => [torrent({}), torrent({ id: 2, infoHash: 'h2', name: 'Heat.1995', client: 'qbittorrent' })],
     });
