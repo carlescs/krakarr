@@ -11,7 +11,7 @@ public sealed class EmbyMediaServer(IHttpClientFactory httpFactory, ILogger<Emby
 
     public override MediaServerDescriptor Descriptor { get; } = new(
         [
-            new() { Key = "url", Label = "URL", Type = PluginFieldType.Url, Placeholder = "http://emby:8096", Required = true },
+            new() { Key = "url", Label = "URL", Type = PluginFieldType.Url, Placeholder = "https://emby.example.com", Hint = "How Krakarr reaches Emby. On your own network that is usually plain http and port 8096.", Required = true },
             new() { Key = "apiKey", Label = "API key", Type = PluginFieldType.Secret, Hint = "Emby → Settings → Advanced → API Keys.", Required = true },
         ],
         SharedFeatures);

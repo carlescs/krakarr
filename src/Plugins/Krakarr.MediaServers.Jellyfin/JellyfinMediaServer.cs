@@ -12,7 +12,7 @@ public sealed class JellyfinMediaServer(IHttpClientFactory httpFactory, ILogger<
 
     public override MediaServerDescriptor Descriptor { get; } = new(
         [
-            new() { Key = "url", Label = "URL", Type = PluginFieldType.Url, Placeholder = "http://jellyfin:8096", Hint = "How Krakarr reaches Jellyfin.", Required = true },
+            new() { Key = "url", Label = "URL", Type = PluginFieldType.Url, Placeholder = "https://jellyfin.example.com", Hint = "How Krakarr reaches Jellyfin. On your own network that is usually plain http and port 8096.", Required = true },
             // Not an address to connect to, so changing it doesn't ask for the key again.
             new() { Key = "publicUrl", Label = "Public URL (optional)", Placeholder = "https://jellyfin.example.com", Hint = "What the browser opens, when it differs from the URL above." },
             new() { Key = "apiKey", Label = "API key", Type = PluginFieldType.Secret, Hint = "Jellyfin → Dashboard → API Keys.", Required = true },

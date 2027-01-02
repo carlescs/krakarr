@@ -35,7 +35,7 @@ public sealed class PlexMediaServer(IHttpClientFactory httpFactory, ILogger<Plex
 
     public override MediaServerDescriptor Descriptor { get; } = new(
         [
-            new() { Key = "url", Label = "URL", Type = PluginFieldType.Url, Placeholder = "http://plex:32400", Required = true },
+            new() { Key = "url", Label = "URL", Type = PluginFieldType.Url, Placeholder = "https://plex.example.com", Hint = "How Krakarr reaches Plex. On your own network that is usually plain http and port 32400.", Required = true },
             new() { Key = "token", Label = "Token", Type = PluginFieldType.Secret, Hint = "The server owner's X-Plex-Token.", Required = true },
         ],
         MediaServerFeatures.PlayStatus,

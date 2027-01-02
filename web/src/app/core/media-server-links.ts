@@ -25,7 +25,7 @@ export class MediaServerLinks {
     if (key === this.key) return;
     this.reset();
     this.key = key;
-    if (key != null) this.lookup(key, fetch, 0);
+    if (key != null) void this.lookup(key, fetch, 0);
   }
 
   /** Forgets the title (navigation to another one, or the page closing) and stops retrying. */
@@ -47,7 +47,7 @@ export class MediaServerLinks {
     // Without a server to link to the list is empty, and there is nothing to wait for.
     if (links?.every(l => l.url)) return;
     if (attempt < LINK_RETRY_DELAYS.length) {
-      this.timer = setTimeout(() => this.lookup(key, fetch, attempt + 1), LINK_RETRY_DELAYS[attempt]);
+      this.timer = setTimeout(() => void this.lookup(key, fetch, attempt + 1), LINK_RETRY_DELAYS[attempt]);
     }
   }
 }
