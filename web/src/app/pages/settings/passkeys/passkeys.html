@@ -44,4 +44,6 @@
       Passkeys need Krakarr to be opened through a domain name over HTTPS (or on localhost) in a browser that supports them.
     </p>
   }
+
+  @if (!loading()) { <kr-password-sign-in [passkeys]="passkeys().length" /> }
 </section>

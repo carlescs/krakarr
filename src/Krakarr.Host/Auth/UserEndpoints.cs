@@ -11,12 +11,13 @@ namespace Krakarr.Host.Auth;
 /// <param name="JellyfinUserId">The Jellyfin account whose watched state the user sees; null = the one with the same name.</param>
 /// <param name="EmbyUserId">The same for Emby.</param>
 /// <param name="TwoFactorEnabled">Whether signing in with the password also asks for a code.</param>
+/// <param name="PasswordSignInDisabled">Whether they only sign in with passkeys.</param>
 public sealed record UserDto(int Id, string Username, UserRole Role, DateTimeOffset CreatedAt, string? JellyfinUserId = null, string? EmbyUserId = null,
-    bool TwoFactorEnabled = false);
+    bool TwoFactorEnabled = false, bool PasswordSignInDisabled = false);
 
 public sealed record CreateUserRequest(string Username, string Password, UserRole Role, string? JellyfinUserId = null, string? EmbyUserId = null);
 
-/// <param name="Password">New password; leave empty to keep the current one. Setting it signs the user out everywhere and removes their passkeys.</param>
+/// <param name="Password">New password; leave empty to keep the current one. Setting it signs the user out everywhere and removes their passkeys, and allows password sign-in again.</param>
 /// <param name="JellyfinUserId">Linked Jellyfin account; null or empty = match by name.</param>
 /// <param name="EmbyUserId">Linked Emby account; null or empty = match by name.</param>
 public sealed record UpdateUserRequest(string Username, UserRole Role, string? Password, string? JellyfinUserId = null, string? EmbyUserId = null);
@@ -46,7 +47,7 @@ public static class UserEndpoints
     private static Task<List<UserDto>> List(KrakarrDbContext db, CancellationToken ct) =>
         db.Users.AsNoTracking()
             .OrderBy(u => u.Role).ThenBy(u => u.Username)
-            .Select(u => new UserDto(u.Id, u.Username, u.Role, u.CreatedAt, u.JellyfinUserId, u.EmbyUserId, u.TotpSecret != null))
+            .Select(u => new UserDto(u.Id, u.Username, u.Role, u.CreatedAt, u.JellyfinUserId, u.EmbyUserId, u.TotpSecret != null, u.PasswordSignInDisabled))
             .ToListAsync(ct);
 
     private static async Task<MediaServerAccountsDto> ListMediaServerAccountsAsync(ISettingsService settings, MediaServerAccounts accounts, CancellationToken ct)
@@ -114,6 +115,7 @@ public static class UserEndpoints
             user.SecurityStamp = User.NewSecurityStamp();
             // A reset is how a compromised or lost account is recovered: passkeys must not survive it.
             await db.UserPasskeys.Where(p => p.UserId == id).ExecuteDeleteAsync(ct);
+            user.PasswordSignInDisabled = false; // the new password is the only way left to sign in
         }
 
         await db.SaveChangesAsync(ct);
@@ -154,7 +156,8 @@ public static class UserEndpoints
         return Results.NoContent();
     }
 
-    private static UserDto ToDto(User u) => new(u.Id, u.Username, u.Role, u.CreatedAt, u.JellyfinUserId, u.EmbyUserId, u.TotpSecret is not null);
+    private static UserDto ToDto(User u) => new(u.Id, u.Username, u.Role, u.CreatedAt, u.JellyfinUserId, u.EmbyUserId, u.TotpSecret is not null,
+        u.PasswordSignInDisabled);
 
     /// <summary>Longest media server account id stored (Jellyfin and Emby use 32-character GUIDs).</summary>
     private const int MaxAccountIdLength = 64;

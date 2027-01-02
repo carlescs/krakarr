@@ -572,7 +572,7 @@ export class SettingsPage implements OnInit {
       const updated = await this.api.regenerateApiKey();
       this.saved.set('general', updated);
       // Only the key changed: an unsaved edit next to it stays.
-      this.general.update(g => ({ ...updated, allowApiKeyInFeedUrl: g?.allowApiKeyInFeedUrl ?? updated.allowApiKeyInFeedUrl }));
+      this.general.update(g => ({ ...(g ?? updated), apiKey: updated.apiKey }));
       this.unsaved.check();
     } catch (e) {
       this.toasts.error(errorMessage(e));

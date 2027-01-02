@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Claims;
+using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Data;
 using Microsoft.AspNetCore.Authentication;
@@ -49,7 +50,12 @@ public static class UserClaims
 /// </summary>
 public sealed class UserSessions(IServiceScopeFactory scopes)
 {
-    public sealed record Snapshot(string Username, UserRole Role, string SecurityStamp);
+    /// <param name="Role">The role they were given; see <see cref="EffectiveRoleAsync"/> for what they can do with it.</param>
+    /// <param name="HasSecondFactor">
+    /// Whether their password alone doesn't sign them in. A passkey next to a plain password doesn't count: the password
+    /// would still be enough.
+    /// </param>
+    public sealed record Snapshot(string Username, UserRole Role, string SecurityStamp, bool HasSecondFactor);
 
     private readonly ConcurrentDictionary<int, Snapshot> _cache = new();
 
@@ -61,7 +67,7 @@ public sealed class UserSessions(IServiceScopeFactory scopes)
         var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
         var snapshot = await db.Users.AsNoTracking()
             .Where(u => u.Id == userId)
-            .Select(u => new Snapshot(u.Username, u.Role, u.SecurityStamp))
+            .Select(u => new Snapshot(u.Username, u.Role, u.SecurityStamp, u.TotpSecret != null || u.PasswordSignInDisabled))
             .FirstOrDefaultAsync(ct);
 
         // Only existing users are cached, so the cache never holds more entries than there are accounts.
@@ -70,6 +76,18 @@ public sealed class UserSessions(IServiceScopeFactory scopes)
     }
 
     public void Invalidate(int userId) => _cache.TryRemove(userId, out _);
+
+    /// <summary>Staff without the second factor the settings ask for only get a plain user's access, which is enough to set one up.</summary>
+    private static async Task<UserRole> EffectiveRoleAsync(Snapshot user, HttpContext http)
+    {
+        if (user.Role == UserRole.User || user.HasSecondFactor) return user.Role;
+        var general = await http.RequestServices.GetRequiredService<ISettingsService>().GetAsync<GeneralSettings>(http.RequestAborted);
+        return general.RequireSecondFactorForStaff ? UserRole.User : user.Role;
+    }
+
+    /// <summary>Whether the signed-in caller's role is held back until they set up a second factor.</summary>
+    public async Task<bool> NeedsSecondFactorAsync(ClaimsPrincipal caller, CancellationToken ct) =>
+        caller.GetUserId() is { } id && await GetAsync(id, ct) is { } user && user.Role != caller.GetRole();
 
     /// <summary>Cookie <c>OnValidatePrincipal</c> handler.</summary>
     public static async Task ValidateAsync(CookieValidatePrincipalContext context)
@@ -95,13 +113,15 @@ public sealed class UserSessions(IServiceScopeFactory scopes)
             return;
         }
 
+        var role = await EffectiveRoleAsync(user, context.HttpContext);
+
         // Cookies from older versions lack the sign-in time; their absolute lifetime starts now.
         if (principal!.Identity?.Name != user.Username
-            || principal.FindFirstValue(ClaimTypes.Role) != user.Role.ToString()
+            || principal.FindFirstValue(ClaimTypes.Role) != role.ToString()
             || principal.FindFirstValue(UserClaims.SecurityStamp) is null
             || signedInAt is null)
         {
-            context.ReplacePrincipal(UserClaims.Create(id!.Value, user.Username, user.Role, user.SecurityStamp, signedInAt ?? now));
+            context.ReplacePrincipal(UserClaims.Create(id!.Value, user.Username, role, user.SecurityStamp, signedInAt ?? now));
             context.ShouldRenew = true;
         }
     }

@@ -2,6 +2,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { describe, expect, it, vi } from 'vitest';
+import { Auth } from '../../core/auth';
 import { Events } from '../../core/events';
 import { libraryIconPath } from '../../core/libraries';
 import { Notifications } from '../../core/notifications';
@@ -142,6 +143,22 @@ describe('Shell', () => {
     const { el } = await render('Manager');
     expect(el.querySelector('a[href="/settings"]')).toBeNull();
     expect(el.querySelector('aside nav[aria-label="Settings"]')).toBeNull();
+  });
+
+  it('asks staff for a second factor and reconnects once their role is back', async () => {
+    const { fixture, events, el } = await render('User');
+    const auth = TestBed.inject(Auth);
+    auth.status.update(s => ({ ...s!, secondFactorRequired: true }));
+    await settle(fixture);
+    expect(text(el, '[role="alert"]')).toContain('Your role needs a second factor');
+    expect(el.querySelector('[role="alert"] a')?.getAttribute('href')).toBe('/account');
+    expect(events.start).toHaveBeenCalledTimes(1);
+
+    auth.status.update(s => ({ ...s!, role: 'Admin', secondFactorRequired: false }));
+    await settle(fixture);
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(events.stop).toHaveBeenCalledTimes(1);
+    expect(events.start).toHaveBeenCalledTimes(2);
   });
 
   it('surfaces a reconnecting badge in the top bar when the live connection drops', async () => {

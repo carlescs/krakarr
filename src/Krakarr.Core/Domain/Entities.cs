@@ -60,6 +60,9 @@ public class User
     /// <summary>Time step of the last code accepted: that code and older ones are refused, so none works twice.</summary>
     public long TotpLastStep { get; set; }
 
+    /// <summary>The user only signs in with passkeys; the password still confirms changes to the account.</summary>
+    public bool PasswordSignInDisabled { get; set; }
+
     public static string NewSecurityStamp() => Guid.NewGuid().ToString("N");
 }
 

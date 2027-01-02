@@ -14,6 +14,12 @@ public sealed record GeneralSettings : ISettingsSection
 
     /// <summary>Whether the calendar feed accepts the API key as <c>?apikey=</c>. Nothing else ever does.</summary>
     public bool AllowApiKeyInFeedUrl { get; init; } = true;
+
+    /// <summary>
+    /// Admins and managers whose password alone signs them in only get a plain user's access, until they set up two-factor
+    /// sign-in or turn password sign-in off.
+    /// </summary>
+    public bool RequireSecondFactorForStaff { get; init; }
 }
 
 public sealed record MediaManagementSettings : ISettingsSection

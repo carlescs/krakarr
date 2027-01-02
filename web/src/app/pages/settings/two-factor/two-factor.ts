@@ -2,6 +2,7 @@ import { DatePipe } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Api, errorMessage } from '../../../core/api';
+import { Auth } from '../../../core/auth';
 import { TwoFactorConfirmation, TwoFactorSetup, TwoFactorStatus } from '../../../core/models';
 import { Toasts } from '../../../core/toast';
 
@@ -17,6 +18,7 @@ type Action = 'disable' | 'recovery-codes';
 })
 export class TwoFactorSettings implements OnInit {
   private readonly api = inject(Api);
+  private readonly auth = inject(Auth);
   private readonly toasts = inject(Toasts);
   protected readonly status = signal<TwoFactorStatus | null>(null);
   protected readonly busy = signal(false);
@@ -50,6 +52,7 @@ export class TwoFactorSettings implements OnInit {
       this.clear();
       this.toasts.success('Two-factor sign-in is on');
       await this.load();
+      await this.auth.refresh(); // the role may have been waiting for a second factor
     });
   }
 
@@ -71,6 +74,7 @@ export class TwoFactorSettings implements OnInit {
       }
       this.cancel();
       await this.load();
+      if (action === 'disable') await this.auth.refresh();
     });
   }
 

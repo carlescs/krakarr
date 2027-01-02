@@ -7,8 +7,16 @@ namespace Krakarr.Host.Auth;
 /// <summary>Checks a user's password and two-factor code, to sign in or to confirm a change to the account.</summary>
 public sealed class CredentialCheck(IPasswordHasher<User> hasher, TwoFactorService twoFactor, LoginThrottle throttle)
 {
-    /// <param name="PasswordCorrect">For the log only; the caller must not learn which of the two was wrong.</param>
-    public readonly record struct SignInResult(bool PasswordCorrect, bool Succeeded);
+    /// <summary>How a sign-in went. Everything but <see cref="Succeeded"/> is for the log only: the caller must not learn what was wrong.</summary>
+    public enum SignInResult
+    {
+        WrongPassword,
+        WrongCode,
+
+        /// <summary>The password was right, but the user only signs in with passkeys.</summary>
+        PasskeyOnly,
+        Succeeded,
+    }
 
     /// <summary>
     /// Checks the password and, when the user has two-factor sign-in, the code. Upgrades an outdated password hash on
@@ -20,20 +28,18 @@ public sealed class CredentialCheck(IPasswordHasher<User> hasher, TwoFactorServi
         {
             // Hash anyway to keep timing similar for unknown users.
             hasher.HashPassword(new User { Username = string.Empty, PasswordHash = string.Empty }, password);
-            return default;
+            return SignInResult.WrongPassword;
         }
 
         var result = hasher.VerifyHashedPassword(user, user.PasswordHash, password);
-        var correct = result != PasswordVerificationResult.Failed;
-        if (user.TotpSecret is not null)
-        {
-            // Looked up even after a wrong password, so the answer takes as long; used up only when both are right.
-            var match = await twoFactor.FindAsync(user, code, ct);
-            if (!correct || match is null || !await twoFactor.UseAsync(user, match, ct)) return new SignInResult(correct, false);
-        }
+        // Looked up even after a wrong password, so the answer takes as long; used up only when everything is right.
+        var match = await twoFactor.FindAsync(user, code, ct);
+        if (result == PasswordVerificationResult.Failed) return SignInResult.WrongPassword;
+        if (user.PasswordSignInDisabled) return SignInResult.PasskeyOnly;
+        if (user.TotpSecret is not null && (match is null || !await twoFactor.UseAsync(user, match, ct))) return SignInResult.WrongCode;
 
         if (result == PasswordVerificationResult.SuccessRehashNeeded) user.PasswordHash = hasher.HashPassword(user, password);
-        return new SignInResult(correct, correct);
+        return SignInResult.Succeeded;
     }
 
     /// <summary>
