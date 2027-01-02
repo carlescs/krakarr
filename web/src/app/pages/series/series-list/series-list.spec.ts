@@ -147,6 +147,18 @@ describe('SeriesListPage', () => {
     expect(user.el.querySelector('a[href="/discover"]')).not.toBeNull();
   });
 
+  it('organizes every series of the library, whatever the filter shows', async () => {
+    const { api, fixture, el } = await render(shows, 'Manager', { seriesIds: async () => [1, 2, 3] });
+    type(el, 'select', 'ended');
+    await settle(fixture);
+    el.querySelector<HTMLButtonElement>('kr-more-menu button')!.click();
+    await settle(fixture);
+    button(el, 'Organize all files…').click();
+    await settle(fixture);
+    expect(api.seriesIds).toHaveBeenLastCalledWith({ library: undefined });
+    expect(api.bulkOrganizePreview).toHaveBeenCalledWith('Series', [1, 2, 3]);
+  });
+
   it('lets admins unmonitor and everyone unfollow finished series from the menu', async () => {
     const confirmSpy = vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     const finished = {

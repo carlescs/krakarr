@@ -146,9 +146,11 @@ Then open <http://localhost:8787>:
 first, and renaming the title's folder is optional. Subtitles next to a video move with it, and a file is never
 overwritten: one whose new name is taken is skipped, and the job's result in *Activity* says so.
 
-Movies can also be organized together: *Organize all files* in the menu of a movie library, or *Organize files* in the
-bulk actions of a selection. The renames run in the background, with their progress and a Cancel button in the tasks
-menu; cancelling stops before the next movie and keeps what was already renamed.
+Movies and series can also be organized together: *Organize all files* in the menu of a library, or *Organize files* in
+the bulk actions of a selection. The renames run in the background, with their progress and a Cancel button in the tasks
+menu; cancelling stops before the next title and keeps what was already renamed.
+
+Every move is recorded in the title's history and under *Activity → History* as *Renamed*, with the old name.
 
 ### Recycle bin
 
@@ -326,7 +328,9 @@ after the cinema date when neither is known). Interactive search always works. M
 ### Library import
 
 *Movies → Import library* and *Series → Import library* adopt folders that already exist in a root folder, **in place**.
-Nothing is moved or renamed.
+Nothing is moved or renamed, unless you tick **Rename folders and files after import**: each title is then
+[organized](#organize-files) right after it is imported, its folder included. A folder or file whose new name is taken
+keeps its name, and the task result says so.
 
 - **Matching** uses the folder name. `Title (Year)`, `Title [Year]` and release-style names
   (`The.Matrix.1999.1080p.BluRay-GRP`) are understood, and id tags win when present: `{tmdb-603}`, `[tmdbid-603]`,
@@ -468,7 +472,7 @@ SigNoz, Aspire Dashboard and so on. Changes apply right away, without a restart,
   | `krakarr.library.movies`, `.series`, `.episodes` | Library totals by state (downloaded, missing, unaired, unmonitored) |
   | `krakarr.library.size`, `krakarr.library.subtitles` | Media bytes per media type, subtitle files |
   | `krakarr.library.items.added` / `.removed` | Movies and series added or removed |
-  | `krakarr.history.events` | Grabbed, imported, download failed, file deleted, subtitle downloaded |
+  | `krakarr.history.events` | Grabbed, imported, download failed, file deleted, subtitle downloaded, renamed |
   | `krakarr.downloads.torrents`, `.rate`, `.remaining`, `.pending_import` | Download client state, throughput and backlog |
   | `krakarr.downloads.grabs`, `.grabbed.size` | Releases sent to the client, by indexer and outcome |
   | `krakarr.indexer.queries`, `.query.duration`, `.releases` | Per-indexer query count, latency, errors and results |
@@ -956,7 +960,7 @@ API documentation (OpenAPI) is served at `/api/openapi/v1.json`.
 
 ## Roadmap
 
-- **Movies and series:** import lists such as Trakt and IMDb ([#104](https://github.com/carlescs/krakarr/issues/104)), delay profiles ([#106](https://github.com/carlescs/krakarr/issues/106)), PROPER/REPACK upgrades ([#309](https://github.com/carlescs/krakarr/issues/309)), renaming during library import ([#4](https://github.com/carlescs/krakarr/issues/4)), import from Radarr and Sonarr ([#116](https://github.com/carlescs/krakarr/issues/116))
+- **Movies and series:** import lists such as Trakt and IMDb ([#104](https://github.com/carlescs/krakarr/issues/104)), delay profiles ([#106](https://github.com/carlescs/krakarr/issues/106)), PROPER/REPACK upgrades ([#309](https://github.com/carlescs/krakarr/issues/309)), import from Radarr and Sonarr ([#116](https://github.com/carlescs/krakarr/issues/116))
 - **Subtitles (Bazarr):** languages per library or title ([#311](https://github.com/carlescs/krakarr/issues/311)), encoding fixes ([#5](https://github.com/carlescs/krakarr/issues/5))
 - **Indexers (Prowlarr):** native tracker definitions, Cardigann-style ([#113](https://github.com/carlescs/krakarr/issues/113)), statistics ([#315](https://github.com/carlescs/krakarr/issues/315)), Torznab proxy for other apps
 - **Downloads:** per-torrent limits, queueing, file selection and speed schedules ([#112](https://github.com/carlescs/krakarr/issues/112)), VPN binding ([#111](https://github.com/carlescs/krakarr/issues/111)), seeding rules per indexer ([#102](https://github.com/carlescs/krakarr/issues/102)), Usenet ([#308](https://github.com/carlescs/krakarr/issues/308))

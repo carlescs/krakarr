@@ -79,6 +79,8 @@ export class LibraryImportPage implements OnInit {
   protected minimumAvailability: MinimumAvailability = 'Released';
   protected monitor: MonitorMode = 'All';
   protected search = false;
+  /** Rename folders and files to the naming settings once imported. */
+  protected rename = false;
   protected term = '';
 
   protected readonly visible = computed(() => {
@@ -202,11 +204,11 @@ export class LibraryImportPage implements OnInit {
     try {
       if (this.isMovies()) {
         await this.api.importMovies(selected.map(r => ({
-          path: r.path, tmdbId: r.match!.id, qualityProfileId: this.profileId, monitored: this.monitored, searchForMovie: this.search, minimumAvailability: this.minimumAvailability,
+          path: r.path, tmdbId: r.match!.id, qualityProfileId: this.profileId, monitored: this.monitored, searchForMovie: this.search, minimumAvailability: this.minimumAvailability, rename: this.rename,
         })));
       } else {
         await this.api.importSeries(selected.map(r => ({
-          path: r.path, tmdbId: r.match!.id || undefined, tvdbId: r.match!.tvdbId, qualityProfileId: this.profileId, monitor: this.monitor, searchForMissing: this.search,
+          path: r.path, tmdbId: r.match!.id || undefined, tvdbId: r.match!.tvdbId, qualityProfileId: this.profileId, monitor: this.monitor, searchForMissing: this.search, rename: this.rename,
         })));
       }
       this.toasts.success(`Importing ${selected.length} folder(s) — progress is shown in Activity`);

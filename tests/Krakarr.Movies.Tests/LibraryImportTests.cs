@@ -65,6 +65,11 @@ public sealed class MovieLibraryImportTests : IAsyncLifetime
             Task.FromResult<MovieLookup?>(imdbId == "tt0133093" ? Matrix : null);
     }
 
+    private sealed class NullNotifier : Krakarr.Core.MediaServers.IMediaServerNotifier
+    {
+        public void PathChanged(string path) { /* no media servers here */ }
+    }
+
     private sealed class Unused : IIndexerSearchService, IDownloadService
     {
         public Task<IndexerSearchResult> SearchAsync(SearchCriteria criteria, IReadOnlyCollection<int>? indexerIds = null, CancellationToken ct = default) => throw new NotSupportedException();
@@ -84,6 +89,8 @@ public sealed class MovieLibraryImportTests : IAsyncLifetime
         services.AddSingleton<IDownloadService, Unused>();
         services.AddSingleton<IEventHub, NullEventHub>();
         services.AddScoped<MovieService>();
+        services.AddSingleton<Krakarr.Core.MediaServers.IMediaServerNotifier, NullNotifier>();
+        services.AddScoped<MovieOrganizer>();
         services.AddScoped<MovieLibraryImport>();
         _services = services.BuildServiceProvider();
 
@@ -148,6 +155,42 @@ public sealed class MovieLibraryImportTests : IAsyncLifetime
         // Rescan: the imported folder is no longer offered.
         var rescan = await With(sp => sp.GetRequiredService<MovieLibraryImport>().ScanAsync(root, ct));
         Assert.DoesNotContain(rescan, s => s.FolderName == "The Matrix (1999)");
+    }
+
+    [Fact]
+    public async Task Renames_the_folder_and_file_after_import_when_asked()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Write("matrix/matrix.1080p.bluray.mkv", 5000);
+        Write("matrix/matrix.1080p.bluray.en.srt", 10);
+        Directory.Delete(Path.Combine(_root.FullName, "The Matrix (1999)"), true);
+
+        var summary = await With(sp => sp.GetRequiredService<MovieLibraryImport>().ImportAsync(
+            new MovieImportItem(Path.Combine(_root.FullName, "matrix"), 603, 1, Rename: true), ct));
+
+        Assert.StartsWith("The Matrix: Bluray-1080p · The Matrix: moved folder to ", summary);
+        var movie = await With(sp => sp.GetRequiredService<KrakarrDbContext>().Movies.Include(m => m.MovieFile).SingleAsync(ct));
+        Assert.Equal(Path.Combine(_root.FullName, "The Matrix (1999)"), movie.Path);
+        Assert.Equal("The Matrix (1999) [Bluray-1080p].mkv", movie.MovieFile!.RelativePath);
+        Assert.True(File.Exists(Path.Combine(movie.Path, movie.MovieFile.RelativePath)));
+        var subtitle = await With(sp => sp.GetRequiredService<KrakarrDbContext>().SubtitleFiles.SingleAsync(ct));
+        Assert.Equal(Path.Combine(movie.Path, "The Matrix (1999) [Bluray-1080p].en.srt"), subtitle.Path);
+        Assert.True(File.Exists(subtitle.Path));
+    }
+
+    [Fact]
+    public async Task Keeps_the_import_when_the_new_folder_name_is_taken()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Write("matrix/matrix.1080p.bluray.mkv", 5000); // "The Matrix (1999)" is there as well
+
+        var summary = await With(sp => sp.GetRequiredService<MovieLibraryImport>().ImportAsync(
+            new MovieImportItem(Path.Combine(_root.FullName, "matrix"), 603, 1, Rename: true), ct));
+
+        Assert.Contains("skipped: folder ", summary);
+        var movie = await With(sp => sp.GetRequiredService<KrakarrDbContext>().Movies.SingleAsync(ct));
+        Assert.Equal(Path.Combine(_root.FullName, "matrix"), movie.Path);
+        Assert.True(File.Exists(Path.Combine(movie.Path, "The Matrix (1999) [Bluray-1080p].mkv")));
     }
 
     [Fact]

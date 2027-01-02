@@ -1,16 +1,16 @@
-<kr-modal title="Organize movies" width="max-w-4xl" (closed)="closed.emit()">
+<kr-modal [title]="'Organize ' + noun(2)" width="max-w-4xl" (closed)="closed.emit()">
   @if (plan(); as p) {
-    @if (p.movies === 0) {
+    @if (p.titles === 0) {
       <p class="py-6 text-center text-sm text-slate-400">Everything already follows the naming settings.</p>
     } @else {
       @if (p.folders > 0) {
         <label class="mb-4 flex items-start gap-2 text-sm">
           <input type="checkbox" class="mt-0.5 accent-accent-500" [(ngModel)]="renameFolder" data-rename-folder />
-          <span>Also rename the movie folders ({{ p.folders }})</span>
+          <span>Also rename the {{ mediaType() === 'Movie' ? 'movie' : 'series' }} folders ({{ p.folders }})</span>
         </label>
       }
-      <p class="mb-2 text-sm text-slate-400" data-summary>{{ affected() }} of {{ p.checked }} movie{{ p.checked === 1 ? '' : 's' }} will be renamed. Subtitles move with their video, and no file is overwritten.</p>
-      <ul class="divide-y divide-surface-800 text-xs sm:max-h-[55vh] sm:overflow-auto" data-movies>
+      <p class="mb-2 text-sm text-slate-400" data-summary>{{ affected() }} of {{ p.checked }} {{ noun(p.checked) }} will be renamed. Subtitles move with their video, and no file is overwritten.</p>
+      <ul class="divide-y divide-surface-800 text-xs sm:max-h-[55vh] sm:overflow-auto" data-titles>
         @for (m of items(); track m.id) {
           <li class="py-2">
             <div class="text-sm font-medium text-slate-100">{{ m.title }}@if (m.year) { <span class="font-normal text-slate-500"> ({{ m.year }})</span> }</div>
@@ -18,9 +18,12 @@
               <div class="mt-1 break-all font-mono text-slate-500">{{ m.path }}</div>
               <div class="break-all font-mono text-emerald-300">→ {{ m.newPath }}</div>
             }
-            @if (m.file; as f) {
+            @for (f of m.files; track f.existing) {
               <div class="mt-1 break-all font-mono text-slate-500">{{ f.existing }}</div>
               <div class="break-all font-mono text-emerald-300">→ {{ f.new }}</div>
+            }
+            @if (m.fileCount > m.files.length) {
+              <div class="mt-1 text-slate-500">…and {{ m.fileCount - m.files.length }} more files.</div>
             }
           </li>
         }

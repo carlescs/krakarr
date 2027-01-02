@@ -15,6 +15,8 @@ async function render(items: HistoryItem[]) {
 const grabbed: HistoryItem = { id: 1, eventType: 'Grabbed', date: '2026-11-01T20:00:00Z', sourceTitle: 'Some.Release.1080p' };
 const failed: HistoryItem = { id: 2, eventType: 'DownloadFailed', date: '2026-11-02T20:00:00Z', sourceTitle: 'Other.Release', message: 'Stalled' };
 
+const renamed: HistoryItem = { id: 3, eventType: 'Renamed', date: '2026-11-03T20:00:00Z', sourceTitle: 'Heat (1995).mkv', message: 'Renamed from heat.mkv' };
+
 describe('TitleHistory', () => {
   it('starts collapsed and stays open when new events arrive', async () => {
     const { fixture, el } = await render([grabbed]);
@@ -24,10 +26,10 @@ describe('TitleHistory', () => {
     el.querySelector('summary')!.click();
     expect(details.open).toBe(true);
 
-    fixture.componentRef.setInput('items', [failed, grabbed]);
+    fixture.componentRef.setInput('items', [renamed, failed, grabbed]);
     await settle(fixture);
     expect(details.open).toBe(true);
-    expect([...el.querySelectorAll('li')].map(li => text(li, '.badge'))).toEqual(['Failed', 'Grabbed']);
+    expect([...el.querySelectorAll('li')].map(li => text(li, '.badge'))).toEqual(['Renamed', 'Failed', 'Grabbed']);
     expect(text(el)).toContain('Stalled');
   });
 

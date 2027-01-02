@@ -19,6 +19,7 @@ import { Toasts } from '../../../core/toast';
 import { gridMetrics, gridSlots, observeContainerWidth, KrVirtualTable } from '../../../core/virtual-scroll';
 import { BulkActions } from '../../../shared/bulk-actions/bulk-actions';
 import { MoreMenu } from '../../../shared/more-menu/more-menu';
+import { OrganizeTitlesDialog } from '../../../shared/organize-titles/organize-titles';
 import { PosterGridSkeleton } from '../../../shared/poster-grid/poster-grid';
 import { Poster } from '../../../shared/poster/poster';
 import { Progress } from '../../../shared/progress/progress';
@@ -54,6 +55,7 @@ interface SeriesGridRow {
     Progress,
     PosterGridSkeleton,
     MoreMenu,
+    OrganizeTitlesDialog,
     BulkActions,
     ViewToggle,
     SortHeader,
@@ -91,6 +93,9 @@ export class SeriesListPage implements OnInit {
   protected readonly view = signal<ViewMode>(storedView(VIEW_KEY));
   /** Grid selection mode: cards toggle selection instead of opening the series. The table always has checkboxes. */
   protected readonly selecting = signal(false);
+  protected readonly organizing = signal(false);
+  /** Every series of the library, whatever the search and filter show. */
+  protected readonly allSeriesIds = () => this.api.seriesIds({ library: this.library()?.id });
   /** A menu action on finished series is running. */
   protected readonly busy = signal(false);
   protected readonly following = this.subscriptions.seriesIds;
