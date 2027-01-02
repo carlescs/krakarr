@@ -92,7 +92,8 @@ public sealed class DirectDownloadState
             var (start, end) = ((long)((Int128)Length.Value * b / buckets), (long)((Int128)Length.Value * (b + 1) / buckets));
             long have = 0;
             foreach (var s in Segments) have += Math.Max(0, Math.Min(end, s.Position) - Math.Max(start, s.Start));
-            chars[b] = have >= end - start ? '2' : have > 0 ? '1' : '0';
+            var started = have > 0 ? '1' : '0';
+            chars[b] = have >= end - start ? '2' : started;
         }
 
         return new string(chars);

@@ -116,9 +116,10 @@ public sealed class DirectSource
             var range = content.ContentRange;
             var ranges = partial && range is { From: 0, HasLength: true };
             if (partial && !ranges && range?.From != 0) throw new DirectDownloadException(DirectFailure.Refused, "The server sent a part of the file that wasn't asked for");
+            var partLength = ranges ? range!.Length : null;
             return new DirectFileInfo(
                 DirectFileName.From(content.ContentDisposition, final, _url),
-                ranges ? range!.Length : partial ? null : content.ContentLength,
+                partial ? partLength : content.ContentLength,
                 ranges, StrongETag(response), content.LastModified);
         }
     }
@@ -127,9 +128,13 @@ public sealed class DirectSource
     /// <remarks>If-Range makes the server send the whole file (200) instead of a part when it has changed since.</remarks>
     public async Task<HttpResponseMessage> OpenAsync(long? from, long? to, DirectDownloadState state, CancellationToken ct)
     {
-        var ifRange = state.ETag is { } etag && EntityTagHeaderValue.TryParse(etag, out var tag) ? new RangeConditionHeaderValue(tag)
-            : state.LastModified is { } modified ? new RangeConditionHeaderValue(modified) : null;
-        return (await SendAsync(from, to, from is null ? null : ifRange, allowRangeError: false, ct)).Response;
+        return (await SendAsync(from, to, from is null ? null : IfRange(state), allowRangeError: false, ct)).Response;
+    }
+
+    private static RangeConditionHeaderValue? IfRange(DirectDownloadState state)
+    {
+        if (state.ETag is { } etag && EntityTagHeaderValue.TryParse(etag, out var tag)) return new RangeConditionHeaderValue(tag);
+        return state.LastModified is { } modified ? new RangeConditionHeaderValue(modified) : null;
     }
 
     public static string? StrongETag(HttpResponseMessage response) => response.Headers.ETag is { IsWeak: false } tag ? tag.ToString() : null;
@@ -158,11 +163,8 @@ public sealed class DirectSource
             var response = await GetAsync(url, from, to, ifRange, ct);
             try
             {
-                if (response.StatusCode is HttpStatusCode.Moved or HttpStatusCode.Found or HttpStatusCode.SeeOther
-                    or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect && response.Headers.Location is { } location)
+                if (RedirectOf(response, url) is { } next)
                 {
-                    var next = location.IsAbsoluteUri ? location : new Uri(url, location);
-                    if (!IsHttp(next)) throw new DirectDownloadException(DirectFailure.Refused, $"The server redirects to an unsupported address ({next.Scheme}:)");
                     response.Dispose();
                     url = next;
                     continue;
@@ -180,6 +182,16 @@ public sealed class DirectSource
         }
 
         throw new DirectDownloadException(DirectFailure.Refused, "The server redirects too many times");
+    }
+
+    /// <summary>Where a redirect leads; null when the response isn't one.</summary>
+    private static Uri? RedirectOf(HttpResponseMessage response, Uri url)
+    {
+        var redirects = response.StatusCode is HttpStatusCode.Moved or HttpStatusCode.Found or HttpStatusCode.SeeOther
+            or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect;
+        if (!redirects || response.Headers.Location is not { } location) return null;
+        var next = location.IsAbsoluteUri ? location : new Uri(url, location);
+        return IsHttp(next) ? next : throw new DirectDownloadException(DirectFailure.Refused, $"The server redirects to an unsupported address ({next.Scheme}:)");
     }
 
     private async Task<HttpResponseMessage> GetAsync(Uri url, long? from, long? to, RangeConditionHeaderValue? ifRange, CancellationToken ct)
@@ -265,8 +277,8 @@ public sealed class DirectSource
 
     private static TimeSpan? RetryAfter(HttpResponseMessage response)
     {
-        var wait = response.Headers.RetryAfter is not { } header ? null
-            : header.Delta ?? (header.Date is { } date ? date - DateTimeOffset.UtcNow : null);
+        var header = response.Headers.RetryAfter;
+        var wait = header?.Delta ?? header?.Date - DateTimeOffset.UtcNow;
         return wait is { } w && w > TimeSpan.Zero ? w : null;
     }
 

@@ -14,6 +14,7 @@ public sealed class FakeFileServer : IAsyncDisposable
 {
     private readonly WebApplication _app;
     private int _active;
+    private long _bytesSent;
 
     private FakeFileServer(WebApplication app) => _app = app;
 
@@ -33,7 +34,7 @@ public sealed class FakeFileServer : IAsyncDisposable
     public Func<HttpContext, Task<bool>>? Intercept { get; set; }
 
     public int PeakConnections { get; private set; }
-    public long BytesSent;
+    public long BytesSent => Interlocked.Read(ref _bytesSent);
     public ConcurrentQueue<(string Path, string? Range, string? Authorization)> Requests { get; } = new();
     public string Url { get; private set; } = string.Empty;
 
@@ -56,59 +57,16 @@ public sealed class FakeFileServer : IAsyncDisposable
         if (Intercept is { } intercept && await intercept(http)) return;
 
         var content = Content;
-        var (from, to) = (0L, content.Length - 1L);
-        var headers = http.Response.Headers;
-        headers.ETag = ETag;
-        if (ContentDisposition is not null) headers.ContentDisposition = ContentDisposition;
+        http.Response.Headers.ETag = ETag;
+        if (ContentDisposition is not null) http.Response.Headers.ContentDisposition = ContentDisposition;
         http.Response.ContentType = ContentType;
-        var ifRange = http.Request.Headers.IfRange.ToString();
-        if (Ranges && http.Request.GetTypedHeaders().Range?.Ranges.Single() is { } range && (ifRange.Length == 0 || ifRange == ETag))
-        {
-            (from, to) = (range.From ?? 0, Math.Min(range.To ?? to, to));
-            if (from >= content.Length)
-            {
-                http.Response.StatusCode = 416;
-                headers.ContentRange = $"bytes */{content.Length}";
-                return;
-            }
-
-            http.Response.StatusCode = 206;
-            headers.ContentRange = new ContentRangeHeaderValue(from, to, content.Length).ToString();
-        }
+        if (SelectRange(http, content.Length) is not { From: var from, To: var to }) return;
 
         var probe = to == 0;
         var active = Interlocked.Increment(ref _active);
         try
         {
-            if (!probe)
-            {
-                lock (Requests) PeakConnections = Math.Max(PeakConnections, Math.Min(active, MaxConnections));
-                if (active > MaxConnections)
-                {
-                    headers.Clear();
-                    http.Response.StatusCode = 503;
-                    return;
-                }
-            }
-
-            if (SendLength) http.Response.ContentLength = to - from + 1;
-            var sent = 0;
-            while (from <= to)
-            {
-                var count = (int)Math.Min(32 * 1024, to - from + 1);
-                if (DropAfter is { } limit && sent + count > limit && !probe)
-                {
-                    await http.Response.Body.FlushAsync(http.RequestAborted);
-                    http.Abort();
-                    return;
-                }
-
-                await http.Response.Body.WriteAsync(content.AsMemory((int)from, count), http.RequestAborted);
-                from += count;
-                sent += count;
-                if (!probe) Interlocked.Add(ref BytesSent, count);
-                if (Delay > TimeSpan.Zero) await Task.Delay(Delay, http.RequestAborted);
-            }
+            if (probe || Admit(http, active)) await SendAsync(http, content, from, to, probe);
         }
         catch (OperationCanceledException)
         {
@@ -117,6 +75,58 @@ public sealed class FakeFileServer : IAsyncDisposable
         finally
         {
             Interlocked.Decrement(ref _active);
+        }
+    }
+
+    /// <summary>The bytes to send, first and last; null when the request was refused because it starts past the end.</summary>
+    private (long From, long To)? SelectRange(HttpContext http, long length)
+    {
+        var ifRange = http.Request.Headers.IfRange.ToString();
+        var unchanged = ifRange.Length == 0 || ifRange == ETag;
+        if (!Ranges || !unchanged || http.Request.GetTypedHeaders().Range?.Ranges.Single() is not { } range) return (0, length - 1);
+
+        var (from, to) = (range.From ?? 0, Math.Min(range.To ?? length - 1, length - 1));
+        if (from >= length)
+        {
+            http.Response.StatusCode = 416;
+            http.Response.Headers.ContentRange = $"bytes */{length}";
+            return null;
+        }
+
+        http.Response.StatusCode = 206;
+        http.Response.Headers.ContentRange = new ContentRangeHeaderValue(from, to, length).ToString();
+        return (from, to);
+    }
+
+    /// <summary>False, with a 503, when the client has too many connections.</summary>
+    private bool Admit(HttpContext http, int active)
+    {
+        lock (Requests) PeakConnections = Math.Max(PeakConnections, Math.Min(active, MaxConnections));
+        if (active <= MaxConnections) return true;
+        http.Response.Headers.Clear();
+        http.Response.StatusCode = 503;
+        return false;
+    }
+
+    private async Task SendAsync(HttpContext http, byte[] content, long from, long to, bool probe)
+    {
+        if (SendLength) http.Response.ContentLength = to - from + 1;
+        var sent = 0;
+        while (from <= to)
+        {
+            var count = (int)Math.Min(32 * 1024, to - from + 1);
+            if (DropAfter is { } limit && sent + count > limit && !probe)
+            {
+                await http.Response.Body.FlushAsync(http.RequestAborted);
+                http.Abort();
+                return;
+            }
+
+            await http.Response.Body.WriteAsync(content.AsMemory((int)from, count), http.RequestAborted);
+            from += count;
+            sent += count;
+            if (!probe) Interlocked.Add(ref _bytesSent, count);
+            if (Delay > TimeSpan.Zero) await Task.Delay(Delay, http.RequestAborted);
         }
     }
 

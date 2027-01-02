@@ -40,6 +40,8 @@ public sealed class DirectTransfer(
     private bool _refused;
     private volatile string _phase = "Starting";
     private volatile string? _problem;
+    private TimeSpan _regrowDelay;
+    private DateTime _regrowAt;
 
     /// <summary>Bytes received in this run.</summary>
     public long Received => Interlocked.Read(ref _received);
@@ -138,7 +140,7 @@ public sealed class DirectTransfer(
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var workers = new List<Task>();
         var checkpoint = Task.Delay(options.CheckpointInterval, stop.Token);
-        var (regrowDelay, regrowAt) = (options.RegrowDelay, DateTime.UtcNow + options.RegrowDelay);
+        (_regrowDelay, _regrowAt) = (options.RegrowDelay, DateTime.UtcNow + options.RegrowDelay);
         try
         {
             for (var i = 0; i < (state.Ranges ? connections : 1); i++) workers.Add(StartWorker(stop.Token));
@@ -155,14 +157,7 @@ public sealed class DirectTransfer(
                 await checkpoint; // throws when cancelled
                 await CheckpointAsync(stop.Token);
                 if (state.Length is null && freeSpace(folder) < SpaceMargin) throw new DirectDownloadException(DirectFailure.Fatal, "The disk is full");
-                if (DateTime.UtcNow >= regrowAt)
-                {
-                    var (count, refused) = TakeRetired();
-                    if (refused) regrowDelay *= 2;
-                    regrowAt = DateTime.UtcNow + regrowDelay;
-                    for (var i = 0; i < count; i++) workers.Add(StartWorker(stop.Token));
-                }
-
+                workers.AddRange(Regrow(stop.Token));
                 checkpoint = Task.Delay(options.CheckpointInterval, stop.Token);
             }
         }
@@ -172,6 +167,16 @@ public sealed class DirectTransfer(
             await Task.WhenAll(workers).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             await CloseAsync();
         }
+    }
+
+    /// <summary>Now and then replaces the connections that were given up, less often when the server keeps refusing them.</summary>
+    private List<Task> Regrow(CancellationToken ct)
+    {
+        if (DateTime.UtcNow < _regrowAt) return [];
+        var (count, refused) = TakeRetired();
+        if (refused) _regrowDelay *= 2;
+        _regrowAt = DateTime.UtcNow + _regrowDelay;
+        return Enumerable.Range(0, count).Select(_ => StartWorker(ct)).ToList();
     }
 
     /// <summary>Opens the partial file, checks that it holds what the state says and that the rest fits, and plans the ranges.</summary>
@@ -233,22 +238,28 @@ public sealed class DirectTransfer(
             }
             catch (DirectDownloadException ex) when (ex.Kind is DirectFailure.Transient or DirectFailure.Refused)
             {
-                if (segment.Position > before) failures = 0;
-                failures++;
-
-                // Many servers cap connections per client, by refusing or dropping the extra ones: leave the work to the others.
-                var refused = ex.ServerBusy || ex.Kind == DirectFailure.Refused;
-                if (Release(segment, retire: refused || failures > 1, refused))
-                {
-                    logger.LogInformation("{Name}: using one connection less ({Problem})", state.FileName, ex.Message);
-                    return;
-                }
+                failures = segment.Position > before ? 1 : failures + 1;
+                if (Retires(segment, failures, ex)) return;
 
                 _problem = ex.Message;
-                if (failures >= (ex.Kind == DirectFailure.Refused ? MaxRefusals : options.MaxFailures)) throw;
+                if (failures >= MaxFailuresOf(ex)) throw;
                 await BackOffAsync(failures, ex, ct);
             }
         }
+    }
+
+    private int MaxFailuresOf(DirectDownloadException ex) => ex.Kind == DirectFailure.Refused ? MaxRefusals : options.MaxFailures;
+
+    /// <summary>
+    /// Gives the range back after a failure. True when the worker should end: many servers cap connections per client, by
+    /// refusing or dropping the extra ones, so the work is left to the others.
+    /// </summary>
+    private bool Retires(DirectSegment segment, int failures, DirectDownloadException ex)
+    {
+        var refused = ex.ServerBusy || ex.Kind == DirectFailure.Refused;
+        if (!Release(segment, retire: refused || failures > 1, refused)) return false;
+        logger.LogInformation("{Name}: using one connection less ({Problem})", state.FileName, ex.Message);
+        return true;
     }
 
     /// <summary>A range nobody works on, or half of the largest one somebody does. Without any, the worker is done.</summary>

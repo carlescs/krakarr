@@ -69,6 +69,8 @@ public sealed class DirectDownloadEngine(
     /// <summary>One download. Its fields change under the engine's lock, or by its own run.</summary>
     private sealed class Job(Download row, DirectDownloadState state)
     {
+        private bool _unsaved;
+
         public Download Row { get; } = row;
         public DirectDownloadState State { get; } = state;
         public DirectTransfer? Transfer { get; set; }
@@ -78,7 +80,7 @@ public sealed class DirectDownloadEngine(
         public int Failures { get; set; }
         public DateTimeOffset RetryAt { get; set; }
         /// <summary>The row couldn't be stored: try again on the next tick.</summary>
-        public volatile bool Unsaved;
+        public bool Unsaved { get => Volatile.Read(ref _unsaved); set => Volatile.Write(ref _unsaved, value); }
         public long LastReceived { get; set; }
         public double Rate { get; set; }
 
@@ -597,7 +599,7 @@ public sealed class DirectDownloadEngine(
             InfoHash = row.InfoHash,
             Name = row.CompletedAt is null ? name : row.Name,
             State = state,
-            Progress = state == DownloadState.Completed ? 100 : length is > 0 and var total ? Math.Floor(10_000.0 * downloaded / total) / 100 : 0,
+            Progress = ProgressOf(state, downloaded, length),
             Size = length ?? 0,
             Downloaded = downloaded,
             DownloadRate = state == DownloadState.Downloading ? rate : 0,
@@ -615,6 +617,13 @@ public sealed class DirectDownloadEngine(
             Connections = transfer?.Connections ?? 0,
             ConnectionsLimit = allowed,
         };
+    }
+
+    /// <summary>Percent with two decimals, rounded down so that 100 means finished.</summary>
+    private static double ProgressOf(DownloadState state, long downloaded, long? length)
+    {
+        if (state == DownloadState.Completed) return 100;
+        return length is > 0 and var total ? Math.Floor(10_000.0 * downloaded / total) / 100 : 0;
     }
 
     public Task<TorrentDetails?> GetDetailsAsync(string infoHash, CancellationToken ct = default)
