@@ -68,9 +68,13 @@ public static partial class TorrentPrivacy
     }
 
     /// <summary>Free text from the tracker or the torrent's maker, without links that hold credentials and without keys.</summary>
-    private static string? Text(string? text) => text is null
-        ? null
-        : LinkOrWord().Replace(text, m => m.Value.Contains("://", StringComparison.Ordinal) ? Link(m.Value) : IsKeyLike(m.Value) ? Hidden : m.Value);
+    private static string? Text(string? text) => text is null ? null : LinkOrWord().Replace(text, m => Clean(m.Value));
+
+    private static string Clean(string match)
+    {
+        if (match.Contains("://", StringComparison.Ordinal)) return Link(match);
+        return IsKeyLike(match) ? Hidden : match;
+    }
 
     private static bool IsKeyLike(string word) => word.Length >= KeyLength && word.Any(char.IsAsciiDigit);
 
