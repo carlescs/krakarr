@@ -18,6 +18,7 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
 
     public DbSet<User> Users => Set<User>();
     public DbSet<UserPasskey> UserPasskeys => Set<UserPasskey>();
+    public DbSet<UserRecoveryCode> UserRecoveryCodes => Set<UserRecoveryCode>();
     public DbSet<SettingEntry> Settings => Set<SettingEntry>();
     public DbSet<Library> Libraries => Set<Library>();
     public DbSet<RootFolder> RootFolders => Set<RootFolder>();
@@ -116,6 +117,13 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.Property(x => x.JellyfinUserId).HasMaxLength(64);
             e.Property(x => x.EmbyUserId).HasMaxLength(64);
             e.Property(x => x.DashboardLayout).HasMaxLength(4000);
+            e.Property(x => x.TotpSecret).HasMaxLength(1000);
+        });
+
+        modelBuilder.Entity<UserRecoveryCode>(e =>
+        {
+            e.Property(x => x.CodeHash).HasMaxLength(32);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<UserPasskey>(e =>

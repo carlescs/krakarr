@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Api, errorMessage } from '../../../core/api';
 import { Auth } from '../../../core/auth';
 import { MediaServerAccounts, MediaServerUser, UserAccount, UserRole } from '../../../core/models';
+import { Dialogs } from '../../../core/dialogs';
 import { Toasts } from '../../../core/toast';
 import { EditorGuard } from '../../../core/unsaved-changes';
 import { Modal } from '../../../shared/modal/modal';
@@ -35,6 +36,7 @@ export class UsersSettings implements OnInit {
   protected readonly auth = inject(Auth);
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
+  private readonly dialogs = inject(Dialogs);
 
   protected readonly roleInfo = ROLE_INFO;
   protected readonly roles: UserRole[] = ['User', 'Manager', 'Admin'];
@@ -118,6 +120,23 @@ export class UsersSettings implements OnInit {
       this.toasts.error(errorMessage(e));
     } finally {
       this.saving.set(false);
+    }
+  }
+
+  /** The edited user, when they have two-factor sign-in an admin can reset (their own is on the account page). */
+  protected twoFactorUser(id: number): UserAccount | null {
+    return this.users().find(u => u.id === id && u.twoFactorEnabled && u.username !== this.auth.status()?.username) ?? null;
+  }
+
+  async resetTwoFactor(u: UserAccount) {
+    const message = `Turn off two-factor sign-in for ${u.username}? They are signed out everywhere and can then sign in with just their password.`;
+    if (!(await this.dialogs.confirm(message, { title: 'Reset two-factor sign-in', okLabel: 'Reset', danger: true }))) return;
+    try {
+      await this.api.resetTwoFactor(u.id);
+      this.toasts.success(`Two-factor sign-in turned off for ${u.username}`);
+      await this.load();
+    } catch (e) {
+      this.toasts.error(errorMessage(e));
     }
   }
 

@@ -49,6 +49,17 @@ public class User
     /// </summary>
     public string? DashboardLayout { get; set; }
 
+    /// <summary>
+    /// The authenticator app's key (RFC 6238), encrypted with the data protection keys; null = two-factor sign-in is off.
+    /// </summary>
+    public string? TotpSecret { get; set; }
+
+    /// <summary>When two-factor sign-in was turned on.</summary>
+    public DateTimeOffset? TotpEnabledAt { get; set; }
+
+    /// <summary>Time step of the last code accepted: that code and older ones are refused, so none works twice.</summary>
+    public long TotpLastStep { get; set; }
+
     public static string NewSecurityStamp() => Guid.NewGuid().ToString("N");
 }
 
@@ -73,6 +84,16 @@ public class UserPasskey
     public required string Name { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? LastUsedAt { get; set; }
+}
+
+/// <summary>A single-use code that replaces the authenticator app's code when <see cref="User"/> has lost it. Deleted once used.</summary>
+public class UserRecoveryCode
+{
+    public int Id { get; set; }
+    public int UserId { get; set; }
+    public User? User { get; set; }
+    /// <summary>SHA-256 of the code. The codes are random and long, so they need no salt or slow hash.</summary>
+    public required byte[] CodeHash { get; set; }
 }
 
 /// <summary>Key/value settings store; values are JSON documents per section.</summary>

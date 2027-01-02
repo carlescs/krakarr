@@ -11,7 +11,8 @@ import {
   IndexerTestResult, ProwlarrImportResult, ProwlarrListResult, SearchStreamEvent, Language, LanguageCatalog, LanguageSettings, TorrentDetails, MovieImportCandidate, SeriesImportCandidate, ScoredSubtitle, BestSubtitleMatches, SubtitleCandidate, SubtitleCandidates, SubtitleFile, SubtitleFileRef, SubtitleProvider, SubtitleSettings, SubtitleSyncTools, RedundantSubtitlePage, TranscodeCapabilities, TranscodeExclusion, TranscodeBulkDeleteResult, TranscodeHistoryQuery, TranscodeJobDetail, TranscodeJobPage, TranscodeJobPosition, TranscodeRule, TranscodeScanResult, TranscodeScope, TranscodeSettings, TranscodeStatistics, TranscodeQueueCount, TranscodeStatus, WantedCounts, WantedList, WantedPage, WantedQuery, WantedType, WantedSubtitleLanguages, WantedSubtitlePage, WantedSubtitleQuery, Episode, EpisodeDetails, EpisodeNumbering, SeasonDetails, EpisodeRelease, MediaInfo, MediaType, MonitorMode, Series, SeriesListPage, SeriesListQuery, MediaManagementSettings, MetadataSettings, OrganizePreview, MovieOrganizePreview, Movie, MovieCollectionDetails, MovieCollectionSummary, MovieFilter, MovieListPage, MovieListQuery, MovieLookup, Quality, QualityProfile, CustomFormat, CustomFormatApp, CustomFormatImportResult, CustomFormatSchema, CustomFormatTestResult,
   Library, SaveLibrary, ReleaseDecision, ReleaseInfo, Credits, TitleReview, MovieDetails, SeriesDetails, PersonDetails, PersonLookup, KeywordLookup, CalendarEntry, MinimumAvailability, DiscoverPage, MovieDiscoverList, SeriesDiscoverList, RootFolder, ScheduledTaskInfo, SearchResult, SearchType, SeriesLookup, SystemStatus, TorrentStatus,
   DashboardLayout, DashboardPanelLayout, DashboardStats, OmdbInfo, UserAccount, UserRole, JellyfinSettings, EmbySettings, PlexSettings, MediaServerTestResult, MediaServerUser, MediaServerAccounts, PlayState, RecentlyPlayed, SeriesPlayStatus, TelemetrySettings, TelemetryStatus, MediaRequest, MediaRequestPage, RequestSortKey, RequestStatus, ApproveRequestOptions, AppNotification, BackgroundTask, Subscription, SubscriptionState, Subscriber, BulkResult, UntrackedFile, BulkDownloadAction, ImportIssue, ManualImportOrigin, ManualImportRequest, ManualImportScan, DownloadMediaInfo, HealthReport, IndexerStatus, WatchedMovieSettings, WatchedMoviePage, WatchedMovieAction, WatchedMovieResult,
-  AlternateTitle, AlternateTitleInput, DatabaseDetails, DatabaseInfo, DatabaseTargetRequest, DatabaseTestResult, DatabaseSwitchStaged
+  AlternateTitle, AlternateTitleInput, DatabaseDetails, DatabaseInfo, DatabaseTargetRequest, DatabaseTestResult, DatabaseSwitchStaged,
+  TwoFactorConfirmation, TwoFactorSetup, TwoFactorStatus,
 } from './models';
 
 const API = 'api/v1';
@@ -38,6 +39,11 @@ export function errorMessage(err: unknown): string {
     return `${err.status} ${err.statusText}`;
   }
   return err instanceof Error ? err.message : String(err);
+}
+
+/** Whether a failed sign-in only lacks the code of the account's two-factor sign-in. */
+export function needsTwoFactorCode(err: unknown): boolean {
+  return err instanceof HttpErrorResponse && err.status === 401 && err.error?.twoFactorRequired === true;
 }
 
 export type SettingsMap = {
@@ -91,7 +97,8 @@ export class Api {
 
   // Auth
   authStatus() { return this.get<AuthStatus>('auth/status'); }
-  login(username: string, password: string) { return this.post<void>('auth/login', { username, password }); }
+  /** Fails with `twoFactorRequired` (see `needsTwoFactorCode`) when the account also needs a `code`. */
+  login(username: string, password: string, code?: string) { return this.post<void>('auth/login', { username, password, code }); }
   setup(username: string, password: string, setupToken: string) { return this.post<void>('auth/setup', { username, password, setupToken }); }
   logout() { return this.post<void>('auth/logout'); }
   /** Signs out every other browser and device of the current user; this session stays signed in. */
@@ -111,6 +118,17 @@ export class Api {
   addPasskey(name: string, credential: PasskeyCredentialJson) { return this.post<Passkey>('auth/passkeys', { name, credential }); }
   renamePasskey(id: number, name: string) { return this.put<Passkey>(`auth/passkeys/${id}`, { name }); }
   deletePasskey(id: number) { return this.delete<void>(`auth/passkeys/${id}`); }
+
+  // Two-factor sign-in
+  twoFactor() { return this.get<TwoFactorStatus>('auth/two-factor'); }
+  /** Starts turning it on; needs the current password. Nothing changes until `enableTwoFactor`. */
+  setupTwoFactor(currentPassword: string) { return this.post<TwoFactorSetup>('auth/two-factor/setup', { currentPassword }); }
+  /** Turns it on, signs out the user's other sessions and returns the recovery codes. */
+  enableTwoFactor(token: string, code: string) { return this.post<{ recoveryCodes: string[] }>('auth/two-factor/enable', { token, code }); }
+  newRecoveryCodes(confirmation: TwoFactorConfirmation) { return this.post<{ recoveryCodes: string[] }>('auth/two-factor/recovery-codes', confirmation); }
+  disableTwoFactor(confirmation: TwoFactorConfirmation) { return this.post<void>('auth/two-factor/disable', confirmation); }
+  /** Turns off another user's two-factor sign-in (admins only). */
+  resetTwoFactor(userId: number) { return this.delete<void>(`users/${userId}/two-factor`); }
 
   // Push notifications (this user's devices)
   pushStatus() { return this.get<PushStatus>('push'); }

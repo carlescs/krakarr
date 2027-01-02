@@ -2,10 +2,10 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
-namespace Krakarr.Data.Sqlite.Migrations;
+namespace Krakarr.Data.Postgres.Migrations;
 
 /// <inheritdoc />
-public partial class _20270102082833_DirectDownloads : Migration
+public partial class _20270102085734_DirectDownloads : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -13,13 +13,13 @@ public partial class _20270102082833_DirectDownloads : Migration
         migrationBuilder.AddColumn<string>(
             name: "DirectState",
             table: "Downloads",
-            type: "TEXT",
+            type: "text",
             nullable: true);
 
         migrationBuilder.AddColumn<string>(
             name: "SourceUrl",
             table: "Downloads",
-            type: "TEXT",
+            type: "text",
             nullable: true);
     }
 

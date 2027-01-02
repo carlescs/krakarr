@@ -9,7 +9,13 @@ export type SearchType = 'Generic' | 'Movie' | 'Tv';
 
 export type UserRole = 'Admin' | 'Manager' | 'User';
 export interface AuthStatus { setupRequired: boolean; authenticated: boolean; username?: string; role?: UserRole | null; }
-export interface UserAccount { id: number; username: string; role: UserRole; createdAt: string; jellyfinUserId?: string | null; embyUserId?: string | null; }
+export interface UserAccount { id: number; username: string; role: UserRole; createdAt: string; jellyfinUserId?: string | null; embyUserId?: string | null; twoFactorEnabled?: boolean; }
+/** The signed-in user's own two-factor sign-in. */
+export interface TwoFactorStatus { enabled: boolean; enabledAt: string | null; recoveryCodesLeft: number; }
+/** A key for the authenticator app, not in use until a code is sent back with `token`. `qr.path` is an SVG path in a `size` × `size` view box. */
+export interface TwoFactorSetup { key: string; uri: string; qr: { size: number; path: string }; token: string; }
+/** Confirms a change with the password or an authenticator/recovery code. */
+export type TwoFactorConfirmation = { currentPassword: string } | { code: string };
 /** Media server accounts Krakarr users can be linked to; null when that server isn't set up or can't be reached. */
 export interface MediaServerAccounts { jellyfin: MediaServerUser[] | null; emby: MediaServerUser[] | null; }
 
