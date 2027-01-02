@@ -80,13 +80,14 @@ public sealed class SecretTests(KrakarrFactory factory) : IClassFixture<KrakarrF
         var original = await StoredAsync<MetadataSettings>();
         try
         {
-            (await client.PutAsJsonAsync("/api/v1/settings/metadata", new { tmdbApiKey = "s-tmdb", omdbApiKey = "s-omdb" }, Ct)).EnsureSuccessStatusCode();
+            (await client.PutAsJsonAsync("/api/v1/settings/metadata", new { tmdbApiKey = "s-tmdb", ratingsProvider = "omdb", ratingsProviders = new { omdb = new { apiKey = "s-omdb" } } }, Ct)).EnsureSuccessStatusCode();
             var read = await client.GetFromJsonAsync<JsonElement>("/api/v1/settings/metadata", Ct);
-            foreach (var key in new[] { "tmdbApiKey", "omdbApiKey" }) Assert.Equal(Secrets.Mask, read.GetProperty(key).GetString());
+            Assert.Equal(Secrets.Mask, read.GetProperty("tmdbApiKey").GetString());
+            Assert.Equal(Secrets.Mask, read.GetProperty("ratingsProviders").GetProperty("omdb").GetProperty("apiKey").GetString());
 
-            (await client.PutAsJsonAsync("/api/v1/settings/metadata", new { tmdbApiKey = Secrets.Mask, omdbApiKey = "" }, Ct)).EnsureSuccessStatusCode();
+            (await client.PutAsJsonAsync("/api/v1/settings/metadata", read, Ct)).EnsureSuccessStatusCode();
             var stored = await StoredAsync<MetadataSettings>();
-            Assert.Equal(("s-tmdb", ""), (stored.TmdbApiKey, stored.OmdbApiKey));
+            Assert.Equal(("s-tmdb", "omdb", "s-omdb"), (stored.TmdbApiKey, stored.RatingsProvider, stored.RatingsProviders["omdb"].Text("apiKey")));
         }
         finally
         {

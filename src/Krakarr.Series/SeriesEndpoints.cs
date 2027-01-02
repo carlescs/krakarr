@@ -58,8 +58,8 @@ public sealed record SeriesDto
     public DateOnly? NextAiring { get; init; }
     public int DownloadingCount { get; init; }
     public IReadOnlyList<SeasonDto> Seasons { get; init; } = [];
-    /// <summary>Scores and facts from OMDb, as last stored; null when OMDb hasn't been asked yet.</summary>
-    public OmdbInfo? Omdb { get; init; }
+    /// <summary>Scores and facts from the ratings provider, as last stored; null when it hasn't been asked yet.</summary>
+    public RatingsInfo? Omdb { get; init; }
 }
 
 /// <summary>Row of the library grid. Counts follow <see cref="SeriesDto"/> (regular seasons only).</summary>
@@ -733,7 +733,7 @@ public static class SeriesEndpoints
         if (filter.Library is { } libraryId) query = query.Where(s => s.LibraryId == libraryId);
         var isFiltered = false;
 
-        // Minimum IMDb rating (from OMDb): shows without a rating don't match.
+        // Minimum IMDb rating (from the ratings provider): shows without a rating don't match.
         if (filter.MinRating is > 0 and var min)
         {
             query = query.Where(s => s.ImdbRating != null && s.ImdbRating >= min);
@@ -776,7 +776,7 @@ public static class SeriesEndpoints
     private static IOrderedQueryable<Core.Domain.Series> SortSeries(IQueryable<Core.Domain.Series> query, string? sort, bool desc) =>
         sort switch
         {
-            // Scores from OMDb; shows without one always go last.
+            // Scores from the ratings provider; shows without one always go last.
             "imdb" => query.OrderBy(s => s.ImdbRating == null)
                 .ThenByDirection(s => s.ImdbRating, desc).ThenByDirection(s => s.ImdbVotes, desc)
                 .ThenBy(s => s.SortTitle).ThenBy(s => s.Id),
@@ -869,7 +869,7 @@ public static class SeriesEndpoints
             Title = s.Title,
             MetadataTitle = s.MetadataTitle.Length > 0 ? s.MetadataTitle : s.Title,
             Year = s.Year,
-            // The metadata source may have no overview (or none in the metadata language): fall back to OMDb's English plot.
+            // The metadata source may have no overview (or none in the metadata language): fall back to the ratings provider's plot.
             Overview = string.IsNullOrWhiteSpace(s.Overview) ? s.OmdbPlot : s.Overview,
             PosterUrl = s.PosterUrl,
             FanartUrl = s.FanartUrl,
@@ -896,7 +896,7 @@ public static class SeriesEndpoints
                 var eps = all.Where(e => e.SeasonNumber == season.SeasonNumber).ToList();
                 return new SeasonDto(season.SeasonNumber, season.Monitored, eps.Count(e => Counts(e, today)), eps.Count(e => e.EpisodeFileId is not null), eps.Count, Size(eps));
             }).ToList(),
-            Omdb = OmdbInfo.From(s),
+            Omdb = RatingsInfo.From(s),
         };
     }
 }

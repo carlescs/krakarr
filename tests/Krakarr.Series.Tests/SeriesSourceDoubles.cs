@@ -8,7 +8,14 @@ namespace Krakarr.Series.Tests;
 public sealed class FakeSourceDirectory(params ISeriesMetadataSource[] sources) : SeriesSourceDirectory(null)
 {
     public List<ISeriesMetadataSource> Loaded { get; } = [.. sources];
-    public override IReadOnlyList<ISeriesMetadataSource> Sources => Loaded;
+    public override IReadOnlyList<ISeriesMetadataSource> Providers => Loaded;
+}
+
+/// <summary>The scene mapping providers a test has, without plugins.</summary>
+public sealed class FakeSceneMappingDirectory(params ISceneMappingProvider[] providers) : SceneMappingDirectory(null)
+{
+    public List<ISceneMappingProvider> Loaded { get; } = [.. providers];
+    public override IReadOnlyList<ISceneMappingProvider> Providers => Loaded;
 }
 
 /// <summary>A source that knows shows by their TheTVDB id, as the plugin for it does, and needs a key.</summary>

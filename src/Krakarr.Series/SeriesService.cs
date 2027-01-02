@@ -31,7 +31,7 @@ public sealed class SeriesService(
     IDownloadService downloads,
     IEventHub eventHub,
     TimeProvider time,
-    IXemClient xem,
+    SceneMappingDirectory sceneMappings,
     ILogger<SeriesService> logger,
     Krakarr.Core.Push.IPushNotifier? push = null,
     CustomFormatCache? formatCache = null)
@@ -420,35 +420,42 @@ public sealed class SeriesService(
     }
 
     /// <summary>
-    /// Reads scene names and numbering from TheXEM when enabled (numbering only with metadata in TheTVDB's order, which
-    /// XEM maps). The result is kept on the series until the next refresh; when XEM cannot be reached the previous mapping
-    /// stays. <see cref="Core.Domain.Series.AlternateTitles"/> must be loaded. Does not save.
+    /// Reads scene names and numbering from the selected provider (numbering only with metadata in TheTVDB's order, which it
+    /// maps). The result is kept on the series until the next refresh; when the provider can't be reached or isn't loaded, the
+    /// previous mapping stays. <see cref="Core.Domain.Series.AlternateTitles"/> must be loaded. Does not save.
     /// </summary>
     private async Task ApplySceneMappingAsync(Core.Domain.Series series, CancellationToken ct)
     {
         var meta = await settings.GetAsync<MetadataSettings>(ct);
-        if (!meta.SceneMapping || series.TvdbId is not { } tvdbId)
+        if (meta.SceneMappingProvider.Length == 0 || series.TvdbId is not { } tvdbId)
         {
             SceneNumbering.Apply(series.Episodes, []);
             db.AlternateTitles.RemoveRange(AlternateTitles.Sync(series.AlternateTitles, AlternateTitleSource.Scene, [], NormalizeTitle));
             return;
         }
 
+        if (sceneMappings.Find(meta.SceneMappingProvider) is not { } provider)
+        {
+            logger.LogWarning("The scene mapping of {Title} stays as it is: the plugin of '{Provider}' isn't loaded", LogValue.Clean(series.Title), meta.SceneMappingProvider);
+            return;
+        }
+
+        var values = meta.SceneMappingProviders.GetValueOrDefault(provider.Name) ?? [];
         try
         {
-            var names = (await xem.GetNamesAsync(tvdbId, ct)).Select(n => new AlternateTitleInfo(n));
+            var names = (await provider.GetNamesAsync(values, tvdbId, ct)).Select(n => new AlternateTitleInfo(n));
             var titles = AlternateTitles.Select(names, [series.Title, series.MetadataTitle], NormalizeTitle);
             db.AlternateTitles.RemoveRange(AlternateTitles.Sync(series.AlternateTitles, AlternateTitleSource.Scene, titles, NormalizeTitle));
-            var mappings = await metadata.UsesTvdbOrderAsync(ct) ? await xem.GetMappingsAsync(tvdbId, ct) : [];
+            var mappings = await metadata.UsesTvdbOrderAsync(ct) ? await provider.GetMappingsAsync(values, tvdbId, ct) : [];
             SceneNumbering.Apply(series.Episodes, mappings);
         }
         catch (MetadataException ex)
         {
-            logger.LogWarning("Could not read TheXEM scene mapping for {Title}: {Message}", LogValue.Clean(series.Title), LogValue.Clean(ex.Message));
+            logger.LogWarning("Could not read the scene mapping of {Title} from {Provider}: {Message}", LogValue.Clean(series.Title), provider.DisplayName, LogValue.Clean(ex.Message));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            logger.LogWarning("Could not read TheXEM scene mapping for {Title}: timed out", LogValue.Clean(series.Title));
+            logger.LogWarning("Could not read the scene mapping of {Title} from {Provider}: timed out", LogValue.Clean(series.Title), provider.DisplayName);
         }
     }
 
@@ -474,7 +481,7 @@ public sealed class SeriesService(
         if (info.ImdbId is not null && info.ImdbId != s.ImdbId)
         {
             s.ImdbId = info.ImdbId;
-            OmdbInfo.Reset(s); // scores of the old id; the OMDb task looks the new one up
+            RatingsInfo.Reset(s); // scores of the old id; the ratings task looks the new one up
         }
         s.FirstAired = info.FirstAired;
         s.Status = info.Status?.ToLowerInvariant() switch

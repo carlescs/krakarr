@@ -23,7 +23,7 @@ import { DatabaseSettings } from '../database/database';
 import { LibrarySettings } from '../libraries/libraries';
 import { NotificationAgents } from '../notification-agents/notification-agents';
 import { DownloadClientForm } from '../download-client/download-client';
-import { SeriesSourceForm } from '../series-source/series-source';
+import { MetadataProvider } from '../metadata-provider/metadata-provider';
 import { MediaServerSettings } from '../media-servers/media-servers';
 import { CustomFormats } from '../custom-formats/custom-formats';
 import { SETTINGS_SECTIONS, SettingsTab, settingsTitle } from '../../../core/settings-nav';
@@ -106,7 +106,7 @@ type Tab = SettingsTab;
 
 @Component({
   selector: 'kr-settings',
-  imports: [RouterLink, LanguagePicker, FormsModule, Modal, UsersSettings, LibrarySettings, HealthSettings, BackupSettingsPanel, DatabaseSettings, MediaServerSettings, DownloadClientForm, SeriesSourceForm, NotificationAgents, SortHeader, CustomFormats, PluginFields, Plugins, TranscodeSettingsForm, TranscodeRules, TranscodeEncoders],
+  imports: [RouterLink, LanguagePicker, FormsModule, Modal, UsersSettings, LibrarySettings, HealthSettings, BackupSettingsPanel, DatabaseSettings, MediaServerSettings, DownloadClientForm, MetadataProvider, NotificationAgents, SortHeader, CustomFormats, PluginFields, Plugins, TranscodeSettingsForm, TranscodeRules, TranscodeEncoders],
   templateUrl: './settings.html',
   host: {
     // After the forms' own handlers, as events bubble up to the page.

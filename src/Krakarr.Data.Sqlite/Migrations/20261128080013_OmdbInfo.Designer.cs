@@ -11,8 +11,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Krakarr.Data.Sqlite.Migrations;
 
 [DbContext(typeof(KrakarrDbContext))]
-[Migration("20261128080013_OmdbInfo")]
-partial class _20261128080013_OmdbInfo
+[Migration("20261128080013_RatingsInfo")]
+partial class _20261128080013_RatingsInfo
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)

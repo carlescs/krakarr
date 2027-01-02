@@ -43,7 +43,7 @@ export class SetupChecklist implements OnInit {
   /** Series can come from another source; movies always come from TMDB. */
   private async hasMetadata(type: MediaType | null, metadata: MetadataSettings) {
     if (type !== 'Series' || metadata.seriesSource === 'tmdb') return !!metadata.tmdbApiKey;
-    const source = (await this.api.seriesSources()).find(s => s.name === metadata.seriesSource);
+    const source = (await this.api.metadataProviders('series-sources')).find(s => s.name === metadata.seriesSource);
     const values = metadata.seriesSources[metadata.seriesSource] ?? {};
     return !!source?.available && source.fields.every(f => !f.required || !!values[f.key]);
   }

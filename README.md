@@ -66,10 +66,11 @@ Then open <http://localhost:8787>:
    sub-folder by its name (see [Library import](#library-import)).
 7. **Series:** add a root folder to the *Series* library (e.g. `/data/media/tv`), then **Series → Add series**. Series use the
    same TMDB key by default; pick TheTVDB as *Series metadata source* in *Settings → Metadata* to use it instead.
-8. **Optional, OMDb:** an [OMDb API key](https://www.omdbapi.com/apikey.aspx) in *Settings → Metadata* adds IMDb, Rotten
+8. **Optional, ratings:** OMDb with an [API key](https://www.omdbapi.com/apikey.aspx) in *Settings → Metadata* adds IMDb, Rotten
    Tomatoes and Metacritic scores, content ratings, credits, awards and box office. TMDB/TheTVDB stay the metadata
    sources; OMDb is looked up by the IMDb id they give. A background task stores the scores on library titles (within a
    daily request budget, 500 by default; free keys allow 1,000), so the movie and series lists can sort and filter by them.
+   Other services can be added as [plugins](#ratings-and-scene-mapping-plugins).
 
 ### Volumes & ports
 
@@ -131,7 +132,7 @@ A PROPER or REPACK replaces a faulty release of the same quality. *Settings → 
 - **TheXEM** (*Settings → Metadata*, off by default): reads scene names and scene season/episode numbering from
   thexem.info when series refresh. Releases and downloaded files are matched by scene numbers first, and searches use
   them. Numbering applies only with a series source in TheTVDB's episode order, such as TheTVDB itself, since that is
-  what TheXEM maps.
+  what TheXEM maps. Other services can be added as [plugins](#ratings-and-scene-mapping-plugins).
 
 ### Media info
 
@@ -281,6 +282,19 @@ can be configured as any other.
   in `Season {Season}` folders) and hardlinked. Samples and extras are skipped.
 - Anime (absolute numbers) and daily shows (air dates) are a library or series setting: see *Episode numbering* in
   [Libraries](#libraries).
+
+### Ratings and scene mapping plugins
+
+Both add to titles and are off until one provider is selected in *Settings → Metadata*. OMDb and TheXEM are the included ones,
+and like [subtitle plugins](#subtitle-plugins), more can be added without rebuilding Krakarr: ratings (Trakt, MDBList…) in
+`/config/plugins/ratings`, scene mapping in `/config/plugins/scenemapping`. Only one provider of each is used at a time, as a title
+has one set of scores. While its plugin is unloaded, its settings and everything it found stay as they are, and *Health* reports it.
+
+- **Ratings:** implement `IRatingsProvider` ([`Krakarr.Ratings.Omdb`](src/Plugins/Krakarr.Ratings.Omdb) is the example): the scores
+  of a title by IMDb id, telling "no such title" from "quota used up". The refresh, the daily budget and storing are Krakarr's.
+- **Scene mapping:** implement `ISceneMappingProvider`
+  ([`Krakarr.SceneMapping.TheXem`](src/Plugins/Krakarr.SceneMapping.TheXem) is the example): the scene names and numbers of a series
+  by TheTVDB id.
 
 ### Discover
 
@@ -843,7 +857,7 @@ admins' notification bell until it is fixed (a dismissed problem comes back if i
 - A download client that can't be reached, and a download folder that is missing or read-only.
 - No enabled indexer, indexers that keep failing, or whose plugin isn't loaded.
 - A missing or rejected TMDB key, a series metadata source that isn't set up, rejects its settings or whose plugin isn't
-  loaded, and subtitles on without a working provider. Keys are validated against
+  loaded, the same for the plugins of ratings and scene mapping, and subtitles on without a working provider. Keys are validated against
   the service when they change, then daily (hourly after a failure); *Check now* validates them again.
 
 The checks run every 5 minutes and right after settings, root folders, indexers or the download client change.
@@ -983,6 +997,7 @@ src/
   Krakarr.Indexers/      Indexers (each type a plugin: Torznab, Newznab) + aggregated search (Prowlarr)
   Krakarr.Downloads/     MonoTorrent engine wrapper, external clients (each a plugin), grab-from-indexer (qBittorrent)
   Krakarr.Movies/        TMDB, decision engine, search/grab, import, RSS sync (Radarr)
+  Krakarr.Ratings/       Scores and facts by IMDb id (each provider a plugin: OMDb), refresh task
   Krakarr.Series/        TMDB or another metadata source (each a plugin: TheTVDB), episode decisions, search/grab, import, RSS (Sonarr)
   Krakarr.Subtitles/     Subtitle providers, scoring, search task, files  (Bazarr)
   Krakarr.Notifications/ Discord, Telegram, ntfy, Gotify and webhook messages about grabs, imports and failures (each a plugin)

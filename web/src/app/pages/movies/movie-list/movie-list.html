@@ -34,7 +34,7 @@
         <option value="downloaded">Downloaded</option>
         <option value="unmonitored">Unmonitored</option>
       </select>
-      <select class="input min-w-0 sm:w-auto" aria-label="Minimum IMDb rating" title="Minimum IMDb rating (from OMDb)" [ngModel]="minRating()" (ngModelChange)="minRating.set($event)">
+      <select class="input min-w-0 sm:w-auto" aria-label="Minimum IMDb rating" title="Minimum IMDb rating" [ngModel]="minRating()" (ngModelChange)="minRating.set($event)">
         <option [ngValue]="null">Any rating</option>
         @for (r of minRatings; track r) { <option [ngValue]="r">IMDb {{ r }}+</option> }
       </select>
@@ -105,8 +105,8 @@
               <th krSort="title" [krSortBy]="sort">Title</th>
               <th class="max-sm:hidden" krSort="year" [krSortBy]="sort">Year</th>
               <th krSort="status" [krSortBy]="sort">Status</th>
-              <th class="max-md:hidden" krSort="imdb" [krSortBy]="sort" title="IMDb rating (from OMDb)">IMDb</th>
-              <th class="max-lg:hidden" krSort="tomatoes" [krSortBy]="sort" title="Rotten Tomatoes Tomatometer (from OMDb)">RT</th>
+              <th class="max-md:hidden" krSort="imdb" [krSortBy]="sort" title="IMDb rating">IMDb</th>
+              <th class="max-lg:hidden" krSort="tomatoes" [krSortBy]="sort" title="Rotten Tomatoes Tomatometer">RT</th>
               <th class="max-md:hidden">Quality</th>
               <th class="max-sm:hidden">Following</th>
             </tr>

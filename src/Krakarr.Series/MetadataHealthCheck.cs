@@ -9,10 +9,11 @@ namespace Krakarr.Series;
 
 /// <summary>
 /// TMDB key (movies, Discover, and series when TMDB is the series source) missing or rejected, and the same for what
-/// another series source needs, or its plugin isn't loaded. Validations go through <see cref="HealthValidationCache"/>, so the services are only asked when a key
-/// changes, daily after a success and hourly after a failure.
+/// another series source needs. Also when the plugin of that source or of the scene mapping isn't loaded. Validations go through
+/// <see cref="HealthValidationCache"/>, so the services are only asked when a key changes, daily after a success and hourly
+/// after a failure.
 /// </summary>
-public sealed class MetadataHealthCheck(ISettingsService settings, TmdbApi tmdb, SeriesSourceDirectory sources, HealthValidationCache cache) : IHealthCheck
+public sealed class MetadataHealthCheck(ISettingsService settings, TmdbApi tmdb, SeriesSourceDirectory sources, SceneMappingDirectory sceneMappings, HealthValidationCache cache) : IHealthCheck
 {
     public string Id => "metadata";
     public string Name => "Metadata";
@@ -33,6 +34,12 @@ public sealed class MetadataHealthCheck(ISettingsService settings, TmdbApi tmdb,
         }
 
         if (meta.SeriesSource != MetadataSettings.Tmdb && await CheckSourceAsync(meta, ct) is { } sourceProblem) problems.Add(sourceProblem);
+        if (meta.SceneMappingProvider.Length > 0 && sceneMappings.Find(meta.SceneMappingProvider) is null)
+        {
+            problems.Add(new HealthProblem($"scenemapping.{meta.SceneMappingProvider}", HealthSeverity.Warning,
+                $"The plugin of the scene mapping provider '{meta.SceneMappingProvider}' isn't loaded, so scene names and numbers are no longer updated. Those you have stay.", "/settings/metadata"));
+        }
+
         return problems;
     }
 
@@ -60,7 +67,7 @@ public sealed class MetadataHealthCheck(ISettingsService settings, TmdbApi tmdb,
         if (sources.Find(meta.SeriesSource) is not { } source)
             return Error($"The plugin of the series metadata source '{meta.SeriesSource}' isn't loaded, so series can't be added or refreshed.");
         var connection = SeriesSourceDirectory.Connection(source, meta);
-        if (SeriesSourceDirectory.Problem(source, connection.Settings) is { } problem)
+        if (sources.SetupProblem(source, connection.Settings) is { } problem)
             return Error($"{source.DisplayName} is the series metadata source but isn't set up, so series can't be added or refreshed: {problem}");
         return await cache.GetAsync("series", $"{source.Name}\n{JsonSerializer.Serialize(connection.Settings)}", token => ValidateSourceAsync(source, connection, token), ct);
     }

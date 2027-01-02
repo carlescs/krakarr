@@ -6,6 +6,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Krakarr.Series/Krakarr.Series.csproj" />
     <ProjectReference Include="../../src/Plugins/Krakarr.Series.*/*.csproj" />
+    <ProjectReference Include="../../src/Plugins/Krakarr.SceneMapping.*/*.csproj" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
   </ItemGroup>

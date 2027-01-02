@@ -384,29 +384,27 @@
         <input id="settings-tmdb-api-key" class="input font-mono" type="password" autocomplete="off" [(ngModel)]="m.tmdbApiKey" />
         <p class="hint">Free at themoviedb.org → Settings → API. Always used for movies.</p>
       </div>
-      <kr-series-source-settings #seriesSource [settings]="m" />
-      <div>
-        <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="m.sceneMapping" /> Use TheXEM scene mapping for series</label>
-        <p class="hint">
-          Reads the names and season/episode numbers scene releases use (often different for anime) from thexem.info when series refresh.
-          Scene numbering only applies with a series source in TheTVDB's episode order, such as TheTVDB itself, because that is what TheXEM maps; scene names always help.
-        </p>
-      </div>
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
-        <div>
-          <label class="label" for="settings-omdb-api-key">OMDb API key (optional)</label>
-          <input id="settings-omdb-api-key" class="input font-mono" type="password" autocomplete="off" [(ngModel)]="m.omdbApiKey" />
-          <p class="hint">
-            Free at omdbapi.com. Adds IMDb, Rotten Tomatoes and Metacritic scores, content ratings, credits, awards and box office to movies
-            and series, and lets you sort and filter the library by score. Titles and episodes still come from the metadata sources; OMDb only adds to them.
-          </p>
+      <kr-metadata-provider #series kind="series" label="Series metadata source" [settings]="m"
+        unavailable="series can't be added or refreshed. Those you have stay as they are">
+        Where shows, seasons and episodes come from. Existing series switch on their next refresh.
+      </kr-metadata-provider>
+      <kr-metadata-provider #sceneMapping kind="scenemapping" label="Scene mapping for series" [settings]="m"
+        unavailable="scene names and numbers are no longer updated. Those you have stay">
+        Reads the names and season/episode numbers scene releases use (often different for anime) when series refresh. TheXEM needs no key.
+        The numbers only apply with a series source in TheTVDB's episode order, such as TheTVDB itself; the names always help.
+      </kr-metadata-provider>
+      <kr-metadata-provider #ratings kind="ratings" label="Ratings" [settings]="m"
+        unavailable="scores are no longer updated. Those you have stay">
+        Adds scores (IMDb, Rotten Tomatoes, Metacritic), content ratings, credits, awards and box office to movies and series, and lets you
+        sort and filter the library by score. Titles and episodes still come from the metadata sources.
+      </kr-metadata-provider>
+      @if (m.ratingsProvider) {
+        <div class="max-w-xs">
+          <label class="label" for="settings-ratings-requests-per-day">Ratings requests per day</label>
+          <input id="settings-ratings-requests-per-day" class="input" type="number" min="0" max="100000" step="50" [(ngModel)]="m.ratingsDailyLimit" placeholder="500" />
+          <p class="hint">Budget for refreshing library scores, spread over hourly runs (each title at most weekly). 0 turns it off.</p>
         </div>
-        <div>
-          <label class="label" for="settings-omdb-requests-per-day">OMDb requests per day</label>
-          <input id="settings-omdb-requests-per-day" class="input" type="number" min="0" max="100000" step="50" [(ngModel)]="m.omdbDailyLimit" placeholder="500" />
-          <p class="hint">Budget for refreshing library scores, spread over hourly runs (each title at most weekly). Free keys allow 1,000 a day. 0 turns it off.</p>
-        </div>
-      </div>
+      }
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div><label class="label" for="settings-language">Language</label><input id="settings-language" class="input" [(ngModel)]="m.language" placeholder="en-US" /></div>
         <div>
@@ -416,7 +414,9 @@
         </div>
       </div>
     </section>
-    <kr-plugins class="mt-6 block" kind="series" (changed)="seriesSource.load()" />
+    <kr-plugins class="mt-6 block" kind="series" heading="Series source plugins" (changed)="series.load()" />
+    <kr-plugins class="mt-6 block" kind="scenemapping" heading="Scene mapping plugins" (changed)="sceneMapping.load()" />
+    <kr-plugins class="mt-6 block" kind="ratings" heading="Ratings plugins" (changed)="ratings.load()" />
   }
 }
 

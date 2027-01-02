@@ -1,22 +1,25 @@
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
-import { MetadataSettings, SeriesSource } from '../../../core/models';
+import { MetadataSettings, PluginOption } from '../../../core/models';
 import { mockApi, settle, setupTest, text, type } from '../../../../testing/test-setup';
-import { SeriesSourceForm } from './series-source';
+import { MetadataProvider } from './metadata-provider';
 
-const tmdb: SeriesSource = { name: 'tmdb', displayName: 'TMDB', available: true, fields: [] };
-const tvdb: SeriesSource = {
-  name: 'tvdb', displayName: 'TheTVDB', hint: 'Needs a key', available: true,
+const tmdb: PluginOption = { name: 'tmdb', displayName: 'TMDB', available: true, builtIn: true, fields: [] };
+const tvdb: PluginOption = {
+  name: 'tvdb', displayName: 'TheTVDB', hint: 'Needs a key', available: true, builtIn: false,
   fields: [{ key: 'apiKey', label: 'API key', type: 'Secret', required: true }],
 };
 
 const settings = (overrides: Partial<MetadataSettings> = {}) =>
   ({ seriesSource: 'tmdb', seriesSources: {}, language: 'en-US', ...overrides }) as MetadataSettings;
 
-async function render(value: MetadataSettings, seriesSources: () => Promise<SeriesSource[]> = async () => [tmdb, tvdb]) {
-  setupTest({ api: mockApi({ seriesSources }) });
-  const fixture = TestBed.createComponent(SeriesSourceForm);
+async function render(value: MetadataSettings, metadataProviders: () => Promise<PluginOption[]> = async () => [tmdb, tvdb], kind = 'series') {
+  setupTest({ api: mockApi({ metadataProviders }) });
+  const fixture = TestBed.createComponent(MetadataProvider);
   fixture.componentRef.setInput('settings', value);
+  fixture.componentRef.setInput('kind', kind);
+  fixture.componentRef.setInput('label', 'Source');
+  fixture.componentRef.setInput('unavailable', 'nothing can be added');
   await settle(fixture);
   const el = fixture.nativeElement as HTMLElement;
   const select = async (name: string) => {
@@ -28,7 +31,7 @@ async function render(value: MetadataSettings, seriesSources: () => Promise<Seri
   return { fixture, el, select };
 }
 
-describe('SeriesSourceForm', () => {
+describe('MetadataProvider', () => {
   it('sets up a source with the fields its plugin asks for', async () => {
     const value = settings();
     const { fixture, el, select } = await render(value);
@@ -56,7 +59,7 @@ describe('SeriesSourceForm', () => {
   it('says so when the plugin of the selected source is not loaded', async () => {
     const gone = { ...tvdb, displayName: 'tvdb', available: false, hint: null, fields: [] };
     const { el } = await render(settings({ seriesSource: 'tvdb', seriesSources: { tvdb: {} } }), async () => [tmdb, gone]);
-    expect(text(el, '[data-unavailable]')).toContain("Its plugin isn't loaded");
+    expect(text(el, '[data-unavailable]')).toContain("Its plugin isn't loaded, so nothing can be added.");
     expect(el.querySelector('kr-plugin-fields')).toBeNull();
   });
 
@@ -64,5 +67,16 @@ describe('SeriesSourceForm', () => {
     const { el } = await render(settings(), async () => { throw new Error('no answer'); });
     expect(text(el)).toContain('no answer');
     expect(el.querySelectorAll('option')).toHaveLength(1);
+  });
+
+  it('turns a provider on that asks for nothing, and off again', async () => {
+    const off: PluginOption = { name: '', displayName: 'Off', available: true, builtIn: true, fields: [] };
+    const xem: PluginOption = { name: 'thexem', displayName: 'TheXEM', available: true, builtIn: false, fields: [] };
+    const value = settings({ sceneMappingProvider: '', sceneMappingProviders: {} });
+    const { select } = await render(value, async () => [off, xem], 'scenemapping');
+    await select('thexem');
+    expect(value).toMatchObject({ sceneMappingProvider: 'thexem', sceneMappingProviders: { thexem: {} } });
+    await select('');
+    expect(value).toMatchObject({ sceneMappingProvider: '', sceneMappingProviders: {} });
   });
 });

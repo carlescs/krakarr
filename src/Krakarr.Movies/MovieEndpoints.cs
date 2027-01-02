@@ -61,8 +61,8 @@ public sealed record MovieDto
     public double? DownloadProgress { get; init; }
     /// <summary>Local id of the TMDB collection the movie belongs to (see <c>GET /movies/collections</c>).</summary>
     public int? CollectionId { get; init; }
-    /// <summary>Scores and facts from OMDb, as last stored; null when OMDb hasn't been asked yet.</summary>
-    public OmdbInfo? Omdb { get; init; }
+    /// <summary>Scores and facts from the ratings provider, as last stored; null when it hasn't been asked yet.</summary>
+    public RatingsInfo? Omdb { get; init; }
 }
 
 /// <summary>Row of the library grid: only what the movie list shows, so the whole library stays a small payload.</summary>
@@ -685,7 +685,7 @@ public static class MovieEndpoints
         if (filter.Library is { } libraryId) query = query.Where(m => m.LibraryId == libraryId);
         var isFiltered = false;
 
-        // Minimum IMDb rating (from OMDb): movies without a rating don't match.
+        // Minimum IMDb rating (from the ratings provider): movies without a rating don't match.
         if (filter.MinRating is > 0 and var min)
         {
             query = query.Where(m => m.ImdbRating != null && m.ImdbRating >= min);
@@ -735,7 +735,7 @@ public static class MovieEndpoints
 
         return sort?.ToLowerInvariant() switch
         {
-            // Scores from OMDb; movies without one always go last.
+            // Scores from the ratings provider; movies without one always go last.
             "imdb" => query.OrderBy(m => m.ImdbRating == null ? 1 : 0)
                 .ThenByDirection(m => m.ImdbRating, desc).ThenByDirection(m => m.ImdbVotes, desc)
                 .ThenBy(m => m.SortTitle).ThenBy(m => m.Id),
@@ -838,7 +838,7 @@ public static class MovieEndpoints
         Title = m.Title,
         OriginalTitle = m.OriginalTitle,
         Year = m.Year,
-        // TMDB may have no overview (or none in the metadata language): fall back to OMDb's English plot.
+        // TMDB may have no overview (or none in the metadata language): fall back to the ratings provider's plot.
         Overview = string.IsNullOrWhiteSpace(m.Overview) ? m.OmdbPlot : m.Overview,
         PosterUrl = m.PosterUrl,
         FanartUrl = m.FanartUrl,
@@ -864,7 +864,7 @@ public static class MovieEndpoints
             : null,
         DownloadProgress = progress.TryGetValue(m.Id, out var p) ? p : null,
         CollectionId = m.CollectionId,
-        Omdb = OmdbInfo.From(m),
+        Omdb = RatingsInfo.From(m),
     };
 
     private static (string Query, int? Year) SplitYear(string term)

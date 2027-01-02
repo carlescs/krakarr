@@ -112,7 +112,7 @@ public sealed class SeriesImportTests : IAsyncLifetime
         services.AddKrakarrMedia();
         var unused = new Unused();
         services.AddSingleton<ISeriesMetadata>(unused);
-        services.AddSingleton<IXemClient>(new XemClient(new NoHttp()));
+        services.AddSingleton<SceneMappingDirectory>(new FakeSceneMappingDirectory());
         services.AddSingleton<IIndexerSearchService>(unused);
         services.AddSingleton<IDownloadService>(unused);
         services.AddSingleton<ITorrentEngine>(_engine);

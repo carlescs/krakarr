@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Krakarr.Ratings/Krakarr.Ratings.csproj" />
+    <ProjectReference Include="../../src/Plugins/Krakarr.Ratings.*/*.csproj" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <!-- The plugins as they are built, for the tests that load them. Coverage rewrites every .dll below the output folder while it
+       runs, and what it adds keeps a plugin in memory after it is unloaded; hence the other extension. -->
+  <Target Name="CopyPluginsToLoad" AfterTargets="Build">
+    <ItemGroup>
+      <PluginToLoad Include="@(ReferenceCopyLocalPaths)" Condition="'%(Extension)' == '.dll' And $([System.String]::Copy('%(FullPath)').Replace('\', '/').Contains('/src/Plugins/'))" />
+    </ItemGroup>
+    <Copy SourceFiles="@(PluginToLoad)" DestinationFiles="@(PluginToLoad->'$(OutDir)plugins-to-load/%(Filename).plugin')" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

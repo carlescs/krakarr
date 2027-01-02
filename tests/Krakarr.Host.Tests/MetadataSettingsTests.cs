@@ -11,8 +11,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Krakarr.Host.Tests;
 
-/// <summary>Choosing where series come from through the API, and what is left of a source while its plugin is unloaded.</summary>
-public sealed class SeriesSourceSettingsTests(KrakarrFactory factory) : IClassFixture<KrakarrFactory>
+/// <summary>Choosing where metadata comes from through the API, and what is left of a source while its plugin is unloaded.</summary>
+public sealed class MetadataSettingsTests(KrakarrFactory factory) : IClassFixture<KrakarrFactory>
 {
     private const string Path = "/api/v1/settings/metadata";
 
@@ -71,13 +71,28 @@ public sealed class SeriesSourceSettingsTests(KrakarrFactory factory) : IClassFi
         Assert.Equal(MetadataSettings.Tmdb, (await StoredAsync()).SeriesSource);
     }
 
-    [Theory]
-    [InlineData("""{"tmdbApiKey":"t","seriesSource":"Tvdb","tvdbApiKey":"k","tvdbPin":"1","sceneMapping":true}""", "tvdb", "k", "1")]
-    [InlineData("""{"tmdbApiKey":"t","seriesSource":"Tmdb","tvdbApiKey":"k","tvdbPin":null,"sceneMapping":true}""", "tmdb", "k", null)]
-    [InlineData("""{"tmdbApiKey":"t","seriesSource":"Tmdb","tvdbApiKey":null,"sceneMapping":true}""", "tmdb", null, null)]
-    public async Task Settings_of_older_versions_are_converted(string old, string source, string? key, string? pin)
+    [Fact]
+    public async Task Ratings_and_scene_mapping_are_off_until_a_provider_is_selected()
     {
-        _ = factory.Services;
+        var client = await factory.AdminClientAsync(Ct);
+        Assert.Equal([("", true), ("omdb", true)], await SourcesAsync(client, "ratings-providers"));
+        Assert.Equal([("", true), ("thexem", true)], await SourcesAsync(client, "scene-mapping-providers"));
+        foreach (object body in new object[] { new { ratingsProvider = "omdb" }, new { ratingsProvider = "nonsense" }, new { sceneMappingProvider = "nonsense" }, new { ratingsDailyLimit = -1 } })
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync(Path, body, Ct)).StatusCode);
+
+        (await client.PutAsJsonAsync(Path, new { sceneMappingProvider = "thexem" }, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal(("", "thexem"), ((await StoredAsync()).RatingsProvider, (await StoredAsync()).SceneMappingProvider));
+        (await client.PutAsJsonAsync(Path, new { }, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal("", (await StoredAsync()).SceneMappingProvider);
+    }
+
+    [Theory]
+    [InlineData("""{"tmdbApiKey":"t","seriesSource":"Tvdb","tvdbApiKey":"k","tvdbPin":"1","omdbApiKey":"o","omdbDailyLimit":70,"sceneMapping":true}""", "tvdb", "k", "1", "o", 70, "thexem")]
+    [InlineData("""{"tmdbApiKey":"t","seriesSource":"Tmdb","tvdbApiKey":"k","tvdbPin":null,"omdbApiKey":null,"omdbDailyLimit":500,"sceneMapping":false}""", "tmdb", "k", null, null, 500, "")]
+    [InlineData("""{"tmdbApiKey":"t","seriesSource":"Tmdb","tvdbApiKey":null}""", "tmdb", null, null, null, 500, "")]
+    [InlineData("""{"tmdbApiKey":"t","seriesSource":"tvdb","seriesSources":{"tvdb":{"apiKey":"k"}},"omdbApiKey":"o","omdbDailyLimit":0,"sceneMapping":true}""", "tvdb", "k", null, "o", 0, "thexem")]
+    public async Task Settings_of_older_versions_are_converted(string old, string source, string? key, string? pin, string? omdb, int limit, string mapping)
+    {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
         var cache = new SettingsCache();
@@ -93,16 +108,18 @@ public sealed class SeriesSourceSettingsTests(KrakarrFactory factory) : IClassFi
         {
             row.Value = old;
             await db.SaveChangesAsync(Ct);
-            await LegacySeriesSourceSettings.ConvertAsync(db, cache, Ct);
+            await LegacyMetadataSettings.ConvertAsync(db, cache, Ct);
 
             var settings = await new SettingsService(db, cache).GetAsync<MetadataSettings>(Ct);
-            Assert.Equal(("t", source, true), (settings.TmdbApiKey, settings.SeriesSource, settings.SceneMapping));
+            Assert.Equal(("t", source, limit), (settings.TmdbApiKey, settings.SeriesSource, settings.RatingsDailyLimit));
             var values = settings.SeriesSources.GetValueOrDefault("tvdb");
             Assert.Equal((key, pin), (values?.Text("apiKey"), values?.Text("pin")));
-            Assert.DoesNotContain("tvdbApiKey", row.Value);
+            Assert.Equal((omdb is null ? "" : "omdb", omdb), (settings.RatingsProvider, settings.RatingsProviders.GetValueOrDefault("omdb")?.Text("apiKey")));
+            Assert.Equal((mapping, mapping.Length > 0), (settings.SceneMappingProvider, settings.SceneMappingProviders.ContainsKey("thexem")));
+            foreach (var gone in new[] { "tvdbApiKey", "omdbApiKey", "omdbDailyLimit", "sceneMapping\"" }) Assert.DoesNotContain(gone, row.Value);
 
             var converted = row.Value;
-            await LegacySeriesSourceSettings.ConvertAsync(db, cache, Ct);
+            await LegacyMetadataSettings.ConvertAsync(db, cache, Ct);
             Assert.Equal(converted, row.Value); // nothing left to convert
         }
         finally
@@ -112,8 +129,8 @@ public sealed class SeriesSourceSettingsTests(KrakarrFactory factory) : IClassFi
         }
     }
 
-    private static async Task<List<(string?, bool)>> SourcesAsync(HttpClient client) =>
-        (await client.GetFromJsonAsync<JsonElement>("/api/v1/settings/series-sources", Ct)).EnumerateArray()
+    private static async Task<List<(string?, bool)>> SourcesAsync(HttpClient client, string setting = "series-sources") =>
+        (await client.GetFromJsonAsync<JsonElement>($"/api/v1/settings/{setting}", Ct)).EnumerateArray()
             .Select(s => (s.GetProperty("name").GetString(), s.GetProperty("available").GetBoolean())).ToList();
 
     private static async Task PluginAsync(HttpClient client, string action) =>

@@ -8,6 +8,7 @@ using Krakarr.Data;
 using Krakarr.Downloads.Clients;
 using Krakarr.Host.Auth;
 using Krakarr.Media.Files;
+using Krakarr.Ratings;
 using Krakarr.Series;
 using Krakarr.Subtitles.Plugins;
 using Microsoft.EntityFrameworkCore;
@@ -27,6 +28,31 @@ public static class SettingsEndpoints
         var subtitles = app.ServiceProvider.GetRequiredService<SubtitlePlugins>();
         var downloadClients = app.ServiceProvider.GetRequiredService<DownloadClientDirectory>();
         var seriesSources = app.ServiceProvider.GetRequiredService<SeriesSourceDirectory>();
+        var ratings = app.ServiceProvider.GetRequiredService<RatingsDirectory>();
+        var sceneMappings = app.ServiceProvider.GetRequiredService<SceneMappingDirectory>();
+
+        MetadataSettings HideMetadata(MetadataSettings s) => s.Masked() with
+        {
+            SeriesSources = seriesSources.Hide(s.SeriesSources),
+            RatingsProviders = ratings.Hide(s.RatingsProviders),
+            SceneMappingProviders = sceneMappings.Hide(s.SceneMappingProviders),
+        };
+
+        MetadataSettings RestoreMetadata(MetadataSettings incoming, MetadataSettings current)
+        {
+            var (source, scores, mapping) = (seriesSources.Selected(incoming.SeriesSource), ratings.Selected(incoming.RatingsProvider), sceneMappings.Selected(incoming.SceneMappingProvider));
+            return incoming.WithSecretsFrom(current) with
+            {
+                SeriesSource = source,
+                SeriesSources = seriesSources.Restore(source, incoming.SeriesSources, current.SeriesSources),
+                RatingsProvider = scores,
+                RatingsProviders = ratings.Restore(scores, incoming.RatingsProviders, current.RatingsProviders),
+                SceneMappingProvider = mapping,
+                SceneMappingProviders = sceneMappings.Restore(mapping, incoming.SceneMappingProviders, current.SceneMappingProviders),
+                ReleaseRegion = MovieReleases.NormalizeRegion(incoming.ReleaseRegion),
+            };
+        }
+
         var settings = app.MapGroup("/api/v1/settings").WithTags("Settings");
         MapSection<GeneralSettings>(settings, "general", (current, incoming) => incoming with { ApiKey = current.ApiKey },
             validateAsync: ValidateGeneralAsync);
@@ -34,10 +60,13 @@ public static class SettingsEndpoints
             merge: (_, incoming) => incoming with { RecycleBinPath = NormalizeFolder(incoming.RecycleBinPath) },
             validateAsync: (s, http) => ValidateMediaManagementAsync(s, paths, http.RequestServices.GetRequiredService<KrakarrDbContext>(), http.RequestAborted));
         MapSection<MetadataSettings>(settings, "metadata",
-            merge: (current, incoming) => seriesSources.Restore(incoming, current) with { ReleaseRegion = MovieReleases.NormalizeRegion(incoming.ReleaseRegion) },
-            present: seriesSources.Hide,
-            validate: s => ValidateMetadata(s) ?? seriesSources.Problem(s));
-        settings.MapGet("/series-sources", async (ISettingsService s, CancellationToken ct) => seriesSources.List(await s.GetAsync<MetadataSettings>(ct)));
+            merge: (current, incoming) => RestoreMetadata(incoming, current),
+            present: HideMetadata,
+            validate: s => ValidateMetadata(s) ?? seriesSources.Problem(s.SeriesSource, s.SeriesSources)
+                ?? ratings.Problem(s.RatingsProvider, s.RatingsProviders) ?? sceneMappings.Problem(s.SceneMappingProvider, s.SceneMappingProviders));
+        settings.MapGet("/series-sources", async (ISettingsService s, CancellationToken ct) => seriesSources.List((await s.GetAsync<MetadataSettings>(ct)).SeriesSource));
+        settings.MapGet("/ratings-providers", async (ISettingsService s, CancellationToken ct) => ratings.List((await s.GetAsync<MetadataSettings>(ct)).RatingsProvider));
+        settings.MapGet("/scene-mapping-providers", async (ISettingsService s, CancellationToken ct) => sceneMappings.List((await s.GetAsync<MetadataSettings>(ct)).SceneMappingProvider));
         MapSection<DownloadClientSettings>(settings, "downloads",
             merge: (current, incoming) => downloadClients.Restore(incoming, current),
             present: downloadClients.Hide,
@@ -301,7 +330,7 @@ public static class SettingsEndpoints
     {
         if (s.ReleaseRegion is { } r && (r.Length != 2 || !r.All(char.IsAsciiLetterUpper)))
             return "Release region must be a two-letter country code (ISO 3166-1), e.g. US or ES";
-        return s.OmdbDailyLimit is < 0 or > 100_000 ? "OMDb daily requests must be between 0 (off) and 100,000" : null;
+        return s.RatingsDailyLimit is < 0 or > 100_000 ? "Daily ratings requests must be between 0 (off) and 100,000" : null;
     }
 
     private static string? ValidateDownloads(DownloadClientSettings s, KrakarrPaths paths)

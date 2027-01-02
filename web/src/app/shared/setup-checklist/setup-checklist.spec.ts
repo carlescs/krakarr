@@ -33,7 +33,7 @@ describe('SetupChecklist', () => {
     ['tvdb', { apiKey: '********' }, false, []],
   ])('checks the folder and the metadata source of series: %s %o, loaded: %s', async (seriesSource, values, available, done) => {
     const sources = [{ name: 'tvdb', displayName: 'TheTVDB', available, fields: [{ key: 'apiKey', label: 'API key', type: 'Secret', required: true }, { key: 'pin', label: 'PIN', type: 'Secret' }] }];
-    expect((await render('Series', { seriesSource, seriesSources: { tvdb: values }, tmdbApiKey: 'x' }, { seriesSources: async () => sources })).done).toEqual(done);
+    expect((await render('Series', { seriesSource, seriesSources: { tvdb: values }, tmdbApiKey: 'x' }, { metadataProviders: async () => sources })).done).toEqual(done);
   });
 
   it('keeps the links when the state cannot be read', async () => {

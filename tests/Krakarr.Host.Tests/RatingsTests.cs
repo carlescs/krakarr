@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
-using Krakarr.Host.Integrations;
+using Krakarr.Ratings;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -57,7 +57,7 @@ public sealed class RatingsFactory : KrakarrFactory
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
-        builder.ConfigureServices(s => s.AddHttpClient(OmdbClient.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => Omdb));
+        builder.ConfigureServices(s => s.AddHttpClient(RatingsModule.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => Omdb));
     }
 }
 
@@ -78,14 +78,15 @@ public sealed class RatingsTests(RatingsFactory factory) : IClassFixture<Ratings
         var ct = TestContext.Current.CancellationToken;
         var client = await AdminAsync(ct);
 
-        // No key yet: nothing to show, and OMDb isn't contacted.
+        // Off: nothing to show, and OMDb isn't contacted.
         Assert.Equal(HttpStatusCode.NoContent, (await client.GetAsync("/api/v1/ratings/tt0133093", ct)).StatusCode);
         Assert.Empty(factory.Omdb.Requests);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/v1/ratings/not-an-id", ct)).StatusCode);
 
         var meta = await client.GetFromJsonAsync<JsonElement>("/api/v1/settings/metadata", ct);
         var updated = JsonSerializer.Deserialize<Dictionary<string, object?>>(meta.GetRawText())!;
-        updated["omdbApiKey"] = "omdb-key";
+        updated["ratingsProvider"] = "omdb";
+        updated["ratingsProviders"] = new { omdb = new { apiKey = "omdb-key" } };
         (await client.PutAsJsonAsync("/api/v1/settings/metadata", updated, ct)).EnsureSuccessStatusCode();
 
         var ratings = await client.GetFromJsonAsync<JsonElement>("/api/v1/ratings/tt0133093", ct);

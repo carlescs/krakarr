@@ -1,3 +1,4 @@
+using Krakarr.Core.Plugins;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
@@ -156,14 +157,19 @@ public sealed class SeriesLibraryImportTests : IAsyncLifetime
     };
 
     /// <summary>TheXEM: scene season 2 starts at TheTVDB's S01E02.</summary>
-    private sealed class FakeXem : IXemClient
+    private sealed class FakeXem : ISceneMappingProvider
     {
-        public Task<IReadOnlyList<SceneMapping>> GetMappingsAsync(int tvdbId, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<SceneMapping>>(tvdbId == 424242 ? [new SceneMapping(1, 1, 1, 1), new SceneMapping(1, 2, 2, 1)] : []);
+        public string Name => "thexem";
+        public string DisplayName => "TheXEM";
 
-        public Task<IReadOnlyList<string>> GetNamesAsync(int tvdbId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Series.SceneMapping>> GetMappingsAsync(PluginValues settings, int tvdbId, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<Series.SceneMapping>>(tvdbId == 424242 ? [new Series.SceneMapping(1, 1, 1, 1), new Series.SceneMapping(1, 2, 2, 1)] : []);
+
+        public Task<IReadOnlyList<string>> GetNamesAsync(PluginValues settings, int tvdbId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<string>>(tvdbId == 424242 ? ["Test Show", "Test Show Scene"] : []);
     }
+
+    private readonly FakeSceneMappingDirectory _sceneMappings = new(new FakeXem());
 
     private sealed class Unused : IIndexerSearchService, IDownloadService
     {
@@ -181,7 +187,7 @@ public sealed class SeriesLibraryImportTests : IAsyncLifetime
         services.AddKrakarrData();
         services.AddSingleton<ITmdbTvClient, FakeTmdb>();
         services.AddSingleton<SeriesSourceDirectory>(new FakeSourceDirectory(_tvdb));
-        services.AddSingleton<IXemClient, FakeXem>();
+        services.AddSingleton<SceneMappingDirectory>(_sceneMappings);
         services.AddScoped<ISeriesMetadata, SeriesMetadata>();
         services.AddSingleton<IIndexerSearchService, Unused>();
         services.AddSingleton<IDownloadService, Unused>();
@@ -361,7 +367,7 @@ public sealed class SeriesLibraryImportTests : IAsyncLifetime
         added.AlternateTitles.Add(new AlternateTitle { Title = "Mine", NormalizedTitle = "mine", Source = AlternateTitleSource.User });
         await db.SaveChangesAsync(ct);
 
-        await settings.SaveAsync(Values.FromTvdb() with { SceneMapping = true }, ct);
+        await settings.SaveAsync(Values.FromTvdb() with { SceneMappingProvider = "thexem" }, ct);
         db.ChangeTracker.Clear();
         await service.RefreshAsync((await service.LoadAsync(added.Id, ct))!, ct);
 
@@ -375,6 +381,15 @@ public sealed class SeriesLibraryImportTests : IAsyncLifetime
 
         var episodes = await db.Episodes.AsNoTracking().Where(e => e.SeriesId == added.Id).OrderBy(e => e.EpisodeNumber).ToListAsync(ct);
         Assert.Equal([(1, 1), (2, 1)], episodes.Select(e => (e.SceneSeasonNumber!.Value, e.SceneEpisodeNumber!.Value)));
+
+        // Without its plugin the mapping stays as it is.
+        var provider = _sceneMappings.Loaded[0];
+        _sceneMappings.Loaded.Clear();
+        db.ChangeTracker.Clear();
+        await service.RefreshAsync((await service.LoadAsync(added.Id, ct))!, ct);
+        Assert.Equal(2, await db.Episodes.CountAsync(e => e.SeriesId == added.Id && e.SceneSeasonNumber != null, ct));
+        Assert.Equal(2, await db.AlternateTitles.CountAsync(t => t.SeriesId == added.Id && t.Source == AlternateTitleSource.Scene, ct));
+        _sceneMappings.Loaded.Add(provider);
 
         // Turning scene mapping off forgets XEM's data and keeps the rest.
         await settings.SaveAsync(Values.FromTvdb(), ct);

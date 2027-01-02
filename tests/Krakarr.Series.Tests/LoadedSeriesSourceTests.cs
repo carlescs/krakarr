@@ -48,7 +48,7 @@ public sealed class LoadedSeriesSourceTests : IAsyncLifetime
         services.AddSingleton<IConfiguration>(configuration);
         services.AddDbContext<KrakarrDbContext>(o => o.UseSqlite(_connection));
         services.AddKrakarrData();
-        services.AddKrakarrSeries(configuration);
+        services.AddKrakarrSeries();
         services.AddSingleton(new KrakarrPaths { ConfigDirectory = _config, DefaultDownloadDirectory = _config, BundledPluginsDirectory = Path.Combine(_config, "bundled") });
         services.AddHttpClient(SeriesSourceTools.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => new Tvdb());
         _services = services.BuildServiceProvider();
@@ -111,8 +111,9 @@ public sealed class LoadedSeriesSourceTests : IAsyncLifetime
     private async Task<List<object>> UseAsync()
     {
         var source = Assert.Single(Plugins.Providers);
-        Assert.Equal("TheTVDB needs: API key", SeriesSourceDirectory.Problem(source, []));
-        Assert.Null(SeriesSourceDirectory.Problem(source, _source.Settings));
+        var directory = _services.GetRequiredService<SeriesSourceDirectory>();
+        Assert.Equal("TheTVDB needs: API key", directory.SetupProblem(source, []));
+        Assert.Null(directory.SetupProblem(source, _source.Settings));
         await source.TestAsync(_source, Ct);
         var results = await source.SearchAsync(_source, "breaking", Ct);
         Assert.Equal(81189, Assert.Single(results).TvdbId);
