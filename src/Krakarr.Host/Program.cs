@@ -202,6 +202,7 @@ builder.Services.AddSingleton<LoginThrottle>();
 builder.Services.AddSingleton<SetupTokenStore>();
 builder.Services.AddSingleton<PasskeyChallenges>();
 builder.Services.AddScoped<TwoFactorService>();
+builder.Services.AddScoped<CredentialCheck>();
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;

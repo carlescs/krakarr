@@ -90,8 +90,8 @@ public static class AuthEndpoints
         }
     }
 
-    private static async Task<IResult> LoginAsync(LoginRequest req, HttpContext http, KrakarrDbContext db, IPasswordHasher<User> hasher,
-        LoginThrottle throttle, TwoFactorService twoFactor, ILoggerFactory loggers, CancellationToken ct)
+    private static async Task<IResult> LoginAsync(LoginRequest req, HttpContext http, KrakarrDbContext db, CredentialCheck credentials,
+        LoginThrottle throttle, ILoggerFactory loggers, CancellationToken ct)
     {
         var username = (req.Username ?? string.Empty).Trim();
         var password = req.Password ?? string.Empty;
@@ -114,30 +114,11 @@ public static class AuthEndpoints
                 extensions: new Dictionary<string, object?> { ["twoFactorRequired"] = true });
         }
 
-        var result = PasswordVerificationResult.Failed;
-        if (user is null)
-        {
-            // Hash anyway to keep timing similar for unknown users.
-            hasher.HashPassword(new User { Username = "x", PasswordHash = "x" }, password);
-        }
-        else
-        {
-            result = hasher.VerifyHashedPassword(user, user.PasswordHash, password);
-        }
-
-        var passwordCorrect = user is not null && result != PasswordVerificationResult.Failed;
-        var codeCorrect = true;
-        if (user?.TotpSecret is not null)
-        {
-            // Looked up even after a wrong password, so the answer takes as long; used up only when both are right.
-            var match = await twoFactor.FindAsync(user, req.Code, ct);
-            codeCorrect = match is not null && passwordCorrect && await twoFactor.UseAsync(user, match, ct);
-        }
-
-        if (user is null || !passwordCorrect || !codeCorrect)
+        var result = await credentials.SignInAsync(user, password, req.Code, ct);
+        if (user is null || !result.Succeeded)
         {
             throttle.RecordFailure(username);
-            if (passwordCorrect)
+            if (result.PasswordCorrect)
             {
                 // Only the log says so: someone may know this password.
                 logger.LogWarning("Failed login for username {Username} from {Ip}: the password was right, the two-factor code wasn't",
@@ -154,11 +135,7 @@ public static class AuthEndpoints
         }
 
         throttle.RecordSuccess(username);
-        if (result == PasswordVerificationResult.SuccessRehashNeeded)
-        {
-            user.PasswordHash = hasher.HashPassword(user, password);
-            await db.SaveChangesAsync(ct);
-        }
+        await db.SaveChangesAsync(ct); // the password may have been hashed again
 
         await SignInAsync(http, user);
         KrakarrTelemetry.Logins.Add(1, new KeyValuePair<string, object?>(KrakarrTelemetry.OutcomeTag, KrakarrTelemetry.Success));

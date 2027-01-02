@@ -29,7 +29,9 @@ public static class Totp
         Span<byte> counter = stackalloc byte[8];
         BinaryPrimitives.WriteInt64BigEndian(counter, step);
         Span<byte> hash = stackalloc byte[HMACSHA1.HashSizeInBytes];
+#pragma warning disable S4790 // many authenticator apps only do SHA-1, and as an HMAC it is still sound (collisions don't matter)
         HMACSHA1.HashData(secret, counter, hash);
+#pragma warning restore S4790
         var offset = hash[^1] & 0x0F;
         var value = (BinaryPrimitives.ReadInt32BigEndian(hash[offset..]) & 0x7FFFFFFF) % 1_000_000;
         return value.ToString("D6", CultureInfo.InvariantCulture);

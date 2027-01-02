@@ -4,7 +4,6 @@ using System.Text;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Data;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using QRCoder;
 
@@ -57,11 +56,11 @@ public static class TwoFactorEndpoints
 
     /// <summary>Needs the password: otherwise a stolen session could lock the owner out with a second factor of its own.</summary>
     private static async Task<IResult> SetupAsync(TwoFactorSetupRequest req, HttpContext http, KrakarrDbContext db, TwoFactorService twoFactor,
-        IPasswordHasher<User> hasher, LoginThrottle throttle, ISettingsService settings, CancellationToken ct)
+        CredentialCheck credentials, ISettingsService settings, CancellationToken ct)
     {
         if (await CurrentUserAsync(http, db, ct) is not { } user) return Results.NotFound();
         if (user.TotpSecret is not null) return AlreadyOn();
-        if (await ConfirmAsync(user, req.CurrentPassword, null, http, twoFactor, hasher, throttle, ct) is { } problem) return problem;
+        if (await credentials.ConfirmAsync(user, req.CurrentPassword, null, http) is { } problem) return problem;
 
         var (secret, token) = twoFactor.Begin(user);
         var instance = (await settings.GetAsync<GeneralSettings>(ct)).InstanceName;
@@ -88,11 +87,11 @@ public static class TwoFactorEndpoints
     }
 
     private static async Task<IResult> RegenerateRecoveryCodesAsync(TwoFactorConfirmRequest req, HttpContext http, KrakarrDbContext db,
-        TwoFactorService twoFactor, IPasswordHasher<User> hasher, LoginThrottle throttle, ILoggerFactory loggers, CancellationToken ct)
+        TwoFactorService twoFactor, CredentialCheck credentials, ILoggerFactory loggers, CancellationToken ct)
     {
         if (await CurrentUserAsync(http, db, ct) is not { } user) return Results.NotFound();
         if (user.TotpSecret is null) return Results.Problem("Two-factor sign-in is off.", statusCode: StatusCodes.Status409Conflict);
-        if (await ConfirmAsync(user, req.CurrentPassword, req.Code, http, twoFactor, hasher, throttle, ct) is { } problem) return problem;
+        if (await credentials.ConfirmAsync(user, req.CurrentPassword, req.Code, http) is { } problem) return problem;
 
         var codes = await twoFactor.ReplaceRecoveryCodesAsync(user, ct);
         Log(loggers, http, "made new two-factor recovery codes");
@@ -101,40 +100,15 @@ public static class TwoFactorEndpoints
     }
 
     private static async Task<IResult> DisableAsync(TwoFactorConfirmRequest req, HttpContext http, KrakarrDbContext db,
-        TwoFactorService twoFactor, IPasswordHasher<User> hasher, LoginThrottle throttle, ILoggerFactory loggers, CancellationToken ct)
+        TwoFactorService twoFactor, CredentialCheck credentials, ILoggerFactory loggers, CancellationToken ct)
     {
         if (await CurrentUserAsync(http, db, ct) is not { } user) return Results.NotFound();
         if (user.TotpSecret is null) return Results.NoContent();
-        if (await ConfirmAsync(user, req.CurrentPassword, req.Code, http, twoFactor, hasher, throttle, ct) is { } problem) return problem;
+        if (await credentials.ConfirmAsync(user, req.CurrentPassword, req.Code, http) is { } problem) return problem;
 
         await twoFactor.DisableAsync(user, ct);
         Log(loggers, http, "turned off two-factor sign-in");
         return Results.NoContent();
-    }
-
-    /// <summary>
-    /// Checks the code when there is one, else the password. Failures count towards the username's lockout, so a stolen
-    /// session can't be used to guess either.
-    /// </summary>
-    private static async Task<IResult?> ConfirmAsync(User user, string? password, string? code, HttpContext http, TwoFactorService twoFactor,
-        IPasswordHasher<User> hasher, LoginThrottle throttle, CancellationToken ct)
-    {
-        if (throttle.RetryAfter(user.Username) is { } wait) return AuthEndpoints.Locked(http, wait);
-
-        var withCode = !string.IsNullOrWhiteSpace(code);
-        var confirmed = withCode
-            ? await twoFactor.FindAsync(user, code, ct) is { } match && await twoFactor.UseAsync(user, match, ct)
-            : hasher.VerifyHashedPassword(user, user.PasswordHash, password ?? string.Empty) != PasswordVerificationResult.Failed;
-        if (confirmed)
-        {
-            throttle.RecordSuccess(user.Username);
-            return null;
-        }
-
-        throttle.RecordFailure(user.Username);
-        return withCode
-            ? Invalid("code", "That code is wrong or was already used")
-            : Invalid("currentPassword", "Current password is incorrect");
     }
 
     private static async Task<User?> CurrentUserAsync(HttpContext http, KrakarrDbContext db, CancellationToken ct) =>
@@ -147,12 +121,14 @@ public static class TwoFactorEndpoints
         for (var y = 0; y < data.ModuleMatrix.Count; y++)
         {
             BitArray row = data.ModuleMatrix[y];
-            for (var x = 0; x < row.Length; x++)
+            var start = -1; // of the current run of dark modules
+            for (var x = 0; x <= row.Length; x++)
             {
-                if (!row[x]) continue;
-                var start = x;
-                while (x < row.Length && row[x]) x++;
+                var dark = x < row.Length && row[x];
+                if (dark && start < 0) start = x;
+                if (dark || start < 0) continue;
                 path.Append(CultureInfo.InvariantCulture, $"M{start} {y}h{x - start}v1h-{x - start}z");
+                start = -1;
             }
         }
 

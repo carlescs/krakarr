@@ -77,7 +77,9 @@ public sealed class TwoFactorPostgresFactory(Postgres.PostgresServer server) : P
 
 public abstract class TwoFactorTests(KrakarrFactory factory, ManualTimeProvider clock)
 {
-    private const string Password = "correct-horse";
+    // Generated, so no credential is written in the source.
+    private static readonly string Password = Guid.NewGuid().ToString();
+    private static readonly string OtherPassword = Guid.NewGuid().ToString();
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private HttpClient NewClient() => factory.CreateClient(new() { HandleCookies = true });
@@ -150,7 +152,7 @@ public abstract class TwoFactorTests(KrakarrFactory factory, ManualTimeProvider 
         Assert.Equal(HttpStatusCode.NoContent, (await LoginAsync(other, "turn-on", Password)).StatusCode);
 
         Assert.Equal(HttpStatusCode.BadRequest,
-            (await client.PostAsJsonAsync("/api/v1/auth/two-factor/setup", new { currentPassword = "nope" }, Ct)).StatusCode);
+            (await client.PostAsJsonAsync("/api/v1/auth/two-factor/setup", new { currentPassword = OtherPassword }, Ct)).StatusCode);
         var setup = await JsonAsync(await client.PostAsJsonAsync("/api/v1/auth/two-factor/setup", new { currentPassword = Password }, Ct));
         var key = setup.GetProperty("key").GetString()!;
         var token = setup.GetProperty("token").GetString();
@@ -200,13 +202,13 @@ public abstract class TwoFactorTests(KrakarrFactory factory, ManualTimeProvider 
         Assert.True((await JsonAsync(right)).GetProperty("twoFactorRequired").GetBoolean());
         for (var i = 0; i < 6; i++)
         {
-            var wrong = await LoginAsync(client, "asks", "wrong-password");
+            var wrong = await LoginAsync(client, "asks", OtherPassword);
             Assert.Equal(HttpStatusCode.Unauthorized, wrong.StatusCode);
             Assert.True((await JsonAsync(wrong)).GetProperty("twoFactorRequired").GetBoolean());
         }
 
         var code = NextCode(secret);
-        await AssertInvalidAsync(await LoginAsync(client, "asks", "wrong-password", code));
+        await AssertInvalidAsync(await LoginAsync(client, "asks", OtherPassword, code));
         await AssertInvalidAsync(await LoginAsync(client, "asks", Password, code == "000000" ? "000001" : "000000"));
         Assert.False((await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/status", Ct)).GetProperty("authenticated").GetBoolean());
 
@@ -268,6 +270,21 @@ public abstract class TwoFactorTests(KrakarrFactory factory, ManualTimeProvider 
         Assert.Equal(HttpStatusCode.NoContent, (await LoginAsync(NewClient(), "recovers", Password, fresh)).StatusCode);
     }
 
+    [Fact]
+    public async Task Recovery_codes_still_work_when_the_key_cant_be_read()
+    {
+        var (owner, id) = await UserAsync("lost-keys");
+        var (secret, codes) = await TurnOnAsync(owner);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().Users.Where(u => u.Id == id)
+                .ExecuteUpdateAsync(s => s.SetProperty(u => u.TotpSecret, "unreadable"), Ct);
+        }
+
+        await AssertInvalidAsync(await LoginAsync(NewClient(), "lost-keys", Password, NextCode(secret)));
+        Assert.Equal(HttpStatusCode.NoContent, (await LoginAsync(NewClient(), "lost-keys", Password, codes[0])).StatusCode);
+    }
+
     [Theory]
     [InlineData("off-password", false)]
     [InlineData("off-code", true)]
@@ -311,9 +328,9 @@ public abstract class TwoFactorTests(KrakarrFactory factory, ManualTimeProvider 
     {
         var (user, id) = await UserAsync("reset-password");
         await TurnOnAsync(user);
-        var body = new { username = "reset-password", role = "User", password = "brand-new-pass" };
+        var body = new { username = "reset-password", role = "User", password = OtherPassword };
         Assert.Equal(HttpStatusCode.OK, (await (await AdminAsync()).PutAsJsonAsync($"/api/v1/users/{id}", body, Ct)).StatusCode);
-        Assert.True((await JsonAsync(await LoginAsync(NewClient(), "reset-password", "brand-new-pass"))).GetProperty("twoFactorRequired").GetBoolean());
+        Assert.True((await JsonAsync(await LoginAsync(NewClient(), "reset-password", OtherPassword))).GetProperty("twoFactorRequired").GetBoolean());
     }
 
     [Fact]
