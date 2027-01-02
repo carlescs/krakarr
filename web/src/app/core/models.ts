@@ -35,14 +35,14 @@ export interface QualityProfile {
 
 export interface ProfileFormatScore { formatId: number; score: number; }
 
-export type NotificationAgentType = 'Discord' | 'Telegram' | 'Ntfy' | 'Gotify' | 'Webhook';
 export type NotificationEvent = 'Grabbed' | 'Imported' | 'Upgraded' | 'Failed' | 'SubtitleDownloaded';
 
-/** A service that is told about downloads. `settings.token` is masked once saved, and is the whole webhook URL for Discord. */
+/** Someone to tell about downloads, through the service named `type`. Secrets in `settings` are masked once saved. */
 export interface NotificationAgent {
-  id: number; name: string; type: NotificationAgentType; enabled: boolean; events: NotificationEvent[];
-  settings: { url: string | null; token: string | null; chatId: string | null; topic: string | null };
+  id: number; name: string; type: string; enabled: boolean; events: NotificationEvent[]; settings: Record<string, unknown>;
 }
+/** A kind of service an agent can use, from a plugin. */
+export interface NotificationService { name: string; displayName: string; hint?: string | null; fields: PluginField[]; }
 export interface NotificationTestResult { success: boolean; message: string; }
 
 export type CustomFormatCondition =

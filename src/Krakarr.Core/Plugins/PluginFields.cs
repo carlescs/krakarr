@@ -34,6 +34,8 @@ public sealed record PluginField
     public string? Hint { get; init; }
     public string? Placeholder { get; init; }
     public bool Required { get; init; }
+    /// <summary>Stored when a text, address or choice is left empty.</summary>
+    public string? Default { get; init; }
     public IReadOnlyList<PluginFieldOption>? Options { get; init; }
 }
 
@@ -47,6 +49,9 @@ public sealed class PluginValues : Dictionary<string, JsonElement>
     public PluginValues(IEnumerable<KeyValuePair<string, JsonElement>> values) : base(values)
     {
     }
+
+    /// <summary>There is a value; null, which older versions stored for what wasn't set, isn't one.</summary>
+    public bool Has(string key) => TryGetValue(key, out var v) && v.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined);
 
     /// <summary>A text, secret, address or choice; null when it isn't set.</summary>
     public string? Text(string key) => TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
@@ -91,7 +96,7 @@ public static partial class PluginFields
     {
         if (values is null) return null;
         var shown = (fields ?? []).Where(f => f.Type != PluginFieldType.Secret).Select(f => f.Key).ToHashSet(StringComparer.Ordinal);
-        return new PluginValues(values.Select(v => v.Value.ValueKind == JsonValueKind.String && !shown.Contains(v.Key) ? KeyValuePair.Create(v.Key, Mask) : v));
+        return new PluginValues(values.Where(v => values.Has(v.Key)).Select(v => v.Value.ValueKind == JsonValueKind.String && !shown.Contains(v.Key) ? KeyValuePair.Create(v.Key, Mask) : v));
     }
 
     /// <summary>
@@ -105,11 +110,9 @@ public static partial class PluginFields
         var result = new PluginValues();
         foreach (var field in fields)
         {
-            if (incoming is null || !incoming.TryGetValue(field.Key, out var value)) continue;
-            var reuse = field.Type == PluginFieldType.Secret && sameTargets && incoming.Text(field.Key) == Secrets.Mask;
-            if (reuse && (stored is null || !stored.TryGetValue(field.Key, out value))) continue;
-
-            if (Clean(field, value) is { } clean) result[field.Key] = clean;
+            var source = field.Type == PluginFieldType.Secret && sameTargets && incoming?.Text(field.Key) == Secrets.Mask ? stored : incoming;
+            var value = source?.GetValueOrDefault(field.Key) ?? default;
+            if ((Clean(field, value) ?? DefaultOf(field)) is { } clean) result[field.Key] = clean;
         }
 
         return result.Count == 0 ? null : result;
@@ -117,7 +120,13 @@ public static partial class PluginFields
 
     /// <summary>Every address is the one that was stored, so the stored secrets may be sent to it.</summary>
     public static bool SameTargets(IReadOnlyList<PluginField>? fields, PluginValues? incoming, PluginValues? stored) =>
-        fields is null || fields.Where(f => f.Type == PluginFieldType.Url).All(f => Secrets.SameTarget(incoming?.Text(f.Key), stored?.Text(f.Key)));
+        fields is null || fields.Where(f => f.Type == PluginFieldType.Url).All(f => Secrets.SameTarget(Address(f, incoming), Address(f, stored)));
+
+    private static string? Address(PluginField field, PluginValues? values) =>
+        values?.Text(field.Key) is { } url && !string.IsNullOrWhiteSpace(url) ? url : field.Default;
+
+    private static JsonElement? DefaultOf(PluginField field) =>
+        field.Default is { } value && field.Type is PluginFieldType.Text or PluginFieldType.Url or PluginFieldType.Choice ? JsonSerializer.SerializeToElement(value) : null;
 
     /// <summary>Why the values of <see cref="Restore"/> can't be used, or null. Missing ones are fine: the provider isn't set up yet.</summary>
     public static string? Problem(IReadOnlyList<PluginField>? fields, PluginValues? values)
@@ -125,7 +134,7 @@ public static partial class PluginFields
         if (fields is null || values is null) return null;
         foreach (var field in fields)
         {
-            if (values.TryGetValue(field.Key, out var value) && Problem(field, value) is { } problem) return problem;
+            if (values.Has(field.Key) && Problem(field, values[field.Key]) is { } problem) return problem;
         }
 
         return null;

@@ -40,7 +40,7 @@ public sealed class NotificationAgentFactory : KrakarrFactory
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IHistoryObserver>(Fakes);
-            services.AddHttpClient(NotificationSender.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => Fakes);
+            services.AddHttpClient(HttpNotificationService.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => Fakes);
         });
     }
 }
@@ -57,7 +57,7 @@ public sealed class NotificationAgentTests(NotificationAgentFactory factory) : I
     private async Task<string?> StoredTokenAsync(int id)
     {
         await using var scope = factory.Services.CreateAsyncScope();
-        return (await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().NotificationAgents.AsNoTracking().SingleAsync(a => a.Id == id, Ct)).Settings.Token;
+        return (await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().NotificationAgents.AsNoTracking().SingleAsync(a => a.Id == id, Ct)).Settings.Text("token");
     }
 
     [Fact]
@@ -107,6 +107,42 @@ public sealed class NotificationAgentTests(NotificationAgentFactory factory) : I
         var client = await factory.AdminClientAsync(Ct);
         foreach (var bad in new[] { Gotify("t", name: " "), Gotify("t", name: new string('n', 101)), Gotify(null), Gotify("t", url: "nowhere"), Gotify(Secrets.Mask) })
             Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(Agents, bad, Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Services_come_from_plugins_and_an_agent_outlives_its_own()
+    {
+        var client = await factory.AdminClientAsync(Ct);
+        var services = await client.GetFromJsonAsync<JsonElement>($"{Agents}/services", Ct);
+        Assert.Equal(["Discord", "Gotify", "ntfy", "Telegram", "Webhook"], services.EnumerateArray().Select(s => s.GetProperty("displayName").GetString()));
+        var ntfy = services[2];
+        Assert.Equal(["url", "topic", "token"], ntfy.GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("key").GetString()));
+
+        // The token is pasted with a line break; the server is the public one unless told otherwise, so naming it changes nothing.
+        var created = await client.PostAsJsonAsync(Agents, Ntfy(null, AppToken + "\n"), Ct);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var agent = await created.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        var id = agent.GetProperty("id").GetInt32();
+        Assert.Equal(("ntfy", "https://ntfy.sh"), (agent.GetProperty("type").GetString(), agent.GetProperty("settings").GetProperty("url").GetString()));
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync($"{Agents}/{id}", Ntfy("https://ntfy.sh/", Secrets.Mask), Ct)).StatusCode);
+        Assert.Equal(AppToken, await StoredTokenAsync(id));
+
+        (await client.PostAsync("/api/v1/plugins/notifications/Krakarr.Notifications.Ntfy/unload", null, Ct)).EnsureSuccessStatusCode();
+        var listed = (await client.GetFromJsonAsync<JsonElement>(Agents, Ct)).EnumerateArray().Single(a => a.GetProperty("id").GetInt32() == id);
+        Assert.All(listed.GetProperty("settings").EnumerateObject(), v => Assert.Equal(Secrets.Mask, v.Value.GetString()));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"{Agents}/test", Ntfy(null, "t", id: id), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(Agents, Ntfy(null, "t"), Ct)).StatusCode);
+
+        // It can still be renamed, which leaves its settings alone.
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync($"{Agents}/{id}", Ntfy("https://elsewhere.example.com", "other", "Renamed"), Ct)).StatusCode);
+        Assert.Equal(AppToken, await StoredTokenAsync(id));
+        (await client.PostAsync("/api/v1/plugins/notifications/Krakarr.Notifications.Ntfy/load", null, Ct)).EnsureSuccessStatusCode();
+        listed = (await client.GetFromJsonAsync<JsonElement>(Agents, Ct)).EnumerateArray().Single(a => a.GetProperty("id").GetInt32() == id);
+        Assert.Equal(("Renamed", "krakarr"), (listed.GetProperty("name").GetString(), listed.GetProperty("settings").GetProperty("topic").GetString()));
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{Agents}/{id}", Ct)).StatusCode);
+
+        static object Ntfy(string? url, string token, string name = "Topic", int id = 0) =>
+            new { id, name, type = "NTFY", enabled = true, events = Array.Empty<string>(), settings = new { url, token, topic = "krakarr" } };
     }
 
     [Fact]

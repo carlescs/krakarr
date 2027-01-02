@@ -65,6 +65,20 @@ public sealed class PluginFieldsTests
     }
 
     [Fact]
+    public void An_empty_field_takes_its_default_and_null_counts_as_empty()
+    {
+        PluginField[] fields = [new() { Key = "url", Label = "Address", Type = PluginFieldType.Url, Default = "https://a" }, new() { Key = "token", Label = "Token", Type = PluginFieldType.Secret }];
+        var stored = PluginFields.Restore(fields, Values("""{"url":null,"token":"secret"}"""), null);
+        Assert.Equal("https://a", stored!.Text("url"));
+        Assert.Equal("secret", PluginFields.Restore(fields, Values("""{"url":" ","token":"********"}"""), stored)!.Text("token"));
+        Assert.Equal("https://a", PluginFields.Restore(fields, null, null)!.Text("url"));
+
+        var nulls = Values("""{"url":null,"token":null}""");
+        Assert.Null(PluginFields.Problem(fields, nulls));
+        Assert.Empty(PluginFields.Hide(fields, nulls)!);
+    }
+
+    [Fact]
     public void Without_its_plugin_nothing_is_shown_or_changed()
     {
         var stored = Values("""{"url":"https://a","token":"secret","count":1}""");

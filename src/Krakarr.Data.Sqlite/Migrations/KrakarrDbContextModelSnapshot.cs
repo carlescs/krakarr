@@ -15,7 +15,7 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102141638_ReleaseRevision";
+    public override string LastMigrationId => "20270102161322_NotificationServiceNames";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -945,8 +945,10 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
-                b.Property<int>("Type")
-                    .HasColumnType("INTEGER");
+                b.Property<string>("Type")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 

@@ -775,6 +775,17 @@ replaced a file), download failed and subtitle downloaded. *Send test* tries the
 - A service that is unreachable or busy is tried three times; after that the message is dropped and logged. Redirects are
   not followed. Tokens and Discord webhook URLs are never shown again once saved.
 
+#### Notification plugins
+
+Each service is a plugin, listed below the services in *Settings → Notifications*. They work like
+[subtitle plugins](#subtitle-plugins), in `/config/plugins/notifications`, so another service (email, Slack…) can be added
+without rebuilding Krakarr. While a plugin is unloaded, the services that use it stay in the list as *Unavailable*, keep
+their settings and get no messages.
+
+To write one, implement `INotificationService`, or derive from `HttpNotificationService` when a message is one HTTP request:
+the included ones, such as [`Krakarr.Notifications.Gotify`](src/Plugins/Krakarr.Notifications.Gotify), are short examples.
+What it asks for is declared as fields, which Krakarr shows, checks and stores; a field of the type `Secret` is masked.
+
 ### Health checks
 
 *Settings → Health* (admins) lists setup problems that would otherwise go unnoticed, and each one also shows in the
@@ -928,7 +939,7 @@ src/
   Krakarr.Movies/        TMDB, decision engine, search/grab, import, RSS sync (Radarr)
   Krakarr.Series/        TMDB/TVDB, episode decisions, search/grab, import, RSS    (Sonarr)
   Krakarr.Subtitles/     Subtitle providers, scoring, search task, files  (Bazarr)
-  Krakarr.Notifications/ Discord, Telegram, ntfy, Gotify and webhook messages about grabs, imports and failures
+  Krakarr.Notifications/ Discord, Telegram, ntfy, Gotify and webhook messages about grabs, imports and failures (each a plugin)
   Krakarr.Transcoding/   Rule-based re-encoding: encoder detection, ffmpeg jobs, safe replacement (Tdarr-like)
 web/                     Angular 22 + Tailwind 4 frontend
 tests/                   xUnit v3 unit + HTTP integration tests

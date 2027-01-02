@@ -16,6 +16,11 @@
     <Project Path="src/Krakarr.Transcoding/Krakarr.Transcoding.csproj" />
   </Folder>
   <Folder Name="/src/Plugins/">
+    <Project Path="src/Plugins/Krakarr.Notifications.Discord/Krakarr.Notifications.Discord.csproj" />
+    <Project Path="src/Plugins/Krakarr.Notifications.Gotify/Krakarr.Notifications.Gotify.csproj" />
+    <Project Path="src/Plugins/Krakarr.Notifications.Ntfy/Krakarr.Notifications.Ntfy.csproj" />
+    <Project Path="src/Plugins/Krakarr.Notifications.Telegram/Krakarr.Notifications.Telegram.csproj" />
+    <Project Path="src/Plugins/Krakarr.Notifications.Webhook/Krakarr.Notifications.Webhook.csproj" />
     <Project Path="src/Plugins/Krakarr.Subtitles.Gestdown/Krakarr.Subtitles.Gestdown.csproj" />
     <Project Path="src/Plugins/Krakarr.Subtitles.OpenSubtitles/Krakarr.Subtitles.OpenSubtitles.csproj" />
     <Project Path="src/Plugins/Krakarr.Subtitles.Subdivx/Krakarr.Subtitles.Subdivx.csproj" />

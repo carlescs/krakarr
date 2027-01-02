@@ -85,7 +85,8 @@ public sealed class DatabaseCopyTests(Postgres.PostgresServer postgres) : IDispo
         db.PushSubscriptions.Add(new PushSubscription { UserId = user.Id, Endpoint = "https://fcm.googleapis.com/fcm/send/x", P256dh = "k", Auth = "a" });
         db.NotificationAgents.Add(new NotificationAgent
         {
-            Name = "Phone", Type = NotificationAgentType.Ntfy, Events = NotificationEvents.Failed, Settings = new() { Url = "https://ntfy.sh", Topic = "krakarr" },
+            Name = "Phone", Type = "ntfy", Events = NotificationEvents.Failed,
+            Settings = JsonSerializer.Deserialize<Krakarr.Core.Plugins.PluginValues>("""{"url":"https://ntfy.sh","topic":"krakarr"}""")!,
         });
         db.WatchedMovies.Add(new WatchedMovie
         {
@@ -122,7 +123,7 @@ public sealed class DatabaseCopyTests(Postgres.PostgresServer postgres) : IDispo
         var stat = await db.TranscodeStats.AsNoTracking().SingleAsync(ct);
         Assert.Equal((494_000L, 3, 3000L, 12.5, "H.264 → HEVC"), (stat.Hour, stat.Count, stat.SourceBytes - stat.OutputBytes, stat.EncodeSeconds, stat.RuleName));
         Assert.Equal([1], (await db.Blocklist.SingleAsync(ct)).EpisodeIds);
-        Assert.Equal("krakarr", (await db.NotificationAgents.SingleAsync(ct)).Settings.Topic);
+        Assert.Equal("krakarr", (await db.NotificationAgents.SingleAsync(ct)).Settings.Text("topic"));
         Assert.NotNull((await db.Episodes.SingleAsync(ct)).EpisodeFileId);
 
         // Ids carry on after the copied ones.

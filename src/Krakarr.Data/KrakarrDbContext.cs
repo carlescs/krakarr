@@ -1,4 +1,5 @@
 using Krakarr.Core.Domain;
+using Krakarr.Core.Plugins;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
@@ -358,10 +359,12 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
         modelBuilder.Entity<NotificationAgent>(e =>
         {
             e.Property(x => x.Name).HasMaxLength(NotificationAgent.MaxNameLength);
-            // Stored as a JSON text column: an immutable record, read as a whole and never queried into.
+            e.Property(x => x.Type).HasMaxLength(NotificationAgent.MaxTypeLength);
+            // Stored as a JSON text column: replaced as a whole and never queried into.
             e.Property(x => x.Settings).HasConversion(
                 v => JsonSerializer.Serialize(v, JsonColumn),
-                v => JsonSerializer.Deserialize<NotificationAgentSettings>(v, JsonColumn) ?? new NotificationAgentSettings());
+                v => JsonSerializer.Deserialize<PluginValues>(v, JsonColumn) ?? new PluginValues(),
+                new ValueComparer<PluginValues>((a, b) => ReferenceEquals(a, b), v => v.Count, v => v));
         });
 
         modelBuilder.Entity<TranscodeJob>(e =>

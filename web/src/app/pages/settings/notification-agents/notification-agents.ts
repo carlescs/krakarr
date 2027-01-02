@@ -2,44 +2,12 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Api, errorMessage } from '../../../core/api';
 import { Dialogs } from '../../../core/dialogs';
-import { NotificationAgent, NotificationAgentType, NotificationEvent, NotificationTestResult } from '../../../core/models';
+import { NotificationAgent, NotificationEvent, NotificationService, NotificationTestResult } from '../../../core/models';
 import { Toasts } from '../../../core/toast';
 import { EditorGuard } from '../../../core/unsaved-changes';
 import { Modal } from '../../../shared/modal/modal';
-
-interface TypeInfo {
-  label: string;
-  /** Where to find what the form asks for. */
-  hint: string;
-  url?: { label: string; placeholder: string };
-  token: { label: string; optional?: boolean; placeholder?: string };
-}
-
-export const AGENT_TYPES: Record<NotificationAgentType, TypeInfo> = {
-  Discord: {
-    label: 'Discord', hint: 'In Discord: channel settings → Integrations → Webhooks → New webhook → Copy webhook URL.',
-    token: { label: 'Webhook URL', placeholder: 'https://discord.com/api/webhooks/…' },
-  },
-  Telegram: {
-    label: 'Telegram', hint: 'Create a bot with @BotFather, which gives you its token, then send the bot a message or add it to your group or channel.',
-    token: { label: 'Bot token', placeholder: '123456:ABC-DEF…' },
-  },
-  Ntfy: {
-    label: 'ntfy', hint: 'Subscribe to the topic in the ntfy app. On the public server anyone who knows a topic can read it, so pick one that is hard to guess.',
-    url: { label: 'Server', placeholder: 'https://ntfy.sh' },
-    token: { label: 'Access token', optional: true },
-  },
-  Gotify: {
-    label: 'Gotify', hint: 'In Gotify: Apps → Create application, then copy its token.',
-    url: { label: 'Server', placeholder: 'https://gotify.example.com' },
-    token: { label: 'Application token' },
-  },
-  Webhook: {
-    label: 'Webhook', hint: 'Krakarr sends each event as JSON in a POST request.',
-    url: { label: 'URL', placeholder: 'https://example.com/hook' },
-    token: { label: 'Authorization header', optional: true, placeholder: 'Bearer …' },
-  },
-};
+import { PluginFields } from '../../../shared/plugin-fields/plugin-fields';
+import { Plugins } from '../../../shared/plugins/plugins';
 
 export const AGENT_EVENTS: { event: NotificationEvent; label: string }[] = [
   { event: 'Grabbed', label: 'Grabbed' },
@@ -49,10 +17,10 @@ export const AGENT_EVENTS: { event: NotificationEvent; label: string }[] = [
   { event: 'SubtitleDownloaded', label: 'Subtitle downloaded' },
 ];
 
-/** Services (Discord, Telegram, ntfy, Gotify, webhooks) that are told about grabs, imports, upgrades and failures. */
+/** Services (Discord, Telegram, ntfy… each from a plugin) that are told about grabs, imports, upgrades and failures. */
 @Component({
   selector: 'kr-notification-agents',
-  imports: [FormsModule, Modal],
+  imports: [FormsModule, Modal, PluginFields, Plugins],
   templateUrl: './notification-agents.html',
   styleUrl: './notification-agents.scss',
 })
@@ -61,8 +29,7 @@ export class NotificationAgents implements OnInit {
   private readonly toasts = inject(Toasts);
   private readonly dialogs = inject(Dialogs);
 
-  protected readonly types = AGENT_TYPES;
-  protected readonly typeNames = Object.keys(AGENT_TYPES) as NotificationAgentType[];
+  protected readonly services = signal<NotificationService[]>([]);
   protected readonly events = AGENT_EVENTS;
   protected readonly agents = signal<NotificationAgent[]>([]);
   protected readonly loading = signal(true);
@@ -81,23 +48,27 @@ export class NotificationAgents implements OnInit {
     }
   }
 
+  /** Undefined while the service's plugin isn't loaded. */
+  protected service(type: string) { return this.services().find(s => s.name === type); }
+
   protected summary(a: NotificationAgent): string {
     return this.events.filter(e => a.events.includes(e.event)).map(e => e.label).join(', ') || 'No events';
   }
 
   protected edit(a: NotificationAgent | null) {
     this.testResult.set(null);
+    const first = this.services()[0];
+    if (!a && !first) return;
     this.editor.open(a ? structuredClone(a) : {
-      id: 0, name: 'Discord', type: 'Discord', enabled: true, events: ['Imported', 'Upgraded', 'Failed'],
-      settings: { url: null, token: null, chatId: null, topic: null },
+      id: 0, name: first.displayName, type: first.name, enabled: true, events: ['Imported', 'Upgraded', 'Failed'], settings: {},
     });
   }
 
   /** Another service needs its own address and token; the name follows unless the user wrote one. */
-  protected typeChanged(a: NotificationAgent, type: NotificationAgentType) {
+  protected typeChanged(a: NotificationAgent, type: string) {
     this.testResult.set(null);
-    const named = a.name.trim() !== '' && a.name !== this.types[a.type].label;
-    this.form.set({ ...a, type, name: named ? a.name : this.types[type].label, settings: { url: null, token: null, chatId: null, topic: null } });
+    const named = a.name.trim() !== '' && a.name !== this.service(a.type)?.displayName;
+    this.form.set({ ...a, type, name: named ? a.name : this.service(type)?.displayName ?? type, settings: {} });
   }
 
   protected toggle(a: NotificationAgent, event: NotificationEvent, on: boolean) {
@@ -140,5 +111,18 @@ export class NotificationAgents implements OnInit {
     }
   }
 
-  private async reload() { this.agents.set(await this.api.notificationAgents()); }
+  /** Plugins were loaded or unloaded: other services to choose from, and other settings that can be shown. */
+  protected async pluginsChanged() {
+    try {
+      await this.reload();
+    } catch (e) {
+      this.toasts.error(errorMessage(e));
+    }
+  }
+
+  private async reload() {
+    const [services, agents] = await Promise.all([this.api.notificationServices(), this.api.notificationAgents()]);
+    this.services.set(services);
+    this.agents.set(agents);
+  }
 }

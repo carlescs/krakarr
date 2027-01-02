@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
+using Krakarr.Core.Plugins;
 using Krakarr.Data;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -8,9 +10,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Krakarr.Notifications;
 
-/// <summary>An agent as the settings page reads and writes it; the token is masked (<see cref="Secrets"/>).</summary>
-public sealed record NotificationAgentDto(int Id, string Name, NotificationAgentType Type, bool Enabled, IReadOnlyList<NotificationEvents>? Events,
-    NotificationAgentSettings? Settings);
+/// <summary>An agent as the settings page reads and writes it; its secrets are masked (<see cref="PluginFields.Hide"/>).</summary>
+/// <param name="Type">Name of the service. When it isn't one of those listed, its plugin isn't loaded: all its settings are masked and can't be changed.</param>
+public sealed record NotificationAgentDto(int Id, string Name, string Type, bool Enabled, IReadOnlyList<NotificationEvents>? Events, PluginValues? Settings);
+
+/// <summary>A kind of service an agent can use.</summary>
+public sealed record NotificationServiceDto(string Name, string DisplayName, string? Hint, IReadOnlyList<PluginField> Fields);
 
 public sealed record NotificationTestResult(bool Success, string Message);
 
@@ -28,35 +33,41 @@ public static class NotificationAgentEndpoints
         group.MapPut("/{id:int}", UpdateAsync);
         group.MapDelete("/{id:int}", DeleteAsync);
 
+        group.MapGet("/services", (NotificationSender sender) => sender.Services.OrderBy(s => s.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .Select(s => new NotificationServiceDto(s.Name, s.DisplayName, s.Descriptor.Hint, s.Descriptor.Fields)));
+
         // Sends a test message with the values in the form, saved or not.
         group.MapPost("/test", TestAsync);
         return app;
     }
 
-    private static async Task<IReadOnlyList<NotificationAgentDto>> ListAsync(KrakarrDbContext db, CancellationToken ct) =>
-        (await db.NotificationAgents.AsNoTracking().OrderBy(a => a.Name).ThenBy(a => a.Id).ToListAsync(ct)).ConvertAll(Dto);
+    private static async Task<IReadOnlyList<NotificationAgentDto>> ListAsync(KrakarrDbContext db, NotificationSender sender, CancellationToken ct) =>
+        (await db.NotificationAgents.AsNoTracking().OrderBy(a => a.Name).ThenBy(a => a.Id).ToListAsync(ct)).ConvertAll(a => Dto(a, sender));
 
-    private static async Task<IResult> CreateAsync(NotificationAgentDto input, KrakarrDbContext db, CancellationToken ct)
+    private static async Task<IResult> CreateAsync(NotificationAgentDto input, KrakarrDbContext db, NotificationSender sender, CancellationToken ct)
     {
-        var settings = Settings(input, null);
-        if (Validate(input, settings) is { } problem) return BadRequest(problem);
+        var (service, settings) = Resolve(input, null, sender);
+        if ((NameProblem(input) ?? SettingsProblem(service, settings)) is { } problem) return BadRequest(problem);
         if (await db.NotificationAgents.CountAsync(ct) >= MaxAgents) return BadRequest($"There can be at most {MaxAgents} notification agents");
-        var agent = new NotificationAgent { Name = input.Name.Trim() };
+        var agent = new NotificationAgent { Name = input.Name.Trim(), Type = service!.Name };
         Apply(agent, input, settings);
         db.NotificationAgents.Add(agent);
         await db.SaveChangesAsync(ct);
-        return Results.Created($"/api/v1/notification-agents/{agent.Id}", Dto(agent));
+        return Results.Created($"/api/v1/notification-agents/{agent.Id}", Dto(agent, sender));
     }
 
-    private static async Task<IResult> UpdateAsync(int id, NotificationAgentDto input, KrakarrDbContext db, CancellationToken ct)
+    private static async Task<IResult> UpdateAsync(int id, NotificationAgentDto input, KrakarrDbContext db, NotificationSender sender, CancellationToken ct)
     {
         var agent = await db.NotificationAgents.FirstOrDefaultAsync(a => a.Id == id, ct);
         if (agent is null) return Results.NotFound();
-        var settings = Settings(input, agent);
-        if (Validate(input, settings) is { } problem) return BadRequest(problem);
+        var (service, settings) = Resolve(input, agent, sender);
+        // While its plugin isn't loaded, an agent can still be renamed, turned off or told about other events.
+        var unavailable = service is null && SameService(input.Type, agent.Type);
+        if ((NameProblem(input) ?? (unavailable ? null : SettingsProblem(service, settings))) is { } problem) return BadRequest(problem);
+        agent.Type = service?.Name ?? agent.Type;
         Apply(agent, input, settings);
         await db.SaveChangesAsync(ct);
-        return Results.Ok(Dto(agent));
+        return Results.Ok(Dto(agent, sender));
     }
 
     private static async Task<IResult> DeleteAsync(int id, KrakarrDbContext db, CancellationToken ct) =>
@@ -65,9 +76,9 @@ public static class NotificationAgentEndpoints
     private static async Task<IResult> TestAsync(NotificationAgentDto input, KrakarrDbContext db, NotificationSender sender, CancellationToken ct)
     {
         var stored = input.Id > 0 ? await db.NotificationAgents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == input.Id, ct) : null;
-        var settings = Settings(input, stored);
-        if (SettingsProblem(input.Type, settings) is { } problem) return BadRequest(problem);
-        var result = await sender.SendAsync(input.Type, settings, NotificationMessage.Sample(), ct);
+        var (service, settings) = Resolve(input, stored, sender);
+        if (SettingsProblem(service, settings) is { } problem) return BadRequest(problem);
+        var result = await sender.SendAsync(service!, settings, NotificationMessage.Sample(), ct);
         return Results.Ok(result.Delivered
             ? new NotificationTestResult(true, "Test notification sent")
             : new NotificationTestResult(false, $"The test failed: {result.Problem}"));
@@ -75,35 +86,41 @@ public static class NotificationAgentEndpoints
 
     private static IResult BadRequest(string problem) => Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
 
-    /// <summary>The settings to use, with a masked token filled in from <paramref name="stored"/> when it would go to the same place.</summary>
-    private static NotificationAgentSettings Settings(NotificationAgentDto input, NotificationAgent? stored)
+    /// <summary>
+    /// The service, null while its plugin isn't loaded, and the settings to use: masked secrets are filled in from
+    /// <paramref name="stored"/> when they would go to the same place.
+    /// </summary>
+    private static (INotificationService? Service, PluginValues Settings) Resolve(NotificationAgentDto input, NotificationAgent? stored, NotificationSender sender)
     {
-        var settings = NotificationRequests.Normalize(input.Type, input.Settings);
-        return stored?.Type == input.Type
-            ? settings with { Token = Secrets.Restore(settings.Token, stored.Settings.Token, settings.Url, stored.Settings.Url) }
-            : settings;
+        var service = sender.Find(input.Type);
+        var known = SameService(input.Type, stored?.Type) ? stored?.Settings : null;
+        return (service, PluginFields.Restore(service?.Descriptor.Fields, Trimmed(input.Settings), known) ?? []);
     }
 
-    private static string? Validate(NotificationAgentDto input, NotificationAgentSettings settings)
+    /// <summary>Tokens are pasted, often with a space or line break around them.</summary>
+    private static PluginValues? Trimmed(PluginValues? values) => values is null ? null : new(values.Select(v =>
+        v.Value.ValueKind == JsonValueKind.String ? KeyValuePair.Create(v.Key, JsonSerializer.SerializeToElement(v.Value.GetString()!.Trim())) : v));
+
+    private static bool SameService(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    private static string? NameProblem(NotificationAgentDto input)
     {
         if (string.IsNullOrWhiteSpace(input.Name)) return "Enter a name";
-        if (input.Name.Trim().Length > NotificationAgent.MaxNameLength) return $"The name can have at most {NotificationAgent.MaxNameLength} characters";
-        return SettingsProblem(input.Type, settings);
+        return input.Name.Trim().Length > NotificationAgent.MaxNameLength ? $"The name can have at most {NotificationAgent.MaxNameLength} characters" : null;
     }
 
-    private static string? SettingsProblem(NotificationAgentType type, NotificationAgentSettings settings) =>
-        Secrets.Problem("address", "token", settings.Token) ?? NotificationRequests.Problem(type, settings);
+    private static string? SettingsProblem(INotificationService? service, PluginValues settings) =>
+        service is null ? "The plugin of this service isn't loaded" : NotificationSender.Problem(service, settings);
 
-    private static void Apply(NotificationAgent agent, NotificationAgentDto input, NotificationAgentSettings settings)
+    private static void Apply(NotificationAgent agent, NotificationAgentDto input, PluginValues settings)
     {
         agent.Name = input.Name.Trim();
-        agent.Type = input.Type;
         agent.Enabled = input.Enabled;
         agent.Events = (input.Events ?? []).Aggregate(NotificationEvents.None, (all, e) => all | e) & NotificationEvents.All;
         agent.Settings = settings;
     }
 
-    private static NotificationAgentDto Dto(NotificationAgent a) => new(a.Id, a.Name, a.Type, a.Enabled,
+    private static NotificationAgentDto Dto(NotificationAgent a, NotificationSender sender) => new(a.Id, a.Name, a.Type, a.Enabled,
         Enum.GetValues<NotificationEvents>().Where(e => e is not NotificationEvents.None and not NotificationEvents.All && a.Events.HasFlag(e)).ToList(),
-        a.Settings with { Token = Secrets.Hide(a.Settings.Token) });
+        PluginFields.Hide(sender.Find(a.Type)?.Descriptor.Fields, a.Settings));
 }

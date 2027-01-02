@@ -12,7 +12,7 @@ import {
   Library, SaveLibrary, ReleaseDecision, ReleaseInfo, Credits, TitleReview, MovieDetails, SeriesDetails, PersonDetails, PersonLookup, KeywordLookup, CalendarEntry, MinimumAvailability, DiscoverPage, MovieDiscoverList, SeriesDiscoverList, RootFolder, ScheduledTaskInfo, SearchResult, SearchType, SeriesLookup, SystemStatus, TorrentStatus,
   DashboardLayout, DashboardPanelLayout, DashboardStats, OmdbInfo, UserAccount, UserRole, JellyfinSettings, EmbySettings, PlexSettings, MediaServerTestResult, MediaServerUser, MediaServerAccounts, PlayState, RecentlyPlayed, SeriesPlayStatus, TelemetrySettings, TelemetryStatus, MediaRequest, MediaRequestPage, RequestSortKey, RequestStatus, ApproveRequestOptions, AppNotification, BackgroundTask, Subscription, SubscriptionState, Subscriber, BulkResult, UntrackedFile, BulkDownloadAction, ImportIssue, ManualImportOrigin, ManualImportRequest, ManualImportScan, DownloadMediaInfo, HealthReport, IndexerStatus, WatchedMovieSettings, WatchedMoviePage, WatchedMovieAction, WatchedMovieResult,
   AlternateTitle, AlternateTitleInput, DatabaseDetails, DatabaseInfo, DatabaseTargetRequest, DatabaseTestResult, DatabaseSwitchStaged,
-  TwoFactorConfirmation, TwoFactorSetup, TwoFactorStatus, NotificationAgent, NotificationTestResult,
+  TwoFactorConfirmation, TwoFactorSetup, TwoFactorStatus, NotificationAgent, NotificationService, NotificationTestResult,
 } from './models';
 
 const API = 'api/v1';
@@ -208,6 +208,7 @@ export class Api {
   deleteQualityProfile(id: number) { return this.delete<void>(`qualityprofiles/${id}`); }
 
   notificationAgents() { return this.get<NotificationAgent[]>('notification-agents'); }
+  notificationServices() { return this.get<NotificationService[]>('notification-agents/services'); }
   saveNotificationAgent(a: NotificationAgent) {
     return a.id ? this.put<NotificationAgent>(`notification-agents/${a.id}`, a) : this.post<NotificationAgent>('notification-agents', a);
   }

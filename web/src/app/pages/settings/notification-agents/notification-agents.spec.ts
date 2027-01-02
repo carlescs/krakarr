@@ -2,16 +2,28 @@ import { TestBed } from '@angular/core/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { button, mockApi, settle, setupTest, text, type } from '../../../../testing/test-setup';
 import { Dialogs } from '../../../core/dialogs';
-import { NotificationAgent } from '../../../core/models';
+import { NotificationAgent, NotificationService } from '../../../core/models';
 import { NotificationAgents } from './notification-agents';
 
 const phone: NotificationAgent = {
-  id: 3, name: 'Phone', type: 'Ntfy', enabled: false, events: ['Failed', 'Imported'],
-  settings: { url: 'https://ntfy.sh', token: '********', chatId: null, topic: 'krakarr' },
+  id: 3, name: 'Phone', type: 'ntfy', enabled: false, events: ['Failed', 'Imported'],
+  settings: { url: 'https://ntfy.sh', token: '********', topic: 'krakarr' },
 };
 
+const services: NotificationService[] = [
+  { name: 'discord', displayName: 'Discord', hint: 'Copy webhook URL', fields: [{ key: 'token', label: 'Webhook URL', type: 'Secret' }] },
+  {
+    name: 'ntfy', displayName: 'ntfy',
+    fields: [{ key: 'url', label: 'Server', type: 'Url' }, { key: 'topic', label: 'Topic', type: 'Text' }, { key: 'token', label: 'Access token', type: 'Secret' }],
+  },
+  { name: 'telegram', displayName: 'Telegram', fields: [{ key: 'token', label: 'Bot token', type: 'Secret' }, { key: 'chatId', label: 'Chat id', type: 'Text' }] },
+];
+
 async function open(agents: NotificationAgent[], overrides: Record<string, (...args: never[]) => unknown> = {}) {
-  const api = setupTest({ api: mockApi({ notificationAgents: async () => agents, ...overrides }) });
+  const api = setupTest({ api: mockApi({
+    notificationAgents: async () => agents, notificationServices: async () => services,
+    plugins: async () => ({ kind: 'notifications', directory: '/plugins', plugins: [] }), ...overrides,
+  }) });
   const fixture = TestBed.createComponent(NotificationAgents);
   await settle(fixture);
   return { api, fixture, el: fixture.nativeElement as HTMLElement };
@@ -35,15 +47,15 @@ describe('NotificationAgents', () => {
 
     type(el, '#agent-token', 'https://discord.com/api/webhooks/1/x');
     await settle(fixture);
-    type(el, '#agent-type', 'Telegram');
+    type(el, '#agent-type', 'telegram');
     await settle(fixture);
     expect(el.querySelector<HTMLInputElement>('#agent-name')!.value).toBe('Telegram');
     expect(el.querySelector<HTMLInputElement>('#agent-token')!.value).toBe('');
     type(el, '#agent-name', 'Family');
-    type(el, '#agent-type', 'Ntfy');
+    type(el, '#agent-type', 'ntfy');
     await settle(fixture);
     expect(el.querySelector<HTMLInputElement>('#agent-name')!.value).toBe('Family');
-    expect(text(el, 'label[for="agent-token"]')).toBe('Access token (optional)');
+    expect(text(el, 'label[for="agent-token"]')).toBe('Access token');
     type(el, '#agent-topic', 'krakarr');
     el.querySelector<HTMLInputElement>('[data-event="Grabbed"]')!.click();
     await settle(fixture);
@@ -53,8 +65,8 @@ describe('NotificationAgents', () => {
     button(el, 'Save').click();
     await settle(fixture);
     expect(api.saveNotificationAgent).toHaveBeenCalledWith({
-      id: 0, name: 'Family', type: 'Ntfy', enabled: true, events: ['Imported', 'Upgraded', 'Grabbed'],
-      settings: { url: null, token: null, chatId: null, topic: 'krakarr' },
+      id: 0, name: 'Family', type: 'ntfy', enabled: true, events: ['Imported', 'Upgraded', 'Grabbed'],
+      settings: { topic: 'krakarr' },
     });
     expect(el.querySelector('kr-modal')).toBeNull();
   });
@@ -68,6 +80,27 @@ describe('NotificationAgents', () => {
     await settle(fixture);
     expect(api.testNotificationAgent).toHaveBeenCalledWith(expect.objectContaining({ id: 3, settings: expect.objectContaining({ topic: 'other' }) }));
     expect(text(el, '[data-test-result]')).toBe('The test failed: timed out');
+  });
+
+  it('keeps an agent whose plugin is unloaded, without its settings', async () => {
+    let loaded = false;
+    const list = { kind: 'notifications', directory: '/plugins', plugins: [{ id: 'Krakarr.Notifications.Ntfy', state: 'Unloaded', version: null, error: null, providers: [], bundled: true }] };
+    const { fixture, el } = await open([phone], {
+      notificationServices: async () => loaded ? services : [services[0]],
+      plugins: async () => list, loadPlugin: async () => { loaded = true; return list; },
+    });
+    expect(text(el, '[data-agents]')).toContain('Unavailable');
+    button(el, 'Phone').click();
+    await settle(fixture);
+    expect(el.querySelector('[data-unavailable]')).not.toBeNull();
+    expect(el.querySelector('#agent-topic')).toBeNull();
+    expect(el.querySelector('#agent-type')).toBeNull();
+    button(el, 'Cancel').click();
+    await settle(fixture);
+
+    button(el, 'Load Ntfy').click();
+    await settle(fixture);
+    expect(text(el, '[data-agents]')).not.toContain('Unavailable');
   });
 
   it('keeps the editor open when saving fails', async () => {
