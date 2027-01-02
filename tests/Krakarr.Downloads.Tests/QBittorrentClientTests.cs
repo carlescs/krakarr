@@ -320,7 +320,7 @@ public sealed class QBittorrentClientTests : IAsyncLifetime
         Assert.Contains("v4.6.3", result.Version);
         Assert.Contains("1 torrent", result.Message);
 
-        var bad = await _engine.TestAsync(_settings with { Clients = new() { [QBittorrent] = new() { Settings = Connecting("other") } } }, TestContext.Current.CancellationToken);
+        var bad = await _engine.TestAsync(_settings with { Clients = new() { [QBittorrent] = new() { Settings = Connecting(Guid.NewGuid().ToString("N")) } } }, TestContext.Current.CancellationToken);
         Assert.False(bad.Success);
     }
 

@@ -103,7 +103,8 @@ public sealed class QBittorrentClient(IHttpClientFactory httpFactory) : IDownloa
         var login = QbtLogin.From(settings);
         lock (_lock)
         {
-            return _api?.Login == login ? _api : _api = new QBittorrentApi(httpFactory, login);
+            if (_api?.Login != login) _api = new QBittorrentApi(httpFactory, login);
+            return _api;
         }
     }
 

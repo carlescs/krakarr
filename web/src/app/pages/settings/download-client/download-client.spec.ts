@@ -95,6 +95,6 @@ describe('DownloadClientForm', () => {
   it('reports that the clients cannot be listed', async () => {
     const { el } = await render(settings(), { downloadClients: async () => { throw new Error('no answer'); } });
     expect(text(el)).toContain('no answer');
-    expect(el.querySelectorAll('input[name="client"]').length).toBe(1);
+    expect(el.querySelectorAll('input[name="client"]')).toHaveLength(1);
   });
 });

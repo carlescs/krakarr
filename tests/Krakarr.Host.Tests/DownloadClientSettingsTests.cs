@@ -93,7 +93,12 @@ public sealed class DownloadClientSettingsTests(KrakarrFactory factory) : IClass
         var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
         var cache = new SettingsCache();
         var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == DownloadClientSettings.SectionKey, Ct);
-        if (row is null) db.Settings.Add(row = new SettingEntry { Key = DownloadClientSettings.SectionKey, Value = "{}" });
+        if (row is null)
+        {
+            row = new SettingEntry { Key = DownloadClientSettings.SectionKey, Value = "{}" };
+            db.Settings.Add(row);
+        }
+
         var before = row.Value;
         try
         {

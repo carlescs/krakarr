@@ -24,7 +24,7 @@ public class QBittorrentApiTests
     [Fact]
     public async Task Wrong_password_is_reported()
     {
-        using var api = new QBittorrentApi(new FakeQBittorrent(), new QbtLogin("https://qbt.local:8080", "admin", "other", null));
+        using var api = new QBittorrentApi(new FakeQBittorrent(), new QbtLogin("https://qbt.local:8080", "admin", Guid.NewGuid().ToString("N"), null));
         var ex = await Assert.ThrowsAsync<DownloadClientException>(() => api.LoginAsync(TestContext.Current.CancellationToken));
         Assert.Contains("username or password", ex.Message);
     }

@@ -40,7 +40,14 @@ public sealed class ExternalDownloadClient(
     public string Name => name;
 
     /// <summary>The plugin's, also after it was unloaded.</summary>
-    public string DisplayName => directory.Find(name) is { } client ? _displayName = client.DisplayName : _displayName ?? name;
+    public string DisplayName
+    {
+        get
+        {
+            if (directory.Find(name) is { } client) _displayName = client.DisplayName;
+            return _displayName ?? name;
+        }
+    }
 
     public bool IsActive { get; private set; }
 

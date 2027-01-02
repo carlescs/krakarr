@@ -34,6 +34,14 @@ internal static class QbtTorrent
         (QbtJson.Str(torrent, "tags") ?? string.Empty).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             .Contains(tag, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The v2 hash, whole and truncated to the length of a v1 hash.</summary>
+    private static IReadOnlyList<string> V2Hashes(string? hash) => hash switch
+    {
+        null => [],
+        { Length: > 40 } => [hash, hash[..40]],
+        _ => [hash],
+    };
+
     /// <summary>
     /// qBittorrent's own "hash" (the torrent's ID) is the v1 hash for v1 torrents but the truncated v2 hash for hybrid and v2 ones,
     /// whereas Krakarr knows downloads by their v1 hash, or else the v2 one. qBittorrent before 4.4 only reports the ID.
@@ -44,12 +52,11 @@ internal static class QbtTorrent
         var state = QbtJson.Str(t, "state") ?? string.Empty;
         var progress = QbtJson.Double(t, "progress") ?? 0;
         var mapped = MapState(state, progress);
-        var v2 = QbtJson.Str(t, "infohash_v2");
         return new ClientDownload
         {
             Id = id,
             InfoHash = QbtJson.Str(t, "infohash_v1"),
-            OtherHashes = v2 is null ? [] : v2.Length > 40 ? [v2, v2[..40]] : [v2],
+            OtherHashes = V2Hashes(QbtJson.Str(t, "infohash_v2")),
             Name = QbtJson.Str(t, "name") ?? id,
             State = mapped,
             Error = mapped == DownloadState.Error ? $"qBittorrent state: {state}" : null,
