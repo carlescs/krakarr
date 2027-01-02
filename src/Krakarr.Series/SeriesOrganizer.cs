@@ -86,27 +86,33 @@ public sealed class SeriesOrganizer(KrakarrDbContext db, ISettingsService settin
 
         var plan = Plan(series, files, await EpisodesByFileAsync([id], ct), media);
         outcome.Problems.AddRange(plan.Where(p => p.Problem is not null).Select(p => $"{p.Existing}: {p.Problem}"));
-        var pending = plan.Where(p => p.Problem is null).ToList();
         var touchedDirs = new HashSet<string>(StringComparer.Ordinal);
-        var renamed = 0;
+        var renamed = RenameAll(series, plan.Where(p => p.Problem is null).ToList(), files, subtitles, outcome, touchedDirs);
+        await _db.SaveChangesAsync(ct);
+        foreach (var dir in touchedDirs) LibraryFiles.DeleteEmptyFolders(series.Path, dir);
+        if (renamed > 0)
+        {
+            mediaServers.PathChanged(series.Path);
+            outcome.Done.Add($"renamed {renamed} file{(renamed == 1 ? "" : "s")}");
+        }
 
-        // Files can block each other (A → B while B → C), so retry the blocked ones while progress is made.
+        await _eventHub.PublishAsync(EventNames.SeriesUpdated, new { series.Id }, ct);
+        return outcome;
+    }
+
+    /// <summary>
+    /// Renames the planned files and returns how many were. Files can block each other (A → B while B → C), so the blocked
+    /// ones are retried while progress is made.
+    /// </summary>
+    private int RenameAll(Core.Domain.Series series, List<OrganizeItem> pending, List<EpisodeFile> files, List<SubtitleFile> subtitles,
+        OrganizeOutcome outcome, HashSet<string> touchedDirs)
+    {
+        var renamed = 0;
         while (pending.Count > 0)
         {
-            var blocked = new List<OrganizeItem>();
-            foreach (var item in pending)
-            {
-                switch (Rename(series, item, files, subtitles, outcome, touchedDirs))
-                {
-                    case RenameOutcome.Renamed:
-                        renamed++;
-                        break;
-                    case RenameOutcome.Blocked:
-                        blocked.Add(item);
-                        break;
-                }
-            }
-
+            var results = pending.ConvertAll(item => (Item: item, Result: Rename(series, item, files, subtitles, outcome, touchedDirs)));
+            renamed += results.Count(r => r.Result == RenameOutcome.Renamed);
+            var blocked = results.Where(r => r.Result == RenameOutcome.Blocked).Select(r => r.Item).ToList();
             if (blocked.Count == pending.Count)
             {
                 outcome.Problems.AddRange(blocked.Select(b => $"{b.Existing}: {b.New} already exists"));
@@ -116,12 +122,7 @@ public sealed class SeriesOrganizer(KrakarrDbContext db, ISettingsService settin
             pending = blocked;
         }
 
-        await _db.SaveChangesAsync(ct);
-        foreach (var dir in touchedDirs) LibraryFiles.DeleteEmptyFolders(series.Path, dir);
-        if (renamed > 0) mediaServers.PathChanged(series.Path);
-        if (renamed > 0) outcome.Done.Add($"renamed {renamed} file{(renamed == 1 ? "" : "s")}");
-        await _eventHub.PublishAsync(EventNames.SeriesUpdated, new { series.Id }, ct);
-        return outcome;
+        return renamed;
     }
 
     private enum RenameOutcome { Renamed, Blocked, Failed }
