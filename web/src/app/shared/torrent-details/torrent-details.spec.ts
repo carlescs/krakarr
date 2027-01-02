@@ -9,7 +9,11 @@ const details = {
   status: { hash: 'abc', name: 'Alien.1979.1080p', state: 'Downloading', progress: 50, size: 1024, downloadRate: 0, uploadRate: 0, movieId: 3, added: '2026-01-01T00:00:00Z', savePath: '/downloads' },
   files: [{ index: 0, path: 'Alien.mkv', size: 1024, progress: 50, priority: 'Normal' }],
   peers: [],
-  trackers: [{ url: 'udp://tracker.test', tier: 0, status: 'Working' }],
+  trackers: [
+    { url: 'udp://tracker.test', tier: 0, status: 'Working' },
+    // The passkeys are hidden, so two addresses can look the same.
+    { url: 'https://private.test/…', tier: 1, status: 'Working' }, { url: 'https://private.test/…', tier: 2, status: 'Not working' },
+  ],
   tags: [], webSeeds: [],
 } as unknown as TorrentDetails;
 
@@ -39,6 +43,7 @@ describe('TorrentDetailsDialog', () => {
     button(el, 'Trackers').click();
     await settle(fixture);
     expect(text(el)).toContain('udp://tracker.test');
+    expect(el.querySelectorAll('tbody tr')).toHaveLength(3);
 
     // Refreshes every two seconds until closed.
     vi.advanceTimersByTime(2000);

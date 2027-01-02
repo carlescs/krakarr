@@ -589,6 +589,9 @@ backups private.
 Search results don't show download or magnet links, because indexers often put your API key or passkey in them. API clients
 grab a result by sending its `release` back as it is: its `linkToken` stands for the links and is valid for 24 hours.
 
+Torrent details show only the host of trackers whose address may hold a passkey, and leave those trackers out of the magnet
+link. Private torrents have no magnet link there, as it wouldn't work without the tracker.
+
 ### Passkeys
 
 Anyone can add **passkeys** under *Settings → Account → Passkeys* (confirming their password) and then use *Sign in
