@@ -122,19 +122,19 @@ public sealed class DirectDownloadEngine(
             _ready.TrySetResult();
 
             using var timer = new PeriodicTimer(_options.TickInterval);
-            for (var tick = 1; ; tick++)
+            var tick = 0;
+            do
             {
                 try
                 {
-                    await TickAsync(tick, stoppingToken);
+                    await TickAsync(++tick, stoppingToken);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     logger.LogError(ex, "Direct download tick failed");
                 }
-
-                await timer.WaitForNextTickAsync(stoppingToken);
             }
+            while (await timer.WaitForNextTickAsync(stoppingToken));
         }
         catch (OperationCanceledException)
         {

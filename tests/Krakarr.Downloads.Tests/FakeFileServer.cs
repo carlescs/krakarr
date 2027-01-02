@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -42,8 +43,7 @@ public sealed class FakeFileServer : IAsyncDisposable
         builder.Logging.ClearProviders();
         builder.WebHost.UseKestrel(k => k.Listen(IPAddress.Loopback, 0));
         var server = new FakeFileServer(builder.Build());
-        server.Content = new byte[size];
-        new Random(42).NextBytes(server.Content);
+        server.Content = RandomNumberGenerator.GetBytes(size);
         server._app.Run(server.HandleAsync);
         await server._app.StartAsync();
         server.Url = server._app.Urls.First();
@@ -98,7 +98,7 @@ public sealed class FakeFileServer : IAsyncDisposable
                 var count = (int)Math.Min(32 * 1024, to - from + 1);
                 if (DropAfter is { } limit && sent + count > limit && !probe)
                 {
-                    await http.Response.Body.FlushAsync();
+                    await http.Response.Body.FlushAsync(http.RequestAborted);
                     http.Abort();
                     return;
                 }

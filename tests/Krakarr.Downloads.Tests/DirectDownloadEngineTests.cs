@@ -161,7 +161,7 @@ public sealed class DirectDownloadEngineTests : IAsyncLifetime
         _server.Intercept = async http =>
         {
             // The first quarter crawls; the others finish at once.
-            if (http.Request.Headers.Range.ToString().StartsWith("bytes=0-", StringComparison.Ordinal) && http.Request.Headers.Range != "bytes=0-0") await Task.Delay(700);
+            if (http.Request.Headers.Range.ToString().StartsWith("bytes=0-", StringComparison.Ordinal) && http.Request.Headers.Range != "bytes=0-0") await Task.Delay(700, http.RequestAborted);
             return false;
         };
         var path = await CompletedFileAsync(await AddAsync(connections: 4));
@@ -228,9 +228,9 @@ public sealed class DirectDownloadEngineTests : IAsyncLifetime
             if (http.Request.Headers.Range == "bytes=0-0" || Interlocked.Exchange(ref hung, 1) == 1) return false;
             http.Response.StatusCode = 206;
             http.Response.Headers.ContentRange = $"bytes 0-{Size - 1}/{Size}";
-            await http.Response.Body.WriteAsync(_server.Content.AsMemory(0, 1000));
-            await http.Response.Body.FlushAsync();
-            await Task.Delay(Timeout.Infinite, http.RequestAborted).ContinueWith(_ => { });
+            await http.Response.Body.WriteAsync(_server.Content.AsMemory(0, 1000), http.RequestAborted);
+            await http.Response.Body.FlushAsync(http.RequestAborted);
+            await Task.Delay(Timeout.Infinite, http.RequestAborted).ContinueWith(_ => { }, CancellationToken.None);
             return true;
         };
         await AssertContentAsync(await CompletedFileAsync(await AddAsync()));
@@ -246,8 +246,7 @@ public sealed class DirectDownloadEngineTests : IAsyncLifetime
         await WaitForAsync(download.InfoHash, s => s.Progress > 10);
         await _engine.PauseAsync(download.InfoHash);
 
-        var other = new byte[Size];
-        new Random(7).NextBytes(other);
+        var other = RandomNumberGenerator.GetBytes(Size);
         (_server.Content, _server.ETag, _server.Delay) = (other, "\"v2\"", TimeSpan.Zero);
         await _engine.ResumeAsync(download.InfoHash);
 
@@ -487,7 +486,8 @@ public sealed class DirectDownloadEngineTests : IAsyncLifetime
             http.Response.Redirect(other.Url + "/file.mkv?token=abc");
             return Task.FromResult(true);
         };
-        var url = _server.Url.Replace("http://", "http://me:s%40cret@", StringComparison.Ordinal) + "/get?key=hidden";
+        const string login = "me:s%40cret";
+        var url = _server.Url.Replace("//", $"//{login}@", StringComparison.Ordinal) + "/get?key=hidden";
         var download = await _engine.AddAsync(new DirectDownloadRequest(url, 2), new AddTorrentOptions { Category = "manual" }, Ct);
         Assert.Equal("file.mkv", download.Name);
         await AssertContentAsync(await CompletedFileAsync(download));
@@ -555,7 +555,7 @@ public sealed class DirectDownloadPartsTests
         using var handler = DirectAddressGuard.CreateHandler();
         handler.UseProxy = false;
         using var http = new HttpClient(handler);
-        var source = new DirectSource(http, $"http://{host}:{new Uri(server.Url).Port}/x", new DirectTransferOptions());
+        var source = new DirectSource(http, new UriBuilder(server.Url) { Host = host, Path = "/x" }.Uri.AbsoluteUri, new DirectTransferOptions());
         var ex = await Assert.ThrowsAsync<DirectDownloadException>(() => source.ProbeAsync(TestContext.Current.CancellationToken));
         Assert.Equal(DirectFailure.Fatal, ex.Kind);
         Assert.Empty(server.Requests);
