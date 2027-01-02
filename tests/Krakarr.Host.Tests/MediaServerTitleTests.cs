@@ -76,7 +76,7 @@ public sealed class JellyfinTests(JellyfinFactory factory) : IClassFixture<Jelly
         var client = factory.CreateClient(new() { HandleCookies = true });
         var status = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/status", ct);
         var url = status.GetProperty("setupRequired").GetBoolean() ? "/api/v1/auth/setup" : "/api/v1/auth/login";
-        (await client.PostAsJsonAsync(url, new { username = "admin", password = "correct-horse", setupToken = KrakarrFactory.TestSetupToken }, ct)).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync(url, new { username = "admin", password = TestPasswords.Any, setupToken = KrakarrFactory.TestSetupToken }, ct)).EnsureSuccessStatusCode();
         return client;
     }
 
@@ -205,7 +205,7 @@ public sealed class PlayStatusTests(PlayStatusFactory factory) : IClassFixture<P
         }
 
         var client = factory.CreateClient(new() { HandleCookies = true });
-        (await client.PostAsJsonAsync("/api/v1/auth/setup", new { username = "admin", password = "correct-horse", setupToken = KrakarrFactory.TestSetupToken }, ct)).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/v1/auth/setup", new { username = "admin", password = TestPasswords.Any, setupToken = KrakarrFactory.TestSetupToken }, ct)).EnsureSuccessStatusCode();
 
         // Nothing set up to report play status yet.
         Assert.Empty(await client.GetFromJsonAsync<JsonElement[]>($"/api/v1/movies/{movie}/playstatus", ct) ?? []);
@@ -254,8 +254,8 @@ public sealed class PlayStatusTests(PlayStatusFactory factory) : IClassFixture<P
         Assert.Equal(("jellyfin", "Jellyfin"), (accounts.GetProperty("server").GetString(), accounts.GetProperty("displayName").GetString()));
         Assert.Equal(["Anna", "zoe"], accounts.GetProperty("accounts").EnumerateArray().Select(u => u.GetProperty("name").GetString()));
 
-        (await client.PostAsJsonAsync("/api/v1/users", new { username = "Zoe", password = "zoe-password", role = "User" }, ct)).EnsureSuccessStatusCode();
-        var bob = await (await client.PostAsJsonAsync("/api/v1/users", new { username = "bob", password = "bob-password", role = "User", mediaServerAccounts = new { jellyfin = "u2", emby = "" } }, ct))
+        (await client.PostAsJsonAsync("/api/v1/users", new { username = "Zoe", password = TestPasswords.Any, role = "User" }, ct)).EnsureSuccessStatusCode();
+        var bob = await (await client.PostAsJsonAsync("/api/v1/users", new { username = "bob", password = TestPasswords.Any, role = "User", mediaServerAccounts = new { jellyfin = "u2", emby = "" } }, ct))
             .Content.ReadFromJsonAsync<JsonElement>(ct);
         Assert.Equal("""{"jellyfin":"u2"}""", bob.GetProperty("mediaServerAccounts").GetRawText());
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"/api/v1/users/{bob.GetProperty("id").GetInt32()}",
@@ -269,10 +269,16 @@ public sealed class PlayStatusTests(PlayStatusFactory factory) : IClassFixture<P
             return states!.Single(s => s.GetProperty("server").GetString() == "Jellyfin");
         }
 
-        Assert.True((await JellyfinStateAsync("Zoe", "zoe-password")).GetProperty("played").GetBoolean()); // same name, any case
+        Assert.True((await JellyfinStateAsync("Zoe", TestPasswords.Any)).GetProperty("played").GetBoolean()); // same name, any case
         (await client.PutAsJsonAsync($"/api/v1/users/{bob.GetProperty("id").GetInt32()}", new { username = "bob", role = "User" }, ct)).EnsureSuccessStatusCode(); // links not mentioned: kept
-        Assert.True((await JellyfinStateAsync("bob", "bob-password")).GetProperty("played").GetBoolean()); // linked
+        Assert.True((await JellyfinStateAsync("bob", TestPasswords.Any)).GetProperty("played").GetBoolean()); // linked
         (await client.PutAsJsonAsync($"/api/v1/users/{bob.GetProperty("id").GetInt32()}", new { username = "bob", role = "User", mediaServerAccounts = new { } }, ct)).EnsureSuccessStatusCode();
-        Assert.Equal(0.25, (await JellyfinStateAsync("bob", "bob-password")).GetProperty("progress").GetDouble()); // unlinked: the default user
+        Assert.Equal(0.25, (await JellyfinStateAsync("bob", TestPasswords.Any)).GetProperty("progress").GetDouble()); // unlinked: the default user
     }
+}
+
+internal static class TestPasswords
+{
+    /// <summary>A made-up password, different on every run.</summary>
+    public static readonly string Any = $"p-{Guid.NewGuid():N}";
 }

@@ -88,7 +88,7 @@ public sealed class PlayStatusService(KrakarrDbContext db, MediaServerDirectory 
         if (sources.Count == 0) return new(false, []);
 
         var perServer = await Task.WhenAll(sources.Select(source => TryAsync(source.Name, "recently played", async () =>
-            (await source.Server.RecentlyPlayedAsync(source.Settings, source.Account, RecentPlaysPerServer, ct)).Select(p => (Server: source.Name, Play: p)).ToList(), ct)));
+            (await source.Server.RecentlyPlayedAsync(source.Settings, source.Account, RecentPlaysPerServer, ct)).Select(p => (Server: source.Name, Play: p)).ToList())));
         var plays = perServer.OfType<List<(string Server, RecentPlay Play)>>().SelectMany(p => p).OrderByDescending(p => p.Play.Played).ToList();
         if (plays.Count == 0) return new(true, []);
 
@@ -138,7 +138,7 @@ public sealed class PlayStatusService(KrakarrDbContext db, MediaServerDirectory 
 
         var lookup = new MediaServerLookup(MediaServerTitleKind.Movie, movie.Title, movie.OriginalTitle, movie.Year, movie.TmdbId, null, movie.ImdbId);
         var results = await Task.WhenAll(sources.Select(source => TryAsync(source.Name, lookup.Title, async () =>
-            await source.Server.FindAsync(source.Settings, lookup, source.Account, ct) is { } item ? PlayState.From(source.Name, item) : null, ct)));
+            await source.Server.FindAsync(source.Settings, lookup, source.Account, ct) is { } item ? PlayState.From(source.Name, item) : null)));
         return results.OfType<PlayState>().ToList();
     }
 
@@ -166,7 +166,7 @@ public sealed class PlayStatusService(KrakarrDbContext db, MediaServerDirectory 
             if (await source.Server.FindAsync(source.Settings, lookup, source.Account, ct) is not { } show) return null;
             var matches = MediaServerMatching.MatchEpisodes(await source.Server.EpisodesAsync(source.Settings, show, null, source.Account, ct), lookups);
             return Summarize(source.Name, matches, episodeIds);
-        }, ct)));
+        })));
         return results.OfType<SeriesPlayStatus>().ToList();
     }
 
@@ -217,7 +217,7 @@ public sealed class PlayStatusService(KrakarrDbContext db, MediaServerDirectory 
 
     private static string? Trimmed(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
-    private async Task<T?> TryAsync<T>(string server, string title, Func<Task<T?>> read, CancellationToken ct) where T : class
+    private async Task<T?> TryAsync<T>(string server, string title, Func<Task<T?>> read) where T : class
     {
         try
         {
