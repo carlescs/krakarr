@@ -26,8 +26,13 @@ public sealed record SeriesImportCandidate
     public string? Error { get; init; }
 }
 
+/// <param name="Rename">Rename the folder and files to the naming settings once imported.</param>
 public sealed record SeriesImportItem(
-    string Path, int? TmdbId, int? TvdbId, int QualityProfileId, MonitorMode Monitor = MonitorMode.All, bool SearchForMissing = false);
+    string Path, int? TmdbId, int? TvdbId, int QualityProfileId, MonitorMode Monitor = MonitorMode.All, bool SearchForMissing = false,
+    bool Rename = false);
+
+/// <summary>A series added by a library import, with a line for the command log.</summary>
+public sealed record ImportedSeries(int Id, string Summary);
 
 /// <summary>A video file of an existing series folder mapped to the episodes it holds.</summary>
 public sealed record MappedFile(string Path, long Size, IReadOnlyList<Episode> Episodes, Quality Quality, string? ReleaseGroup);
@@ -37,6 +42,7 @@ public sealed partial class SeriesLibraryImport(
     KrakarrDbContext db,
     ISeriesMetadata metadata,
     SeriesService seriesService,
+    SeriesOrganizer organizer,
     IEventHub eventHub,
     ILogger<SeriesLibraryImport> logger)
 {
@@ -100,8 +106,8 @@ public sealed partial class SeriesLibraryImport(
         return SeriesMatcher.Pick(folder, results);
     }
 
-    /// <summary>Adds the series at its existing folder and links every recognisable episode file. Returns a summary line.</summary>
-    public async Task<string> ImportAsync(SeriesImportItem item, CancellationToken ct = default)
+    /// <summary>Adds the series at its existing folder and links every recognisable episode file and renames it all when asked.</summary>
+    public async Task<ImportedSeries> ImportAsync(SeriesImportItem item, CancellationToken ct = default)
     {
         var path = System.IO.Path.TrimEndingDirectorySeparator(item.Path);
         var files = MediaFolder.VideoFiles(path);
@@ -127,7 +133,8 @@ public sealed partial class SeriesLibraryImport(
         logger.LogInformation("Library import: {Title} with {Count} episode(s); {Problems} file(s) skipped", series.Title, linked.Count, problems.Count);
         var summary = $"{series.Title}: {linked.Count} episode(s) linked";
         if (problems.Count > 0) summary += $"; skipped {string.Join(", ", problems.Take(5))}{(problems.Count > 5 ? $" (+{problems.Count - 5} more)" : string.Empty)}";
-        return summary;
+        if (item.Rename) summary += $" · {await organizer.OrganizeImportedAsync(series.Id)}";
+        return new ImportedSeries(series.Id, summary);
     }
 
     /// <summary>Maps files to episodes (best quality first, no episode twice) and stores EpisodeFiles.</summary>

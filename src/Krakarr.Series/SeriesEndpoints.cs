@@ -144,6 +144,8 @@ public static class SeriesEndpoints
         group.MapPost("/bulk/search", BulkSearchAsync);
         group.MapPost("/bulk/refresh", BulkRefreshAsync);
         group.MapPost("/bulk/delete", BulkDeleteAsync);
+        group.MapPost("/bulk/organize/preview", PreviewBulkOrganizeAsync);
+        group.MapPost("/bulk/organize", BulkOrganizeAsync);
         group.MapGet("/{id:int}/episodes", ListEpisodesAsync);
 
         // Media info of one episode file, for the episode dialog (kept out of the episode list, which can be long).
@@ -279,16 +281,18 @@ public static class SeriesEndpoints
         var command = commands.Enqueue($"Library import ({items.Count} series)", async (sp, token) =>
         {
             var import = sp.GetRequiredService<LibraryImport.SeriesLibraryImport>();
+            var importDb = sp.GetRequiredService<KrakarrDbContext>();
             var lines = new List<string>();
             foreach (var item in items)
             {
+                importDb.ChangeTracker.Clear();
                 try
                 {
-                    lines.Add(await import.ImportAsync(item, token));
+                    var imported = await import.ImportAsync(item, token);
+                    lines.Add(imported.Summary);
                     if (item.SearchForMissing && item.Monitor != MonitorMode.None)
                     {
-                        var seriesId = await sp.GetRequiredService<KrakarrDbContext>().Series.Where(s => s.Path == System.IO.Path.TrimEndingDirectorySeparator(item.Path)).Select(s => s.Id).FirstAsync(token);
-                        lines.Add(await sp.GetRequiredService<SeriesService>().AutoSearchAsync(seriesId, null, null, token));
+                        lines.Add(await sp.GetRequiredService<SeriesService>().AutoSearchAsync(imported.Id, null, null, token));
                     }
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or MetadataException)
@@ -438,7 +442,7 @@ public static class SeriesEndpoints
     private static async Task<IResult> BulkSearchAsync(BulkIdsRequest req, KrakarrDbContext db, ICommandQueue commands, CancellationToken ct)
     {
         if (BulkLimits.Clean(req.Ids) is not { } requested) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
-        var ids = await db.Series.AsNoTracking().Where(x => requested.Contains(x.Id)).OrderBy(x => x.SortTitle).Select(x => x.Id).ToListAsync(ct);
+        var ids = await ExistingIdsAsync(db, requested, ct);
         if (ids.Count == 0) return Results.NotFound();
         var command = LibraryBulkOperations.EnqueueBulkSearch(
             commands,
@@ -456,7 +460,7 @@ public static class SeriesEndpoints
     private static async Task<IResult> BulkRefreshAsync(BulkIdsRequest req, KrakarrDbContext db, ICommandQueue commands, CancellationToken ct)
     {
         if (BulkLimits.Clean(req.Ids) is not { } requested) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
-        var ids = await db.Series.AsNoTracking().Where(x => requested.Contains(x.Id)).OrderBy(x => x.SortTitle).Select(x => x.Id).ToListAsync(ct);
+        var ids = await ExistingIdsAsync(db, requested, ct);
         if (ids.Count == 0) return Results.NotFound();
         var command = commands.Enqueue($"Refresh: {ids.Count} series", (sp, token) => RefreshManyAsync(sp, ids, token));
         return Results.Accepted(value: command);
@@ -576,6 +580,26 @@ public static class SeriesEndpoints
             await sp.GetRequiredService<SeriesOrganizer>().OrganizeAsync(id, renameFolder, token));
         return Results.Accepted(value: command);
     }
+
+    private static async Task<IResult> PreviewBulkOrganizeAsync(BulkIdsRequest req, KrakarrDbContext db, SeriesOrganizer organizer, CancellationToken ct)
+    {
+        if (BulkLimits.Clean(req.Ids) is not { } requested) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
+        return Results.Ok(await organizer.PreviewManyAsync(await ExistingIdsAsync(db, requested, ct), ct));
+    }
+
+    private static async Task<IResult> BulkOrganizeAsync(BulkOrganizeRequest req, HttpContext http, KrakarrDbContext db, ICommandQueue commands,
+        BackgroundTasks tasks, CancellationToken ct)
+    {
+        if (BulkLimits.Clean(req.Ids) is not { } requested) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
+        var ids = await ExistingIdsAsync(db, requested, ct);
+        if (ids.Count == 0) return Results.NotFound();
+        return Results.Accepted(value: LibraryOrganizer.Enqueue<SeriesOrganizer>(
+            commands, tasks, $"{ids.Count} series", ids, req.RenameFolder, MediaSubscriptions.GetUserId(http.User)));
+    }
+
+    /// <summary>The series of a selection that exist, by title.</summary>
+    private static Task<List<int>> ExistingIdsAsync(KrakarrDbContext db, IReadOnlyList<int> ids, CancellationToken ct) =>
+        db.Series.AsNoTracking().Where(s => ids.Contains(s.Id)).OrderBy(s => s.SortTitle).ThenBy(s => s.Id).Select(s => s.Id).ToListAsync(ct);
 
     private static async Task<IResult> SearchAsync(int id, SeriesSearchRequest? req, KrakarrDbContext db, ICommandQueue commands, CancellationToken ct)
     {

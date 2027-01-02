@@ -5,6 +5,7 @@ import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../core/api';
 import { Events } from '../../core/events';
+import { HISTORY_EVENTS } from '../../core/history';
 import { BlocklistItem, CommandInfo, HistoryEventType, HistoryItem, HistoryQuery, HistorySortKey } from '../../core/models';
 import { PagedListCache, PagedResponse, SEARCH_DEBOUNCE_MS, VirtualRowDataSource } from '../../core/paged-list';
 import { syncListUrl } from '../../core/list-url-state';
@@ -46,13 +47,10 @@ export class ActivityPage implements OnInit {
     { id: 'history', label: 'History' }, { id: 'blocklist', label: 'Blocklist' }, { id: 'tasks', label: 'Tasks' },
   ];
   protected readonly eventType = signal<HistoryEventType | ''>('');
+  protected readonly historyEvents = HISTORY_EVENTS;
   protected readonly eventTypes: { id: HistoryEventType | ''; label: string }[] = [
     { id: '', label: 'All events' },
-    { id: 'Grabbed', label: 'Grabbed' },
-    { id: 'DownloadFailed', label: 'Failed' },
-    { id: 'Imported', label: 'Imported' },
-    { id: 'FileDeleted', label: 'Deleted' },
-    { id: 'SubtitleDownloaded', label: 'Subtitle' },
+    ...(Object.keys(HISTORY_EVENTS) as HistoryEventType[]).map(id => ({ id, label: HISTORY_EVENTS[id].label })),
   ];
   /** The search as typed, and as sent (after the debounce). */
   protected readonly searchText = signal('');

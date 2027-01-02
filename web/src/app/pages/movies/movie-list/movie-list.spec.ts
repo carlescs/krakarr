@@ -306,7 +306,7 @@ describe('MovieListPage', () => {
     await settle(fixture);
     button(el, 'Organize all files…').click();
     await settle(fixture);
-    expect(api.moviesOrganizePreview).toHaveBeenCalledWith([1, 2, 3]);
+    expect(api.bulkOrganizePreview).toHaveBeenCalledWith('Movie', [1, 2, 3]);
   });
 
   it('shows admins the setup steps when the library is empty', async () => {

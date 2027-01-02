@@ -796,6 +796,8 @@ public enum HistoryEventType
     Imported = 3,
     FileDeleted = 4,
     SubtitleDownloaded = 5,
+    /// <summary>A file or folder got another name or place (Organize files).</summary>
+    Renamed = 6,
 }
 
 public class HistoryEntry

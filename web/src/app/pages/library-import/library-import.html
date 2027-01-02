@@ -43,6 +43,12 @@
         <input type="checkbox" class="accent-accent-500" [(ngModel)]="search" />
         {{ isMovies() ? 'Search if no file found' : 'Search for missing episodes' }}
       </label>
+      <label class="flex items-start gap-2 text-sm sm:col-span-2 lg:col-span-4">
+        <input type="checkbox" class="mt-0.5 accent-accent-500" [(ngModel)]="rename" data-rename />
+        <span>Rename folders and files after import
+          <span class="block text-xs text-slate-500">Uses the formats in <kr-settings-link section="media" />. Otherwise everything stays where it is.</span>
+        </span>
+      </label>
     </div>
     <button class="btn-primary self-end" (click)="scan()" [disabled]="scanning()">{{ scanning() ? 'Scanning…' : 'Scan folder' }}</button>
   </section>

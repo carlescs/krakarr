@@ -87,8 +87,7 @@ public sealed class SubtitlePluginTests : IDisposable
     {
         for (var i = 0; i < 50 && InMemory(id); i++)
         {
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
+            GC.GetTotalMemory(forceFullCollection: true); // unloading ends with a collection, which may not come by itself here
             await Task.Delay(10, Ct);
         }
 
@@ -124,7 +123,7 @@ public sealed class SubtitlePluginTests : IDisposable
         AddSample(_prefix);
         await plugins.ScanAsync(Ct);
         Assert.True(InMemory(_prefix));
-        await SearchAsync(plugins);
+        await AssertSearchesAsync(plugins);
 
         Assert.True(await plugins.UnloadAsync(_prefix, Ct));
         Assert.Empty(plugins.Providers);
@@ -140,12 +139,12 @@ public sealed class SubtitlePluginTests : IDisposable
         }
 
         Assert.True(await plugins.LoadAsync(_prefix, Ct));
-        await SearchAsync(plugins);
+        await AssertSearchesAsync(plugins);
     }
 
     /// <summary>On its own, so no local of the test keeps the plugin alive.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static async Task SearchAsync(SubtitlePlugins plugins) =>
+    private static async Task AssertSearchesAsync(SubtitlePlugins plugins) =>
         Assert.NotEmpty(await Assert.Single(plugins.Providers).SearchAsync(Query, Settings, Ct));
 
     [Fact]

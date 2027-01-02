@@ -10,6 +10,9 @@
       <kr-more-menu>
         @if (auth.isStaff()) {
           <a routerLink="/series/import" class="menu-item" role="menuitem">Import existing library…</a>
+          @if (libraryTotal()) {
+            <button type="button" class="menu-item" role="menuitem" (click)="organizing.set(true)">Organize all files…</button>
+          }
         }
         <button type="button" class="menu-item" role="menuitem" [disabled]="busy()" (click)="unfollowFinished()">Unfollow finished series</button>
         @if (auth.isAdmin()) {
@@ -182,4 +185,8 @@
       </div>
     </cdk-virtual-scroll-viewport>
   }
+}
+
+@if (organizing()) {
+  <kr-organize-titles mediaType="Series" [titles]="allSeriesIds" (closed)="organizing.set(false)" />
 }

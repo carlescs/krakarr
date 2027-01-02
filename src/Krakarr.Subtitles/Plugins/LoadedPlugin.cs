@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 namespace Krakarr.Subtitles.Plugins;
 
 /// <summary>The plugin can't be used; the message says why.</summary>
-internal sealed class PluginLoadException(string message) : Exception(message);
+public sealed class PluginLoadException(string message) : Exception(message);
 
 /// <summary>
 /// A plugin in memory. It is let go once it is retired and the last call into it has returned, so unloading never pulls

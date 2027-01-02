@@ -39,10 +39,15 @@ public sealed class SubtitlePlugins(KrakarrPaths paths, IServiceScopeFactory sco
 
     private sealed record Entry(Found Found, LoadedPlugin? Plugin, string? Error)
     {
+        private SubtitlePluginState State => this switch
+        {
+            { Plugin: not null } => SubtitlePluginState.Loaded,
+            { Error: not null } => SubtitlePluginState.Failed,
+            _ => SubtitlePluginState.Unloaded,
+        };
+
         public SubtitlePluginInfo Info => new(
-            Found.Id,
-            Plugin is not null ? SubtitlePluginState.Loaded : Error is not null ? SubtitlePluginState.Failed : SubtitlePluginState.Unloaded,
-            Plugin?.Version, Error, Plugin?.Providers.Select(p => p.DisplayName).ToList() ?? []);
+            Found.Id, State, Plugin?.Version, Error, Plugin?.Providers.Select(p => p.DisplayName).ToList() ?? []);
     }
 
     private readonly SemaphoreSlim _gate = new(1, 1);

@@ -26,19 +26,22 @@ public sealed record MovieImportCandidate
     public string? Error { get; init; }
 }
 
+/// <param name="Rename">Rename the folder and file to the naming settings once imported.</param>
 public sealed record MovieImportItem(
     string Path,
     int TmdbId,
     int QualityProfileId,
     bool Monitored = true,
     bool SearchForMovie = false,
-    MinimumAvailability MinimumAvailability = MinimumAvailability.Released);
+    MinimumAvailability MinimumAvailability = MinimumAvailability.Released,
+    bool Rename = false);
 
 /// <summary>Scans a movie root folder for existing movie folders and imports them in place.</summary>
 public sealed class MovieLibraryImport(
     KrakarrDbContext db,
     ITmdbClient tmdb,
     MovieService movies,
+    MovieOrganizer organizer,
     IEventHub eventHub,
     ILogger<MovieLibraryImport> logger)
 {
@@ -122,8 +125,14 @@ public sealed class MovieLibraryImport(
         return MovieMatcher.Pick(folder, results);
     }
 
-    /// <summary>Adds the movie at its existing folder and links the main video file. Returns a summary line.</summary>
+    /// <summary>Adds the movie at its existing folder, links the main video file and renames both when asked. Returns a summary line.</summary>
     public async Task<string> ImportAsync(MovieImportItem item, CancellationToken ct = default)
+    {
+        var (id, summary) = await ImportInPlaceAsync(item, ct);
+        return item.Rename ? $"{summary} · {await organizer.OrganizeImportedAsync(id)}" : summary;
+    }
+
+    private async Task<(int Id, string Summary)> ImportInPlaceAsync(MovieImportItem item, CancellationToken ct)
     {
         var path = System.IO.Path.TrimEndingDirectorySeparator(item.Path);
         var folderName = System.IO.Path.GetFileName(path);
@@ -133,7 +142,7 @@ public sealed class MovieLibraryImport(
         var files = MediaFolder.VideoFiles(path);
         if (files.Count == 0)
         {
-            return $"{movie.Title}: added, no video file found";
+            return (movie.Id, $"{movie.Title}: added, no video file found");
         }
 
         var (source, size) = files[0];
@@ -167,7 +176,7 @@ public sealed class MovieLibraryImport(
         await db.SaveChangesAsync(ct);
         await eventHub.PublishAsync(EventNames.MovieUpdated, new { movie.Id }, ct);
         logger.LogInformation("Library import: {Title} with {File} ({Quality})", movie.Title, movieFile.RelativePath, quality.Name);
-        return $"{movie.Title}: {quality.Name}" + (files.Count > 1 ? $" ({files.Count - 1} other video file(s) ignored)" : string.Empty);
+        return (movie.Id, $"{movie.Title}: {quality.Name}" + (files.Count > 1 ? $" ({files.Count - 1} other video file(s) ignored)" : string.Empty));
     }
 
     private static Quality QualityOf(string file, string folderName) => MovieService.QualityOf(file, folderName);

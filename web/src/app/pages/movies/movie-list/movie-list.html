@@ -198,5 +198,5 @@
 }
 
 @if (organizing()) {
-  <kr-organize-movies [movies]="allMovieIds" (closed)="organizing.set(false)" />
+  <kr-organize-titles mediaType="Movie" [titles]="allMovieIds" (closed)="organizing.set(false)" />
 }
