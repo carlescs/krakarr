@@ -66,7 +66,7 @@ public sealed partial class ReleaseLinks(IDataProtectionProvider protection)
     /// A web page address without credentials as far as can be told: no user info, no parameter named like a key and nothing
     /// that looks like one (a long run of letters and digits). When in doubt the link is left out.
     /// </summary>
-    private static bool IsPublicLink(string? url) =>
+    public static bool IsPublicLink(string? url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri)
         && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
         && uri.UserInfo.Length == 0

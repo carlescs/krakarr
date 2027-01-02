@@ -168,7 +168,7 @@ public static class DownloadEndpoints
     {
         try
         {
-            return await engine.GetDetailsAsync(hash, ct) is { } details ? Results.Ok(details) : Results.NotFound();
+            return await engine.GetDetailsAsync(hash, ct) is { } details ? Results.Ok(TorrentPrivacy.Hide(details)) : Results.NotFound();
         }
         catch (Exception ex) when (ex is QBittorrentException or InvalidOperationException)
         {

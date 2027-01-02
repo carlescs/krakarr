@@ -177,7 +177,7 @@
               </tr>
             </thead>
             <tbody>
-              @for (t of trackerSort.rows(); track t.url) {
+              @for (t of trackerSort.rows(); track $index) {
                 <tr>
                   <td class="w-full max-w-0">
                     <div class="truncate font-mono text-xs" [title]="t.url">{{ t.url }}</div>
