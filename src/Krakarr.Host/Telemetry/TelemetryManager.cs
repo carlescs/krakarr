@@ -150,7 +150,7 @@ public sealed class TelemetryManager(
                 .AddHttpClientInstrumentation(o =>
                 {
                     o.RecordException = true;
-                    // Background polls (qBittorrent sync, Jellyfin lookups) would each be a root span every few
+                    // Background polls (download client sync, Jellyfin lookups) would each be a root span every few
                     // seconds; keep only calls made while handling a request, task, command or other traced work.
                     o.FilterHttpRequestMessage = r => Activity.Current?.Parent is not null
                         && !(r.Options.TryGetValue(KrakarrTelemetry.Untraced, out var untraced) && untraced);

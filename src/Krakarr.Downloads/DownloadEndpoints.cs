@@ -1,16 +1,17 @@
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Http;
+using Krakarr.Core.Plugins;
 using Krakarr.Data;
+using Krakarr.Downloads.Clients;
 using Krakarr.Downloads.Direct;
-using Krakarr.Downloads.QBittorrent;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 
 namespace Krakarr.Downloads;
 
-/// <param name="SavePath">Optional folder, inside the download directory, a root folder or the qBittorrent path mapping.</param>
+/// <param name="SavePath">Optional folder, inside the download directory, a root folder or the external client's path mapping.</param>
 /// <param name="MovieId">Optional library movie to import the download into.</param>
 /// <param name="SeriesId">Optional library series to import the download into.</param>
 public sealed record AddMagnetRequest(string Magnet, string? Category, string? SavePath, bool Paused = false, int? MovieId = null, int? SeriesId = null);
@@ -23,6 +24,10 @@ public sealed record AddDirectRequest(string Url, string? Category, string? Save
     int Connections = 1, string? FileName = null, string? Checksum = null);
 
 public sealed record GrabReleaseRequest(ReleaseInfo Release, string? Category, int? MovieId = null, int? SeriesId = null);
+
+/// <param name="Available">False while its plugin isn't loaded: then only its name is known.</param>
+/// <param name="SeedLimits">It has seeding limits of its own, which apply while Krakarr sets none.</param>
+public sealed record DownloadClientDto(string Name, string DisplayName, string? Hint, bool Available, IReadOnlyList<PluginField> Fields, bool SeedLimits);
 
 public enum BulkDownloadAction { Pause, Resume, Remove }
 
@@ -70,6 +75,7 @@ public static class DownloadEndpoints
         // Test a (possibly unsaved) configuration. A masked password or API key means "use the stored one", which needs the stored URL.
         group.MapPost("/client/test", TestClientAsync);
 
+        app.MapGet("/api/v1/settings/download-clients", ListClientsAsync).WithTags("Settings"); // below /settings, so for admins only
         app.MapBlocklistEndpoints();
         return app;
     }
@@ -155,7 +161,7 @@ public static class DownloadEndpoints
             {
                 // Removed while the bulk action ran.
             }
-            catch (Exception ex) when (ex is QBittorrentException or InvalidOperationException or HttpRequestException or IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is DownloadClientException or InvalidOperationException or HttpRequestException or IOException or UnauthorizedAccessException)
             {
                 errors.Add($"{name}: {PublicError.Describe(ex)}");
             }
@@ -170,35 +176,47 @@ public static class DownloadEndpoints
         {
             return await engine.GetDetailsAsync(hash, ct) is { } details ? Results.Ok(TorrentPrivacy.Hide(details)) : Results.NotFound();
         }
-        catch (Exception ex) when (ex is QBittorrentException or InvalidOperationException)
+        catch (Exception ex) when (ex is DownloadClientException or InvalidOperationException)
         {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status502BadGateway);
         }
     }
 
-    private static async Task<object> GetClientStatusAsync(DownloadClientRouter router, ISettingsService settings, CancellationToken ct)
+    private static async Task<object> GetClientStatusAsync(DownloadClientRouter router, DownloadClientDirectory directory, ISettingsService settings, CancellationToken ct)
     {
         var s = await settings.GetAsync<DownloadClientSettings>(ct);
         var client = router.Get(s.Client);
         return new
         {
-            Kind = s.Client,
+            client.Name,
+            client.DisplayName,
             Connected = client.LastError is null,
             Error = client.LastError,
-            Tag = s.Client == DownloadClientKind.QBittorrent ? s.QBittorrent.Tag : null,
+            Scope = directory.Find(s.Client)?.Scope(s.Clients.GetValueOrDefault(s.Client)?.Settings ?? []),
             Others = router.All
-                .Where(c => c.Kind != s.Client && c.IsActive)
-                .Select(c => new { c.Kind, Connected = c.LastError is null, Error = c.LastError })
+                .Where(c => c.Name != s.Client && c.IsActive)
+                .Select(c => new { c.Name, c.DisplayName, Connected = c.LastError is null, Error = c.LastError })
                 .ToList(),
         };
     }
 
-    private static async Task<DownloadClientTestResult> TestClientAsync(DownloadClientSettings input, DownloadClientRouter router, ISettingsService settings, CancellationToken ct)
+    /// <summary>The external clients there are to choose from, and those set up whose plugin isn't loaded.</summary>
+    private static async Task<IReadOnlyList<DownloadClientDto>> ListClientsAsync(DownloadClientDirectory directory, ISettingsService settings, CancellationToken ct)
+    {
+        var known = (await settings.GetAsync<DownloadClientSettings>(ct)).Clients.Keys;
+        return directory.Clients.Where(c => c.Descriptor.Features.HasFlag(DownloadClientFeatures.Torrents))
+            .Select(c => new DownloadClientDto(c.Name, c.DisplayName, c.Descriptor.Hint, true, c.Descriptor.Fields, c.Descriptor.Features.HasFlag(DownloadClientFeatures.SeedLimits)))
+            .Concat(known.Where(name => directory.Find(name) is null).Select(name => new DownloadClientDto(name, name, null, false, [], false)))
+            .OrderBy(c => c.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static async Task<DownloadClientTestResult> TestClientAsync(DownloadClientSettings input, DownloadClientRouter router, DownloadClientDirectory directory, ISettingsService settings, CancellationToken ct)
     {
         var stored = await settings.GetAsync<DownloadClientSettings>(ct);
-        input = input with { QBittorrent = input.QBittorrent.WithSecretsFrom(stored.QBittorrent) };
-        if (input.Client == DownloadClientKind.QBittorrent && input.QBittorrent.SecretsProblem is { } problem)
-            return new DownloadClientTestResult(false, null, problem);
+        input = directory.Restore(input, stored);
+        if (DownloadClients.IsExternal(input.Client) && directory.Find(input.Client) is null)
+            return new DownloadClientTestResult(false, null, $"The plugin of the download client '{input.Client}' isn't loaded");
 
         return await router.Get(input.Client).TestAsync(input, ct);
     }
@@ -268,7 +286,7 @@ public static class DownloadEndpoints
         {
             return Results.NotFound();
         }
-        catch (Exception ex) when (ex is QBittorrentException or InvalidOperationException)
+        catch (Exception ex) when (ex is DownloadClientException or InvalidOperationException)
         {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status502BadGateway);
         }

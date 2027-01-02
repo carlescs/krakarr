@@ -722,19 +722,22 @@ public enum DownloadState
     Error = 6,
 }
 
+/// <summary>Names of the clients built into Krakarr. External ones have the name their plugin gives them.</summary>
 public static class DownloadClients
 {
+    /// <summary>The torrent engine built into Krakarr (MonoTorrent).</summary>
     public const string Embedded = "embedded";
-    public const string QBittorrent = "qbittorrent";
     /// <summary>Plain HTTP(S) downloads, which Krakarr fetches itself whichever torrent client is selected.</summary>
     public const string Direct = "direct";
+
+    public static bool IsExternal(string name) => name is not (Embedded or Direct);
 }
 
 /// <summary>A torrent (in the built-in engine or an external client) or a direct HTTP download tracked by Krakarr.</summary>
 public class Download
 {
     public int Id { get; set; }
-    /// <summary>Which client owns the torrent (<see cref="DownloadClients"/>).</summary>
+    /// <summary>Name of the client that owns the torrent (one of <see cref="DownloadClients"/>, or an external client).</summary>
     public string Client { get; set; } = DownloadClients.Embedded;
     /// <summary>Lower-case hex info hash (v1 or v2); for direct downloads, the SHA-256 of the address.</summary>
     public required string InfoHash { get; set; }

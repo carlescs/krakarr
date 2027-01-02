@@ -21,4 +21,8 @@
   <ItemGroup Condition="$(MSBuildProjectName.StartsWith('Krakarr.MediaServers.'))">
     <ProjectReference Include="$(MSBuildThisFileDirectory)../Krakarr.MediaServers/Krakarr.MediaServers.csproj" Private="false" ExcludeAssets="runtime" />
   </ItemGroup>
+  <ItemGroup Condition="$(MSBuildProjectName.StartsWith('Krakarr.Downloads.'))">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../Krakarr.Downloads/Krakarr.Downloads.csproj" Private="false" ExcludeAssets="runtime" />
+    <InternalsVisibleTo Include="Krakarr.Downloads.Tests" />
+  </ItemGroup>
 </Project>

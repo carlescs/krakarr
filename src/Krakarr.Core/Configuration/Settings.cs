@@ -1,3 +1,4 @@
+using Krakarr.Core.Domain;
 using Krakarr.Core.Plugins;
 
 namespace Krakarr.Core.Configuration;
@@ -119,16 +120,6 @@ public sealed record LanguageSettings : ISettingsSection
     public IReadOnlyList<string> For(IReadOnlyList<string>? itemLanguages) => itemLanguages ?? Preferred;
 }
 
-public enum DownloadClientKind
-{
-    /// <summary>The torrent engine built into Krakarr (MonoTorrent).</summary>
-    Embedded = 0,
-    /// <summary>An external qBittorrent instance, driven through its WebUI API.</summary>
-    QBittorrent = 1,
-    /// <summary>Direct HTTP(S) downloads. Always available next to the torrent client, so it can't be selected in settings.</summary>
-    Direct = 2,
-}
-
 /// <summary>Direct (HTTP) downloads, which work the same whichever torrent client is selected.</summary>
 public sealed record DirectDownloadSettings
 {
@@ -140,51 +131,19 @@ public sealed record DirectDownloadSettings
     public int MaxDownloadRateKiB { get; init; }
 }
 
-public sealed record QBittorrentSettings
+/// <summary>An external download client, which comes from a plugin, and what Krakarr does with it. Folders and category work alike for every client.</summary>
+public sealed record DownloadClientConnection
 {
-    /// <summary>Placeholder returned instead of the stored password or API key; sending it back keeps the stored value.</summary>
-    public const string PasswordMask = Secrets.Mask;
-
-    public string Url { get; init; } = "http://localhost:8080";
-    public string? Username { get; init; } = "admin";
-    public string? Password { get; init; }
-    /// <summary>WebUI API key (qBittorrent 5.2+). When set it is sent as a bearer token and the username/password login is skipped.</summary>
-    public string? ApiKey { get; init; }
-    /// <summary>Every torrent Krakarr adds gets this tag; only torrents with it are listed or controlled.</summary>
-    public string Tag { get; init; } = "krakarr";
-    /// <summary>Optional category override; empty keeps Krakarr's per-grab category (movies, manual, ...).</summary>
+    /// <summary>How to reach it: the fields its plugin asks for.</summary>
+    public PluginValues Settings { get; init; } = [];
+    /// <summary>Category for everything Krakarr adds; empty keeps Krakarr's own per download (movies, manual, ...).</summary>
     public string? Category { get; init; }
-    /// <summary>Optional save path passed to qBittorrent; empty uses qBittorrent's default.</summary>
+    /// <summary>Folder downloads are saved in, as the client sees it; empty uses the client's default.</summary>
     public string? SavePath { get; init; }
-    /// <summary>Remote path mapping: path prefix as qBittorrent sees it ...</summary>
+    /// <summary>Remote path mapping: path prefix as the client sees it ...</summary>
     public string? RemotePathPrefix { get; init; }
     /// <summary>... and the same location as Krakarr sees it.</summary>
     public string? LocalPathPrefix { get; init; }
-
-    /// <summary>True when an API key is configured, so requests use it instead of the cookie login.</summary>
-    [System.Text.Json.Serialization.JsonIgnore]
-    public bool UsesApiKey => !string.IsNullOrWhiteSpace(ApiKey);
-
-    /// <summary>
-    /// Replaces masked secrets (<see cref="PasswordMask"/>) with the stored values, unless <see cref="Url"/> changed
-    /// (see <see cref="SecretsProblem"/>).
-    /// </summary>
-    public QBittorrentSettings WithSecretsFrom(QBittorrentSettings stored) => this with
-    {
-        Password = Secrets.Restore(Password, stored.Password, Url, stored.Url),
-        ApiKey = Secrets.Restore(ApiKey, stored.ApiKey, Url, stored.Url),
-    };
-
-    /// <summary>Set when <see cref="WithSecretsFrom"/> kept a mask because the URL changed.</summary>
-    [System.Text.Json.Serialization.JsonIgnore]
-    public string? SecretsProblem => Secrets.Problem("qBittorrent URL", "password or API key", Password, ApiKey);
-
-    /// <summary>Copy safe to return to the UI: secrets that are set are replaced by <see cref="PasswordMask"/>.</summary>
-    public QBittorrentSettings Masked() => this with
-    {
-        Password = Secrets.Hide(Password),
-        ApiKey = Secrets.Hide(ApiKey),
-    };
 }
 
 public enum SeedLimitAction
@@ -198,8 +157,10 @@ public enum SeedLimitAction
 public sealed record DownloadClientSettings : ISettingsSection
 {
     public static string SectionKey => "downloads";
-    public DownloadClientKind Client { get; init; } = DownloadClientKind.Embedded;
-    public QBittorrentSettings QBittorrent { get; init; } = new();
+    /// <summary>Name of the client new torrents go to: <see cref="DownloadClients.Embedded"/> or an external one.</summary>
+    public string Client { get; init; } = DownloadClients.Embedded;
+    /// <summary>The external clients that were set up, by name. One stays here while its plugin isn't loaded.</summary>
+    public Dictionary<string, DownloadClientConnection> Clients { get; init; } = [];
     public DirectDownloadSettings Direct { get; init; } = new();
 
     // ---- Seeding policy (applies to every client) ----
@@ -210,7 +171,7 @@ public sealed record DownloadClientSettings : ISettingsSection
     /// <summary>What to do with a torrent once its seeding limit is reached (and its media, if any, is imported).</summary>
     public SeedLimitAction SeedLimitAction { get; init; } = SeedLimitAction.Remove;
 
-    // ---- Built-in engine options (ignored when using qBittorrent) ----
+    // ---- Built-in engine options (ignored when using an external client) ----
     public string? DownloadDirectory { get; init; }
     public int ListenPort { get; init; } = 6881;
     /// <summary>KiB/s, 0 = unlimited.</summary>

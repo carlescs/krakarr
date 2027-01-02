@@ -94,8 +94,8 @@ public sealed class DirectDownloadEngine(
         public T Read<T>(Func<DirectDownloadState, T> read) => Transfer is { } t ? t.Read(read) : read(State);
     }
 
-    public DownloadClientKind Kind => DownloadClientKind.Direct;
     public string Name => DownloadClients.Direct;
+    public string DisplayName => "Direct";
     public bool IsActive => !_jobs.IsEmpty || LastError is not null;
     public string? LastError { get; private set; }
 
@@ -204,7 +204,7 @@ public sealed class DirectDownloadEngine(
         // Nothing moves while every download is finished or paused: leave the clients alone.
         if (!_changed && !_jobs.Values.Any(j => j.IsActive)) return;
         _changed = false;
-        await statusFeed.PublishAsync(Kind, GetStatuses(), ct);
+        await statusFeed.PublishAsync(Name, GetStatuses(), ct);
     }
 
     private async Task LoadSettingsAsync(CancellationToken ct)
@@ -411,7 +411,7 @@ public sealed class DirectDownloadEngine(
         using (var scope = scopeFactory.CreateScope())
         {
             var settings = await scope.ServiceProvider.GetRequiredService<ISettingsService>().GetAsync<DownloadClientSettings>(ct);
-            options = options with { SavePath = SavePathGuard.Resolve(options, DownloadFolder.Resolve(settings with { Client = DownloadClientKind.Embedded }, paths)!, paths) };
+            options = options with { SavePath = SavePathGuard.Resolve(options, DownloadFolder.BuiltIn(settings, paths), paths) };
         }
 
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(url)));

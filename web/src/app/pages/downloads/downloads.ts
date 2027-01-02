@@ -6,7 +6,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../core/api';
 import { Events } from '../../core/events';
 import { BytesPipe, DurationPipe, SpeedPipe } from '../../core/format';
-import { BulkDownloadAction, BulkResult, DownloadClientKind, DownloadClientName, DownloadClientStatus, DownloadMediaInfo, ImportIssue, TorrentStatus } from '../../core/models';
+import { BulkDownloadAction, BulkResult, DownloadClientStatus, DownloadMediaInfo, ImportIssue, TorrentStatus } from '../../core/models';
 import { Selection } from '../../core/selection';
 import { Toasts } from '../../core/toast';
 import { MediaLink, MediaLinkPicker, linkFields } from '../../shared/media-link-picker/media-link-picker';
@@ -97,15 +97,13 @@ export function matchesFilter(d: TorrentStatus, filter: string, media?: Download
   return terms.every(t => haystack.includes(t));
 }
 
-export function clientLabel(kind: DownloadClientKind | DownloadClientName): string {
-  if (kind === 'Direct' || kind === 'direct') return 'Direct';
-  return kind === 'QBittorrent' || kind === 'qbittorrent' ? 'qBittorrent' : 'Built-in';
-}
-
 /** File name in a direct link (its last path segment), to suggest a library item from; empty when there is none. */
 export function fileNameOf(url: string): string {
   try { return decodeURIComponent(new URL(url.trim()).pathname.split('/').pop() ?? ''); } catch { return ''; }
 }
+
+/** For the clients of Krakarr itself, until the server told the names of all. */
+const CLIENT_LABELS: Record<string, string | undefined> = { embedded: 'Built-in', direct: 'Direct' };
 
 const DEFAULT_CONNECTIONS = 4;
 
@@ -180,13 +178,16 @@ export class DownloadsPage implements OnInit, OnDestroy {
    * Direct downloads don't count (they run next to any torrent client) and always have their label.
    */
   protected readonly multiClient = computed(() =>
-    (this.client()?.others ?? []).some(c => c.kind !== 'Direct') || new Set(this.list().map(d => d.client).filter(c => c !== 'direct')).size > 1);
+    (this.client()?.others ?? []).some(c => c.name !== 'direct') || new Set(this.list().map(d => d.client).filter(c => c !== 'direct')).size > 1);
   protected readonly clientErrors = computed(() => {
     const c = this.client();
     if (!c) return [];
-    return [c, ...(c.others ?? [])].filter(x => x.error).map(x => ({ label: clientLabel(x.kind), error: x.error! }));
+    return [c, ...(c.others ?? [])].filter(x => x.error).map(x => ({ label: x.displayName, error: x.error! }));
   });
-  protected readonly clientLabel = clientLabel;
+  protected clientLabel(name: string) {
+    const c = this.client();
+    return [c, ...(c?.others ?? [])].find(x => x?.name === name)?.displayName ?? CLIENT_LABELS[name] ?? name;
+  }
   /** Downloads whose import failed: the dashboard's "imports need attention". */
   protected readonly importIssues = signal<ImportIssue[]>([]);
   /** The open manual import: of a download, or of a folder (`{}`). */

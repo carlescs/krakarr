@@ -9,6 +9,7 @@ using Krakarr.Core.Http;
 using Krakarr.Core.Jobs;
 using Krakarr.Data;
 using Krakarr.Downloads;
+using Krakarr.Downloads.Clients;
 using Krakarr.Host.Backlog;
 using Krakarr.Host.Auth;
 using Krakarr.Host.Backups;
@@ -249,6 +250,7 @@ using (var scope = app.Services.CreateScope())
     await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().InitializeAsync();
     if (instance.IsActive) await BackupRestore.ImportPendingSettingsAsync(
         scope.ServiceProvider.GetRequiredService<KrakarrDbContext>(), paths, app.Services.GetRequiredService<SettingsCache>());
+    await LegacyDownloadClientSettings.ConvertAsync(scope.ServiceProvider.GetRequiredService<KrakarrDbContext>(), app.Services.GetRequiredService<SettingsCache>());
     await LegacyMediaServerSettings.ConvertAsync(scope.ServiceProvider.GetRequiredService<KrakarrDbContext>(), app.Services.GetRequiredService<SettingsCache>());
     var setupRequired = !await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().Users.AnyAsync();
     app.Services.GetRequiredService<SetupTokenStore>().Initialize(setupRequired);

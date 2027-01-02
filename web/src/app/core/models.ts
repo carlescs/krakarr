@@ -349,8 +349,8 @@ export interface TorrentStatus {
   downloadRate: number; uploadRate: number; seeds: number; leechers: number; ratio: number; etaSeconds?: number;
   category: string; savePath: string; added: string; completedAt?: string; movieId?: number; seriesId?: number; imported: boolean;
   importMessage?: string; errorMessage?: string;
-  /** The client that owns the torrent. */
-  client: DownloadClientName;
+  /** Name of the client that owns the torrent: `embedded`, `direct` or an external one. */
+  client: string;
   /** Connections in use and allowed (direct downloads only). */
   connections?: number; connectionsLimit?: number;
 }
@@ -362,7 +362,7 @@ export interface DownloadMediaInfo {
 }
 /** A download whose automatic import failed. */
 export interface ImportIssue {
-  id: number; infoHash: string; name: string; client: DownloadClientName; movieId?: number; seriesId?: number; message: string; completedAt?: string;
+  id: number; infoHash: string; name: string; client: string; movieId?: number; seriesId?: number; message: string; completedAt?: string;
   /** False once the torrent was removed from its download client. */
   inClient: boolean;
 }
@@ -386,8 +386,6 @@ export interface ManualImportFile {
 /** Either a completed download or a folder on the server. */
 export interface ManualImportOrigin { downloadId?: number; path?: string; }
 export interface ManualImportRequest extends ManualImportOrigin { move: boolean; files: ManualImportFile[]; }
-/** `Download.Client` values on the server. */
-export type DownloadClientName = 'embedded' | 'qbittorrent' | 'direct';
 
 /** A release that is never grabbed again automatically (GET /blocklist). */
 export interface BlocklistItem {
@@ -502,24 +500,27 @@ export interface TelemetrySettings {
   exportTraces: boolean; exportMetrics: boolean; exportLogs: boolean; traceSampleRatio: number; metricExportIntervalSeconds: number; libraryStatsIntervalMinutes: number;
 }
 export interface TelemetryStatus { active: boolean; signals: string[]; endpoint?: string | null; protocol?: string | null; error?: string | null; }
-/** `Direct` runs next to the selected torrent client and can't be selected itself. */
-export type DownloadClientKind = 'Embedded' | 'QBittorrent' | 'Direct';
 export interface DirectDownloadSettings { maxActive: number; maxDownloadRateKiB: number; }
 /** A file to fetch over HTTP(S); `connections` is 1 unless the user opts into more. */
 export interface DirectDownloadRequest { url: string; connections: number; fileName?: string; checksum?: string; }
 export type SeedLimitAction = 'Remove' | 'Stop';
-export interface QBittorrentSettings {
-  url: string; username?: string; password?: string; apiKey?: string; tag: string; category?: string; savePath?: string;
-  remotePathPrefix?: string; localPathPrefix?: string;
+/** An external client to choose from, which comes from a plugin. Of one whose plugin isn't loaded only the name is known. */
+export interface DownloadClient { name: string; displayName: string; hint?: string | null; available: boolean; fields: PluginField[]; seedLimits: boolean; }
+/** How an external client is set up: what its plugin asks for, and what Krakarr does for any client. */
+export interface DownloadClientConnection {
+  settings: Record<string, unknown>; category?: string | null; savePath?: string | null; remotePathPrefix?: string | null; localPathPrefix?: string | null;
 }
 export interface DownloadClientTestResult { success: boolean; version?: string; message?: string; }
 /** The client new torrents go to, plus `others`: clients still running because they own downloads. */
 export interface DownloadClientStatus {
-  kind: DownloadClientKind; connected: boolean; error?: string; tag?: string;
-  others?: { kind: DownloadClientKind; connected: boolean; error?: string }[];
+  name: string; displayName: string; connected: boolean; error?: string;
+  /** What Krakarr limits itself to in it, e.g. "tag krakarr". */
+  scope?: string;
+  others?: { name: string; displayName: string; connected: boolean; error?: string }[];
 }
 export interface DownloadClientSettings {
-  client: DownloadClientKind; qBittorrent: QBittorrentSettings; direct: DirectDownloadSettings;
+  /** `embedded` or the name of an external client; `clients` holds those set up, by name. */
+  client: string; clients: Record<string, DownloadClientConnection>; direct: DirectDownloadSettings;
   downloadDirectory?: string; listenPort: number; maxDownloadRateKiB: number; maxUploadRateKiB: number; maxConnections: number;
   seedRatioLimit: number; seedTimeLimitMinutes: number; seedLimitAction: SeedLimitAction; enableDht: boolean; enablePortForwarding: boolean;
 }

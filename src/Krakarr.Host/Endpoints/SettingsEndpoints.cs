@@ -5,6 +5,7 @@ using Krakarr.Core.Files;
 using Krakarr.Core.Http;
 using Krakarr.Core.Logging;
 using Krakarr.Data;
+using Krakarr.Downloads.Clients;
 using Krakarr.Host.Auth;
 using Krakarr.Media.Files;
 using Krakarr.Subtitles.Plugins;
@@ -23,6 +24,7 @@ public static class SettingsEndpoints
     {
         var paths = app.ServiceProvider.GetRequiredService<KrakarrPaths>();
         var subtitles = app.ServiceProvider.GetRequiredService<SubtitlePlugins>();
+        var downloadClients = app.ServiceProvider.GetRequiredService<DownloadClientDirectory>();
         var settings = app.MapGroup("/api/v1/settings").WithTags("Settings");
         MapSection<GeneralSettings>(settings, "general", (current, incoming) => incoming with { ApiKey = current.ApiKey },
             validateAsync: ValidateGeneralAsync);
@@ -34,9 +36,9 @@ public static class SettingsEndpoints
             present: s => s.Masked(),
             validate: ValidateMetadata);
         MapSection<DownloadClientSettings>(settings, "downloads",
-            merge: (current, incoming) => incoming with { QBittorrent = incoming.QBittorrent.WithSecretsFrom(current.QBittorrent) },
-            present: s => s with { QBittorrent = s.QBittorrent.Masked() },
-            validate: s => ValidateDownloadClient(s, paths) ?? s.QBittorrent.SecretsProblem);
+            merge: (current, incoming) => downloadClients.Restore(incoming, current),
+            present: downloadClients.Hide,
+            validate: s => ValidateDownloads(s, paths) ?? downloadClients.Problem(s));
         MapSection<AutomationSettings>(settings, "automation",
             validate: s => s.Validate());
         MapSection<SubtitleSettings>(settings, "subtitles",
@@ -299,20 +301,15 @@ public static class SettingsEndpoints
         return s.OmdbDailyLimit is < 0 or > 100_000 ? "OMDb daily requests must be between 0 (off) and 100,000" : null;
     }
 
-    private static string? ValidateDownloadClient(DownloadClientSettings s, KrakarrPaths paths)
+    private static string? ValidateDownloads(DownloadClientSettings s, KrakarrPaths paths)
     {
         // Relative paths are resolved against the working directory, as the engine does.
         if (!string.IsNullOrWhiteSpace(s.DownloadDirectory)
             && (s.DownloadDirectory.Contains('\0') || paths.Protected.Contains(Path.GetFullPath(s.DownloadDirectory))))
             return "The download directory can't be inside Krakarr's config directory or a system folder";
-        if (s.Client is not (DownloadClientKind.Embedded or DownloadClientKind.QBittorrent)) return "Choose the built-in client or qBittorrent for torrents";
         if (s.Direct is null || s.Direct.MaxActive is < 1 or > DirectDownloadSettings.MaxActiveLimit)
             return $"Between 1 and {DirectDownloadSettings.MaxActiveLimit} direct downloads can run at once";
-        if (s.Direct.MaxDownloadRateKiB < 0) return "The direct download limit can't be negative";
-        if (s.Client != DownloadClientKind.QBittorrent) return null;
-        if (string.IsNullOrWhiteSpace(s.QBittorrent.Tag)) return "A qBittorrent tag is required so Krakarr only manages its own torrents";
-        var valid = Uri.TryCreate(s.QBittorrent.Url, UriKind.Absolute, out var u) && (u.Scheme == "http" || u.Scheme == "https");
-        return valid ? null : "qBittorrent URL must be an absolute http(s) URL";
+        return s.Direct.MaxDownloadRateKiB < 0 ? "The direct download limit can't be negative" : null;
     }
 
     private static string? ValidateSubtitles(SubtitleSettings s, SubtitlePlugins plugins)

@@ -3,7 +3,7 @@ using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Health;
 using Krakarr.Data;
-using Krakarr.Downloads.QBittorrent;
+using Krakarr.Downloads.Clients;
 using Microsoft.EntityFrameworkCore;
 
 namespace Krakarr.Downloads;
@@ -11,20 +11,20 @@ namespace Krakarr.Downloads;
 /// <summary>Where finished downloads land, as Krakarr sees it.</summary>
 public static class DownloadFolder
 {
+    /// <summary>The download directory of the clients built into Krakarr.</summary>
+    public static string BuiltIn(DownloadClientSettings settings, KrakarrPaths paths) =>
+        string.IsNullOrWhiteSpace(settings.DownloadDirectory) ? paths.DefaultDownloadDirectory : settings.DownloadDirectory.Trim();
+
     /// <summary>
-    /// The built-in engine's download directory, or qBittorrent's save path mapped to a local path. Null when it can't
-    /// be known (qBittorrent with its own default save path and no path mapping).
+    /// The built-in engine's download directory, or the external client's save path mapped to a local path. Null when it
+    /// can't be known (a client with its own default save path and no path mapping).
     /// </summary>
     public static string? Resolve(DownloadClientSettings settings, KrakarrPaths paths)
     {
-        if (settings.Client == DownloadClientKind.Embedded)
-        {
-            return string.IsNullOrWhiteSpace(settings.DownloadDirectory) ? paths.DefaultDownloadDirectory : settings.DownloadDirectory.Trim();
-        }
-
-        var qb = settings.QBittorrent;
-        if (!string.IsNullOrWhiteSpace(qb.SavePath)) return QBittorrentEngine.MapPath(qb.SavePath.Trim(), qb);
-        return string.IsNullOrWhiteSpace(qb.LocalPathPrefix) ? null : qb.LocalPathPrefix.Trim();
+        if (settings.Client == DownloadClients.Embedded) return BuiltIn(settings, paths);
+        if (settings.Clients.GetValueOrDefault(settings.Client) is not { } external) return null;
+        if (!string.IsNullOrWhiteSpace(external.SavePath)) return RemotePaths.ToLocal(external.SavePath, external);
+        return string.IsNullOrWhiteSpace(external.LocalPathPrefix) ? null : external.LocalPathPrefix;
     }
 }
 
@@ -155,15 +155,15 @@ public sealed class DownloadFolderHealthCheck(KrakarrDbContext db, ISettingsServ
 
         if (!storage.DirectoryExists(downloads))
         {
-            // qBittorrent creates its save path when it first saves there; only the mapped path can be wrong.
-            return client.Client == DownloadClientKind.Embedded
+            // An external client creates its save path when it first saves there; only the mapped path can be wrong.
+            return client.Client == DownloadClients.Embedded
                 ? [new HealthProblem("missing", HealthSeverity.Error, $"The download folder {downloads} is missing. Is the drive or volume mounted?", "/settings/downloads")]
                 : [new HealthProblem("missing", HealthSeverity.Warning,
-                    $"qBittorrent's download folder is {downloads} as Krakarr sees it, but it doesn't exist here. Check the save path and the remote path mapping.", "/settings/downloads")];
+                    $"The download client's folder is {downloads} as Krakarr sees it, but it doesn't exist here. Check the save path and the remote path mapping.", "/settings/downloads")];
         }
 
         var problems = new List<HealthProblem>();
-        if (client.Client == DownloadClientKind.Embedded && !storage.IsWritable(downloads))
+        if (client.Client == DownloadClients.Embedded && !storage.IsWritable(downloads))
         {
             problems.Add(new HealthProblem("readonly", HealthSeverity.Error,
                 $"The download folder {downloads} is read-only for Krakarr, so torrents can't be downloaded. Check the mount options and folder permissions.", "/settings/downloads"));

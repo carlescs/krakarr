@@ -180,7 +180,7 @@ doesn't use the bin.
 
 Scene releases often hold the video in a RAR set. When a finished download has no plain video, Krakarr unpacks its archives
 (RAR, single or multi-volume, and ZIP), imports the result, and deletes the unpacked copy. The archives stay where they are,
-so the torrent keeps seeding. This works for the built-in client and qBittorrent alike.
+so the torrent keeps seeding. This works for the built-in client and external ones alike.
 
 - The video is unpacked into a hidden `.krakarr-unpack-…` folder next to the download, then moved into the library. That
   needs free space for the video there; without it the import fails with a message and the release isn't blocklisted.
@@ -215,7 +215,7 @@ its files, so there is nothing left to import by hand.
 - **Redownload** (*Settings → Downloads → Failed downloads*, on by default): a failed download is removed with its
   files, and the movie or episodes are searched again.
 - **Stalled torrents** fail when they still have no metadata after 60 minutes, or make no progress for 24 hours
-  (both configurable; 0 turns the check off). This works for the built-in client and qBittorrent alike.
+  (both configurable; 0 turns the check off). This works for the built-in client and external ones alike.
 
 ### Libraries
 
@@ -588,6 +588,17 @@ already in the other client keep downloading, seeding and importing there, and p
 the client that owns them. The Downloads page lists both, with a client label on each torrent. A client that isn't
 selected keeps running only while it still has torrents, so the built-in engine stops once its last torrent is removed.
 
+#### Download client plugins
+
+Each external client is a plugin, listed at the end of *Settings → Download client*. They work like
+[subtitle plugins](#subtitle-plugins), in `/config/plugins/downloads`, so another torrent client (Transmission, Deluge…) can
+be added without rebuilding Krakarr. While a plugin is unloaded, its client keeps its settings and Krakarr remembers
+its downloads: none counts as removed or failed, and the Downloads page shows them again once the plugin is loaded. Until then
+new grabs are refused with a message that says why, and *Health* reports it. To write one, implement `IDownloadClient`
+([`Krakarr.Downloads.QBittorrent`](src/Plugins/Krakarr.Downloads.QBittorrent) is the example): test, list, add, pause,
+resume, remove, files and details. Following the downloads, path mapping, seeding limits and importing are Krakarr's. The
+built-in client and direct downloads are part of Krakarr and can't be unloaded.
+
 ### Environment variables
 
 | Variable | Default | Description |
@@ -639,7 +650,7 @@ URLs end up in proxy logs and browser history, so `?apikey=` is only accepted by
 calendar apps can't send headers. *Settings → General* can turn that off too. If a feed URL leaks, regenerate the key.
 
 Stored passwords and keys for other services are never shown again: settings and indexers return `********`, and sending
-that back keeps the stored value. Changing the address a secret is sent to (qBittorrent, indexer, media server or OTLP
+that back keeps the stored value. Changing the address a secret is sent to (download client, indexer, media server or OTLP
 endpoint) requires entering the secret again. They are stored unencrypted in the database, so keep `/config` and its
 backups private.
 
@@ -914,7 +925,7 @@ With [Muelle](https://github.com/carlescs/muelle), label the service `muelle.rol
   sessions* does the same without changing the password. Sign-ins also expire 30 days after the password (or passkey)
   was entered.
 - **Paths from requests are limited.** A download's save path must lie in the download directory, a root folder or, with
-  qBittorrent, its save path or path mapping (after resolving `..` and symlinks), and its category can't lead out of the
+  an external client, its save path or path mapping (after resolving `..` and symlinks), and its category can't lead out of the
   download directory. Downloads, root folders and the folder browser never reach the config directory or `/proc`,
   `/sys`, `/dev`, `/etc` and `/boot`, nor can a root folder contain them (so not `/`).
 - **Hardened container.** The image never runs as root (`1000:1000`, or `user:`), and `/app` (binaries and web UI) is
@@ -948,7 +959,7 @@ src/
   Krakarr.Data.Postgres/ PostgreSQL migrations
   Krakarr.Media/         Release-name parser, naming templates, hardlink/copy file transfer
   Krakarr.Indexers/      Torznab/Newznab client + aggregated search          (Prowlarr)
-  Krakarr.Downloads/     MonoTorrent engine wrapper, grab-from-indexer        (qBittorrent)
+  Krakarr.Downloads/     MonoTorrent engine wrapper, external clients (each a plugin), grab-from-indexer (qBittorrent)
   Krakarr.Movies/        TMDB, decision engine, search/grab, import, RSS sync (Radarr)
   Krakarr.Series/        TMDB/TVDB, episode decisions, search/grab, import, RSS    (Sonarr)
   Krakarr.Subtitles/     Subtitle providers, scoring, search task, files  (Bazarr)

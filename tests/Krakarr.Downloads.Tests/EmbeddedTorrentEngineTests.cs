@@ -86,7 +86,7 @@ public sealed class EmbeddedTorrentEngineTests : IAsyncLifetime
         _statusFeed,
         NullLogger<EmbeddedTorrentEngine>.Instance);
 
-    private static DownloadClientSettings DefaultSettings(DownloadClientKind client = DownloadClientKind.Embedded) => new()
+    private static DownloadClientSettings DefaultSettings(string client = DownloadClients.Embedded) => new()
     {
         Client = client,
         ListenPort = GetAvailablePort(),
@@ -185,7 +185,7 @@ public sealed class EmbeddedTorrentEngineTests : IAsyncLifetime
     public async Task Properties_and_test_return_expected_defaults()
     {
         var ct = TestContext.Current.CancellationToken;
-        Assert.Equal(DownloadClientKind.Embedded, _engine.Kind);
+        Assert.Equal(DownloadClients.Embedded, _engine.Name);
         Assert.Equal(DownloadClients.Embedded, _engine.Name);
         Assert.False(_engine.IsActive);
         Assert.Null(_engine.LastError);
@@ -204,7 +204,7 @@ public sealed class EmbeddedTorrentEngineTests : IAsyncLifetime
         {
             using var scope = _services.CreateScope();
             await scope.ServiceProvider.GetRequiredService<ISettingsService>()
-                .SaveAsync(DefaultSettings(DownloadClientKind.QBittorrent), ct);
+                .SaveAsync(DefaultSettings("qbittorrent"), ct);
             return 0;
         });
 
@@ -228,7 +228,7 @@ public sealed class EmbeddedTorrentEngineTests : IAsyncLifetime
         using (var scope = _services.CreateScope())
         {
             await scope.ServiceProvider.GetRequiredService<ISettingsService>()
-                .SaveAsync(DefaultSettings(DownloadClientKind.QBittorrent), ct);
+                .SaveAsync(DefaultSettings("qbittorrent"), ct);
             var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
             db.Downloads.AddRange(
                 new Download
@@ -366,7 +366,7 @@ public sealed class EmbeddedTorrentEngineTests : IAsyncLifetime
         {
             db.Downloads.Add(new Download
             {
-                Client = DownloadClients.QBittorrent,
+                Client = "qbittorrent",
                 InfoHash = Hash2,
                 Name = "OtherClient",
                 SavePath = _paths.DefaultDownloadDirectory,

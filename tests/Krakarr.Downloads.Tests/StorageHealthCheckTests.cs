@@ -162,18 +162,19 @@ public sealed class StorageHealthCheckTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task QBittorrent_download_folder_comes_from_the_mapped_save_path()
+    public async Task External_download_folder_comes_from_the_mapped_save_path()
     {
+        var connection = new DownloadClientConnection { SavePath = "/downloads/krakarr", RemotePathPrefix = "/downloads", LocalPathPrefix = "/data/downloads" };
         var settings = new DownloadClientSettings
         {
-            Client = DownloadClientKind.QBittorrent,
-            QBittorrent = new QBittorrentSettings { SavePath = "/downloads/krakarr", RemotePathPrefix = "/downloads", LocalPathPrefix = "/data/downloads" },
+            Client = "qbittorrent",
+            Clients = new() { ["qbittorrent"] = connection },
         };
         Assert.Equal("/data/downloads/krakarr", Downloads.DownloadFolder.Resolve(settings, _paths));
-        Assert.Equal("/data/downloads", Downloads.DownloadFolder.Resolve(settings with { QBittorrent = settings.QBittorrent with { SavePath = null } }, _paths));
-        Assert.Null(Downloads.DownloadFolder.Resolve(new DownloadClientSettings { Client = DownloadClientKind.QBittorrent }, _paths));
+        Assert.Equal("/data/downloads", Downloads.DownloadFolder.Resolve(settings with { Clients = new() { ["qbittorrent"] = connection with { SavePath = null } } }, _paths));
+        Assert.Null(Downloads.DownloadFolder.Resolve(new DownloadClientSettings { Client = "qbittorrent" }, _paths));
 
-        // qBittorrent creates its folder itself and writes it, so a missing one only warns and read-only isn't checked.
+        // The client creates its folder itself and writes it, so a missing one only warns and read-only isn't checked.
         await Settings.SaveAsync(settings, Ct);
         _storage.ReadOnly.Add("/data/downloads/krakarr");
         var problem = Assert.Single(await DownloadFolder().CheckAsync(Ct));

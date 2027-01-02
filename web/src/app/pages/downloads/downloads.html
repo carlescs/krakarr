@@ -2,7 +2,7 @@
   <h1 class="page-title">Downloads</h1>
   @if (client(); as c) {
     <span class="badge bg-surface-700 text-slate-300" [title]="multiClient() ? 'New torrents go to this client' : ''">
-      {{ multiClient() ? 'New torrents: ' : '' }}{{ c.kind === 'QBittorrent' ? 'qBittorrent · tag ' + c.tag : 'Built-in client' }}
+      {{ multiClient() ? 'New torrents: ' : '' }}{{ c.name === 'embedded' ? 'Built-in client' : c.displayName + (c.scope ? ' · ' + c.scope : '') }}
     </span>
   }
   <span class="mr-auto"></span>

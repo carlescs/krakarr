@@ -3,7 +3,7 @@ using Krakarr.Core.Domain;
 using Krakarr.Core.Files;
 using Krakarr.Data;
 using Krakarr.Downloads;
-using Krakarr.Downloads.QBittorrent;
+using Krakarr.Downloads.Clients;
 using Krakarr.Media;
 using Krakarr.Media.Files;
 using Krakarr.Media.Parsing;
@@ -454,7 +454,7 @@ public sealed class ManualImportService(
                 var theirs = await engine.GetFilesAsync(torrent.InfoHash, ct);
                 used.UnionWith(theirs.Select(f => MediaFolder.Normalize(f.Path)).Where(wanted.Contains));
             }
-            catch (Exception ex) when (ex is QBittorrentException or HttpRequestException or InvalidOperationException or KeyNotFoundException)
+            catch (Exception ex) when (ex is DownloadClientException or HttpRequestException or InvalidOperationException or KeyNotFoundException)
             {
                 logger.LogWarning(ex, "Could not list the files of {Torrent}", torrent.Name);
                 if (!unfinishedOnly) return null;

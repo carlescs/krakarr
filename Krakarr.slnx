@@ -17,6 +17,7 @@
     <Project Path="src/Krakarr.Transcoding/Krakarr.Transcoding.csproj" />
   </Folder>
   <Folder Name="/src/Plugins/">
+    <Project Path="src/Plugins/Krakarr.Downloads.QBittorrent/Krakarr.Downloads.QBittorrent.csproj" />
     <Project Path="src/Plugins/Krakarr.MediaServers.Emby/Krakarr.MediaServers.Emby.csproj" />
     <Project Path="src/Plugins/Krakarr.MediaServers.Jellyfin/Krakarr.MediaServers.Jellyfin.csproj" />
     <Project Path="src/Plugins/Krakarr.MediaServers.Plex/Krakarr.MediaServers.Plex.csproj" />
