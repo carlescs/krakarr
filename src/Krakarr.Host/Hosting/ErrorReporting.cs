@@ -26,7 +26,7 @@ public static class ErrorReporting
         if (problem.Status < StatusCodes.Status500InternalServerError || http.Features.Get<IExceptionHandlerFeature>() is not null) return;
 
         Logger(http).LogWarning("{Method} {Path} answered {Status}: {Detail} (trace id {TraceId})",
-            http.Request.Method, http.Request.Path, problem.Status, LogValue.Clean(problem.Detail), TraceId(http));
+            LogValue.Clean(http.Request.Method), LogValue.Clean(http.Request.Path), problem.Status, LogValue.Clean(problem.Detail), TraceId(http));
     }
 
     private static string TraceId(HttpContext http) => Activity.Current?.TraceId.ToString() ?? http.TraceIdentifier;
@@ -39,7 +39,7 @@ public static class ErrorReporting
         public ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
         {
             Logger(httpContext).LogError(exception, "{Method} {Path} failed (trace id {TraceId})",
-                httpContext.Request.Method, httpContext.Request.Path, TraceId(httpContext));
+                LogValue.Clean(httpContext.Request.Method), LogValue.Clean(httpContext.Request.Path), TraceId(httpContext));
             return ValueTask.FromResult(false);
         }
     }
