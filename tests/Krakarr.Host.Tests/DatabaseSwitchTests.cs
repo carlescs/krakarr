@@ -45,7 +45,7 @@ public sealed class DatabaseCopyTests(Postgres.PostgresServer postgres) : IDispo
         db.AddRange(user, profile, collection);
         db.Settings.Add(new SettingEntry { Key = "general", Value = """{"apiKey":"abc"}""" });
         db.RootFolders.Add(new RootFolder { Path = "/movies" });
-        db.Indexers.Add(new Indexer { Name = "Indexer", BaseUrl = "https://example.org" });
+        db.Indexers.Add(new Indexer { Name = "Indexer", Type = "torznab" });
         var format = new CustomFormat { Name = "Atmos", Specifications = [new() { Condition = CustomFormatCondition.Audio, Value = "Atmos" }] };
         db.CustomFormats.Add(format);
         await db.SaveChangesAsync(ct);
@@ -195,7 +195,7 @@ public sealed class DatabaseCopyTests(Postgres.PostgresServer postgres) : IDispo
             await using (var db = target.CreateContext())
             {
                 var highest = await db.Indexers.MaxAsync(i => i.Id, ct);
-                var indexer = new Indexer { Name = "Added later", BaseUrl = "https://example.net" };
+                var indexer = new Indexer { Name = "Added later", Type = "torznab" };
                 db.Indexers.Add(indexer);
                 await db.SaveChangesAsync(ct);
                 Assert.True(indexer.Id > highest);

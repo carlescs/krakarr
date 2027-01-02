@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Krakarr.Core.Domain;
+using Krakarr.Core.Plugins;
 using Krakarr.Data;
 using Krakarr.Indexers;
 using Microsoft.AspNetCore.Hosting;
@@ -16,11 +17,15 @@ namespace Krakarr.Host.Tests;
 public sealed class SearchStreamTests(KrakarrFactory factory) : IClassFixture<KrakarrFactory>
 {
     /// <summary>"Fast" answers at once; "Slow" waits for <see cref="Gate"/>.</summary>
-    private sealed class FakeTorznab : ITorznabClient
+    private sealed class FakeType : IIndexerClient
     {
         public TaskCompletionSource Gate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public async Task<IReadOnlyList<ReleaseInfo>> SearchAsync(Indexer indexer, SearchCriteria criteria, CancellationToken ct = default)
+        public string Name => "torznab";
+        public string DisplayName => "Fake";
+        public IndexerDescriptor Descriptor => new([]);
+
+        public async Task<IReadOnlyList<ReleaseInfo>> SearchAsync(IndexerConnection indexer, SearchCriteria criteria, CancellationToken ct = default)
         {
             if (indexer.Name == "Slow") await Gate.Task.WaitAsync(ct);
             return
@@ -28,12 +33,11 @@ public sealed class SearchStreamTests(KrakarrFactory factory) : IClassFixture<Kr
                 new ReleaseInfo
                 {
                     Title = $"Stream.Test.2024.1080p.WEB-DL-{indexer.Name}", Guid = $"{indexer.Name}-1", Size = 1000, Seeders = 10,
-                    IndexerId = indexer.Id, IndexerName = indexer.Name, IndexerPriority = indexer.Priority,
                 },
             ];
         }
 
-        public Task<IndexerCapabilities> GetCapabilitiesAsync(Indexer indexer, bool forceRefresh = false, CancellationToken ct = default) =>
+        public Task<IndexerCapabilities> GetCapabilitiesAsync(IndexerConnection indexer, bool refresh = false, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 
@@ -41,15 +45,15 @@ public sealed class SearchStreamTests(KrakarrFactory factory) : IClassFixture<Kr
     public async Task Search_streams_each_indexer_as_it_answers()
     {
         var ct = TestContext.Current.CancellationToken;
-        var torznab = new FakeTorznab();
-        using var app = factory.WithWebHostBuilder(b => b.ConfigureServices(s => s.AddScoped<ITorznabClient>(_ => torznab)));
+        var torznab = new FakeType();
+        using var app = factory.WithWebHostBuilder(b => b.ConfigureServices(s => s.AddSingleton<IndexerDirectory>(new FakeIndexerTypes(torznab))));
         using (var scope = app.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
             db.Indexers.RemoveRange(await db.Indexers.ToListAsync(ct));
             db.Indexers.AddRange(
-                new Indexer { Name = "Fast", BaseUrl = "http://fast", Enabled = true, Priority = 25 },
-                new Indexer { Name = "Slow", BaseUrl = "http://slow", Enabled = true, Priority = 25 });
+                new Indexer { Name = "Fast", Type = "torznab", Enabled = true, Priority = 25 },
+                new Indexer { Name = "Slow", Type = "torznab", Enabled = true, Priority = 25 });
             await db.SaveChangesAsync(ct);
         }
 
@@ -91,17 +95,17 @@ public sealed class SearchStreamTests(KrakarrFactory factory) : IClassFixture<Kr
     public async Task Search_lists_enabled_indexers_and_filters_by_selected_ids()
     {
         var ct = TestContext.Current.CancellationToken;
-        var torznab = new FakeTorznab();
-        using var app = factory.WithWebHostBuilder(b => b.ConfigureServices(s => s.AddScoped<ITorznabClient>(_ => torznab)));
+        var torznab = new FakeType();
+        using var app = factory.WithWebHostBuilder(b => b.ConfigureServices(s => s.AddSingleton<IndexerDirectory>(new FakeIndexerTypes(torznab))));
         int fastId, secondId;
         using (var scope = app.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
             db.Indexers.RemoveRange(await db.Indexers.ToListAsync(ct));
-            var fast = new Indexer { Name = "Fast", BaseUrl = "http://fast", ApiKey = "secret-key", Enabled = true, Priority = 10 };
-            var second = new Indexer { Name = "Second", BaseUrl = "http://second", Enabled = true, Priority = 20 };
-            var slow = new Indexer { Name = "Slow", BaseUrl = "http://slow", Enabled = true, Priority = 30 };
-            var disabled = new Indexer { Name = "Disabled", BaseUrl = "http://disabled", Enabled = false, Priority = 1 };
+            var fast = new Indexer { Name = "Fast", Type = "torznab", Settings = new PluginValues { ["apiKey"] = JsonSerializer.SerializeToElement("secret-key") }, Enabled = true, Priority = 10 };
+            var second = new Indexer { Name = "Second", Type = "torznab", Enabled = true, Priority = 20 };
+            var slow = new Indexer { Name = "Slow", Type = "torznab", Enabled = true, Priority = 30 };
+            var disabled = new Indexer { Name = "Disabled", Type = "torznab", Enabled = false, Priority = 1 };
             db.Indexers.AddRange(fast, second, slow, disabled);
             await db.SaveChangesAsync(ct);
             fastId = fast.Id;

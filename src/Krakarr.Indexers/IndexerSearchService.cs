@@ -16,7 +16,7 @@ public sealed record IndexerSearchResult(IReadOnlyList<ReleaseInfo> Releases, IR
 
 public sealed record IndexerError(int IndexerId, string IndexerName, string Message);
 
-/// <summary><c>Skipped</c>: not queried because it kept failing (see <see cref="IndexerBackoff"/>).</summary>
+/// <summary><c>Skipped</c>: not queried because it kept failing (see <see cref="IndexerBackoff"/>) or its type's plugin isn't loaded.</summary>
 public enum IndexerQueryState { Pending, Done, Failed, Skipped }
 
 /// <summary>Where one indexer's query stands during (and after) a search.</summary>
@@ -29,7 +29,7 @@ public sealed record IndexerQueryStatus(int IndexerId, string IndexerName, Index
 public sealed record IndexerQueryResult(IndexerQueryStatus Status, IReadOnlyList<ReleaseInfo> Releases);
 
 /// <summary>A search in flight.</summary>
-/// <param name="Indexers">Every indexer of the search: pending, or skipped while it backs off after failures.</param>
+/// <param name="Indexers">Every indexer of the search: pending, or skipped while it backs off after failures or its type isn't loaded.</param>
 /// <param name="Results">One item per queried indexer as soon as its query finishes (successfully or not), in completion order.</param>
 public sealed record IndexerSearchRun(IReadOnlyList<IndexerQueryStatus> Indexers, IAsyncEnumerable<IndexerQueryResult> Results);
 
@@ -49,7 +49,7 @@ public interface IIndexerSearchService
 }
 
 /// <summary>Fans a search out across all enabled indexers and merges the results.</summary>
-public sealed class IndexerSearchService(KrakarrDbContext db, ITorznabClient client, IndexerBackoff backoff, ILogger<IndexerSearchService> logger) : IIndexerSearchService
+public sealed class IndexerSearchService(KrakarrDbContext db, IndexerDirectory types, IndexerBackoff backoff, ILogger<IndexerSearchService> logger) : IIndexerSearchService
 {
     private static readonly TimeSpan QueryTimeout = TimeSpan.FromSeconds(60);
 
@@ -90,8 +90,14 @@ public sealed class IndexerSearchService(KrakarrDbContext db, ITorznabClient cli
         // Indexers that keep failing are left out of automatic and all-indexer searches; picking one explicitly
         // still queries it, so the user can see whether it works again.
         var explicitlyChosen = indexerIds is { Count: > 0 };
-        var skipped = explicitlyChosen ? [] : all.Where(i => backoff.IsDisabled(i.Id)).ToList();
-        var indexers = all.Except(skipped).ToList();
+        var indexers = new List<(Indexer Indexer, IIndexerClient Type)>();
+        var skipped = new Dictionary<int, string>();
+        foreach (var indexer in all)
+        {
+            if (types.Find(indexer.Type) is not { } type) skipped[indexer.Id] = $"Skipped: the plugin of its type ({indexer.Type}) isn't loaded";
+            else if (!explicitlyChosen && backoff.IsDisabled(indexer.Id)) skipped[indexer.Id] = SkippedMessage(backoff.Get(indexer.Id));
+            else indexers.Add((indexer, type));
+        }
 
         // Ends when the last indexer answers, not when this method returns. Started after the query so the
         // indexer queries below are its children.
@@ -112,12 +118,12 @@ public sealed class IndexerSearchService(KrakarrDbContext db, ITorznabClient cli
 
         // Holds at most one item per indexer.
         var channel = Channel.CreateUnbounded<IndexerQueryResult>(new UnboundedChannelOptions { SingleReader = true });
-        var tasks = indexers.Select(indexer => QueryAsync(indexer, criteria, kind, channel.Writer, ct)).ToList();
+        var tasks = indexers.Select(i => QueryAsync(i.Indexer, i.Type, criteria, kind, channel.Writer, ct)).ToList();
         _ = CompleteAsync();
 
         return new IndexerSearchRun(
-            all.Select(i => skipped.Contains(i)
-                    ? new IndexerQueryStatus(i.Id, i.Name, IndexerQueryState.Skipped, Message: SkippedMessage(backoff.Get(i.Id)))
+            all.Select(i => skipped.TryGetValue(i.Id, out var reason)
+                    ? new IndexerQueryStatus(i.Id, i.Name, IndexerQueryState.Skipped, Message: reason)
                     : new IndexerQueryStatus(i.Id, i.Name, IndexerQueryState.Pending))
                 .ToList(),
             channel.Reader.ReadAllAsync(ct));
@@ -144,7 +150,7 @@ public sealed class IndexerSearchService(KrakarrDbContext db, ITorznabClient cli
         ? "Skipped after failing"
         : $"Skipped after failing {status.Failures} time(s) in a row ({status.LastError}); retried after {status.DisabledUntil:u}";
 
-    private async Task QueryAsync(Indexer indexer, SearchCriteria criteria, string kind, ChannelWriter<IndexerQueryResult> results, CancellationToken ct)
+    private async Task QueryAsync(Indexer indexer, IIndexerClient type, SearchCriteria criteria, string kind, ChannelWriter<IndexerQueryResult> results, CancellationToken ct)
     {
         await Task.Yield(); // run every indexer's query in parallel, not the first part of each one in turn
         using var queryActivity = KrakarrTelemetry.StartActivity("indexer query", ActivityKind.Client);
@@ -156,8 +162,10 @@ public sealed class IndexerSearchService(KrakarrDbContext db, ITorznabClient cli
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(QueryTimeout);
-            var releases = await client.SearchAsync(indexer, criteria, timeout.Token);
-            var kept = releases.Where(r => r.Seeders is null || r.Seeders >= indexer.MinimumSeeders).ToList();
+            var releases = await type.SearchAsync(IndexerDirectory.Connection(indexer), criteria, timeout.Token);
+            var kept = releases.Where(r => r.Seeders is null || r.Seeders >= indexer.MinimumSeeders)
+                .Select(r => r with { IndexerId = indexer.Id, IndexerName = indexer.Name, IndexerPriority = indexer.Priority, IndexerLanguage = indexer.DefaultLanguage })
+                .ToList();
             queryActivity?.SetTag("krakarr.indexer.releases", kept.Count);
             KrakarrTelemetry.IndexerReleases.Add(kept.Count,
                 new KeyValuePair<string, object?>(KrakarrTelemetry.IndexerTag, indexer.Name),

@@ -4,10 +4,13 @@ namespace Krakarr.Indexers;
 
 /// <summary>
 /// Sends indexer and Prowlarr requests. They carry an API key, so redirects are only followed on the same host, and never
-/// from https to http: the key must not end up with whoever an indexer points at.
+/// from https to http: the key must not end up with whoever an indexer points at. Plugins send theirs through it too.
 /// </summary>
-internal static class IndexerRequests
+public static class IndexerRequests
 {
+    /// <summary>The HTTP client for <see cref="IHttpClientFactory"/>: it follows no redirects and stays away from blocked addresses.</summary>
+    public const string HttpClientName = "indexers";
+
     private const int MaxRedirects = 5;
 
     /// <param name="create">Builds the request for a URL; called again for each redirect.</param>

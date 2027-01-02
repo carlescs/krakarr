@@ -326,11 +326,16 @@ public sealed class DirectDownloadEngineTests : IAsyncLifetime
         _server.Delay = TimeSpan.FromMilliseconds(10);
         var download = await AddAsync(connections: connections);
         await WaitForAsync(download.InfoHash, s => s.Progress > 40);
+        // Only what is sent from here on counts: before, the server may be far ahead of a slow client, with the rest of
+        // the file in the connection's buffers.
+        await _engine.StopAsync(Ct);
+        var before = _server.BytesSent;
         await RestartEngineAsync();
         _server.Delay = TimeSpan.Zero;
 
         await AssertContentAsync(await CompletedFileAsync(download));
-        Assert.True(_server.BytesSent < Size * 1.5, $"{_server.BytesSent} bytes sent for a file of {Size}");
+        var sent = _server.BytesSent - before;
+        Assert.True(sent < Size * 0.75, $"{sent} bytes sent after the restart for a file of {Size}, over 40% of which was there");
     }
 
     [Fact]

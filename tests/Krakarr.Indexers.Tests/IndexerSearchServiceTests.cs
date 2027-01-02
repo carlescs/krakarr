@@ -11,37 +11,35 @@ namespace Krakarr.Indexers.Tests;
 public sealed class IndexerSearchServiceTests : IAsyncLifetime
 {
     private readonly SqliteConnection _connection = new("Data Source=:memory:");
-    private readonly FakeTorznab _torznab = new();
     private readonly ManualTime _time = new();
     private readonly RecordingHealthMonitor _health = new();
     private readonly IndexerBackoff _backoff;
     private ServiceProvider _services = null!;
 
-    /// <summary>"Good" returns one release, "Broken" throws, "Slow" times out (cancelled) once <see cref="Gate"/> opens.</summary>
-    private sealed class FakeTorznab : ITorznabClient
+    /// <summary>"Good" returns one release, "Broken" throws, "Slow" times out (cancelled) once <see cref="_gate"/> opens.</summary>
+    private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly FakeTypes _types;
+
+    private async Task<IReadOnlyList<ReleaseInfo>> AnswerAsync(IndexerConnection indexer)
     {
-        public TaskCompletionSource Gate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public async Task<IReadOnlyList<ReleaseInfo>> SearchAsync(Indexer indexer, SearchCriteria criteria, CancellationToken ct = default)
+        switch (indexer.Name)
         {
-            switch (indexer.Name)
-            {
-                case "Good":
-                    return [new ReleaseInfo { Title = "Movie.2024.1080p", Guid = "g1", IndexerId = indexer.Id, IndexerName = indexer.Name }];
-                case "Broken":
-                    throw new IndexerException("401 Unauthorized");
-                default:
-                    await Gate.Task;
-                    throw new TaskCanceledException();
-            }
+            case "Good":
+                // Whose release it is, is for Krakarr to say.
+                return [new ReleaseInfo { Title = "Movie.2024.1080p", Guid = "g1", IndexerId = -1, IndexerName = "Someone else", IndexerPriority = 1 }];
+            case "Broken":
+                throw new IndexerException("401 Unauthorized");
+            default:
+                await _gate.Task;
+                throw new TaskCanceledException();
         }
-
-        public Task<IndexerCapabilities> GetCapabilitiesAsync(Indexer indexer, bool forceRefresh = false, CancellationToken ct = default) =>
-            throw new NotSupportedException();
     }
 
-    public IndexerSearchServiceTests() =>
+    public IndexerSearchServiceTests()
+    {
         _backoff = new IndexerBackoff(_time, new NullEventHub(), _health, NullLogger<IndexerBackoff>.Instance);
+        _types = new FakeTypes(new FakeType("torznab", AnswerAsync));
+    }
 
     public async ValueTask InitializeAsync()
     {
@@ -53,10 +51,10 @@ public sealed class IndexerSearchServiceTests : IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
         await db.Database.EnsureCreatedAsync();
         db.Indexers.AddRange(
-            new Indexer { Name = "Good", BaseUrl = "http://good", Enabled = true },
-            new Indexer { Name = "Broken", BaseUrl = "http://broken", Enabled = true },
-            new Indexer { Name = "Slow", BaseUrl = "http://slow", Enabled = true },
-            new Indexer { Name = "Disabled", BaseUrl = "http://off", Enabled = false });
+            new Indexer { Name = "Good", Type = "torznab", Enabled = true, Priority = 7, DefaultLanguage = "es" },
+            new Indexer { Name = "Broken", Type = "torznab", Enabled = true },
+            new Indexer { Name = "Slow", Type = "torznab", Enabled = true },
+            new Indexer { Name = "Disabled", Type = "torznab", Enabled = false });
         await db.SaveChangesAsync();
     }
 
@@ -67,7 +65,7 @@ public sealed class IndexerSearchServiceTests : IAsyncLifetime
     }
 
     private IndexerSearchService Service(IServiceScope scope) =>
-        new(scope.ServiceProvider.GetRequiredService<KrakarrDbContext>(), _torznab, _backoff, NullLogger<IndexerSearchService>.Instance);
+        new(scope.ServiceProvider.GetRequiredService<KrakarrDbContext>(), _types, _backoff, NullLogger<IndexerSearchService>.Instance);
 
     private static readonly SearchCriteria Criteria = new() { Type = SearchType.Movie, Query = "movie" };
 
@@ -100,7 +98,7 @@ public sealed class IndexerSearchServiceTests : IAsyncLifetime
         Assert.Equal("401 Unauthorized", broken.Status.Message);
         Assert.Empty(broken.Releases);
 
-        _torznab.Gate.SetResult();
+        _gate.SetResult();
         Assert.True(await results.MoveNextAsync());
         Assert.Equal("Slow", results.Current.Status.IndexerName);
         Assert.Contains("Timed out", results.Current.Status.Message);
@@ -111,7 +109,7 @@ public sealed class IndexerSearchServiceTests : IAsyncLifetime
     public async Task Search_waits_for_every_indexer_and_reports_their_statuses()
     {
         using var scope = _services.CreateScope();
-        _torznab.Gate.SetResult();
+        _gate.SetResult();
         var result = await Service(scope).SearchAsync(Criteria, ct: TestContext.Current.CancellationToken);
 
         var byName = result.Indexers.ToDictionary(s => s.IndexerName);
@@ -151,7 +149,7 @@ public sealed class IndexerSearchServiceTests : IAsyncLifetime
         using var scope = _services.CreateScope();
         var ct = TestContext.Current.CancellationToken;
         var ids = await IdsAsync(scope, ct);
-        _torznab.Gate.SetResult();
+        _gate.SetResult();
         _backoff.RecordFailure(ids["Good"], "Good", "earlier failure");
 
         await Service(scope).SearchAsync(Criteria, ct: ct);
@@ -176,7 +174,7 @@ public sealed class IndexerSearchServiceTests : IAsyncLifetime
         using var scope = _services.CreateScope();
         var ct = TestContext.Current.CancellationToken;
         var ids = await IdsAsync(scope, ct);
-        _torznab.Gate.SetResult();
+        _gate.SetResult();
         _backoff.RecordFailure(ids["Good"], "Good", "HTTP 503");
 
         var all = await Service(scope).SearchAsync(Criteria, ct: ct);
@@ -194,4 +192,43 @@ public sealed class IndexerSearchServiceTests : IAsyncLifetime
 
     private static async Task<Dictionary<string, int>> IdsAsync(IServiceScope scope, CancellationToken ct) =>
         await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().Indexers.AsNoTracking().ToDictionaryAsync(i => i.Name, i => i.Id, ct);
+
+    [Fact]
+    public async Task Releases_carry_the_indexer_they_came_from()
+    {
+        using var scope = _services.CreateScope();
+        _gate.SetResult();
+        var release = Assert.Single((await Service(scope).SearchAsync(Criteria, ct: TestContext.Current.CancellationToken)).Releases);
+        Assert.Equal(("Good", 7, "es"), (release.IndexerName, release.IndexerPriority, release.IndexerLanguage));
+        Assert.True(release.IndexerId > 0);
+    }
+
+    [Fact]
+    public async Task Indexers_of_other_types_are_searched_by_their_plugin_and_skipped_without_it()
+    {
+        using var scope = _services.CreateScope();
+        var ct = TestContext.Current.CancellationToken;
+        _gate.SetResult();
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        var settings = Values.Of(("user", "me"));
+        var added = new Indexer { Name = "Tracker", Type = "tracker", Settings = settings, MovieCategories = [2040], MinimumSeeders = 5 };
+        db.Indexers.Add(added);
+        await db.SaveChangesAsync(ct);
+
+        // Even when it is chosen: there is nothing to search it with, which isn't the indexer's failure.
+        var without = Assert.Single((await Service(scope).SearchAsync(Criteria, [added.Id], ct)).Indexers);
+        Assert.Equal((IndexerQueryState.Skipped, "Skipped: the plugin of its type (tracker) isn't loaded"), (without.State, without.Message));
+        Assert.Null(_backoff.Get(added.Id));
+
+        var tracker = new FakeType("tracker", _ => Task.FromResult<IReadOnlyList<ReleaseInfo>>(
+        [
+            new ReleaseInfo { Title = "Seeded", Guid = "s", Seeders = 5 },
+            new ReleaseInfo { Title = "Dying", Guid = "d", Seeders = 4 },
+        ]));
+        _types.Loaded.Add(tracker);
+        var all = await Service(scope).SearchAsync(Criteria, ct: ct);
+        Assert.Equal(["Movie.2024.1080p", "Seeded"], all.Releases.Select(r => r.Title).Order());
+        var searched = Assert.Single(tracker.Searched);
+        Assert.Equal((added.Id, "Tracker", "me", 2040), (searched.Id, searched.Name, searched.Settings.Text("user"), Assert.Single(searched.MovieCategories)));
+    }
 }

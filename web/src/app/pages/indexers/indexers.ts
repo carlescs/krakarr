@@ -4,27 +4,32 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Api, errorMessage } from '../../core/api';
 import { Events } from '../../core/events';
-import { Indexer, IndexerCategory, IndexerStatus, IndexerTestResult, ProwlarrIndexer } from '../../core/models';
+import { Indexer, IndexerCategory, IndexerStatus, IndexerTestResult, IndexerType, ProwlarrIndexer } from '../../core/models';
 import { Languages } from '../../core/languages';
 import { Dialogs } from '../../core/dialogs';
 import { Toasts } from '../../core/toast';
 import { CategoryPicker } from '../../shared/category-picker/category-picker';
 import { Modal } from '../../shared/modal/modal';
+import { PluginFields } from '../../shared/plugin-fields/plugin-fields';
+import { Plugins } from '../../shared/plugins/plugins';
 import { TableSort } from '../../core/table-sort';
 import { SortHeader } from '../../shared/sort-header/sort-header';
 
 const MOVIE_RANGE: [number, number] = [2000, 2999];
 const TV_RANGE: [number, number] = [5000, 5999];
 
-const blankIndexer = (): Indexer => ({
-  id: 0, name: '', protocol: 'Torznab', baseUrl: '', apiPath: '/api', apiKey: '', movieCategories: [2000], tvCategories: [5000],
+/** What most indexers are. */
+const USUAL_TYPE = 'torznab';
+
+const blankIndexer = (type: string): Indexer => ({
+  id: 0, name: '', type, settings: {}, movieCategories: [2000], tvCategories: [5000],
   enabled: true, enableRss: true, priority: 25, minimumSeeders: 1, defaultLanguage: null,
   seedRatio: null, seedTimeMinutes: null,
 });
 
 @Component({
   selector: 'kr-indexers',
-  imports: [DatePipe, FormsModule, Modal, CategoryPicker, SortHeader],
+  imports: [DatePipe, FormsModule, Modal, CategoryPicker, PluginFields, Plugins, SortHeader],
   templateUrl: './indexers.html',
   styleUrl: './indexers.scss',
 })
@@ -36,6 +41,7 @@ export class IndexersPage implements OnInit {
   private readonly events = inject(Events);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly indexers = signal<Indexer[]>([]);
+  protected readonly types = signal<IndexerType[]>([]);
   /** Indexers that failed their last query, by id; searches skip them until `disabledUntil`. */
   protected readonly failing = signal(new Map<number, IndexerStatus>());
   /** Ticks so "skipped until" turns into "retried on the next search" without a reload. */
@@ -46,8 +52,8 @@ export class IndexersPage implements OnInit {
   });
   protected readonly sort = new TableSort(this.indexers, {
     name: i => i.name,
-    protocol: i => i.protocol,
-    url: i => i.baseUrl,
+    type: i => this.typeName(i),
+    url: i => this.address(i),
     priority: i => i.priority,
     status: i => !i.enabled,
   });
@@ -75,7 +81,41 @@ export class IndexersPage implements OnInit {
     this.languages.load().catch(() => { /* Optional catalogue: until it loads, codes show instead of names; the next load retries. */ });
   }
 
-  private async load() { this.indexers.set(await this.api.indexers()); }
+  protected async load() {
+    try {
+      const [types, indexers] = await Promise.all([this.api.indexerTypes(), this.api.indexers()]);
+      this.types.set(types);
+      this.indexers.set(indexers);
+    } catch (e) {
+      this.toasts.error(errorMessage(e));
+    }
+  }
+
+  /** Undefined while the type's plugin isn't loaded. */
+  protected type(name: string) { return this.types().find(t => t.name === name); }
+  protected typeName(i: Indexer) { return this.type(i.type)?.displayName ?? i.type; }
+
+  /** Where the indexer is; empty when its type doesn't ask for an address or isn't loaded. */
+  protected address(i: Indexer) {
+    const key = this.type(i.type)?.fields.find(f => f.type === 'Url')?.key ?? '';
+    const address = i.settings[key];
+    return typeof address === 'string' ? address : '';
+  }
+
+  /** Everything the type needs was entered, so it can be asked for its categories. */
+  protected isComplete(f: Indexer) { return this.type(f.type)?.fields.every(x => !x.required || f.settings[x.key]) ?? false; }
+
+  /** Another type asks for other settings. */
+  protected typeChanged(f: Indexer, type: string) {
+    this.reset();
+    this.form.set({ ...f, type, settings: {} });
+  }
+
+  private reset() {
+    this.test.set(null);
+    this.categories.set([]);
+    this.capsError.set(null);
+  }
 
   private async loadStatus() {
     try {
@@ -92,12 +132,12 @@ export class IndexersPage implements OnInit {
   protected parseCats(v: string) { return v.split(',').map(s => parseInt(s.trim(), 10)).filter(n => !Number.isNaN(n)); }
 
   edit(i: Indexer | null) {
-    this.test.set(null);
-    this.categories.set([]);
-    this.capsError.set(null);
-    const form = i ? { ...structuredClone(i), defaultLanguage: i.defaultLanguage ?? null } : blankIndexer();
+    this.reset();
+    const usual = this.type(USUAL_TYPE) ?? this.types()[0];
+    if (!i && !usual) return;
+    const form = i ? { ...structuredClone(i), defaultLanguage: i.defaultLanguage ?? null } : blankIndexer(usual.name);
     this.form.set(form);
-    if (i) this.loadCategories(form);
+    if (this.type(form.type) && i) void this.loadCategories(form);
   }
 
   async loadCategories(f: Indexer) {

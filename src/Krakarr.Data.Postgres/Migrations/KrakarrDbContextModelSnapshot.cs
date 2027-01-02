@@ -17,7 +17,7 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102183040_MediaServerAccounts";
+    public override string LastMigrationId => "20270102195945_IndexerTypes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -448,17 +448,6 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("Added")
                     .HasColumnType("timestamp with time zone");
 
-                b.Property<string>("ApiKey")
-                    .HasColumnType("text");
-
-                b.Property<string>("ApiPath")
-                    .IsRequired()
-                    .HasColumnType("text");
-
-                b.Property<string>("BaseUrl")
-                    .IsRequired()
-                    .HasColumnType("text");
-
                 b.Property<string>("DefaultLanguage")
                     .HasColumnType("text");
 
@@ -482,18 +471,24 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Priority")
                     .HasColumnType("integer");
 
-                b.Property<int>("Protocol")
-                    .HasColumnType("integer");
-
                 b.Property<double?>("SeedRatio")
                     .HasColumnType("double precision");
 
                 b.Property<int?>("SeedTimeMinutes")
                     .HasColumnType("integer");
 
+                b.Property<string>("Settings")
+                    .IsRequired()
+                    .HasColumnType("text");
+
                 b.PrimitiveCollection<List<int>>("TvCategories")
                     .IsRequired()
                     .HasColumnType("integer[]");
+
+                b.Property<string>("Type")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)");
 
                 b.HasKey("Id");
 

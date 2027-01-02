@@ -79,7 +79,7 @@ public sealed class ExternalDownloadClientTests : IAsyncLifetime
     {
         var indexer = await WithDb(async db =>
         {
-            var added = db.Indexers.Add(new Indexer { Name = "Private", BaseUrl = "https://a.test", SeedRatio = 2 }).Entity;
+            var added = db.Indexers.Add(new Indexer { Name = "Private", Type = "torznab", SeedRatio = 2 }).Entity;
             await db.SaveChangesAsync(Ct);
             return added.Id;
         });

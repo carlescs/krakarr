@@ -16,8 +16,8 @@ public sealed class IndexerAndDownloadApiTests(KrakarrFactory factory) : IClassF
         var bad = await client.PostAsJsonAsync("/api/v1/indexers", new
         {
             name = "BadIdx",
-            baseUrl = "ftp://example.com",
-            apiKey = "secret",
+            type = "torznab",
+            settings = new { url = "ftp://example.com", apiKey = "secret" },
             enableRss = true,
             enableAutomaticSearch = true,
             enableInteractiveSearch = true,
@@ -28,8 +28,8 @@ public sealed class IndexerAndDownloadApiTests(KrakarrFactory factory) : IClassF
         var create = await client.PostAsJsonAsync("/api/v1/indexers", new
         {
             name = "TestTorznab",
-            baseUrl = "https://indexer.example.test/torznab",
-            apiKey = "key123",
+            type = "torznab",
+            settings = new { url = "https://indexer.example.test/torznab", apiKey = "key123" },
             enabled = true,
             enableRss = true,
             enableAutomaticSearch = true,
@@ -47,8 +47,8 @@ public sealed class IndexerAndDownloadApiTests(KrakarrFactory factory) : IClassF
         var dup = await client.PostAsJsonAsync("/api/v1/indexers", new
         {
             name = "TestTorznab",
-            baseUrl = "https://indexer2.example.test/torznab",
-            apiKey = "key123",
+            type = "torznab",
+            settings = new { url = "https://indexer2.example.test/torznab", apiKey = "key123" },
         }, ct);
         Assert.Equal(HttpStatusCode.BadRequest, dup.StatusCode);
 
@@ -62,7 +62,7 @@ public sealed class IndexerAndDownloadApiTests(KrakarrFactory factory) : IClassF
         Assert.Equal(4320, got.GetProperty("seedTimeMinutes").GetInt32());
 
         var negative = await client.PostAsJsonAsync("/api/v1/indexers",
-            new { name = "Negative", baseUrl = "https://indexer3.example.test", seedRatio = -1, seedTimeMinutes = -1 }, ct);
+            new { name = "Negative", type = "torznab", settings = new { url = "https://indexer3.example.test" }, seedRatio = -1, seedTimeMinutes = -1 }, ct);
         Assert.Equal(HttpStatusCode.BadRequest, negative.StatusCode);
         var errors = (await negative.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("errors");
         Assert.True(errors.TryGetProperty("seedRatio", out _) && errors.TryGetProperty("seedTimeMinutes", out _));
@@ -79,8 +79,8 @@ public sealed class IndexerAndDownloadApiTests(KrakarrFactory factory) : IClassF
         var update = await client.PutAsJsonAsync($"/api/v1/indexers/{id}", new
         {
             name = "TestTorznabUpdated",
-            baseUrl = "https://indexer.example.test/torznab",
-            apiKey = "key123",
+            type = "torznab",
+            settings = new { url = "https://indexer.example.test/torznab", apiKey = "key123" },
             enabled = false,
             priority = 5,
         }, ct);

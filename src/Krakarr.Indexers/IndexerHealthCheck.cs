@@ -5,11 +5,11 @@ using Microsoft.EntityFrameworkCore;
 namespace Krakarr.Indexers;
 
 /// <summary>
-/// No enabled indexer, or indexers that keep failing (from <see cref="IndexerBackoff"/>, no network calls). Failing
+/// No enabled indexer, indexers whose type's plugin isn't loaded, or indexers that keep failing (from <see cref="IndexerBackoff"/>, no network calls). Failing
 /// indexers are summed up in a single "failing" problem, so the bell shows one notification however many are down, and
 /// at most once per <see cref="NotifyEvery"/>: indexers often fail, recover and fail again.
 /// </summary>
-public sealed class IndexerHealthCheck(KrakarrDbContext db, IndexerBackoff backoff, TimeProvider time) : IHealthCheck
+public sealed class IndexerHealthCheck(KrakarrDbContext db, IndexerDirectory types, IndexerBackoff backoff, TimeProvider time) : IHealthCheck
 {
     public static readonly TimeSpan NotifyEvery = TimeSpan.FromDays(1);
 
@@ -18,16 +18,25 @@ public sealed class IndexerHealthCheck(KrakarrDbContext db, IndexerBackoff backo
 
     public async Task<IReadOnlyList<HealthProblem>> CheckAsync(CancellationToken ct = default)
     {
-        var enabled = await db.Indexers.AsNoTracking().Where(i => i.Enabled).Select(i => i.Id).ToListAsync(ct);
+        var enabled = await db.Indexers.AsNoTracking().Where(i => i.Enabled).Select(i => new { i.Id, i.Name, i.Type }).ToListAsync(ct);
         if (enabled.Count == 0)
         {
             return [new HealthProblem("none", HealthSeverity.Warning, "No indexer is enabled, so searches and RSS syncs find nothing.", "/indexers")];
         }
 
+        var problems = new List<HealthProblem>();
+        var unavailable = enabled.Where(i => types.Find(i.Type) is null).OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        if (unavailable.Count > 0)
+        {
+            problems.Add(new HealthProblem("unavailable", unavailable.Count == enabled.Count ? HealthSeverity.Error : HealthSeverity.Warning,
+                $"Searches skip {string.Join(", ", unavailable.Select(i => $"{i.Name} ({i.Type})"))}: the plugin of that type isn't loaded. The settings are kept.",
+                "/indexers", unavailable.Count));
+        }
+
         var now = time.GetUtcNow();
-        var enabledIds = enabled.ToHashSet();
+        var enabledIds = enabled.Select(i => i.Id).ToHashSet();
         var failing = backoff.All.Where(s => enabledIds.Contains(s.IndexerId)).OrderBy(s => s.IndexerName, StringComparer.OrdinalIgnoreCase).ToList();
-        if (failing.Count == 0) return [];
+        if (failing.Count == 0) return problems;
 
         // Every indexer down means nothing can be found at all.
         var allDown = failing.Count(s => s.DisabledUntil > now) == enabled.Count;
@@ -49,6 +58,7 @@ public sealed class IndexerHealthCheck(KrakarrDbContext db, IndexerBackoff backo
             message = $"{lead}: {string.Join("; ", details)}.";
         }
 
-        return [new HealthProblem("failing", severity, message, "/indexers", failing.Count, NotifyEvery)];
+        problems.Add(new HealthProblem("failing", severity, message, "/indexers", failing.Count, NotifyEvery));
+        return problems;
     }
 }

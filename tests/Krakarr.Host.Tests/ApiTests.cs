@@ -120,7 +120,7 @@ public abstract class ApiTests
         var profiles = await client.GetFromJsonAsync<JsonElement[]>("/api/v1/qualityprofiles", ct);
         Assert.Equal(4, profiles!.Length);
 
-        var badIndexer = await client.PostAsJsonAsync("/api/v1/indexers", new { name = "", baseUrl = "not a url" }, ct);
+        var badIndexer = await client.PostAsJsonAsync("/api/v1/indexers", new { name = "", type = "torznab", settings = new { url = "not a url" } }, ct);
         Assert.Equal(HttpStatusCode.BadRequest, badIndexer.StatusCode);
 
         var badProfile = await client.PostAsJsonAsync("/api/v1/qualityprofiles", new { name = "x", allowedQualityIds = new[] { 16 }, cutoffQualityId = 17 }, ct);

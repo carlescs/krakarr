@@ -3,6 +3,7 @@ using Krakarr.Core.Plugins;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
@@ -109,6 +110,12 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
         v => v.Aggregate(0, (h, x) => HashCode.Combine(h, x!.GetHashCode())),
         v => v.ToList());
 
+    /// <summary>Stored as a JSON text column: replaced as a whole and never queried into.</summary>
+    private static void HasPluginValues(PropertyBuilder<PluginValues> property) => property.HasConversion(
+        v => JsonSerializer.Serialize(v, JsonColumn),
+        v => JsonSerializer.Deserialize<PluginValues>(v, JsonColumn) ?? new PluginValues(),
+        new ValueComparer<PluginValues>((a, b) => ReferenceEquals(a, b), v => v.Count, v => v));
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<User>(e =>
@@ -165,7 +172,12 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
 
         modelBuilder.Entity<RootFolder>(e => e.HasIndex(x => x.Path).IsUnique());
 
-        modelBuilder.Entity<Indexer>(e => e.HasIndex(x => x.Name).IsUnique());
+        modelBuilder.Entity<Indexer>(e =>
+        {
+            e.HasIndex(x => x.Name).IsUnique();
+            e.Property(x => x.Type).HasMaxLength(Indexer.MaxTypeLength);
+            HasPluginValues(e.Property(x => x.Settings));
+        });
 
         // Stored as JSON text columns: read as a whole, never queried into.
         modelBuilder.Entity<QualityProfile>(e => e.Property(x => x.FormatScores)
@@ -365,11 +377,7 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
         {
             e.Property(x => x.Name).HasMaxLength(NotificationAgent.MaxNameLength);
             e.Property(x => x.Type).HasMaxLength(NotificationAgent.MaxTypeLength);
-            // Stored as a JSON text column: replaced as a whole and never queried into.
-            e.Property(x => x.Settings).HasConversion(
-                v => JsonSerializer.Serialize(v, JsonColumn),
-                v => JsonSerializer.Deserialize<PluginValues>(v, JsonColumn) ?? new PluginValues(),
-                new ValueComparer<PluginValues>((a, b) => ReferenceEquals(a, b), v => v.Count, v => v));
+            HasPluginValues(e.Property(x => x.Settings));
         });
 
         modelBuilder.Entity<TranscodeJob>(e =>
