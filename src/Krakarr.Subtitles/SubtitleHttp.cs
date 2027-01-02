@@ -47,6 +47,19 @@ public static class SubtitleHttp
             : new SubtitleProviderException($"{providerName} request failed with HTTP {(int)response.StatusCode}");
     }
 
+    /// <summary>
+    /// Whether <paramref name="link"/> is on the same server as <paramref name="baseUrl"/>, or an https address on one of
+    /// <paramref name="domains"/> or their subdomains.
+    /// </summary>
+    public static bool IsTrustedLink(string link, string baseUrl, string[] domains)
+    {
+        if (!Uri.TryCreate(link, UriKind.Absolute, out var uri)) return false;
+        var own = new Uri(baseUrl);
+        if (uri.Scheme == own.Scheme && uri.Authority.Equals(own.Authority, StringComparison.OrdinalIgnoreCase)) return true;
+        return uri.Scheme == Uri.UriSchemeHttps && Array.Exists(domains, d =>
+            uri.Host.Equals(d, StringComparison.OrdinalIgnoreCase) || uri.Host.EndsWith("." + d, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>Downloads a subtitle (bounded) and picks the file out of it when it is a zip archive.</summary>
     public static async Task<SubtitleContent> DownloadAsync(HttpClient client, string url, SubtitleCandidate candidate, string providerName, CancellationToken ct)
     {
