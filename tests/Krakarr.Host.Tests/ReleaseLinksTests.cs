@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Data;
 using Krakarr.Downloads;
@@ -59,7 +60,14 @@ public sealed class ReleaseLinksTests(KrakarrFactory factory) : IClassFixture<Kr
         var downloads = new RecordingDownloads();
         using var app = factory.WithWebHostBuilder(b => b.ConfigureServices(s => s
             .AddScoped<ITorznabClient, LeakyTorznab>().AddScoped<IDownloadService>(_ => downloads)));
-        var client = await app.AdminClientAsync(Ct);
+        await factory.AdminClientAsync(Ct); // creates the account
+        var client = app.CreateClient();
+        using (var scope = app.Services.CreateScope())
+        {
+            var general = await scope.ServiceProvider.GetRequiredService<ISettingsService>().GetAsync<GeneralSettings>(Ct);
+            client.DefaultRequestHeaders.Add("X-Api-Key", general.ApiKey);
+        }
+
         var (movie, series) = await SeedAsync(app.Services);
         string Url(string path) => "/api/v1/" + path.Replace("{movie}", $"{movie}").Replace("{series}", $"{series}");
 
