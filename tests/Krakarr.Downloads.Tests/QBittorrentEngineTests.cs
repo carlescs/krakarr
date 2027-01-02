@@ -231,7 +231,7 @@ public sealed class QBittorrentEngineTests : IAsyncLifetime
 
         var row = await _engine.AddMagnetAsync($"magnet:?xt=urn:btih:{Hash}&dn=A", new AddTorrentOptions { IndexerId = id }, ct);
         Assert.Equal(id, row.IndexerId);
-        var body = Regex.Replace(_fake.Requests.Single(r => r.Path == "/api/v2/torrents/add").Body, @"\s+", " ");
+        var body = Regex.Replace(_fake.Requests.Single(r => r.Path == "/api/v2/torrents/add").Body, @"\s+", " ", RegexOptions.None, TimeSpan.FromSeconds(1));
         Assert.Matches("name=\"?ratioLimit\"? 1\\.5 ", body);
         Assert.Matches("name=\"?seedingTimeLimit\"? -1 ", body); // 0 = no limit
 
