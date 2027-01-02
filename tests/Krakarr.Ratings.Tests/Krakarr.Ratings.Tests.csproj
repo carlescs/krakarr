@@ -12,6 +12,9 @@
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/LoadedPluginTests.cs" Link="LoadedPluginTests.cs" />
+  </ItemGroup>
   <!-- The plugins as they are built, for the tests that load them. Coverage rewrites every .dll below the output folder while it
        runs, and what it adds keeps a plugin in memory after it is unloaded; hence the other extension. -->
   <Target Name="CopyPluginsToLoad" AfterTargets="Build">
