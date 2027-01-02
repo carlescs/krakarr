@@ -18,7 +18,7 @@ public sealed record ManualImportOrigin(int? DownloadId, string? Path);
 /// <param name="Path">The video, or the archive holding it.</param>
 /// <param name="ArchiveEntry">Its name inside the archive; null for a plain file.</param>
 /// <param name="Name">Path to show, relative to the download or folder.</param>
-/// <param name="SeasonNumber">Season its name says, matched to a title or not; null with <paramref name="EpisodeNumbers"/> = absolute numbers.</param>
+/// <param name="SeasonNumber">Season its name says, matched to a title or not; null with <paramref name="EpisodeNumbers"/> = absolute numbers, or none when it says an air date.</param>
 /// <param name="EpisodeNumbers">Episode numbers its name says, to preselect them in the series the user picks.</param>
 /// <param name="Rejections">Why the automatic import would leave it out.</param>
 public sealed record ManualImportItem(
@@ -368,7 +368,7 @@ public sealed class ManualImportService(
         var fileName = FileName(entry ?? path);
         var file = ReleaseParser.Parse(fileName);
         var release = ReleaseParser.Parse(ReleaseName(source, path, entry, single));
-        var described = file.IsEpisode || file.IsAbsolute ? file : release;
+        var described = file.IsEpisode || file.IsAbsolute || file.IsDaily ? file : release;
         var download = source.Download;
         var grabbed = download?.QualityId is > 0 and var id ? Qualities.FindById(id) : release.Quality;
         var quality = MediaInfoChecks.Correct(file.Quality != Qualities.Unknown ? file.Quality : grabbed, info);
@@ -413,7 +413,7 @@ public sealed class ManualImportService(
     {
         if (single && source.Download is { } download) return download.Name;
         var own = Path.GetFileNameWithoutExtension(FileName(entry ?? path));
-        if (ReleaseParser.ParseQuality(own) != Qualities.Unknown || ReleaseParser.Parse(own).IsEpisode) return own;
+        if (ReleaseParser.ParseQuality(own) != Qualities.Unknown || ReleaseParser.Parse(own) is { IsEpisode: true } or { IsDaily: true }) return own;
         var folder = Path.GetFileName(Path.GetDirectoryName(path));
         return !string.IsNullOrEmpty(folder) && ReleaseParser.ParseQuality(folder) != Qualities.Unknown ? folder : own;
     }

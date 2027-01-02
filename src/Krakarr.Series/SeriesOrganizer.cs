@@ -26,7 +26,7 @@ public sealed class SeriesOrganizer(KrakarrDbContext db, ISettingsService settin
 {
     public async Task<OrganizePreview?> PreviewAsync(int seriesId, CancellationToken ct = default)
     {
-        var series = await db.Series.AsNoTracking().FirstOrDefaultAsync(s => s.Id == seriesId, ct);
+        var series = await db.Series.AsNoTracking().Include(s => s.Library).FirstOrDefaultAsync(s => s.Id == seriesId, ct);
         if (series is null) return null;
         var media = await settings.GetAsync<MediaManagementSettings>(ct);
         var files = await db.EpisodeFiles.AsNoTracking().Where(f => f.SeriesId == seriesId).ToListAsync(ct);
@@ -36,7 +36,7 @@ public sealed class SeriesOrganizer(KrakarrDbContext db, ISettingsService settin
     /// <summary>Applies the plan and returns a one-line summary for the command log.</summary>
     public async Task<string> OrganizeAsync(int seriesId, bool renameFolder, CancellationToken ct = default)
     {
-        var series = await db.Series.FirstOrDefaultAsync(s => s.Id == seriesId, ct) ?? throw new KeyNotFoundException($"Series {seriesId} not found");
+        var series = await db.Series.Include(s => s.Library).FirstOrDefaultAsync(s => s.Id == seriesId, ct) ?? throw new KeyNotFoundException($"Series {seriesId} not found");
         var media = await settings.GetAsync<MediaManagementSettings>(ct);
         var files = await db.EpisodeFiles.Where(f => f.SeriesId == seriesId).ToListAsync(ct);
         var fileIds = files.Select(f => f.Id).ToList();
@@ -181,7 +181,7 @@ public sealed class SeriesOrganizer(KrakarrDbContext db, ISettingsService settin
     private async Task<ILookup<int, Episode>> EpisodesByFileAsync(int seriesId, CancellationToken ct) =>
         (await db.Episodes.AsNoTracking()
             .Where(e => e.SeriesId == seriesId && e.EpisodeFileId != null)
-            .Select(e => new Episode { Id = e.Id, SeriesId = e.SeriesId, SeasonNumber = e.SeasonNumber, EpisodeNumber = e.EpisodeNumber, AbsoluteNumber = e.AbsoluteNumber, Title = e.Title, EpisodeFileId = e.EpisodeFileId })
+            .Select(e => new Episode { Id = e.Id, SeriesId = e.SeriesId, SeasonNumber = e.SeasonNumber, EpisodeNumber = e.EpisodeNumber, AbsoluteNumber = e.AbsoluteNumber, AirDate = e.AirDate, Title = e.Title, EpisodeFileId = e.EpisodeFileId })
             .ToListAsync(ct))
         .ToLookup(e => e.EpisodeFileId!.Value);
 

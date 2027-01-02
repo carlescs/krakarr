@@ -43,6 +43,33 @@ public class SeriesNamingTests
         Assert.Equal("Show - S02E01 - One [WEBDL-1080p].mkv", Name(E(2, 1, 14, "One")));
     }
 
+    [Fact]
+    public void Daily_series_name_files_by_air_date()
+    {
+        var s = new Core.Domain.Series { Title = "Show", Year = 2020, Path = "/tv/show", Numbering = EpisodeNumbering.Daily };
+        var media = new Krakarr.Core.Configuration.MediaManagementSettings { DailyEpisodeFileFormat = "{Series Title} - {Air Date} - {Episode Title}", EpisodeFileFormat = "{Series Title} - S{Season}E{Episode}" };
+        static Episode E(int number, int? day) => new() { SeasonNumber = 1, EpisodeNumber = number, Title = $"E{number}", AirDate = day is { } d ? new DateOnly(2024, 3, d) : null };
+        string Name(params Episode[] episodes) => SeriesNaming.BuildEpisodeFileName(s, episodes, Qualities.WebDl1080, null, media, ".mkv");
+
+        Assert.Equal("Show - 2024-03-05 - E1.mkv", Name(E(1, 5)));
+        Assert.Equal("Show - 2024-03-05 - E1 + E2.mkv", Name(E(1, 5), E(2, 5)));
+        // No date, or several: the season format.
+        Assert.Equal("Show - S01E01.mkv", Name(E(1, null)));
+        Assert.Equal("Show - S01E01-E02.mkv", Name(E(1, 5), E(2, 6)));
+        s.Numbering = EpisodeNumbering.Standard;
+        Assert.Equal("Show - S01E01.mkv", Name(E(1, 5)));
+    }
+
+    [Theory]
+    [InlineData("{Series Title} - {Air Date} - {Episode Title}", true)]
+    [InlineData("{Series Title} - S{Season}E{Episode}", true)]
+    [InlineData("{Series Title} - {Air Date} - S{Season}E{Episode} - {Episode Title} [{Quality}]", true)]
+    [InlineData("{Series Title} - {Episode Title}", false)]
+    [InlineData("{Series Title}x{Air Date}x", false)]
+    [InlineData("", false)]
+    public void Daily_formats_must_be_readable_again(string format, bool valid) =>
+        Assert.Equal(valid, SeriesNaming.DailyFormatProblem(format) is null);
+
     [Theory]
     [InlineData("{Series Title} - {Absolute Episode} - {Episode Title}", true)]
     [InlineData("{Series Title} - S{Season}E{Episode} - {Absolute Episode} [{Quality}]", true)]

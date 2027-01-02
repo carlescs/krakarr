@@ -59,16 +59,19 @@ public sealed class SeriesService(
     /// which covers everything <see cref="SceneNumbering"/> can return for those seasons.
     /// </summary>
     /// <param name="absoluteNumbers">Also loads the episodes with these absolute numbers (anime releases without a season).</param>
+    /// <param name="airDates">Also loads the episodes that aired on these dates (releases of daily shows).</param>
     public Task<Core.Domain.Series?> LoadForSeasonsAsync(int id, IReadOnlyCollection<int> seasons, CancellationToken ct = default,
-        IReadOnlyCollection<int>? absoluteNumbers = null)
+        IReadOnlyCollection<int>? absoluteNumbers = null, IReadOnlyCollection<DateOnly>? airDates = null)
     {
         IReadOnlyCollection<int> absolute = absoluteNumbers ?? [];
+        IReadOnlyCollection<DateOnly> dates = airDates ?? [];
         return db.Series
             .Include(s => s.QualityProfile)
             .Include(s => s.Library)
             .Include(s => s.Episodes.Where(e => seasons.Contains(e.SeasonNumber)
                 || (e.SceneSeasonNumber != null && seasons.Contains(e.SceneSeasonNumber.Value))
-                || (e.AbsoluteNumber != null && absolute.Contains(e.AbsoluteNumber.Value))))
+                || (e.AbsoluteNumber != null && absolute.Contains(e.AbsoluteNumber.Value))
+                || (e.AirDate != null && dates.Contains(e.AirDate.Value))))
             .ThenInclude(e => e.EpisodeFile)
             .Include(s => s.AlternateTitles)
             .AsSplitQuery()
@@ -565,7 +568,6 @@ public sealed class SeriesService(
     /// <summary>Search for a season or an episode, in the scene numbering releases use (see <see cref="SceneNumbering"/>).</summary>
     internal static SearchCriteria Criteria(Core.Domain.Series series, int? season, Episode? episode)
     {
-        var absolute = EpisodeDecisionEngine.UsesAbsoluteNumbering(series);
         int? searchSeason = season, searchEpisode = null;
         if (episode is not null)
         {
@@ -589,9 +591,16 @@ public sealed class SeriesService(
                 .Select(t => new AlternateTitleInfo(SeriesNaming.BaseTitle(t.Title), t.Language))
                 .ToList(),
             ExtraCategories = series.Library?.SearchCategories ?? [],
-            AbsoluteEpisode = absolute ? episode?.AbsoluteNumber : null,
+            AbsoluteEpisode = series.UsesAbsoluteNumbering ? episode?.AbsoluteNumber : null,
+            AirDate = series.UsesDailyNumbering ? episode?.AirDate : null,
+            AirYears = series.UsesDailyNumbering && episode is null ? AirYears(series, season) : [],
         };
     }
+
+    /// <summary>Years the season's episodes aired in, latest first: releases of a daily show name the date, not the season.</summary>
+    private static List<int> AirYears(Core.Domain.Series series, int? season) => series.Episodes
+        .Where(e => season is null || e.SeasonNumber == season)
+        .Select(e => e.AirDate?.Year).OfType<int>().Distinct().OrderDescending().ToList();
 
     /// <summary>
     /// Automatic search: for each season with wanted episodes, search the season (packs and single episodes),

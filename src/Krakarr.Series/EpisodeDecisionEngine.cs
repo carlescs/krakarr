@@ -63,10 +63,16 @@ public static class EpisodeDecisionEngine
     }
 
     /// <summary>The library episodes the release covers (scene numbering first, see <see cref="SceneNumbering"/>).</summary>
-    private static List<Episode> MapEpisodes(ParsedRelease parsed, IReadOnlyCollection<Episode> episodes, bool absolute, int season,
-        DateOnly today, List<string> rejections)
+    private static List<Episode> MapEpisodes(ParsedRelease parsed, IReadOnlyCollection<Episode> episodes, DateOnly today, List<string> rejections)
     {
-        if (absolute)
+        if (parsed is { IsDaily: true, AirDate: { } date })
+        {
+            var (aired, problem) = FindByAirDate(episodes, date);
+            if (problem is not null) rejections.Add(problem);
+            return aired is null ? [] : [aired];
+        }
+
+        if (parsed.SeasonNumber is not { } season)
         {
             return MapNumbers(parsed.AbsoluteEpisodeNumbers, n => FindAbsolute(episodes, n), n => $"Unknown absolute episode {n}", rejections);
         }
@@ -105,9 +111,9 @@ public static class EpisodeDecisionEngine
     private static string AirDateLabel(Episode e) => e.AirDate is { } d ? d.ToString("yyyy-MM-dd") : "air date unknown";
 
     /// <summary>Mapped episodes carry the library's numbering, which may differ from the release's scene numbering.</summary>
-    private static void CheckScope(SearchScope scope, List<Episode> mapped, bool absolute, int season, List<string> rejections)
+    private static void CheckScope(SearchScope scope, List<Episode> mapped, int? season, List<string> rejections)
     {
-        if (scope.SeasonNumber is { } wantedSeason && IsWrongSeason(mapped, absolute, season, wantedSeason))
+        if (scope.SeasonNumber is { } wantedSeason && IsWrongSeason(mapped, season, wantedSeason))
         {
             var actual = mapped.Count == 0 ? season.ToString() : string.Join("/", mapped.Select(e => e.SeasonNumber).Distinct().Order());
             rejections.Add($"Wrong season ({actual} instead of {wantedSeason})");
@@ -119,8 +125,9 @@ public static class EpisodeDecisionEngine
         }
     }
 
-    private static bool IsWrongSeason(List<Episode> mapped, bool absolute, int season, int wantedSeason) =>
-        mapped.Count == 0 ? !absolute && season != wantedSeason : mapped.Any(e => e.SeasonNumber != wantedSeason);
+    /// <summary>Releases that name no season (absolute numbers, air dates) are only checked once mapped.</summary>
+    private static bool IsWrongSeason(List<Episode> mapped, int? season, int wantedSeason) =>
+        mapped.Count == 0 ? season is not null && season != wantedSeason : mapped.Any(e => e.SeasonNumber != wantedSeason);
 
     /// <summary>Upgrades: every covered episode that already has a file must benefit.</summary>
     private static void CheckUpgrades(QualityProfile profile, CustomFormatSet formats, List<Episode> mapped, Quality quality, int score,
@@ -160,22 +167,21 @@ public static class EpisodeDecisionEngine
         criteria ??= ReleaseCriteria.None;
         var eval = ReleaseEvaluation.ParseAndScore(release, profile, criteria, rejections);
 
-        // Anime releases often number episodes absolutely ("Show - 1071"); only series of anime libraries map them.
-        var absolute = eval.Parsed.IsAbsolute && UsesAbsoluteNumbering(series);
-        if (eval.Parsed.SeasonNumber is null && !absolute)
+        // Anime releases often number episodes absolutely ("Show - 1071") and talk shows by air date: only series numbered so map them.
+        if (eval.Parsed.SeasonNumber is null && !NamesEpisodes(eval.Parsed, series.EffectiveNumbering))
         {
-            rejections.Add("Not a TV episode or season release");
+            rejections.Add(eval.Parsed.IsDaily
+                ? "Named by air date: the series' episode numbering is not Daily"
+                : "Not a TV episode or season release");
             return Decision(release, eval, [], rejections);
         }
 
-        // Absolute-numbered releases name no season: their episodes' seasons are checked once mapped.
-        var season = eval.Parsed.SeasonNumber ?? 0;
         if (!IdMatches(series, release))
         {
             CheckIdentity(series, eval.Parsed, rejections);
         }
 
-        var mapped = MapEpisodes(eval.Parsed, series.Episodes, absolute, season, today, rejections);
+        var mapped = MapEpisodes(eval.Parsed, series.Episodes, today, rejections);
 
         // Never grab episodes before their air date (an unknown date counts as not aired). Season packs already
         // leave unaired episodes out; a single-episode release for one is a fake or a leak.
@@ -186,7 +192,7 @@ public static class EpisodeDecisionEngine
 
         if (scope is not null)
         {
-            CheckScope(scope, mapped, absolute, season, rejections);
+            CheckScope(scope, mapped, eval.Parsed.SeasonNumber, rejections);
         }
 
         eval.CheckProfileAndLanguage(release, profile, criteria.Languages, rejections);
@@ -209,12 +215,18 @@ public static class EpisodeDecisionEngine
     /// Library episodes a release name covers, ignoring the ones the series does not know (lenient: used for
     /// manual downloads, whose files are mapped again at import). A season pack covers the season's aired episodes.
     /// </summary>
-    /// <param name="absoluteNumbering">The series' library is an anime library: absolute numbers ("Show - 05") map too.</param>
-    public static IReadOnlyList<Episode> MapEpisodes(IReadOnlyCollection<Episode> episodes, ParsedRelease parsed, DateOnly today, bool absoluteNumbering = false)
+    /// <param name="numbering">The series' numbering: absolute numbers ("Show - 05") or air dates map too when it says so.</param>
+    public static IReadOnlyList<Episode> MapEpisodes(IReadOnlyCollection<Episode> episodes, ParsedRelease parsed, DateOnly today,
+        EpisodeNumbering numbering = EpisodeNumbering.Standard)
     {
+        if (parsed is { IsDaily: true, AirDate: { } date })
+        {
+            return numbering == EpisodeNumbering.Daily && FindByAirDate(episodes, date).Episode is { } aired ? [aired] : [];
+        }
+
         if (parsed.SeasonNumber is not { } season)
         {
-            return absoluteNumbering && parsed.IsAbsolute
+            return numbering == EpisodeNumbering.Absolute
                 ? parsed.AbsoluteEpisodeNumbers.Select(n => FindAbsolute(episodes, n)).OfType<Episode>().Distinct().ToList()
                 : [];
         }
@@ -229,10 +241,29 @@ public static class EpisodeDecisionEngine
     }
 
     /// <summary>
-    /// True when the series maps absolute episode numbers: set on the series, else from its anime library
-    /// (needs <see cref="Core.Domain.Series.Library"/> loaded). See <see cref="Core.Domain.Series.UsesAbsoluteNumbering"/>.
+    /// Whether a name says which episodes it holds to a series with this numbering: season and episode always, absolute
+    /// numbers and air dates only where the series uses them (<see cref="Core.Domain.Series.EffectiveNumbering"/>).
     /// </summary>
-    public static bool UsesAbsoluteNumbering(Core.Domain.Series series) => series.UsesAbsoluteNumbering;
+    public static bool NamesEpisodes(ParsedRelease parsed, EpisodeNumbering numbering) => parsed.IsEpisode
+        || (numbering == EpisodeNumbering.Absolute && parsed.IsAbsolute)
+        || (numbering == EpisodeNumbering.Daily && parsed.IsDaily);
+
+    /// <summary>
+    /// The episode that aired on a date, or why there is none. A special only counts when no regular episode aired that day,
+    /// and two episodes on one day can't be told apart by it.
+    /// </summary>
+    public static (Episode? Episode, string? Problem) FindByAirDate(IEnumerable<Episode> episodes, DateOnly date)
+    {
+        var aired = episodes.Where(e => e.AirDate == date).ToList();
+        var regular = aired.Where(e => e.SeasonNumber > 0).ToList();
+        if (regular.Count > 0) aired = regular;
+        return aired switch
+        {
+            [var only] => (only, null),
+            [] => (null, $"No episode aired on {date:yyyy-MM-dd}"),
+            _ => (null, $"{aired.Count} episodes aired on {date:yyyy-MM-dd}"),
+        };
+    }
 
     /// <summary>The regular episode with this absolute number (specials have none).</summary>
     public static Episode? FindAbsolute(IEnumerable<Episode> episodes, int absoluteNumber) =>

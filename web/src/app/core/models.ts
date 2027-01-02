@@ -264,8 +264,8 @@ export interface PersonDetails {
   knownForDepartment?: string; imdbId?: string; credits: PersonCredit[];
 }
 export type SeriesStatus = 'Continuing' | 'Ended' | 'Upcoming';
-/** How releases number a series' episodes: as its library does, by season only, or also absolutely (anime). */
-export type EpisodeNumbering = 'Library' | 'Standard' | 'Absolute';
+/** How releases number a series' episodes: as its library does, by season only, or also absolutely (anime) or by air date (daily shows). */
+export type EpisodeNumbering = 'Library' | 'Standard' | 'Absolute' | 'Daily';
 export type MonitorMode = 'All' | 'Future' | 'Missing' | 'FirstSeason' | 'LatestSeason' | 'None';
 export interface SeasonInfo {
   seasonNumber: number; monitored: boolean; episodeCount: number; episodeFileCount: number; totalEpisodeCount: number; sizeOnDisk: number;
@@ -424,7 +424,7 @@ export interface MovieOrganizePreview { checked: number; movies: number; folders
 
 export interface MediaManagementSettings {
   renameFiles: boolean; movieFolderFormat: string; movieFileFormat: string; useHardlinks: boolean; minimumVideoFileSizeMb: number;
-  seriesFolderFormat: string; seasonFolderFormat: string; episodeFileFormat: string; continuousEpisodeFileFormat: string;
+  seriesFolderFormat: string; seasonFolderFormat: string; episodeFileFormat: string; continuousEpisodeFileFormat: string; dailyEpisodeFileFormat: string;
   /** Folder deleted and upgraded files are moved to; empty = delete them right away. */
   recycleBinPath?: string | null;
   /** Days files stay in the recycle bin; 0 = forever. */

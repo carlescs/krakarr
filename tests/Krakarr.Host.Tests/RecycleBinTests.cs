@@ -62,6 +62,8 @@ public sealed class RecycleBinTests(KrakarrFactory factory) : IClassFixture<Krak
         var client = await factory.AdminClientAsync(ct);
         var response = await client.PutAsJsonAsync("/api/v1/settings/media", new MediaManagementSettings { ContinuousEpisodeFileFormat = "{Series Title} - {Episode Title}" }, ct);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        response = await client.PutAsJsonAsync("/api/v1/settings/media", new MediaManagementSettings { DailyEpisodeFileFormat = "{Series Title} - {Episode Title}" }, ct);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
     [Fact]

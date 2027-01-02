@@ -25,12 +25,34 @@ public static partial class SeriesNaming
 
     /// <summary>
     /// File name in the format the series uses: <see cref="MediaManagementSettings.ContinuousEpisodeFileFormat"/> with continuous
-    /// numbering, else (also for specials and episodes without an absolute number) <see cref="MediaManagementSettings.EpisodeFileFormat"/>.
+    /// numbering, <see cref="MediaManagementSettings.DailyEpisodeFileFormat"/> with daily numbering, else (also for episodes without
+    /// an absolute number or air date, and specials of continuous series) <see cref="MediaManagementSettings.EpisodeFileFormat"/>.
     /// </summary>
     public static string BuildEpisodeFileName(Core.Domain.Series series, IReadOnlyList<Episode> episodes, Quality quality, string? releaseGroup, MediaManagementSettings media, string extension,
         MediaInfoSummary? mediaInfo = null) =>
-        BuildEpisodeFileName(series, episodes, quality, releaseGroup,
-            series.ContinuousNumbering && AbsoluteNumbers(episodes) is not null ? media.ContinuousEpisodeFileFormat : media.EpisodeFileFormat, extension, mediaInfo);
+        BuildEpisodeFileName(series, episodes, quality, releaseGroup, FileFormat(series, episodes, media), extension, mediaInfo);
+
+    private static string FileFormat(Core.Domain.Series series, IReadOnlyList<Episode> episodes, MediaManagementSettings media)
+    {
+        if (series.ContinuousNumbering && AbsoluteNumbers(episodes) is not null) return media.ContinuousEpisodeFileFormat;
+        return series.UsesDailyNumbering && AirDate(episodes) is not null ? media.DailyEpisodeFileFormat : media.EpisodeFileFormat;
+    }
+
+    /// <summary>"2024-03-15"; null when the episodes have no air date or not the same one.</summary>
+    private static string? AirDate(IEnumerable<Episode> episodes) =>
+        episodes.Select(e => e.AirDate).Distinct().ToList() is [{ } date] ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null;
+
+    /// <summary>Why a format can't name a daily show's files, or null: scans must be able to read the date or the numbers back.</summary>
+    public static string? DailyFormatProblem(string? format)
+    {
+        var date = new DateOnly(2024, 3, 15);
+        var series = new Core.Domain.Series { Title = "Show", Year = 2020, Path = string.Empty };
+        var episode = new Episode { SeasonNumber = 2, EpisodeNumber = 3, AirDate = date, Title = "Title" };
+        var parsed = ReleaseParser.Parse(BuildEpisodeFileName(series, [episode], Qualities.WebDl1080, "GRP", format ?? string.Empty, ".mkv"));
+        return parsed.AirDate == date || parsed is { SeasonNumber: 2, EpisodeNumbers: [3] }
+            ? null
+            : "The daily episode file format must contain {Air Date} or S{Season}E{Episode}, set apart from other text, so Krakarr can recognize the files";
+    }
 
     /// <summary>Why a format can't name files by continuous number, or null: scans must be able to read the number back.</summary>
     public static string? ContinuousFormatProblem(string? format)
@@ -61,6 +83,7 @@ public static partial class SeriesNaming
         tokens["Season"] = Two(ordered[0].SeasonNumber);
         tokens["Episode"] = string.Join("-E", ordered.Select(e => Two(e.EpisodeNumber)));
         tokens["Absolute Episode"] = AbsoluteNumbers(ordered);
+        tokens["Air Date"] = AirDate(ordered);
         tokens["Episode Title"] = string.Join(" + ", ordered.Select(e => e.Title).Where(t => !string.IsNullOrWhiteSpace(t)).Distinct());
         tokens["Quality"] = quality.Name;
         tokens["Release Group"] = releaseGroup;
