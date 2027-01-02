@@ -81,7 +81,7 @@ describe('MovieDetailPage', () => {
     expect(toasts.show).toHaveBeenCalled();
   });
 
-  it('looks the movie up on Jellyfin and reads its play status once its file is imported', async () => {
+  it('looks the movie up on the media servers and reads its play status once its file is imported', async () => {
     let movieFile: { id: number } | null = null;
     const api = {
       movie: vi.fn(async (id: number) => ({ id, title: `Movie ${id}`, monitored: true, qualityProfileId: 1, minimumAvailability: 'Released', hasFile: !!movieFile, movieFile })),
@@ -89,7 +89,7 @@ describe('MovieDetailPage', () => {
       history: vi.fn(async () => ({ items: [] })),
       subtitleFiles: vi.fn(async () => []),
       languages: vi.fn(async () => ({ all: [], preferred: [] })),
-      movieJellyfinLink: vi.fn(async () => ({ url: 'https://jf/web/#/details?id=m' })),
+      movieLinks: vi.fn(async () => [{ server: 'jellyfin', displayName: 'Jellyfin', url: 'https://jf/web/#/details?id=m' }]),
       moviePlayStatus: vi.fn(async () => [{ server: 'Jellyfin', played: true, playCount: 1 }]),
     };
     const movieUpdated = new Subject<{ id: number }>();
@@ -105,24 +105,24 @@ describe('MovieDetailPage', () => {
     TestBed.overrideComponent(MovieDetailPage, { set: { template: '', imports: [] } });
 
     const fixture = TestBed.createComponent(MovieDetailPage);
-    const page = fixture.componentInstance as unknown as { jellyfinUrl: () => string | null; playStatus: () => { played: boolean }[] };
+    const page = fixture.componentInstance as unknown as { links: () => { url: string | null }[]; playStatus: () => { played: boolean }[] };
     fixture.componentRef.setInput('id', 1);
     await fixture.whenStable();
-    expect(api.movieJellyfinLink).not.toHaveBeenCalled();
+    expect(api.movieLinks).not.toHaveBeenCalled();
     expect(api.moviePlayStatus).not.toHaveBeenCalled();
 
     movieFile = { id: 10 };
     movieUpdated.next({ id: 1 });
     await fixture.whenStable();
     await new Promise(r => setTimeout(r));
-    expect(api.movieJellyfinLink).toHaveBeenCalledWith(1);
-    expect(page.jellyfinUrl()).toBe('https://jf/web/#/details?id=m');
+    expect(api.movieLinks).toHaveBeenCalledWith(1);
+    expect(page.links().map(l => l.url)).toEqual(['https://jf/web/#/details?id=m']);
     expect(page.playStatus()).toEqual([expect.objectContaining({ played: true })]);
 
     // Further updates of the same file don't look it up again.
     movieUpdated.next({ id: 1 });
     await fixture.whenStable();
-    expect(api.movieJellyfinLink).toHaveBeenCalledTimes(1);
+    expect(api.movieLinks).toHaveBeenCalledTimes(1);
     expect(api.moviePlayStatus).toHaveBeenCalledTimes(1);
   });
 
@@ -199,7 +199,7 @@ describe('MovieDetailPage', () => {
       }),
       subtitleFiles: async () => [{ id: 1, language: 'en', forced: false, provider: 'opensubtitles' }],
       languages: async () => ({ all: [{ code: 'en', name: 'English' }], preferred: ['en'] }),
-      movieJellyfinLink: async () => ({ url: 'https://jf/item/1' }),
+      movieLinks: async () => [{ server: 'jellyfin', displayName: 'Jellyfin', url: 'https://jf/item/1' }],
       moviePlayStatus: async () => [{ server: 'Jellyfin', played: true, playCount: 1 }],
       searchMovie: async () => undefined,
       searchSubtitles: async () => undefined,
@@ -232,7 +232,7 @@ describe('MovieDetailPage', () => {
     const root = fixture.nativeElement as HTMLElement;
     expect(text(root, 'h1')).toContain('The Matrix (1999)');
     expect(root.querySelector('[data-rated]')?.textContent).toContain('R');
-    expect(root.querySelector('[data-jellyfin]')).toBeTruthy();
+    expect(root.querySelector('[data-media-server="jellyfin"]')).toBeTruthy();
     expect(root.textContent).toContain('Downloaded · Bluray-1080p');
     expect(root.textContent).toContain('SPARKS');
     expect(root.textContent).toContain('Sent to client');

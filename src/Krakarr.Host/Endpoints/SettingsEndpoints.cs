@@ -44,21 +44,6 @@ public static class SettingsEndpoints
             present: s => s.Masked(subtitles.ExtraFields),
             validate: s => ValidateSubtitles(s, subtitles));
 
-        MapSection<JellyfinSettings>(settings, "jellyfin",
-            merge: (current, incoming) => incoming.WithSecretsFrom(current),
-            present: s => s.Masked(),
-            validate: s => ValidateMediaServer("Jellyfin", s.Url, s.PublicUrl, s.PathMappings) ?? s.SecretsProblem);
-
-        MapSection<EmbySettings>(settings, "emby",
-            merge: (current, incoming) => incoming.WithSecretsFrom(current),
-            present: s => s.Masked(),
-            validate: s => ValidateUrlAndMappings("Emby", s.Url, s.PathMappings) ?? s.SecretsProblem);
-
-        MapSection<PlexSettings>(settings, "plex",
-            merge: (current, incoming) => incoming.WithSecretsFrom(current),
-            present: s => s.Masked(),
-            validate: s => ValidateUrlAndMappings("Plex", s.Url, s.PathMappings) ?? s.SecretsProblem);
-
         MapSection<TelemetrySettings>(settings, "telemetry",
             merge: MergeTelemetry,
             present: s => s with { Headers = Secrets.Hide(s.Headers) },
@@ -141,9 +126,6 @@ public static class SettingsEndpoints
         s.RemindAfterDays is < 1 or > WatchedMovieSettings.MaxRemindAfterDays
             ? $"Remind after between 1 and {WatchedMovieSettings.MaxRemindAfterDays} days"
             : null;
-
-    private static string? ValidateUrlAndMappings(string server, string? url, List<PathMapping>? mappings) =>
-        !IsHttpUrl(url) ? $"{server} URL must be an absolute http(s) URL" : ValidateMappings(mappings);
 
     private static async Task<object> GetLanguagesAsync(ISettingsService s, CancellationToken ct) =>
         new
@@ -310,23 +292,6 @@ public static class SettingsEndpoints
         });
     }
 
-    /// <summary>True for an empty value or an absolute http(s) URL.</summary>
-    private static string? ValidateMappings(List<PathMapping>? mappings)
-    {
-        if (mappings is null) return "Path mappings must be a list";
-        if (mappings.Count > 20) return "Add at most 20 path mappings";
-        return mappings.Any(m => string.IsNullOrWhiteSpace(m.From) || string.IsNullOrWhiteSpace(m.To))
-            ? "Each path mapping needs both a Krakarr path and a server path"
-            : null;
-    }
-
-    private static string? ValidateMediaServer(string name, string? url, string? publicUrl, List<PathMapping>? mappings)
-    {
-        if (!IsHttpUrl(url)) return $"{name} URL must be an absolute http(s) URL";
-        if (!IsHttpUrl(publicUrl)) return $"{name} public URL must be an absolute http(s) URL";
-        return ValidateMappings(mappings);
-    }
-
     private static string? ValidateMetadata(MetadataSettings s)
     {
         if (s.ReleaseRegion is { } r && (r.Length != 2 || !r.All(char.IsAsciiLetterUpper)))
@@ -365,9 +330,6 @@ public static class SettingsEndpoints
         return s.RetentionCount is < 1 or > 100 ? "Keep between 1 and 100 backups" : null;
     }
 
-    private static bool IsHttpUrl(string? value) =>
-        string.IsNullOrWhiteSpace(value)
-        || (Uri.TryCreate(value.Trim(), UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps));
 
     private static IResult? ValidateProfile(QualityProfile p)
     {

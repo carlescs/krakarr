@@ -4,7 +4,8 @@ import { RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../../core/api';
 import { Auth } from '../../../core/auth';
 import { AgoPipe, BytesPipe } from '../../../core/format';
-import { JellyfinLink } from '../../../core/jellyfin-link';
+import { MediaServerLinks } from '../../../core/media-server-links';
+import { MediaServerButtons } from '../../../shared/media-server-buttons/media-server-buttons';
 import { Episode, EpisodeDetails, MediaInfo, PlayState, SubtitleFile, UntrackedFile } from '../../../core/models';
 import { Modal } from '../../../shared/modal/modal';
 import { MoreMenu } from '../../../shared/more-menu/more-menu';
@@ -21,7 +22,7 @@ import { PlayStatus } from '../../../shared/play-status/play-status';
  */
 @Component({
   selector: 'kr-episode-details',
-  imports: [RouterLink, PlayStatus, Modal, MoreMenu, CreditsView, ExternalLinks, Progress, SubtitleList, MediaInfoView, DatePipe, BytesPipe, AgoPipe],
+  imports: [MediaServerButtons, RouterLink, PlayStatus, Modal, MoreMenu, CreditsView, ExternalLinks, Progress, SubtitleList, MediaInfoView, DatePipe, BytesPipe, AgoPipe],
   templateUrl: './episode-details.html',
   styleUrl: './episode-details.scss',
 })
@@ -65,9 +66,9 @@ export class EpisodeDetailsDialog {
   protected readonly error = signal<string | null>(null);
   /** Media info of the episode's file (null while loading, when there is no file or it couldn't be read). */
   protected readonly mediaInfo = signal<MediaInfo | null>(null);
-  /** The episode's page on Jellyfin, once it is downloaded and Jellyfin has scanned it. */
-  private readonly jellyfin = new JellyfinLink();
-  protected readonly jellyfinUrl = this.jellyfin.url;
+  /** The episode's page in the media servers, once it is downloaded and they have scanned it. */
+  private readonly serverLinks = new MediaServerLinks();
+  protected readonly links = this.serverLinks.found;
   private readonly episodeId = computed(() => this.episode().id);
   private readonly fileId = computed(() => this.episode().episodeFile?.id);
 
@@ -80,7 +81,7 @@ export class EpisodeDetailsDialog {
   protected readonly runtime = computed(() => this.episode().runtime || this.details()?.runtime || 0);
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.jellyfin.reset());
+    inject(DestroyRef).onDestroy(() => this.serverLinks.reset());
     // Reload only when another episode is shown, not when the same one is refreshed (download progress).
     effect(() => {
       const seriesId = this.seriesId(), episodeId = this.episodeId();
@@ -91,7 +92,7 @@ export class EpisodeDetailsDialog {
       const seriesId = this.seriesId(), episodeId = this.episodeId(), fileId = this.fileId();
       untracked(() => {
         void this.loadMediaInfo(seriesId, fileId);
-        this.jellyfin.watch(fileId == null ? null : `${seriesId}:${episodeId}:${fileId}`, () => this.api.episodeJellyfinLink(seriesId, episodeId));
+        this.serverLinks.watch(fileId == null ? null : `${seriesId}:${episodeId}:${fileId}`, () => this.api.episodeLinks(seriesId, episodeId));
       });
     });
   }

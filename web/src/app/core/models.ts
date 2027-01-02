@@ -10,7 +10,7 @@ export type SearchType = 'Generic' | 'Movie' | 'Tv';
 export type UserRole = 'Admin' | 'Manager' | 'User';
 /** `secondFactorRequired`: the user is staff, but only has a plain user's `role` until they set up a second factor. */
 export interface AuthStatus { setupRequired: boolean; authenticated: boolean; username?: string; role?: UserRole | null; secondFactorRequired?: boolean; }
-export interface UserAccount { id: number; username: string; role: UserRole; createdAt: string; jellyfinUserId?: string | null; embyUserId?: string | null; twoFactorEnabled?: boolean; passwordSignInDisabled?: boolean; }
+export interface UserAccount { id: number; username: string; role: UserRole; createdAt: string; mediaServerAccounts?: Record<string, string>; twoFactorEnabled?: boolean; passwordSignInDisabled?: boolean; }
 /** The signed-in user's own two-factor sign-in. */
 export interface TwoFactorStatus { enabled: boolean; enabledAt: string | null; recoveryCodesLeft: number; }
 /** A key for the authenticator app, not in use until a code is sent back with `token`. `qr.path` is an SVG path in a `size` × `size` view box. */
@@ -18,7 +18,7 @@ export interface TwoFactorSetup { key: string; uri: string; qr: { size: number; 
 /** Confirms a change with the password or an authenticator/recovery code. */
 export type TwoFactorConfirmation = { currentPassword: string } | { code: string };
 /** Media server accounts Krakarr users can be linked to; null when that server isn't set up or can't be reached. */
-export interface MediaServerAccounts { jellyfin: MediaServerUser[] | null; emby: MediaServerUser[] | null; }
+export interface MediaServerAccounts { server: string; displayName: string; accounts: MediaServerUser[]; }
 
 export interface Quality { id: number; name: string; source: string; resolution: number; weight: number; }
 
@@ -459,11 +459,22 @@ export interface MetadataSettings {
 }
 /** A library path as Krakarr sees it (from) and as the media server sees it (to). */
 export interface PathMapping { from: string; to: string; }
-export interface JellyfinSettings {
-  url?: string | null; apiKey?: string | null; publicUrl?: string | null; refreshLibrary?: boolean; pathMappings?: PathMapping[]; playStatusUserId?: string | null;
+/** How a media server is set up: `settings` are the fields its plugin asks for, the rest is alike for every server. */
+export interface MediaServerConnection {
+  settings: Record<string, unknown>; refreshLibrary: boolean; pathMappings: PathMapping[]; playStatus: boolean;
+  /** Whose play status users without an account of their own see. */
+  defaultAccount: string | null;
 }
-export interface EmbySettings { url?: string | null; apiKey?: string | null; pathMappings?: PathMapping[]; playStatusUserId?: string | null; }
-export interface PlexSettings { url?: string | null; token?: string | null; pathMappings?: PathMapping[]; playStatus?: boolean; }
+/** A media server a plugin provides, or one in use whose plugin isn't loaded (`available` is false). */
+export interface MediaServer {
+  name: string; displayName: string; hint?: string | null; available: boolean; fields: PluginField[];
+  /** What it can do: report what was watched, per account, and open titles. */
+  playStatus: boolean; accounts: boolean; links: boolean;
+  /** Null while it isn't in use. */
+  connection: MediaServerConnection | null;
+}
+/** A title's page in a media server; `url` is null while the server doesn't have it. */
+export interface MediaServerLink { server: string; displayName: string; url: string | null; }
 /** Asks whether to delete movies once they were watched on a media server that reports play status. */
 export interface WatchedMovieSettings { enabled: boolean; requireApproval: boolean; remindAfterDays: number; }
 export type WatchedMovieStatus = 'Pending' | 'AwaitingApproval' | 'Kept';
@@ -477,7 +488,7 @@ export interface WatchedMoviePage { enabled: boolean; requireApproval: boolean; 
 export type WatchedMovieAction = 'delete' | 'keep' | 'remind';
 export interface WatchedMovieResult { outcome: 'Deleted' | 'AwaitingApproval' | 'Kept' | 'Snoozed'; remindAt?: string | null; }
 export interface MediaServerTestResult { success: boolean; serverName?: string; version?: string; message?: string; }
-/** A user account on a Jellyfin or Emby server. */
+/** A user account on a media server. */
 export interface MediaServerUser { id: string; name?: string | null; }
 /** A movie's play state on one media server; `progress` (0–1) is set while it is part-way watched. */
 export interface PlayState { server: string; played: boolean; playCount: number; progress?: number | null; lastPlayed?: string | null; }

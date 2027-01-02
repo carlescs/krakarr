@@ -115,7 +115,7 @@ public sealed class SubtitlePluginApiTests(KrakarrFactory factory) : IClassFixtu
         var ct = TestContext.Current.CancellationToken;
         var client = await factory.AdminClientAsync(ct);
         var kinds = await client.GetFromJsonAsync<JsonElement>("/api/v1/plugins", ct);
-        Assert.Equal(["notifications", "subtitles"], kinds.EnumerateArray().Select(k => k.GetProperty("kind").GetString()).Order());
+        Assert.Equal(["mediaservers", "notifications", "subtitles"], kinds.EnumerateArray().Select(k => k.GetProperty("kind").GetString()).Order());
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/v1/plugins/nope", ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync("/api/v1/plugins/nope/scan", null, ct)).StatusCode);
         Assert.Equal(Krakarr.Core.Domain.UserRole.Admin, Krakarr.Host.Auth.RoleAccess.RequiredRole("GET", "/api/v1/plugins/subtitles"));

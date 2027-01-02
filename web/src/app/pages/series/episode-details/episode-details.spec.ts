@@ -73,21 +73,21 @@ describe('EpisodeDetailsDialog', () => {
     expect(root.querySelector('[data-other-files]')).toBeNull();
   });
 
-  it('links a downloaded episode to its Jellyfin page', async () => {
-    const { api, fixture, root } = create(mockApi({ episodeDetails: async () => null, episodeJellyfinLink: async () => ({ url: 'https://tv.example.com/web/#/details?id=ep' }) }));
+  it('links a downloaded episode to its page in the media server', async () => {
+    const { api, fixture, root } = create(mockApi({ episodeDetails: async () => null, episodeLinks: async () => [{ server: 'jellyfin', displayName: 'Jellyfin', url: 'https://tv.example.com/web/#/details?id=ep' }] }));
     await settle(fixture);
 
-    expect(api.episodeJellyfinLink).toHaveBeenCalledWith(5, 7);
-    expect(root.querySelector('a[data-jellyfin]')?.getAttribute('href')).toBe('https://tv.example.com/web/#/details?id=ep');
+    expect(api.episodeLinks).toHaveBeenCalledWith(5, 7);
+    expect(root.querySelector('a[data-media-server]')?.getAttribute('href')).toBe('https://tv.example.com/web/#/details?id=ep');
   });
 
-  it('does not look up an episode without a file on Jellyfin', async () => {
-    const { api, fixture, root } = create(mockApi({ episodeDetails: async () => null, episodeJellyfinLink: async () => null }));
+  it('does not look up an episode without a file on the media servers', async () => {
+    const { api, fixture, root } = create(mockApi({ episodeDetails: async () => null, episodeLinks: async () => [] }));
     fixture.componentRef.setInput('episode', { ...episode, episodeFile: undefined });
     await settle(fixture);
 
-    expect(api.episodeJellyfinLink).not.toHaveBeenCalled();
-    expect(root.querySelector('a[data-jellyfin]')).toBeNull();
+    expect(api.episodeLinks).not.toHaveBeenCalled();
+    expect(root.querySelector('a[data-media-server]')).toBeNull();
   });
 
   it("shows the media info read from the episode's file", async () => {

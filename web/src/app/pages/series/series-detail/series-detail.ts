@@ -12,7 +12,8 @@ import { Episode, EpisodeRelease, HistoryItem, MediaRequest, PlayState, QualityP
 import { Toasts } from '../../../core/toast';
 import { ReleaseSearch } from '../../../core/indexer-search';
 import { Languages } from '../../../core/languages';
-import { JellyfinLink } from '../../../core/jellyfin-link';
+import { MediaServerLinks } from '../../../core/media-server-links';
+import { MediaServerButtons } from '../../../shared/media-server-buttons/media-server-buttons';
 import { LanguageOverride } from '../../../shared/language-override/language-override';
 import { AlternateTitles } from '../../../shared/alternate-titles/alternate-titles';
 import { IndexerProgress } from '../../../shared/indexer-progress/indexer-progress';
@@ -78,7 +79,7 @@ export function episodeCodes(episodes: readonly Pick<Episode, 'seasonNumber' | '
 
 @Component({
   selector: 'kr-series-detail',
-  imports: [BackLink, LoadError, DeleteFilesDialog, OrganizeFilesDialog, MoreMenu, MediaDownloads, RouterLink, ExternalLinks, OmdbFacts, EpisodeDetailsDialog, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, TitleHistory, TitleReviews, LanguageOverride, AlternateTitles, FormsModule, DatePipe, NgTemplateOutlet, Poster, Overview, Progress, Modal, IndexerProgress, BytesPipe, AgoPipe, SubtitleManager, SubtitleBestMatch, SortHeader, TranscodePanel, ForceTranscodeDialog, CustomTranscodeDialog],
+  imports: [MediaServerButtons, BackLink, LoadError, DeleteFilesDialog, OrganizeFilesDialog, MoreMenu, MediaDownloads, RouterLink, ExternalLinks, OmdbFacts, EpisodeDetailsDialog, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, TitleHistory, TitleReviews, LanguageOverride, AlternateTitles, FormsModule, DatePipe, NgTemplateOutlet, Poster, Overview, Progress, Modal, IndexerProgress, BytesPipe, AgoPipe, SubtitleManager, SubtitleBestMatch, SortHeader, TranscodePanel, ForceTranscodeDialog, CustomTranscodeDialog],
   templateUrl: './series-detail.html',
   styleUrl: './series-detail.scss',
 })
@@ -172,9 +173,9 @@ export class SeriesDetailPage implements OnInit {
   protected readonly loadError = signal<unknown>(null);
   /** Stored OMDb data, or what the external links fetched when the series has none yet. */
   protected readonly omdb = new OmdbState(() => this.series());
-  /** The series' page on Jellyfin, once an episode is downloaded and Jellyfin has scanned it. */
-  private readonly jellyfin = new JellyfinLink();
-  protected readonly jellyfinUrl = this.jellyfin.url;
+  /** The series' page in the media servers, once an episode is downloaded and they have scanned it. */
+  private readonly serverLinks = new MediaServerLinks();
+  protected readonly links = this.serverLinks.found;
   /** Watched episodes on each media server set up to report them. */
   protected readonly playStatus = signal<SeriesPlayStatus[]>([]);
   /** The downloads the play status was read for, so reloads of the same series don't ask again. */
@@ -253,7 +254,7 @@ export class SeriesDetailPage implements OnInit {
   protected readonly profileName = computed(() => this.profiles().find(p => p.id === this.series()?.qualityProfileId)?.name ?? '');
 
   constructor() {
-    this.destroyRef.onDestroy(() => this.jellyfin.reset());
+    this.destroyRef.onDestroy(() => this.serverLinks.reset());
     // The router reuses this component when navigating between series (/series/1 → /series/2),
     // so (re)load whenever the id changes rather than only once in ngOnInit.
     effect(() => {
@@ -294,7 +295,7 @@ export class SeriesDetailPage implements OnInit {
   private reset() {
     this.series.set(null);
     this.loadError.set(null);
-    this.jellyfin.reset();
+    this.serverLinks.reset();
     this.playStatus.set([]);
     this.playStatusKey = null;
     this.episodes.set([]);
@@ -342,7 +343,7 @@ export class SeriesDetailPage implements OnInit {
       this.editNumbering = s.numbering ?? 'Library';
       this.editContinuous = s.continuousNumbering ?? false;
       this.editLanguages = s.languages ? [...s.languages] : null;
-      this.jellyfin.watch(s.episodeFileCount > 0 ? `${id}:${s.episodeFileCount}` : null, () => this.api.seriesJellyfinLink(id));
+      this.serverLinks.watch(s.episodeFileCount > 0 ? `${id}:${s.episodeFileCount}` : null, () => this.api.seriesLinks(id));
       void this.loadPlayStatus(id, s.episodeFileCount > 0 ? `${id}:${s.episodeFileCount}` : null);
       if (!this.expandedInitialised) {
         // Open the latest regular season by default.

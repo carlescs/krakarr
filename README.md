@@ -485,18 +485,31 @@ To encode with the GPU, pass it to the container:
 
 ### Media servers (Jellyfin, Emby, Plex)
 
-- **Settings → Media servers:** enter the URL Krakarr reaches each server on and its key: a Jellyfin API key
+- **Settings → Media servers:** add a server and enter the URL Krakarr reaches it on and its key: a Jellyfin API key
   (Dashboard → API Keys), an Emby API key (Settings → Advanced → API Keys) or the Plex owner's `X-Plex-Token`. **Test**
-  checks the connection; an empty URL turns a server off.
-- **Library refresh:** after Krakarr imports, upgrades, renames or deletes files, the configured servers rescan just the
-  affected folder instead of waiting for their scheduled scan. Jellyfin and Emby get the folder through
+  checks the connection; **✕** removes a server and its settings.
+- **Library refresh:** after Krakarr imports, upgrades, renames or deletes files, the servers with *Rescan the affected
+  folder* on (the default) rescan just that one instead of waiting for their scheduled scan. Jellyfin and Emby get the folder through
   `/Library/Media/Updated` (falling back to a full library refresh); Plex refreshes the library section that contains it.
   Changes are grouped per folder for a few seconds, so a season pack triggers one rescan, not one per episode.
 - **Path mappings:** when a server sees the library under another path (e.g. Krakarr's `/data/tv` is `/media/tv` or
   `D:\TV` on the server), add a mapping so it gets paths it knows.
+- **Show what was watched:** movies and episodes show their watched state and progress. On Jellyfin and Emby each user sees
+  the account linked to them in *Settings → Users*, else the one with the same name, else the default account; Plex shows
+  its owner's to everybody.
 - **Open in Jellyfin:** downloaded movies and series show a button to their Jellyfin page, for every user. The title is
   found by its TMDB, TheTVDB or IMDb id (falling back to name and year), so the button appears once Jellyfin has scanned
   it. Set a public URL too if browsers open Jellyfin on a different address.
+
+#### Media server plugins
+
+Each server is a plugin, listed below the servers in *Settings → Media servers*. They work like
+[subtitle plugins](#subtitle-plugins), in `/config/plugins/mediaservers`, so another server (Kodi…) can be added without
+rebuilding Krakarr. While a plugin is unloaded, its server keeps its settings and the accounts linked to users, but Krakarr
+doesn't talk to it. To write one, implement `IMediaServer`, mostly through `HttpMediaServer`
+([`Krakarr.MediaServers.Plex`](src/Plugins/Krakarr.MediaServers.Plex) is an example): testing the connection and rescanning
+folders are required; play status, accounts and links to titles are optional. Path mappings, the grouping of changes and
+matching with the library are Krakarr's.
 
 ### Telemetry (OpenTelemetry)
 
@@ -940,6 +953,7 @@ src/
   Krakarr.Series/        TMDB/TVDB, episode decisions, search/grab, import, RSS    (Sonarr)
   Krakarr.Subtitles/     Subtitle providers, scoring, search task, files  (Bazarr)
   Krakarr.Notifications/ Discord, Telegram, ntfy, Gotify and webhook messages about grabs, imports and failures (each a plugin)
+  Krakarr.MediaServers/  Jellyfin, Emby and Plex: folder rescans, play status, links to titles (each a plugin)
   Krakarr.Transcoding/   Rule-based re-encoding: encoder detection, ffmpeg jobs, safe replacement (Tdarr-like)
 web/                     Angular 22 + Tailwind 4 frontend
 tests/                   xUnit v3 unit + HTTP integration tests
