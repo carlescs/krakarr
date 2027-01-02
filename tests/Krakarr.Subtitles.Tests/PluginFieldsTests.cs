@@ -23,11 +23,11 @@ public sealed class PluginFieldsTests
     public void Values_are_cleaned_and_read_by_type()
     {
         var v = PluginFields.Restore(Fields, Values("""
-            {"url":" http://a ","token":" t ","topic":"  ","count":2.5,"fast":true,"mode":"b","paths":[{"from":"/a","to":"/b"}],"other":"x"}
+            {"url":" https://a ","token":" t ","topic":"  ","count":2.5,"fast":true,"mode":"b","paths":[{"from":"/a","to":"/b"}],"other":"x"}
             """), null)!;
 
         Assert.Null(PluginFields.Problem(Fields, v));
-        Assert.Equal("http://a", v.Text("url"));
+        Assert.Equal("https://a", v.Text("url"));
         Assert.Equal(" t ", v.Text("token")); // a secret may have spaces
         Assert.Null(v.Text("topic"));
         Assert.Equal(2.5, v.Number("count"));
@@ -53,12 +53,12 @@ public sealed class PluginFieldsTests
     [Fact]
     public void Secrets_are_masked_and_only_restored_for_the_same_address()
     {
-        var stored = Values("""{"url":"http://a","token":"secret","topic":"news"}""");
+        var stored = Values("""{"url":"https://a","token":"secret","topic":"news"}""");
         var shown = PluginFields.Hide(Fields, stored)!;
         Assert.Equal((Secrets.Mask, "news"), (shown.Text("token"), shown.Text("topic")));
         Assert.Equal("secret", PluginFields.Restore(Fields, shown, stored)!.Text("token"));
 
-        shown["url"] = JsonSerializer.SerializeToElement("http://b");
+        shown["url"] = JsonSerializer.SerializeToElement("https://b");
         Assert.Contains("Enter the Token again", PluginFields.Problem(Fields, PluginFields.Restore(Fields, shown, stored)));
         shown["token"] = JsonSerializer.SerializeToElement("new");
         Assert.Equal("new", PluginFields.Restore(Fields, shown, stored)!.Text("token"));
@@ -67,10 +67,10 @@ public sealed class PluginFieldsTests
     [Fact]
     public void Without_its_plugin_nothing_is_shown_or_changed()
     {
-        var stored = Values("""{"url":"http://a","token":"secret","count":1}""");
+        var stored = Values("""{"url":"https://a","token":"secret","count":1}""");
         Assert.DoesNotContain("secret", JsonSerializer.Serialize(PluginFields.Hide(null, stored)));
-        Assert.DoesNotContain("http://a", JsonSerializer.Serialize(PluginFields.Hide(null, stored)));
-        Assert.Same(stored, PluginFields.Restore(null, Values("""{"url":"http://b"}"""), stored));
+        Assert.DoesNotContain("https://a", JsonSerializer.Serialize(PluginFields.Hide(null, stored)));
+        Assert.Same(stored, PluginFields.Restore(null, Values("""{"url":"https://b"}"""), stored));
     }
 
     [Fact]
