@@ -1,9 +1,7 @@
-using System.Collections.Concurrent;
-using System.Text.Json;
-using System.Xml;
-using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
+using Krakarr.Core.Plugins;
 using Krakarr.Data;
+using Krakarr.MediaServers;
 using Microsoft.EntityFrameworkCore;
 
 namespace Krakarr.Host.Integrations;
@@ -14,16 +12,10 @@ namespace Krakarr.Host.Integrations;
 /// </summary>
 public sealed record PlayState(string Server, bool Played, int PlayCount, double? Progress, DateTimeOffset? LastPlayed)
 {
-    /// <summary>The play state of a matched item, or an unplayed one when the server sent no user data.</summary>
-    public static PlayState From(string server, JellyfinItem item)
-    {
-        var data = item.UserData;
-        if (data is null) return new(server, false, 0, null, null);
-        double? progress = !data.Played && data.PlaybackPositionTicks > 0 && item.RunTimeTicks is > 0
-            ? Math.Clamp((double)data.PlaybackPositionTicks / item.RunTimeTicks.Value, 0, 1)
-            : null;
-        return new(server, data.Played, data.PlayCount, progress, data.LastPlayedDate);
-    }
+    /// <summary>The play state of a matched item, or an unplayed one when the server sent none.</summary>
+    public static PlayState From(string server, MediaServerItem item) => item.Play is { } play
+        ? new(server, play.Played, play.PlayCount, play.Progress, play.LastPlayed)
+        : new(server, false, 0, null, null);
 }
 
 /// <summary>An episode that is watched or part-way watched on a server (unwatched ones are left out to keep the list short).</summary>
@@ -46,28 +38,21 @@ public sealed record RecentlyPlayedItem(MediaType MediaType, int Id, string Titl
 public sealed record RecentlyPlayed(bool Enabled, IReadOnlyList<RecentlyPlayedItem> Items);
 
 /// <summary>
-/// Reads watched state and progress from the media servers set up for it, for the Krakarr user asking. On Jellyfin and
-/// Emby that is the account linked to the user (<see cref="User.JellyfinUserId"/>), else the account with the same name,
-/// else the default user (<see cref="JellyfinSettings.PlayStatusUserId"/>); on Plex it is the token owner
-/// (<see cref="PlexSettings.PlayStatus"/>). Servers are asked in parallel; one that fails or doesn't have the title is
-/// just left out.
+/// Reads watched state and progress from the media servers set up for it, for the Krakarr user asking. On a server with
+/// accounts that is the one linked to the user (<see cref="User.MediaServerAccounts"/>), else the one with the same name, else
+/// <see cref="MediaServerConnection.DefaultAccount"/>. Servers are asked in parallel; one that fails or doesn't have the title
+/// is just left out.
 /// </summary>
-public sealed class PlayStatusService(
-    KrakarrDbContext db,
-    ISettingsService settings,
-    JellyfinClient mediaBrowser,
-    PlexClient plex,
-    MediaServerAccounts accounts,
-    ILogger<PlayStatusService> logger)
+public sealed class PlayStatusService(KrakarrDbContext db, MediaServerDirectory servers, MediaServerAccounts accounts, ILogger<PlayStatusService> logger)
 {
     /// <summary>Plays read from each server: room for a few episodes of the same show before it fills the list.</summary>
     internal const int RecentPlaysPerServer = 60;
 
-    private sealed record Source(
-        string Name,
-        Func<JellyfinLookup, CancellationToken, Task<JellyfinItem?>> Find,
-        Func<JellyfinItem, CancellationToken, Task<IReadOnlyList<JellyfinItem>>> Episodes,
-        Func<int, CancellationToken, Task<IReadOnlyList<RecentPlay>>> Recent);
+    /// <param name="Account">Whose play status is read; null on a server without accounts.</param>
+    private sealed record Source(IMediaServer Server, PluginValues Settings, string? Account)
+    {
+        public string Name => Server.DisplayName;
+    }
 
     /// <summary>
     /// The library titles played last on any server set up to report play status, newest first and one entry per title
@@ -75,8 +60,8 @@ public sealed class PlayStatusService(
     /// </summary>
     private async Task<List<Title>> PlayedMoviesAsync(List<(string Server, RecentPlay Play)> plays, CancellationToken ct)
     {
-        var tmdb = Ids(plays, JellyfinItemKind.Movie, "Tmdb").Select(ParseInt).OfType<int>().ToList();
-        var imdb = Ids(plays, JellyfinItemKind.Movie, "Imdb").ToList();
+        var tmdb = Ids(plays, MediaServerTitleKind.Movie, "Tmdb").Select(ParseInt).OfType<int>().ToList();
+        var imdb = Ids(plays, MediaServerTitleKind.Movie, "Imdb").ToList();
         if (tmdb.Count + imdb.Count == 0) return [];
         return await db.Movies.AsNoTracking()
             .Where(m => tmdb.Contains(m.TmdbId) || (m.ImdbId != null && imdb.Contains(m.ImdbId)))
@@ -86,9 +71,9 @@ public sealed class PlayStatusService(
 
     private async Task<List<Title>> PlayedShowsAsync(List<(string Server, RecentPlay Play)> plays, CancellationToken ct)
     {
-        var tvdb = Ids(plays, JellyfinItemKind.Series, "Tvdb").Select(ParseInt).OfType<int>().ToList();
-        var tmdb = Ids(plays, JellyfinItemKind.Series, "Tmdb").Select(ParseInt).OfType<int>().ToList();
-        var imdb = Ids(plays, JellyfinItemKind.Series, "Imdb").ToList();
+        var tvdb = Ids(plays, MediaServerTitleKind.Series, "Tvdb").Select(ParseInt).OfType<int>().ToList();
+        var tmdb = Ids(plays, MediaServerTitleKind.Series, "Tmdb").Select(ParseInt).OfType<int>().ToList();
+        var imdb = Ids(plays, MediaServerTitleKind.Series, "Imdb").ToList();
         if (tvdb.Count + tmdb.Count + imdb.Count == 0) return [];
         return await db.Series.AsNoTracking()
             .Where(s => (s.TvdbId != null && tvdb.Contains(s.TvdbId.Value)) || (s.TmdbId != null && tmdb.Contains(s.TmdbId.Value))
@@ -102,8 +87,8 @@ public sealed class PlayStatusService(
         var sources = await SourcesAsync(userId, ct);
         if (sources.Count == 0) return new(false, []);
 
-        var perServer = await Task.WhenAll(sources.Select(source => TryAsync(source.Name, "recently played", async () =>
-            (await source.Recent(RecentPlaysPerServer, ct)).Select(p => (Server: source.Name, Play: p)).ToList(), ct)));
+        var perServer = await Task.WhenAll(sources.Select(source => TryAsync(source.Name, "recently played", async token =>
+            (await source.Server.RecentlyPlayedAsync(source.Settings, source.Account, RecentPlaysPerServer, token)).Select(p => (Server: source.Name, Play: p)).ToList(), ct)));
         var plays = perServer.OfType<List<(string Server, RecentPlay Play)>>().SelectMany(p => p).OrderByDescending(p => p.Play.Played).ToList();
         if (plays.Count == 0) return new(true, []);
 
@@ -115,7 +100,7 @@ public sealed class PlayStatusService(
         var seen = new HashSet<(MediaType, int)>();
         foreach (var (server, play) in plays)
         {
-            var movie = play.Kind == JellyfinItemKind.Movie;
+            var movie = play.Kind == MediaServerTitleKind.Movie;
             if ((movie ? Find(movies, play) : Find(shows, play)) is not { } title) continue;
             var type = movie ? MediaType.Movie : MediaType.Series;
             if (!seen.Add((type, title.Id))) continue;
@@ -133,13 +118,10 @@ public sealed class PlayStatusService(
         ?? titles.FirstOrDefault(t => SameId(play, "Imdb", t.ImdbId));
 
     private static bool SameId(RecentPlay play, string provider, string? ours) =>
-        !string.IsNullOrEmpty(ours) && ProviderId(play, provider) is { } theirs && string.Equals(theirs, ours, StringComparison.OrdinalIgnoreCase);
+        !string.IsNullOrEmpty(ours) && MediaServerMatching.ProviderId(play.ProviderIds, provider) is { } theirs && string.Equals(theirs, ours, StringComparison.OrdinalIgnoreCase);
 
-    private static string? ProviderId(RecentPlay play, string provider) =>
-        play.ProviderIds.FirstOrDefault(p => string.Equals(p.Key, provider, StringComparison.OrdinalIgnoreCase)).Value is { Length: > 0 } v ? v.Trim() : null;
-
-    private static IEnumerable<string> Ids(List<(string Server, RecentPlay Play)> plays, JellyfinItemKind kind, string provider) =>
-        plays.Where(p => p.Play.Kind == kind).Select(p => ProviderId(p.Play, provider)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase);
+    private static IEnumerable<string> Ids(List<(string Server, RecentPlay Play)> plays, MediaServerTitleKind kind, string provider) =>
+        plays.Where(p => p.Play.Kind == kind).Select(p => MediaServerMatching.ProviderId(p.Play.ProviderIds, provider)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase);
 
     private static int? ParseInt(string s) => int.TryParse(s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : null;
 
@@ -154,9 +136,9 @@ public sealed class PlayStatusService(
         var sources = await SourcesAsync(userId, ct);
         if (sources.Count == 0) return [];
 
-        var lookup = new JellyfinLookup(JellyfinItemKind.Movie, movie.Title, movie.OriginalTitle, movie.Year, movie.TmdbId, null, movie.ImdbId);
-        var results = await Task.WhenAll(sources.Select(source => TryAsync(source.Name, lookup.Title, async () =>
-            await source.Find(lookup, ct) is { } item ? PlayState.From(source.Name, item) : null, ct)));
+        var lookup = new MediaServerLookup(MediaServerTitleKind.Movie, movie.Title, movie.OriginalTitle, movie.Year, movie.TmdbId, null, movie.ImdbId);
+        var results = await Task.WhenAll(sources.Select(source => TryAsync(source.Name, lookup.Title, async token =>
+            await source.Server.FindAsync(source.Settings, lookup, source.Account, token) is { } item ? PlayState.From(source.Name, item) : null, ct)));
         return results.OfType<PlayState>().ToList();
     }
 
@@ -175,21 +157,21 @@ public sealed class PlayStatusService(
             .Select(e => new { e.Id, e.SeasonNumber, e.EpisodeNumber, e.TmdbId, e.TvdbId })
             .ToListAsync(ct);
         if (episodes.Count == 0) return [];
-        var lookups = episodes.Select(e => new JellyfinEpisodeLookup(e.SeasonNumber, e.EpisodeNumber, e.TmdbId, e.TvdbId)).ToList();
+        var lookups = episodes.Select(e => new MediaServerEpisodeLookup(e.SeasonNumber, e.EpisodeNumber, e.TmdbId, e.TvdbId)).ToList();
         var episodeIds = episodes.Select(e => e.Id).ToList();
 
-        var lookup = new JellyfinLookup(JellyfinItemKind.Series, series.Title, null, series.Year, series.TmdbId, series.TvdbId, series.ImdbId);
-        var results = await Task.WhenAll(sources.Select(source => TryAsync(source.Name, lookup.Title, async () =>
+        var lookup = new MediaServerLookup(MediaServerTitleKind.Series, series.Title, null, series.Year, series.TmdbId, series.TvdbId, series.ImdbId);
+        var results = await Task.WhenAll(sources.Select(source => TryAsync(source.Name, lookup.Title, async token =>
         {
-            if (await source.Find(lookup, ct) is not { } show) return null;
-            var matches = JellyfinClient.MatchEpisodes(await source.Episodes(show, ct), lookups);
+            if (await source.Server.FindAsync(source.Settings, lookup, source.Account, token) is not { } show) return null;
+            var matches = MediaServerMatching.MatchEpisodes(await source.Server.EpisodesAsync(source.Settings, show, null, source.Account, token), lookups);
             return Summarize(source.Name, matches, episodeIds);
         }, ct)));
         return results.OfType<SeriesPlayStatus>().ToList();
     }
 
     /// <summary>One server's play state of a series, from its items matched to the downloaded episodes (same order).</summary>
-    private static SeriesPlayStatus Summarize(string server, JellyfinItem?[] matches, List<int> episodeIds)
+    private static SeriesPlayStatus Summarize(string server, MediaServerItem?[] matches, List<int> episodeIds)
     {
         var states = new List<EpisodePlayState>();
         int total = 0, watched = 0;
@@ -206,103 +188,46 @@ public sealed class PlayStatusService(
         return new SeriesPlayStatus(server, watched, total, states);
     }
 
-    /// <param name="userId">The Krakarr user asking; null (the API key) reads the default users.</param>
+    /// <param name="userId">The Krakarr user asking; null (the API key) reads the default accounts.</param>
     private async Task<List<Source>> SourcesAsync(int? userId, CancellationToken ct)
     {
-        var sources = new List<Source>();
+        var connected = (await servers.ConnectedAsync(ct)).Where(s => s.Connection.PlayStatus && s.Can(MediaServerFeatures.PlayStatus)).ToList();
+        if (connected.Count == 0) return [];
+
         var user = userId is null ? null : await db.Users.AsNoTracking().Where(u => u.Id == userId)
-            .Select(u => new LinkedUser(u.Username, u.JellyfinUserId, u.EmbyUserId))
+            .Select(u => new LinkedUser(u.Username, u.MediaServerAccounts))
             .FirstOrDefaultAsync(ct);
-        var jellyfin = await settings.GetAsync<JellyfinSettings>(ct);
-        if (MediaBrowserServer.From(jellyfin) is { } j && await AccountAsync(j, user, user?.JellyfinUserId, jellyfin.PlayStatusUserId, ct) is { } jUser)
-            sources.Add(MediaBrowser("Jellyfin", j, jUser));
-        var emby = await settings.GetAsync<EmbySettings>(ct);
-        if (MediaBrowserServer.From(emby) is { } e && await AccountAsync(e, user, user?.EmbyUserId, emby.PlayStatusUserId, ct) is { } eUser)
-            sources.Add(MediaBrowser("Emby", e, eUser));
-        var plexSettings = await settings.GetAsync<PlexSettings>(ct);
-        if (plexSettings is { IsConfigured: true, PlayStatus: true })
-            sources.Add(new("Plex", (lookup, c) => plex.FindItemAsync(plexSettings, lookup, c), async (show, c) => await plex.EpisodesAsync(plexSettings, show.Id, c),
-                (limit, c) => plex.RecentlyPlayedAsync(plexSettings, limit, c)));
+        var sources = new List<Source>();
+        foreach (var server in connected)
+        {
+            var account = server.Can(MediaServerFeatures.Accounts) ? await AccountAsync(server, user, ct) : null;
+            if (account is not null || !server.Can(MediaServerFeatures.Accounts)) sources.Add(new(server.Server, server.Connection.Settings, account));
+        }
+
         return sources;
     }
 
-    private sealed record LinkedUser(string Username, string? JellyfinUserId, string? EmbyUserId);
+    private sealed record LinkedUser(string Username, Dictionary<string, string> Accounts);
 
-    /// <summary>The server account whose play state <paramref name="user"/> sees: linked, else same name, else the default.</summary>
-    private async Task<string?> AccountAsync(MediaBrowserServer server, LinkedUser? user, string? linked, string? fallback, CancellationToken ct) =>
-        Trimmed(linked)
+    /// <summary>The account whose play state <paramref name="user"/> sees: linked, else same name, else the default.</summary>
+    private async Task<string?> AccountAsync(ConnectedMediaServer server, LinkedUser? user, CancellationToken ct) =>
+        Trimmed(user?.Accounts.GetValueOrDefault(server.Server.Name))
         ?? (user is null ? null : await accounts.FindByNameAsync(server, user.Username, ct))
-        ?? Trimmed(fallback);
-
-    private Source MediaBrowser(string name, MediaBrowserServer server, string userId) =>
-        new(name, (lookup, c) => mediaBrowser.FindUserItemAsync(server, lookup, userId, c), (show, c) => mediaBrowser.EpisodesAsync(server, show.Id, userId, c),
-            (limit, c) => mediaBrowser.RecentlyPlayedAsync(server, userId, limit, c));
+        ?? Trimmed(server.Connection.DefaultAccount);
 
     private static string? Trimmed(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
-    private async Task<T?> TryAsync<T>(string server, string title, Func<Task<T?>> read, CancellationToken ct) where T : class
+    private async Task<T?> TryAsync<T>(string server, string title, Func<CancellationToken, Task<T?>> read, CancellationToken ct) where T : class
     {
         try
         {
-            return await read();
+            return await read(ct);
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or XmlException or UriFormatException or InvalidOperationException
-            || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        catch (MediaServerException ex)
         {
             // Play status is a convenience: an unreachable server is just left out.
             logger.LogWarning("Cannot read the play status of {Title} from {Server}: {Error}", title, server, ex.Message);
             return null;
         }
-    }
-}
-
-/// <summary>
-/// The user accounts of the Jellyfin and Emby servers, cached for a few minutes, to find the account named like a
-/// Krakarr user without listing the server's users on every page view. Holds one entry per configured server.
-/// </summary>
-public sealed class MediaServerAccounts(JellyfinClient client, TimeProvider time, ILogger<MediaServerAccounts> logger)
-{
-    internal static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
-    /// <summary>A server that couldn't be listed is asked again sooner.</summary>
-    internal static readonly TimeSpan FailedLifetime = TimeSpan.FromMinutes(1);
-    /// <summary>Jellyfin and Emby, plus room for settings that changed recently (the key includes the URL and API key).</summary>
-    private const int MaxServers = 4;
-
-    private sealed record Entry(DateTimeOffset Expires, IReadOnlyList<MediaServerUser> Users);
-
-    private readonly ConcurrentDictionary<MediaBrowserServer, Entry> cache = new();
-
-    /// <summary>The id of the server account named <paramref name="name"/> (ignoring case), or null.</summary>
-    public async Task<string?> FindByNameAsync(MediaBrowserServer server, string name, CancellationToken ct)
-    {
-        var wanted = name.Trim();
-        if (wanted.Length == 0) return null;
-        var users = await UsersAsync(server, ct);
-        return users.FirstOrDefault(u => string.Equals(u.Name?.Trim(), wanted, StringComparison.OrdinalIgnoreCase))?.Id;
-    }
-
-    /// <summary>The server's accounts, from the cache while it's fresh.</summary>
-    public async Task<IReadOnlyList<MediaServerUser>> UsersAsync(MediaBrowserServer server, CancellationToken ct)
-    {
-        var now = time.GetUtcNow();
-        if (cache.TryGetValue(server, out var cached) && cached.Expires > now) return cached.Users;
-
-        Entry entry;
-        try
-        {
-            entry = new(now + Lifetime, await client.UsersAsync(server, ct));
-        }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or UriFormatException
-            || (ex is TaskCanceledException && !ct.IsCancellationRequested))
-        {
-            logger.LogWarning("Cannot list the {Server} users: {Error}", server.Kind, ex.Message);
-            entry = new(now + FailedLifetime, []);
-        }
-
-        foreach (var (key, value) in cache)
-            if (value.Expires <= now) cache.TryRemove(key, out _);
-        if (cache.Count >= MaxServers) cache.Clear();
-        cache[server] = entry;
-        return entry.Users;
     }
 }

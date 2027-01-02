@@ -509,43 +509,6 @@ public sealed record SubtitleSearchState : ISettingsSection
     public string? ProvidersSignature { get; init; }
 }
 
-/// <summary>Optional Jellyfin server; when set, downloaded movies and series link to their Jellyfin page and Jellyfin rescans changed folders.</summary>
-public sealed record JellyfinSettings : ISettingsSection
-{
-    /// <summary>Placeholder returned instead of the stored API key; sending it back keeps the stored value.</summary>
-    public const string ApiKeyMask = Secrets.Mask;
-    public static string SectionKey => "jellyfin";
-
-    /// <summary>Address Krakarr uses to reach Jellyfin (e.g. http://jellyfin:8096). Empty = integration off.</summary>
-    public string? Url { get; init; }
-    /// <summary>API key from Jellyfin → Dashboard → API Keys.</summary>
-    public string? ApiKey { get; init; }
-    /// <summary>Address the browser opens, when it differs from <see cref="Url"/> (e.g. https://jellyfin.example.com).</summary>
-    public string? PublicUrl { get; init; }
-    /// <summary>Ask Jellyfin to rescan a folder right after Krakarr imports, renames or deletes files in it.</summary>
-    public bool RefreshLibrary { get; init; } = true;
-    /// <summary>Translate Krakarr's library paths to the paths Jellyfin sees, when they differ.</summary>
-    public List<PathMapping> PathMappings { get; init; } = [];
-    /// <summary>
-    /// Default Jellyfin user whose watched state and progress Krakarr shows, for Krakarr users with no linked Jellyfin
-    /// account and none of the same name (see <c>User.JellyfinUserId</c>). Empty = not shown to them.
-    /// </summary>
-    public string? PlayStatusUserId { get; init; }
-
-    /// <summary>Replaces a masked API key with the stored one, unless <see cref="Url"/> changed (see <see cref="SecretsProblem"/>).</summary>
-    public JellyfinSettings WithSecretsFrom(JellyfinSettings stored) => this with { ApiKey = Secrets.Restore(ApiKey, stored.ApiKey, Url, stored.Url) };
-
-    /// <summary>Set when <see cref="WithSecretsFrom"/> kept the mask because the URL changed.</summary>
-    [System.Text.Json.Serialization.JsonIgnore]
-    public string? SecretsProblem => Secrets.Problem("Jellyfin URL", "API key", ApiKey);
-
-    /// <summary>Copy safe to return to the UI.</summary>
-    public JellyfinSettings Masked() => this with { ApiKey = Secrets.Hide(ApiKey) };
-
-    [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(Url) && !string.IsNullOrWhiteSpace(ApiKey);
-}
-
 /// <summary>
 /// A library path as Krakarr sees it (<see cref="From"/>) and the same folder as a media server sees it (<see cref="To"/>),
 /// e.g. <c>/data/movies</c> → <c>/media/movies</c> or <c>D:\Movies</c>.
@@ -554,64 +517,6 @@ public sealed record PathMapping
 {
     public string? From { get; init; }
     public string? To { get; init; }
-}
-
-/// <summary>Optional Emby server, asked to rescan library folders after imports, renames and deletes.</summary>
-public sealed record EmbySettings : ISettingsSection
-{
-    /// <summary>Placeholder returned instead of the stored API key; sending it back keeps the stored value.</summary>
-    public const string ApiKeyMask = Secrets.Mask;
-    public static string SectionKey => "emby";
-
-    /// <summary>Address Krakarr uses to reach Emby (e.g. http://emby:8096). Empty = integration off.</summary>
-    public string? Url { get; init; }
-    /// <summary>API key from Emby → Settings → Advanced → API Keys.</summary>
-    public string? ApiKey { get; init; }
-    public List<PathMapping> PathMappings { get; init; } = [];
-    /// <summary>Default Emby user for Krakarr users with no linked Emby account and none of the same name. Empty = not shown to them.</summary>
-    public string? PlayStatusUserId { get; init; }
-
-    /// <summary>Replaces a masked API key with the stored one, unless <see cref="Url"/> changed (see <see cref="SecretsProblem"/>).</summary>
-    public EmbySettings WithSecretsFrom(EmbySettings stored) => this with { ApiKey = Secrets.Restore(ApiKey, stored.ApiKey, Url, stored.Url) };
-
-    /// <summary>Set when <see cref="WithSecretsFrom"/> kept the mask because the URL changed.</summary>
-    [System.Text.Json.Serialization.JsonIgnore]
-    public string? SecretsProblem => Secrets.Problem("Emby URL", "API key", ApiKey);
-
-    /// <summary>Copy safe to return to the UI.</summary>
-    public EmbySettings Masked() => this with { ApiKey = Secrets.Hide(ApiKey) };
-
-    [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(Url) && !string.IsNullOrWhiteSpace(ApiKey);
-}
-
-/// <summary>Optional Plex Media Server, asked to rescan the affected library section after imports, renames and deletes.</summary>
-public sealed record PlexSettings : ISettingsSection
-{
-    /// <summary>Placeholder returned instead of the stored token; sending it back keeps the stored value.</summary>
-    public const string TokenMask = Secrets.Mask;
-    public static string SectionKey => "plex";
-
-    /// <summary>Address Krakarr uses to reach Plex (e.g. http://plex:32400). Empty = integration off.</summary>
-    public string? Url { get; init; }
-    /// <summary>An <c>X-Plex-Token</c> of the server owner.</summary>
-    public string? Token { get; init; }
-    public List<PathMapping> PathMappings { get; init; } = [];
-    /// <summary>Show the token owner's watched state and progress on titles and episodes.</summary>
-    public bool PlayStatus { get; init; }
-
-    /// <summary>Replaces a masked token with the stored one, unless <see cref="Url"/> changed (see <see cref="SecretsProblem"/>).</summary>
-    public PlexSettings WithSecretsFrom(PlexSettings stored) => this with { Token = Secrets.Restore(Token, stored.Token, Url, stored.Url) };
-
-    /// <summary>Set when <see cref="WithSecretsFrom"/> kept the mask because the URL changed.</summary>
-    [System.Text.Json.Serialization.JsonIgnore]
-    public string? SecretsProblem => Secrets.Problem("Plex URL", "token", Token);
-
-    /// <summary>Copy safe to return to the UI.</summary>
-    public PlexSettings Masked() => this with { Token = Secrets.Hide(Token) };
-
-    [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(Url) && !string.IsNullOrWhiteSpace(Token);
 }
 
 /// <summary>Transport of the OTLP exporter.</summary>

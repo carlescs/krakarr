@@ -8,6 +8,7 @@
     <Project Path="src/Krakarr.Host/Krakarr.Host.csproj" />
     <Project Path="src/Krakarr.Indexers/Krakarr.Indexers.csproj" />
     <Project Path="src/Krakarr.Media/Krakarr.Media.csproj" />
+    <Project Path="src/Krakarr.MediaServers/Krakarr.MediaServers.csproj" />
     <Project Path="src/Krakarr.Movies/Krakarr.Movies.csproj" />
     <Project Path="src/Krakarr.Notifications/Krakarr.Notifications.csproj" />
     <Project Path="src/Krakarr.Plugins/Krakarr.Plugins.csproj" />
@@ -16,6 +17,9 @@
     <Project Path="src/Krakarr.Transcoding/Krakarr.Transcoding.csproj" />
   </Folder>
   <Folder Name="/src/Plugins/">
+    <Project Path="src/Plugins/Krakarr.MediaServers.Emby/Krakarr.MediaServers.Emby.csproj" />
+    <Project Path="src/Plugins/Krakarr.MediaServers.Jellyfin/Krakarr.MediaServers.Jellyfin.csproj" />
+    <Project Path="src/Plugins/Krakarr.MediaServers.Plex/Krakarr.MediaServers.Plex.csproj" />
     <Project Path="src/Plugins/Krakarr.Notifications.Discord/Krakarr.Notifications.Discord.csproj" />
     <Project Path="src/Plugins/Krakarr.Notifications.Gotify/Krakarr.Notifications.Gotify.csproj" />
     <Project Path="src/Plugins/Krakarr.Notifications.Ntfy/Krakarr.Notifications.Ntfy.csproj" />
@@ -36,6 +40,7 @@
     <Project Path="tests/Krakarr.Host.Tests/Krakarr.Host.Tests.csproj" />
     <Project Path="tests/Krakarr.Indexers.Tests/Krakarr.Indexers.Tests.csproj" />
     <Project Path="tests/Krakarr.Media.Tests/Krakarr.Media.Tests.csproj" />
+    <Project Path="tests/Krakarr.MediaServers.Tests/Krakarr.MediaServers.Tests.csproj" />
     <Project Path="tests/Krakarr.Movies.Tests/Krakarr.Movies.Tests.csproj" />
     <Project Path="tests/Krakarr.Notifications.Tests/Krakarr.Notifications.Tests.csproj" />
     <Project Path="tests/Krakarr.Series.Tests/Krakarr.Series.Tests.csproj" />

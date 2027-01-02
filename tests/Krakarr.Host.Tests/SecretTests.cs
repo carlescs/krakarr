@@ -35,9 +35,9 @@ public sealed class SecretTests(KrakarrFactory factory) : IClassFixture<KrakarrF
 
     [Theory]
     [InlineData("downloads", "{\"client\":\"QBittorrent\",\"qBittorrent\":{\"url\":\"URL\",\"password\":\"SECRET\",\"tag\":\"krakarr\"}}", "downloads/client/test")]
-    [InlineData("jellyfin", "{\"url\":\"URL\",\"apiKey\":\"SECRET\"}", "settings/jellyfin/test")]
-    [InlineData("emby", "{\"url\":\"URL\",\"apiKey\":\"SECRET\"}", "settings/emby/test")]
-    [InlineData("plex", "{\"url\":\"URL\",\"token\":\"SECRET\"}", "settings/plex/test")]
+    [InlineData("media-servers/jellyfin", "{\"settings\":{\"url\":\"URL\",\"apiKey\":\"SECRET\"}}", "settings/media-servers/jellyfin/test")]
+    [InlineData("media-servers/emby", "{\"settings\":{\"url\":\"URL\",\"apiKey\":\"SECRET\"}}", "settings/media-servers/emby/test")]
+    [InlineData("media-servers/plex", "{\"settings\":{\"url\":\"URL\",\"token\":\"SECRET\"}}", "settings/media-servers/plex/test")]
     [InlineData("telemetry", "{\"enabled\":false,\"endpoint\":\"URL\",\"headers\":\"SECRET\"}", null)]
     public async Task Secret_is_not_reused_for_another_address(string section, string template, string? test)
     {
@@ -62,11 +62,12 @@ public sealed class SecretTests(KrakarrFactory factory) : IClassFixture<KrakarrF
             Assert.Contains("again", result.GetProperty("message").GetString());
         }
 
-        if (section is "jellyfin" or "emby")
-            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync($"{path}/users", Body("https://evil.test", Secrets.Mask), Ct)).StatusCode);
+        var mediaServer = section.StartsWith("media-servers/", StringComparison.Ordinal);
+        if (mediaServer)
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync($"{path}/accounts", Body("https://evil.test", Secrets.Mask), Ct)).StatusCode);
 
         // The refused save changed nothing, and entering the secret again moves it.
-        var read = await client.GetStringAsync(path, Ct);
+        var read = await client.GetStringAsync(mediaServer ? "/api/v1/settings/media-servers" : path, Ct);
         Assert.Contains("https://good.test", read);
         Assert.DoesNotContain(original, read);
         (await client.PutAsync(path, Body("https://new.test", $"key={NewSecret()}"), Ct)).EnsureSuccessStatusCode();

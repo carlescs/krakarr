@@ -13,7 +13,8 @@ import { HistoryItem, MediaRequest, MinimumAvailability, Movie, PlayState, Quali
 import { Toasts } from '../../../core/toast';
 import { ReleaseSearch } from '../../../core/indexer-search';
 import { Languages } from '../../../core/languages';
-import { JellyfinLink } from '../../../core/jellyfin-link';
+import { MediaServerLinks } from '../../../core/media-server-links';
+import { MediaServerButtons } from '../../../shared/media-server-buttons/media-server-buttons';
 import { LanguageOverride } from '../../../shared/language-override/language-override';
 import { AlternateTitles } from '../../../shared/alternate-titles/alternate-titles';
 import { IndexerProgress } from '../../../shared/indexer-progress/indexer-progress';
@@ -48,7 +49,7 @@ import { BackLink } from '../../../shared/back-link/back-link';
 
 @Component({
   selector: 'kr-movie-detail',
-  imports: [BackLink, LoadError, RouterLink, DeleteFilesDialog, OrganizeFilesDialog, PlayStatus, MoreMenu, MediaDownloads, ExternalLinks, OmdbFacts, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, TitleHistory, TitleReviews, LanguageOverride, AlternateTitles, MovieReleases, FormsModule, DatePipe, Poster, Overview, Modal, IndexerProgress, SubtitleManager, SubtitleList, MediaInfoView, SortHeader, BytesPipe, TranscodePanel],
+  imports: [MediaServerButtons, BackLink, LoadError, RouterLink, DeleteFilesDialog, OrganizeFilesDialog, PlayStatus, MoreMenu, MediaDownloads, ExternalLinks, OmdbFacts, SubscribeButton, QualityRequestModal, LibraryCredits, RelatedTitles, TitleHistory, TitleReviews, LanguageOverride, AlternateTitles, MovieReleases, FormsModule, DatePipe, Poster, Overview, Modal, IndexerProgress, SubtitleManager, SubtitleList, MediaInfoView, SortHeader, BytesPipe, TranscodePanel],
   templateUrl: './movie-detail.html',
   styleUrl: './movie-detail.scss',
 })
@@ -113,9 +114,9 @@ export class MovieDetailPage implements OnInit {
   protected readonly subtitlesOpen = signal(false);
   /** Language the subtitle dialog searches first (a missing one that was clicked); null = every missing language. */
   protected readonly subtitleLanguage = signal<string | null>(null);
-  /** The movie's page on Jellyfin, once it's downloaded and Jellyfin has scanned it. */
-  private readonly jellyfin = new JellyfinLink();
-  protected readonly jellyfinUrl = this.jellyfin.url;
+  /** The movie's page in the media servers, once it's downloaded and they have scanned it. */
+  private readonly serverLinks = new MediaServerLinks();
+  protected readonly links = this.serverLinks.found;
   /** Watched state on each media server set up to report it (empty until downloaded, or when none is). */
   protected readonly playStatus = signal<PlayState[]>([]);
   /** The file the play status was read for, so reloads of the same movie don't ask again. */
@@ -138,7 +139,7 @@ export class MovieDetailPage implements OnInit {
   });
 
   constructor() {
-    this.destroyRef.onDestroy(() => this.jellyfin.reset());
+    this.destroyRef.onDestroy(() => this.serverLinks.reset());
     // The router reuses this component when navigating between movies (/movies/1 → /movies/2),
     // so (re)load whenever the id changes rather than only once in ngOnInit.
     effect(() => {
@@ -185,7 +186,7 @@ export class MovieDetailPage implements OnInit {
     this.confirmDelete.set(false);
     this.confirmDeleteFile.set(false);
     this.subtitlesOpen.set(false);
-    this.jellyfin.reset();
+    this.serverLinks.reset();
     this.playStatus.set([]);
     this.playStatusKey = null;
     this.deleteFiles = false;
@@ -208,7 +209,7 @@ export class MovieDetailPage implements OnInit {
       this.editLibraryId = m.libraryId;
       this.editAvailability = m.minimumAvailability;
       this.editLanguages = m.languages ? [...m.languages] : null;
-      this.jellyfin.watch(m.movieFile ? `${id}:${m.movieFile.id}` : null, () => this.api.movieJellyfinLink(id));
+      this.serverLinks.watch(m.movieFile ? `${id}:${m.movieFile.id}` : null, () => this.api.movieLinks(id));
       void this.loadPlayStatus(id, m.movieFile ? `${id}:${m.movieFile.id}` : null);
       await Promise.all([this.loadHistory(), this.loadSubtitles(), this.loadRequests(id)]);
     } catch (e) {

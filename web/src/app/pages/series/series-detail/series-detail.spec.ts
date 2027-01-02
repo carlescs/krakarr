@@ -198,7 +198,7 @@ describe('SeriesDetailPage', () => {
       languages: vi.fn(async () => ({ all: [], preferred: [] })),
       wantedSubtitleLanguages: vi.fn(async () => ({ enabled: false, useEmbeddedSubtitles: true, languages: [] })),
       subtitleLanguages: vi.fn(async () => []),
-      seriesJellyfinLink: vi.fn(async () => null),
+      seriesLinks: vi.fn(async () => []),
       seriesPlayStatus: vi.fn(async () => [
         { server: 'Jellyfin', watched: 1, total: 2, episodes: [{ episodeId: 1, played: true }, { episodeId: 2, played: false, progress: 0.5 }] },
         { server: 'Plex', watched: 1, total: 2, episodes: [{ episodeId: 1, played: true }] },

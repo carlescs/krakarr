@@ -1,34 +1,30 @@
-import { NgTemplateOutlet } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Api, errorMessage } from '../../../core/api';
-import { EmbySettings, JellyfinSettings, MediaServerTestResult, MediaServerUser, PathMapping, PlexSettings, WatchedMovieSettings } from '../../../core/models';
+import { MediaServer, MediaServerConnection, MediaServerTestResult, MediaServerUser, PathMapping, WatchedMovieSettings } from '../../../core/models';
 import { Dialogs } from '../../../core/dialogs';
 import { Toasts } from '../../../core/toast';
 import { SavedValues, UnsavedChanges } from '../../../core/unsaved-changes';
 import { WatchedFeature } from '../../../core/watched';
+import { PluginFields } from '../../../shared/plugin-fields/plugin-fields';
+import { Plugins } from '../../../shared/plugins/plugins';
 
-type Server = 'jellyfin' | 'emby' | 'plex';
-type UserServer = 'jellyfin' | 'emby';
-
-const SERVERS: readonly Server[] = ['jellyfin', 'emby', 'plex'];
-const NAMES: Record<Server, string> = { jellyfin: 'Jellyfin', emby: 'Emby', plex: 'Plex' };
-
-const blankJellyfin = (): JellyfinSettings => ({ url: null, apiKey: null, publicUrl: null, refreshLibrary: true, pathMappings: [], playStatusUserId: null });
-const blankEmby = (): EmbySettings => ({ url: null, apiKey: null, pathMappings: [], playStatusUserId: null });
 const defaultWatched = (): WatchedMovieSettings => ({ enabled: false, requireApproval: true, remindAfterDays: 7 });
-const blankPlex = (): PlexSettings => ({ url: null, token: null, pathMappings: [], playStatus: false });
+
+/** What a server starts with. Without accounts its play status is somebody's own, so showing it to everybody is a choice. */
+const blank = (server: MediaServer): MediaServerConnection =>
+  ({ settings: {}, refreshLibrary: true, pathMappings: [], playStatus: server.accounts, defaultAccount: null });
 
 /**
- * Admin-only media servers. Only the servers in use show a panel: the picker at the top adds one, the ✕ on a panel
- * removes it (clearing its settings). Jellyfin adds an "Open in Jellyfin" button to titles; Jellyfin, Emby and Plex are
- * asked to rescan a folder right after Krakarr imports, renames or deletes files in it, and can report watched state.
- * Each server can map Krakarr's library paths to the paths it sees. With a server in use, the "Watched movies" card
- * turns on asking requesters and staff whether to delete movies once they were watched.
+ * Admin-only media servers, which come from plugins. Only the servers in use show a panel: the picker at the top adds one,
+ * the ✕ on a panel removes it with its settings. A panel has the fields its plugin asks for, and what Krakarr does with any
+ * server: rescan a folder right after files in it changed, show what was watched, and map Krakarr's library paths to those it
+ * sees. With a server in use, the "Watched movies" card turns on asking requesters and staff whether to delete movies once
+ * they were watched.
  */
 @Component({
   selector: 'kr-media-server-settings',
-  imports: [FormsModule, NgTemplateOutlet],
+  imports: [FormsModule, PluginFields, Plugins],
   templateUrl: './media-servers.html',
   styleUrl: './media-servers.scss',
 })
@@ -36,75 +32,74 @@ export class MediaServerSettings implements OnInit {
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
   private readonly dialogs = inject(Dialogs);
-
-  protected readonly names = NAMES;
-  protected readonly jellyfin = signal<JellyfinSettings | null>(null);
-  protected readonly emby = signal<EmbySettings | null>(null);
-  protected readonly plex = signal<PlexSettings | null>(null);
-  protected readonly watched = signal<WatchedMovieSettings>(defaultWatched());
-  /** Servers with a panel, in the fixed order of {@link SERVERS}. */
-  protected readonly enabled = signal<Server[]>([]);
-  /** Servers whose settings are stored (with a URL), so removing them has to clear them on the server too. */
-  private readonly stored = signal<ReadonlySet<Server>>(new Set());
-  protected readonly enabledNames = computed(() => this.enabled().map(s => NAMES[s]).join(', '));
-  protected readonly available = computed(() => SERVERS.filter(s => !this.enabled().includes(s)));
-  protected readonly loaded = computed(() => !!this.jellyfin() && !!this.emby() && !!this.plex());
-  protected readonly results = signal<Partial<Record<Server, MediaServerTestResult>>>({});
-  protected readonly testing = signal<Server | null>(null);
-  protected readonly saving = signal(false);
-  protected readonly removing = signal<Server | null>(null);
-  /** Users of Jellyfin and Emby, to pick whose play status to show (absent until loaded). */
-  protected readonly users = signal<Partial<Record<UserServer, MediaServerUser[]>>>({});
-  protected readonly usersError = signal<Partial<Record<UserServer, string>>>({});
-  protected readonly loadingUsers = signal<UserServer | null>(null);
-
   private readonly watchedFeature = inject(WatchedFeature);
   private readonly unsaved = inject(UnsavedChanges);
-  private readonly saved = new SavedValues<{ jellyfin: JellyfinSettings; emby: EmbySettings; plex: PlexSettings; watched: WatchedMovieSettings }>();
+
+  protected readonly servers = signal<MediaServer[]>([]);
+  /** The form of each server with a panel, by its name. */
+  protected readonly forms = signal<Readonly<Record<string, MediaServerConnection>>>({});
+  protected readonly inUse = computed(() => this.servers().filter(s => this.forms()[s.name]));
+  protected readonly inUseNames = computed(() => this.inUse().map(s => s.displayName).join(', '));
+  protected readonly available = computed(() => this.servers().filter(s => s.available && !this.forms()[s.name]));
+  protected readonly watched = signal<WatchedMovieSettings>(defaultWatched());
+  protected readonly loaded = signal(false);
+  protected readonly results = signal<Readonly<Record<string, MediaServerTestResult | undefined>>>({});
+  protected readonly testing = signal<string | null>(null);
+  protected readonly saving = signal(false);
+  protected readonly removing = signal<string | null>(null);
+  /** Accounts of the servers that have them, to pick the default one (absent until loaded). */
+  private readonly accounts = signal<Readonly<Record<string, MediaServerUser[] | undefined>>>({});
+  protected readonly accountsError = signal<Readonly<Record<string, string | undefined>>>({});
+  protected readonly loadingAccounts = signal<string | null>(null);
+
+  private readonly savedServers = new SavedValues<Record<string, MediaServerConnection>>();
+  private readonly savedWatched = new SavedValues<{ watched: WatchedMovieSettings }>();
 
   constructor() {
-    this.unsaved.track('media-servers', () => SERVERS.some(s => this.serverChanged(s)) || this.saved.changed('watched', this.watched()));
+    this.unsaved.track('media-servers', () => this.inUse().some(s => this.changed(s)) || this.savedWatched.changed('watched', this.watched()));
   }
 
-  private serverChanged(server: Server): boolean {
-    switch (server) {
-      case 'jellyfin': return this.saved.changed(server, this.jellyfin());
-      case 'emby': return this.saved.changed(server, this.emby());
-      case 'plex': return this.saved.changed(server, this.plex());
-    }
-  }
-
-  /** Takes what the form shows of a server as saved. */
-  private markSaved(server: Server) {
-    const [jellyfin, emby, plex] = [this.jellyfin(), this.emby(), this.plex()];
-    if (server === 'jellyfin' && jellyfin) this.saved.set(server, jellyfin);
-    else if (server === 'emby' && emby) this.saved.set(server, emby);
-    else if (server === 'plex' && plex) this.saved.set(server, plex);
-  }
+  private changed(server: MediaServer) { return this.savedServers.changed(server.name, this.forms()[server.name]); }
 
   async ngOnInit() {
     try {
-      const [jellyfin, emby, plex, watched] = await Promise.all([
-        this.api.settings('jellyfin'), this.api.settings('emby'), this.api.settings('plex'), this.api.settings('watched'),
-      ]);
-      this.apply(jellyfin, emby, plex);
+      const [servers, watched] = await Promise.all([this.api.mediaServers(), this.api.settings('watched')]);
       this.watched.set({ ...defaultWatched(), ...watched });
-      this.saved.set('watched', this.watched());
-      const stored = SERVERS.filter(s => this.isSet(s));
-      this.stored.set(new Set(stored));
-      this.enabled.set(stored);
-      // Fill the user pickers of the servers already set up; failures just leave them to the "Load users" button.
-      for (const s of ['jellyfin', 'emby'] as const) if (stored.includes(s)) void this.loadUsers(s, true);
+      this.savedWatched.set('watched', this.watched());
+      for (const s of servers) this.apply(s);
+      this.servers.set(servers);
+      this.loaded.set(true);
+      // Fill the account pickers; failures just leave them to the "Load accounts" button.
+      for (const s of this.inUse()) if (s.accounts) void this.loadAccounts(s, true);
     } catch (e) {
       this.toasts.error(errorMessage(e));
     }
   }
 
-  protected resultFor(server: Server) { return this.results()[server]; }
+  /** Servers came or went with their plugins. Panels with edits keep them. */
+  protected async reload() {
+    try {
+      const servers = await this.api.mediaServers();
+      const edited = new Set(this.inUse().filter(s => this.changed(s)).map(s => s.name));
+      for (const s of servers) if (!edited.has(s.name)) this.apply(s);
+      this.servers.set(servers);
+      this.unsaved.check();
+    } catch (e) {
+      this.toasts.error(errorMessage(e));
+    }
+  }
 
-  protected nameOf(server: Server) { return NAMES[server]; }
+  /** Shows what is stored of a server; one that isn't stored has no panel. */
+  private apply(server: MediaServer) {
+    const form = server.connection;
+    if (form) this.savedServers.set(server.name, form);
+    this.setForm(server.name, form);
+  }
 
-  protected userError(server: UserServer) { return this.usersError()[server]; }
+  private setForm(name: string, form: MediaServerConnection | null) {
+    const { [name]: _, ...others } = this.forms();
+    this.forms.set(form ? { ...others, [name]: form } : others);
+  }
 
   protected addMapping(list: PathMapping[]) { list.push({ from: '', to: '' }); }
 
@@ -113,61 +108,51 @@ export class MediaServerSettings implements OnInit {
   /** Adds the panel of the server picked in the dropdown. */
   protected add(event: Event) {
     const select = event.target as HTMLSelectElement;
-    const server = select.value as Server;
+    const server = this.available().find(s => s.name === select.value);
     select.value = '';
-    if (!SERVERS.includes(server) || this.enabled().includes(server)) return;
-    this.enabled.update(list => SERVERS.filter(s => s === server || list.includes(s)));
+    if (!server) return;
+    const form = blank(server);
+    this.savedServers.set(server.name, form);
+    this.setForm(server.name, form);
   }
 
-  /** Removes a server after confirmation, clearing its stored settings so Krakarr stops talking to it. */
-  async remove(server: Server) {
-    if (this.removing() || !(await this.dialogs.confirm(`Remove ${NAMES[server]}? Its settings are cleared and Krakarr stops talking to it.`, { okLabel: 'Remove', danger: true }))) return;
-    if (this.stored().has(server)) {
-      this.removing.set(server);
+  /** Removes a server and its stored settings after confirmation, so Krakarr stops talking to it. */
+  async remove(server: MediaServer) {
+    if (this.removing() || !(await this.dialogs.confirm(`Remove ${server.displayName}? Its settings are cleared and Krakarr stops talking to it.`, { okLabel: 'Remove', danger: true }))) return;
+    if (server.connection) {
+      this.removing.set(server.name);
       try {
-        if (server === 'jellyfin') this.jellyfin.set(this.normalize(await this.api.saveSettings('jellyfin', blankJellyfin())));
-        else if (server === 'emby') this.emby.set(this.normalize(await this.api.saveSettings('emby', blankEmby())));
-        else this.plex.set(this.normalize(await this.api.saveSettings('plex', blankPlex())));
-        this.stored.update(s => new Set([...s].filter(x => x !== server)));
-        this.toasts.success(`${NAMES[server]} removed`);
+        await this.api.removeMediaServer(server.name);
+        this.toasts.success(`${server.displayName} removed`);
       } catch (e) {
         this.toasts.error(errorMessage(e));
         return;
       } finally {
         this.removing.set(null);
       }
-    } else if (server === 'jellyfin') {
-      this.jellyfin.set(blankJellyfin());
-    } else if (server === 'emby') {
-      this.emby.set(blankEmby());
-    } else {
-      this.plex.set(blankPlex());
     }
-    this.markSaved(server); // Blank again, whether it was stored or only being filled in.
+    this.setForm(server.name, null);
+    // Without its plugin there is nothing left of it to add again.
+    this.servers.update(list => list.filter(s => s.available || s.name !== server.name).map(s => (s.name === server.name ? { ...s, connection: null } : s)));
+    this.results.update(r => ({ ...r, [server.name]: undefined }));
+    this.accounts.update(a => ({ ...a, [server.name]: undefined }));
     this.unsaved.check();
-    this.enabled.update(list => list.filter(s => s !== server));
-    this.results.update(r => ({ ...r, [server]: undefined }));
-    if (server !== 'plex') this.users.update(u => ({ ...u, [server]: undefined }));
   }
 
-  /** Saves the servers that have a panel (removed ones were cleared when they were removed). */
+  /** Saves the servers that were added or edited, one after the other so that what was saved is known when one is refused. */
   async save() {
-    const [jellyfin, emby, plex] = [this.jellyfin(), this.emby(), this.plex()];
-    if (!jellyfin || !emby || !plex || this.saving()) return;
-    const enabled = this.enabled();
+    if (this.saving()) return;
     this.saving.set(true);
     try {
-      const [j, e, p, w] = await Promise.all([
-        enabled.includes('jellyfin') ? this.api.saveSettings('jellyfin', jellyfin) : jellyfin,
-        enabled.includes('emby') ? this.api.saveSettings('emby', emby) : emby,
-        enabled.includes('plex') ? this.api.saveSettings('plex', plex) : plex,
-        this.api.saveSettings('watched', this.watched()),
-      ]);
-      this.apply(j, e, p);
-      this.watched.set({ ...defaultWatched(), ...w });
+      for (const server of this.inUse().filter(s => s.available && (!s.connection || this.changed(s)))) {
+        const saved = await this.api.saveMediaServer(server.name, this.forms()[server.name]);
+        this.servers.update(list => list.map(s => (s.name === saved.name ? saved : s)));
+        this.apply(saved);
+      }
+      const watched = await this.api.saveSettings('watched', this.watched());
+      this.watched.set({ ...defaultWatched(), ...watched });
       this.watchedFeature.enabled.set(this.watched().enabled);
-      this.saved.set('watched', this.watched());
-      this.stored.set(new Set(SERVERS.filter(s => this.isSet(s))));
+      this.savedWatched.set('watched', this.watched());
       this.toasts.success('Settings saved');
     } catch (e) {
       this.toasts.error(errorMessage(e));
@@ -177,63 +162,43 @@ export class MediaServerSettings implements OnInit {
     }
   }
 
-  async test(server: Server) {
-    this.testing.set(server);
+  async test(server: MediaServer) {
+    this.testing.set(server.name);
     let result: MediaServerTestResult;
     try {
-      result = await this.runTest(server);
+      result = await this.api.testMediaServer(server.name, this.forms()[server.name]);
     } catch (e) {
       result = { success: false, message: errorMessage(e) };
     } finally {
       this.testing.set(null);
     }
-    this.results.update(r => ({ ...r, [server]: result }));
+    this.results.update(r => ({ ...r, [server.name]: result }));
   }
 
-  private runTest(server: Server): Promise<MediaServerTestResult> {
-    switch (server) {
-      case 'jellyfin': return this.api.testJellyfin(this.jellyfin()!);
-      case 'emby': return this.api.testEmby(this.emby()!);
-      case 'plex': return this.api.testPlex(this.plex()!);
-    }
+  protected resultText(server: MediaServer, result: MediaServerTestResult): string {
+    if (!result.success) return result.message ?? 'The test failed';
+    const connected = ['Connected to', result.serverName || server.displayName, result.version].filter(Boolean).join(' ');
+    return result.message ? `${connected}. ${result.message}` : connected;
   }
 
-  /** Lists the server's users for the play status picker; `quiet` keeps a failure out of sight (page load). */
-  async loadUsers(server: UserServer, quiet = false) {
-    const settings = server === 'jellyfin' ? this.jellyfin() : this.emby();
-    if (!settings?.url || !settings.apiKey) {
-      if (!quiet) this.usersError.update(e => ({ ...e, [server]: `Enter the ${NAMES[server]} URL and an API key first` }));
-      return;
-    }
-    this.loadingUsers.set(server);
+  /** Lists the server's accounts for the picker; `quiet` keeps a failure out of sight (page load). */
+  async loadAccounts(server: MediaServer, quiet = false) {
+    this.loadingAccounts.set(server.name);
+    let error: string | undefined;
     try {
-      const users = server === 'jellyfin' ? await this.api.jellyfinUsers(settings) : await this.api.embyUsers(settings);
-      this.users.update(u => ({ ...u, [server]: users }));
-      this.usersError.update(e => ({ ...e, [server]: undefined }));
+      const users = await this.api.mediaServerUsers(server.name, this.forms()[server.name]);
+      this.accounts.update(a => ({ ...a, [server.name]: users }));
     } catch (e) {
-      if (!quiet) this.usersError.update(errors => ({ ...errors, [server]: errorMessage(e) }));
+      if (!quiet) error = errorMessage(e);
     } finally {
-      this.loadingUsers.set(null);
+      this.loadingAccounts.set(null);
     }
+    this.accountsError.update(errors => ({ ...errors, [server.name]: error }));
   }
 
-  /** Users to offer, keeping the chosen one even before the list is loaded (shown by its id). */
-  protected userOptions(server: UserServer, selected: string | null | undefined): MediaServerUser[] {
-    const users = this.users()[server] ?? [];
+  /** Accounts to offer, keeping the chosen one even before the list is loaded (shown by its id). */
+  protected accountOptions(server: MediaServer, selected: string | null | undefined): MediaServerUser[] {
+    const users = this.accounts()[server.name] ?? [];
     return selected && !users.some(u => u.id === selected) ? [{ id: selected, name: null }, ...users] : users;
-  }
-
-  private apply(jellyfin: JellyfinSettings, emby: EmbySettings, plex: PlexSettings) {
-    this.jellyfin.set({ ...this.normalize(jellyfin), refreshLibrary: jellyfin.refreshLibrary ?? true });
-    this.emby.set(this.normalize(emby));
-    this.plex.set({ ...this.normalize(plex), playStatus: plex.playStatus ?? false });
-    for (const s of SERVERS) this.markSaved(s);
-  }
-
-  private normalize<T extends { pathMappings?: PathMapping[] }>(s: T): T { return { ...s, pathMappings: s.pathMappings ?? [] }; }
-
-  private isSet(server: Server) {
-    const s = { jellyfin: this.jellyfin, emby: this.emby, plex: this.plex }[server]();
-    return !!s?.url?.trim();
   }
 }

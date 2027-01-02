@@ -17,7 +17,7 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102161326_NotificationServiceNames";
+    public override string LastMigrationId => "20270102183040_MediaServerAccounts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1582,13 +1582,11 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(4000)
                     .HasColumnType("character varying(4000)");
 
-                b.Property<string>("EmbyUserId")
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)");
-
-                b.Property<string>("JellyfinUserId")
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)");
+                b.Property<string>("MediaServerAccounts")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("text")
+                    .HasDefaultValueSql("'{}'");
 
                 b.Property<string>("PasswordHash")
                     .IsRequired()

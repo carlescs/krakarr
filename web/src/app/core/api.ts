@@ -10,7 +10,7 @@ import {
   AuthStatus, AutomationSettings, BlocklistItem, BackupInfo, BackupList, BackupSettings, CommandInfo, DirectoryListing, DirectDownloadRequest, DownloadClientSettings, DownloadClientStatus, DownloadClientTestResult, GeneralSettings, HistoryPage, HistoryQuery, Indexer, SearchIndexer,
   IndexerTestResult, ProwlarrImportResult, ProwlarrListResult, SearchStreamEvent, Language, LanguageCatalog, LanguageSettings, TorrentDetails, MovieImportCandidate, SeriesImportCandidate, ScoredSubtitle, BestSubtitleMatches, SubtitleCandidate, SubtitleCandidates, SubtitleFile, SubtitleFileRef, PluginList, SubtitleProvider, SubtitleSettings, SubtitleSyncTools, RedundantSubtitlePage, TranscodeCapabilities, TranscodeExclusion, TranscodeBulkDeleteResult, TranscodeHistoryQuery, TranscodeJobDetail, TranscodeJobPage, TranscodeJobPosition, TranscodeRule, TranscodeScanResult, TranscodeScope, TranscodeSettings, TranscodeStatistics, TranscodeQueueCount, TranscodeStatus, WantedCounts, WantedList, WantedPage, WantedQuery, WantedType, WantedSubtitleLanguages, WantedSubtitlePage, WantedSubtitleQuery, Episode, EpisodeDetails, EpisodeNumbering, SeasonDetails, EpisodeRelease, MediaInfo, MediaType, MonitorMode, Series, SeriesListPage, SeriesListQuery, MediaManagementSettings, MetadataSettings, OrganizePreview, BulkOrganizePreview, Movie, MovieCollectionDetails, MovieCollectionSummary, MovieFilter, MovieListPage, MovieListQuery, MovieLookup, Quality, QualityProfile, CustomFormat, CustomFormatApp, CustomFormatImportResult, CustomFormatSchema, CustomFormatTestResult,
   Library, SaveLibrary, ReleaseDecision, ReleaseInfo, Credits, TitleReview, MovieDetails, SeriesDetails, PersonDetails, PersonLookup, KeywordLookup, CalendarEntry, MinimumAvailability, DiscoverPage, MovieDiscoverList, SeriesDiscoverList, RootFolder, ScheduledTaskInfo, SearchResult, SearchType, SeriesLookup, SystemStatus, TorrentStatus,
-  DashboardLayout, DashboardPanelLayout, DashboardStats, OmdbInfo, UserAccount, UserRole, JellyfinSettings, EmbySettings, PlexSettings, MediaServerTestResult, MediaServerUser, MediaServerAccounts, PlayState, RecentlyPlayed, SeriesPlayStatus, TelemetrySettings, TelemetryStatus, MediaRequest, MediaRequestPage, RequestSortKey, RequestStatus, ApproveRequestOptions, AppNotification, BackgroundTask, Subscription, SubscriptionState, Subscriber, BulkResult, UntrackedFile, BulkDownloadAction, ImportIssue, ManualImportOrigin, ManualImportRequest, ManualImportScan, DownloadMediaInfo, HealthReport, IndexerStatus, WatchedMovieSettings, WatchedMoviePage, WatchedMovieAction, WatchedMovieResult,
+  DashboardLayout, DashboardPanelLayout, DashboardStats, OmdbInfo, UserAccount, UserRole, MediaServer, MediaServerConnection, MediaServerLink, MediaServerTestResult, MediaServerUser, MediaServerAccounts, PlayState, RecentlyPlayed, SeriesPlayStatus, TelemetrySettings, TelemetryStatus, MediaRequest, MediaRequestPage, RequestSortKey, RequestStatus, ApproveRequestOptions, AppNotification, BackgroundTask, Subscription, SubscriptionState, Subscriber, BulkResult, UntrackedFile, BulkDownloadAction, ImportIssue, ManualImportOrigin, ManualImportRequest, ManualImportScan, DownloadMediaInfo, HealthReport, IndexerStatus, WatchedMovieSettings, WatchedMoviePage, WatchedMovieAction, WatchedMovieResult,
   AlternateTitle, AlternateTitleInput, DatabaseDetails, DatabaseInfo, DatabaseTargetRequest, DatabaseTestResult, DatabaseSwitchStaged,
   TwoFactorConfirmation, TwoFactorSetup, TwoFactorStatus, NotificationAgent, NotificationService, NotificationTestResult,
 } from './models';
@@ -49,7 +49,7 @@ export function needsTwoFactorCode(err: unknown): boolean {
 export type SettingsMap = {
   general: GeneralSettings; media: MediaManagementSettings; metadata: MetadataSettings;
   downloads: DownloadClientSettings; automation: AutomationSettings; subtitles: SubtitleSettings; languages: LanguageSettings;
-  jellyfin: JellyfinSettings; emby: EmbySettings; plex: PlexSettings; telemetry: TelemetrySettings; backup: BackupSettings;
+  telemetry: TelemetrySettings; backup: BackupSettings;
   watched: WatchedMovieSettings;
 };
 
@@ -145,10 +145,10 @@ export class Api {
 
   // Users (admin)
   users() { return this.get<UserAccount[]>('users'); }
-  createUser(user: { username: string; password: string; role: UserRole; jellyfinUserId?: string | null; embyUserId?: string | null }) { return this.post<UserAccount>('users', user); }
-  updateUser(id: number, user: { username: string; role: UserRole; password?: string | null; jellyfinUserId?: string | null; embyUserId?: string | null }) { return this.put<UserAccount>(`users/${id}`, user); }
-  /** Jellyfin/Emby accounts to link users to, so each sees their own watched state. */
-  mediaServerAccounts() { return this.get<MediaServerAccounts>('users/mediaserver-accounts'); }
+  createUser(user: { username: string; password: string; role: UserRole; mediaServerAccounts?: Record<string, string> }) { return this.post<UserAccount>('users', user); }
+  updateUser(id: number, user: { username: string; role: UserRole; password?: string | null; mediaServerAccounts?: Record<string, string> }) { return this.put<UserAccount>(`users/${id}`, user); }
+  /** Accounts on the media servers to link users to, so each sees their own watched state. */
+  mediaServerAccounts() { return this.get<MediaServerAccounts[]>('users/mediaserver-accounts'); }
   deleteUser(id: number) { return this.delete<void>(`users/${id}`); }
 
   // System
@@ -195,12 +195,13 @@ export class Api {
   settings<K extends keyof SettingsMap>(section: K) { return this.get<SettingsMap[K]>(`settings/${section}`); }
   saveSettings<K extends keyof SettingsMap>(section: K, value: SettingsMap[K]) { return this.put<SettingsMap[K]>(`settings/${section}`, value); }
   telemetryStatus() { return this.get<TelemetryStatus>('settings/telemetry/status'); }
-  testJellyfin(settings: JellyfinSettings) { return this.post<MediaServerTestResult>('settings/jellyfin/test', settings); }
-  testEmby(settings: EmbySettings) { return this.post<MediaServerTestResult>('settings/emby/test', settings); }
-  testPlex(settings: PlexSettings) { return this.post<MediaServerTestResult>('settings/plex/test', settings); }
-  /** Users of the Jellyfin server in `settings` (which may not be saved yet), to pick whose play status to show. */
-  jellyfinUsers(settings: JellyfinSettings) { return this.post<MediaServerUser[]>('settings/jellyfin/users', settings); }
-  embyUsers(settings: EmbySettings) { return this.post<MediaServerUser[]>('settings/emby/users', settings); }
+  /** The media servers there are, with how those in use are set up. */
+  mediaServers() { return this.get<MediaServer[]>('settings/media-servers'); }
+  saveMediaServer(name: string, connection: MediaServerConnection) { return this.put<MediaServer>(`settings/media-servers/${encodeURIComponent(name)}`, connection); }
+  removeMediaServer(name: string) { return this.delete<void>(`settings/media-servers/${encodeURIComponent(name)}`); }
+  testMediaServer(name: string, connection: MediaServerConnection) { return this.post<MediaServerTestResult>(`settings/media-servers/${encodeURIComponent(name)}/test`, connection); }
+  /** Accounts of the server in `connection` (which may not be saved yet), to pick the default one. */
+  mediaServerUsers(name: string, connection: MediaServerConnection) { return this.post<MediaServerUser[]>(`settings/media-servers/${encodeURIComponent(name)}/accounts`, connection); }
   regenerateApiKey() { return this.post<GeneralSettings>('settings/general/regenerate-api-key'); }
   qualities() { return this.get<Quality[]>('qualities'); }
   qualityProfiles() { return this.get<QualityProfile[]>('qualityprofiles'); }
@@ -304,8 +305,8 @@ export class Api {
   /** Movies of the collection that are not in the library (asks TMDB). */
   movieCollectionMissing(id: number) { return this.get<MovieLookup[]>(`movies/collections/${id}/missing`); }
   movie(id: number) { return this.get<Movie>(`movies/${id}`); }
-  /** The movie's Jellyfin page; null (HTTP 204) when Jellyfin isn't set up or doesn't have it. */
-  movieJellyfinLink(id: number) { return this.get<{ url: string } | null>(`movies/${id}/jellyfin`); }
+  /** The movie's page in each media server that can open titles. */
+  movieLinks(id: number) { return this.get<MediaServerLink[]>(`movies/${id}/mediaserver-links`); }
   /** The movie's play state on each media server set up to report it. */
   moviePlayStatus(id: number) { return this.get<PlayState[]>(`movies/${id}/playstatus`); }
   lookupMovies(term: string) { return this.get<MovieLookup[]>('movies/lookup', { term }); }
@@ -435,13 +436,11 @@ export class Api {
     return this.get<number[]>('series/ids', query as Record<string, string | number | boolean | null | undefined>);
   }
   series(id: number) { return this.get<Series>(`series/${id}`); }
-  /** The series' Jellyfin page; null (HTTP 204) when Jellyfin isn't set up or doesn't have it. */
-  seriesJellyfinLink(id: number) { return this.get<{ url: string } | null>(`series/${id}/jellyfin`); }
+  seriesLinks(id: number) { return this.get<MediaServerLink[]>(`series/${id}/mediaserver-links`); }
   /** The series' watched episodes on each media server set up to report it. */
   seriesPlayStatus(id: number) { return this.get<SeriesPlayStatus[]>(`series/${id}/playstatus`); }
   episodes(seriesId: number) { return this.get<Episode[]>(`series/${seriesId}/episodes`); }
-  /** The episode's Jellyfin page; null (HTTP 204) when Jellyfin isn't set up or doesn't have it. */
-  episodeJellyfinLink(seriesId: number, episodeId: number) { return this.get<{ url: string } | null>(`series/${seriesId}/episodes/${episodeId}/jellyfin`); }
+  episodeLinks(seriesId: number, episodeId: number) { return this.get<MediaServerLink[]>(`series/${seriesId}/episodes/${episodeId}/mediaserver-links`); }
   lookupSeries(term: string) { return this.get<SeriesLookup[]>('series/lookup', { term }); }
   addSeries(req: { tmdbId?: number; tvdbId?: number; qualityProfileId: number; rootFolderPath: string; monitor: MonitorMode; seasonFolder: boolean; searchForMissing: boolean; title?: string }) {
     return this.post<Series>('series', req);

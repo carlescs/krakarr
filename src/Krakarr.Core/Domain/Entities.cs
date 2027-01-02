@@ -37,13 +37,10 @@ public class User
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     /// <summary>
-    /// The Jellyfin account whose watched state and progress this user sees. Null = the Jellyfin user with the same name,
-    /// else the default user from the Jellyfin settings.
+    /// The accounts on media servers whose watched state and progress this user sees, by the server's name. Without one it is
+    /// the account with the same name, else the server's default account.
     /// </summary>
-    public string? JellyfinUserId { get; set; }
-
-    /// <summary>The Emby account whose watched state this user sees; null works as for <see cref="JellyfinUserId"/>.</summary>
-    public string? EmbyUserId { get; set; }
+    public Dictionary<string, string> MediaServerAccounts { get; set; } = [];
 
     /// <summary>
     /// The user's dashboard arrangement as JSON (panel order, sizes and hidden panels); null = the default layout. Panel

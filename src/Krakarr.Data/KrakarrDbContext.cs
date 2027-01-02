@@ -116,8 +116,13 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.HasIndex(x => x.Username).IsUnique();
             e.Property(x => x.Username).HasMaxLength(100);
             e.Property(x => x.SecurityStamp).HasMaxLength(64);
-            e.Property(x => x.JellyfinUserId).HasMaxLength(64);
-            e.Property(x => x.EmbyUserId).HasMaxLength(64);
+            e.Property(x => x.MediaServerAccounts).HasDefaultValueSql("'{}'").HasConversion(
+                v => JsonSerializer.Serialize(v, JsonColumn),
+                v => JsonSerializer.Deserialize<Dictionary<string, string>>(v, JsonColumn) ?? new Dictionary<string, string>(),
+                new ValueComparer<Dictionary<string, string>>(
+                    (a, b) => (a ?? new()).Count == (b ?? new()).Count && !(a ?? new()).Except(b ?? new()).Any(),
+                    v => v.Aggregate(0, (h, x) => h ^ HashCode.Combine(x.Key, x.Value)),
+                    v => new(v)));
             e.Property(x => x.DashboardLayout).HasMaxLength(4000);
             e.Property(x => x.TotpSecret).HasMaxLength(1000);
         });

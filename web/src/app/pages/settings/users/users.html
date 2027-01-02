@@ -23,9 +23,9 @@
             @if (u.role !== 'User' && !u.twoFactorEnabled && !u.passwordSignInDisabled) {
               <span class="badge ml-1 bg-amber-500/15 text-amber-300" title="Their password alone signs them in: no two-factor sign-in, and password sign-in is on">Password only</span>
             }
-            @for (s of servers; track s) {
-              @if (accountOf(s, u.username, s === 'jellyfin' ? u.jellyfinUserId : u.embyUserId); as a) {
-                <span class="block text-xs font-normal text-slate-500" [attr.data-account]="s">{{ serverLabels[s] }}: {{ a.name || a.id }}</span>
+            @for (s of servers(); track s.server) {
+              @if (accountOf(s, u.username, u.mediaServerAccounts?.[s.server]); as a) {
+                <span class="block text-xs font-normal text-slate-500" [attr.data-account]="s.server">{{ s.displayName }}: {{ a.name || a.id }}</span>
               }
             }
           </td>
@@ -73,19 +73,17 @@
           }
         </div>
       </fieldset>
-      @for (s of servers; track s) {
-        @if (accounts()[s]) {
-          <div>
-            <label class="label" [for]="'user-' + s">{{ serverLabels[s] }} account</label>
-            <select [id]="'user-' + s" class="input" [name]="s" [(ngModel)]="f[linkedField(s)]">
-              <option [ngValue]="null">{{ automaticLabel(s, f.username) }}</option>
-              @for (a of optionsFor(s, f[linkedField(s)]); track a.id) {
-                <option [ngValue]="a.id">{{ a.name || a.id }}</option>
-              }
-            </select>
-            <p class="hint">Movies and episodes show this account's watched state and progress.</p>
-          </div>
-        }
+      @for (s of servers(); track s.server) {
+        <div>
+          <label class="label" [for]="'user-' + s.server">{{ s.displayName }} account</label>
+          <select [id]="'user-' + s.server" class="input" [name]="s.server" [(ngModel)]="f.accounts[s.server]">
+            <option [ngValue]="null">{{ automaticLabel(s, f.username) }}</option>
+            @for (a of optionsFor(s, f.accounts[s.server]); track a.id) {
+              <option [ngValue]="a.id">{{ a.name || a.id }}</option>
+            }
+          </select>
+          <p class="hint">Movies and episodes show this account's watched state and progress.</p>
+        </div>
       }
       @if (twoFactorUser(f.id); as u) {
         <div class="flex flex-wrap items-center gap-3 border-t border-surface-700 pt-4">
