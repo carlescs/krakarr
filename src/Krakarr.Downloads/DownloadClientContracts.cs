@@ -18,6 +18,8 @@ public sealed record AddTorrentOptions
     public int? SeriesId { get; init; }
     public IReadOnlyList<int> EpisodeIds { get; init; } = [];
     public int? QualityId { get; init; }
+    /// <summary>See <see cref="Download.Revision"/>.</summary>
+    public int? Revision { get; init; }
     public string? IndexerName { get; init; }
     public int? IndexerId { get; init; }
     public string? DisplayName { get; init; }

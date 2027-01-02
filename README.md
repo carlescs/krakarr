@@ -95,6 +95,17 @@ Then open <http://localhost:8787>:
   `MULTi`/`DUAL` releases also count as English. Untagged releases are assumed to be in the indexer's **default
   language** (set per indexer), or English when it has none.
 
+### Propers and repacks
+
+A PROPER or REPACK replaces a faulty release of the same quality. *Settings → Download client → Automation* says what to do with them:
+
+- **Prefer and upgrade** (default): they rank before other releases of the same quality and score, and replace a file of the same
+  quality even when it already meets the profile's cutoff, as long as the profile allows upgrades and the custom format score
+  doesn't drop. A REPACK only replaces a file from the same release group. Automatic grabs (RSS sync, backlog search,
+  *Search & download*) only replace files added in the last 7 days; in *Search releases* you can pick one for any file.
+- **Prefer only:** they rank first, but never replace a file by themselves.
+- **Ignore:** they are treated like any other release.
+
 ### Custom formats
 
 - **Custom formats** (*Settings → Custom formats*) are named sets of conditions, like Radarr's and Sonarr's: release title,
@@ -983,7 +994,7 @@ API documentation (OpenAPI) is served at `/api/openapi/v1.json`.
 
 ## Roadmap
 
-- **Movies and series:** import lists such as Trakt and IMDb ([#104](https://github.com/carlescs/krakarr/issues/104)), delay profiles ([#106](https://github.com/carlescs/krakarr/issues/106)), PROPER/REPACK upgrades ([#309](https://github.com/carlescs/krakarr/issues/309)), import from Radarr and Sonarr ([#116](https://github.com/carlescs/krakarr/issues/116))
+- **Movies and series:** import lists such as Trakt and IMDb ([#104](https://github.com/carlescs/krakarr/issues/104)), delay profiles ([#106](https://github.com/carlescs/krakarr/issues/106)), import from Radarr and Sonarr ([#116](https://github.com/carlescs/krakarr/issues/116))
 - **Subtitles (Bazarr):** languages per library or title ([#311](https://github.com/carlescs/krakarr/issues/311)), encoding fixes ([#5](https://github.com/carlescs/krakarr/issues/5))
 - **Indexers (Prowlarr):** native tracker definitions, Cardigann-style ([#113](https://github.com/carlescs/krakarr/issues/113)), statistics ([#315](https://github.com/carlescs/krakarr/issues/315)), Torznab proxy for other apps
 - **Downloads:** per-torrent limits, queueing, file selection and speed schedules ([#112](https://github.com/carlescs/krakarr/issues/112)), VPN binding ([#111](https://github.com/carlescs/krakarr/issues/111)), seeding rules per indexer ([#102](https://github.com/carlescs/krakarr/issues/102)), Usenet ([#308](https://github.com/carlescs/krakarr/issues/308))

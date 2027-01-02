@@ -11,6 +11,8 @@ public sealed record ParsedRelease
     public Quality Quality { get; init; } = Qualities.Unknown;
     public bool IsProper { get; init; }
     public bool IsRepack { get; init; }
+    /// <summary>1 for a first release, 2 for a PROPER or REPACK, 3 for a REPACK2 or REAL PROPER, and so on.</summary>
+    public int Revision { get; init; } = 1;
     public string? ReleaseGroup { get; init; }
     public int? SeasonNumber { get; init; }
     public IReadOnlyList<int> EpisodeNumbers { get; init; } = [];

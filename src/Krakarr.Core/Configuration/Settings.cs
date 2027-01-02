@@ -220,11 +220,25 @@ public sealed record DownloadClientSettings : ISettingsSection
     public bool EnablePortForwarding { get; init; }
 }
 
+/// <summary>What to do with PROPER and REPACK releases, which replace a faulty release of the same quality.</summary>
+public enum ProperHandling
+{
+    /// <summary>Prefer them in searches and replace a recent file of the same quality with one.</summary>
+    PreferAndUpgrade = 0,
+    /// <summary>Prefer them in searches, but never replace a file just for one.</summary>
+    PreferOnly = 1,
+    /// <summary>Treat them like any other release.</summary>
+    Ignore = 2,
+}
+
 public sealed record AutomationSettings : ISettingsSection
 {
     public static string SectionKey => "automation";
     public int RssSyncIntervalMinutes { get; init; } = 30;
     public bool SearchOnAdd { get; init; } = true;
+
+    /// <summary>How PROPER and REPACK releases are treated.</summary>
+    public ProperHandling Propers { get; init; } = ProperHandling.PreferAndUpgrade;
 
     /// <summary>
     /// After a download fails (bad import, stalled torrent), remove the torrent and its data and search for another
@@ -261,6 +275,7 @@ public sealed record AutomationSettings : ISettingsSection
     /// <summary>A problem with the settings, or null when they are usable.</summary>
     public string? Validate()
     {
+        if (!Enum.IsDefined(Propers)) return "Unknown way to treat propers and repacks";
         if (BacklogSearchIntervalHours is < 1 or > MaxBacklogSearchIntervalHours)
             return $"Backlog search interval must be between 1 and {MaxBacklogSearchIntervalHours} hours";
         if (BacklogSearchMaxItems is < 1 or > MaxBacklogSearchMaxItems)

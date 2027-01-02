@@ -427,6 +427,13 @@ public interface ILibraryFile
 {
     int QualityId { get; set; }
     string? SceneName { get; set; }
+    string? ReleaseGroup { get; }
+    DateTimeOffset DateAdded { get; }
+    /// <summary>
+    /// The release's revision (1, or 2 and up for a PROPER or REPACK) when it was imported; null = as the scene name says.
+    /// Stored because a torrent's own name may lack the tag its indexer listed.
+    /// </summary>
+    int? Revision { get; set; }
     /// <summary>Ids of the custom formats the file's release matched when it was imported (null = not evaluated).</summary>
     List<int>? CustomFormatIds { get; set; }
     /// <summary>Custom format score of the file's release under its profile when it was imported.</summary>
@@ -445,6 +452,7 @@ public class MovieFile : ILibraryFile
     public int QualityId { get; set; }
     public string? ReleaseGroup { get; set; }
     public string? SceneName { get; set; }
+    public int? Revision { get; set; }
     public List<int>? CustomFormatIds { get; set; }
     public int CustomFormatScore { get; set; }
     public DateTimeOffset DateAdded { get; set; } = DateTimeOffset.UtcNow;
@@ -656,6 +664,7 @@ public class EpisodeFile : ILibraryFile
     public int QualityId { get; set; }
     public string? ReleaseGroup { get; set; }
     public string? SceneName { get; set; }
+    public int? Revision { get; set; }
     public List<int>? CustomFormatIds { get; set; }
     public int CustomFormatScore { get; set; }
     public DateTimeOffset DateAdded { get; set; } = DateTimeOffset.UtcNow;
@@ -760,6 +769,8 @@ public class Download
     /// <summary>Episodes this download is expected to contain (series downloads).</summary>
     public List<int> EpisodeIds { get; set; } = [];
     public int? QualityId { get; set; }
+    /// <summary>Revision the grabbed release's title names (1, or 2 and up for a PROPER or REPACK); null = not grabbed from an indexer.</summary>
+    public int? Revision { get; set; }
     public string? IndexerName { get; set; }
     /// <summary>The indexer it was grabbed from, for that indexer's seeding limits. Not a foreign key: the indexer may be deleted.</summary>
     public int? IndexerId { get; set; }

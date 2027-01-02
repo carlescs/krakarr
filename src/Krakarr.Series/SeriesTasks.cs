@@ -29,7 +29,7 @@ public sealed class SeriesRssSyncTask(
 
     private sealed record MonitoredSeries(int Id, string Title, string MetadataTitle, int? TvdbId, int? TmdbId, int LibraryId, EpisodeNumbering Numbering);
 
-    private sealed record SyncContext(DateOnly Today, LanguageSettings Languages, HashSet<int> Busy, CustomFormatSet Formats);
+    private sealed record SyncContext(DateOnly Today, LanguageSettings Languages, HashSet<int> Busy, CustomFormatSet Formats, RevisionRules Revisions);
 
     public async Task ExecuteAsync(CancellationToken cancellationToken)
     {
@@ -60,7 +60,8 @@ public sealed class SeriesRssSyncTask(
             DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime),
             await settings.GetAsync<LanguageSettings>(cancellationToken),
             await seriesService.ActiveEpisodeIdsAsync(cancellationToken),
-            await seriesService.FormatsAsync(cancellationToken));
+            await seriesService.FormatsAsync(cancellationToken),
+            RevisionRules.For(await settings.GetAsync<AutomationSettings>(cancellationToken), time.GetUtcNow(), automatic: true));
         foreach (var info in monitored)
         {
             var candidates = Candidates(info, byTitle, alternates, feed.Releases);
@@ -99,7 +100,7 @@ public sealed class SeriesRssSyncTask(
 
         var blocklist = await Downloads.FailedDownloads.ForSeriesAsync(db, series.Id, ct);
         var decisions = EpisodeDecisionEngine.Evaluate(series, series.QualityProfile, candidates, null, requireMonitored: true, context.Today,
-            new(context.Languages.For(series.Languages), context.Formats, blocklist));
+            new(context.Languages.For(series.Languages), context.Formats, blocklist, context.Revisions));
         foreach (var decision in EpisodeDecisionEngine.SelectGrabs(decisions, context.Busy))
         {
             try

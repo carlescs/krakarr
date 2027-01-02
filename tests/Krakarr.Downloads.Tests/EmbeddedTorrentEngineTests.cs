@@ -306,6 +306,7 @@ public sealed class EmbeddedTorrentEngineTests : IAsyncLifetime
             MediaType = MediaType.Movie,
             MovieId = 42,
             QualityId = 7,
+            Revision = 2,
             IndexerName = "TestIndexer",
             DisplayName = "FallbackName",
         };
@@ -321,6 +322,7 @@ public sealed class EmbeddedTorrentEngineTests : IAsyncLifetime
         Assert.Equal(MediaType.Movie, row.MediaType);
         Assert.Equal(42, row.MovieId);
         Assert.Equal(7, row.QualityId);
+        Assert.Equal(2, row.Revision);
         Assert.Equal("TestIndexer", row.IndexerName);
         Assert.Equal(12345, row.Size);
 

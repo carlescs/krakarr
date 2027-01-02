@@ -563,7 +563,7 @@ public static class MovieEndpoints
         if (movie is null) return Results.NotFound();
         if (SearchStream.Requested(request)) return SearchStream.Result(movies.SearchStreamAsync(movie, ct), links);
 
-        var (decisions, errors, indexers) = await movies.SearchAsync(movie, ct);
+        var (decisions, errors, indexers) = await movies.SearchAsync(movie, ct: ct);
         return Results.Ok(new
         {
             Releases = links.Hide(decisions.Select(ReleaseDecisionDto.From)),
