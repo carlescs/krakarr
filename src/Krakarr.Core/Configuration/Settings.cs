@@ -118,6 +118,19 @@ public enum DownloadClientKind
     Embedded = 0,
     /// <summary>An external qBittorrent instance, driven through its WebUI API.</summary>
     QBittorrent = 1,
+    /// <summary>Direct HTTP(S) downloads. Always available next to the torrent client, so it can't be selected in settings.</summary>
+    Direct = 2,
+}
+
+/// <summary>Direct (HTTP) downloads, which work the same whichever torrent client is selected.</summary>
+public sealed record DirectDownloadSettings
+{
+    public const int MaxActiveLimit = 20;
+
+    /// <summary>Direct downloads that run at once; the others wait their turn.</summary>
+    public int MaxActive { get; init; } = 3;
+    /// <summary>KiB/s for all direct downloads together, 0 = unlimited.</summary>
+    public int MaxDownloadRateKiB { get; init; }
 }
 
 public sealed record QBittorrentSettings
@@ -180,6 +193,7 @@ public sealed record DownloadClientSettings : ISettingsSection
     public static string SectionKey => "downloads";
     public DownloadClientKind Client { get; init; } = DownloadClientKind.Embedded;
     public QBittorrentSettings QBittorrent { get; init; } = new();
+    public DirectDownloadSettings Direct { get; init; } = new();
 
     // ---- Seeding policy (applies to every client) ----
     /// <summary>Seeding is done once this ratio is reached (0 = never on ratio).</summary>

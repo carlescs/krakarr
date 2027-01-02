@@ -2,10 +2,10 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
-namespace Krakarr.Data.Postgres.Migrations;
+namespace Krakarr.Data.Sqlite.Migrations;
 
 /// <inheritdoc />
-public partial class _20270102085931_PasswordSignIn : Migration
+public partial class _20270102090922_PasswordSignIn : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -13,7 +13,7 @@ public partial class _20270102085931_PasswordSignIn : Migration
         migrationBuilder.AddColumn<bool>(
             name: "PasswordSignInDisabled",
             table: "Users",
-            type: "boolean",
+            type: "INTEGER",
             nullable: false,
             defaultValue: false);
     }

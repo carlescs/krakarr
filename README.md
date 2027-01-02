@@ -478,6 +478,29 @@ SigNoz, Aspire Dashboard and so on. Changes apply right away, without a restart,
 Library totals come from a few aggregate queries every few minutes (configurable), and only while metrics are exported.
 With telemetry off, nothing listens to the instrumentation, so it costs next to nothing.
 
+### Direct downloads
+
+*Downloads → + Add download → Direct link* fetches a file from an `http://` or `https://` address. It works next to either
+torrent client. Link it to a movie or series and it is imported like a torrent; otherwise it stays in the download directory.
+
+- **Resumable:** a pause, lost connection or restart goes on where it stopped. When the file on the server changed in the
+  meantime it is fetched from the start, never mixed. Servers that can't send parts of a file start over after an interruption.
+- **Several connections:** off by default, and chosen for each download (2–16). The file is split between them, and one that
+  finishes early takes over part of the largest range left. If the server refuses some of them, Krakarr goes on with fewer.
+- **Retries:** network errors and busy servers are retried, at longer and longer intervals. A link that is gone or refused
+  (404, 403…) fails the download; *Resume* tries again and keeps what was fetched. Library downloads without progress also
+  count as [stalled](#failed-downloads).
+- **Checks:** the size is always checked, and a checksum (MD5, SHA-1, SHA-256 or SHA-512) if you enter one. Links that open a
+  web page instead of a file are refused.
+- **Logins:** `https://user:password@host/…` uses basic authentication. The credentials are only sent to that server, and the
+  address is shown without them and without its query string. Pages that need a browser login, captcha or click don't work.
+- **Limits:** *Settings → Download client → Direct downloads* sets how many run at once (3) and their total speed.
+- An imported direct download is removed with its file (the library keeps its copy), unless seeding is set to *Stop* there.
+- Addresses of the machine itself (`localhost`, link-local) are refused; the local network is allowed.
+
+The API is `POST /api/v1/downloads/direct` with `url` and optionally `connections`, `fileName`, `checksum`, `category`,
+`savePath`, `paused` and `movieId` or `seriesId`.
+
 ### Using an existing qBittorrent instead of the built-in client
 
 *Settings → Download client → qBittorrent* switches Krakarr from its built-in engine to an external qBittorrent

@@ -11,8 +11,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Krakarr.Data.Sqlite.Migrations;
 
 [DbContext(typeof(KrakarrDbContext))]
-[Migration("20270102085929_PasswordSignIn")]
-partial class _20270102085929_PasswordSignIn
+[Migration("20270102085730_DirectDownloads")]
+partial class _20270102085730_DirectDownloads
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -156,6 +156,9 @@ partial class _20270102085929_PasswordSignIn
                 b.Property<long?>("CompletedAt")
                     .HasColumnType("INTEGER");
 
+                b.Property<string>("DirectState")
+                    .HasColumnType("TEXT");
+
                 b.Property<long>("DownloadedBytes")
                     .HasColumnType("INTEGER");
 
@@ -214,6 +217,9 @@ partial class _20270102085929_PasswordSignIn
 
                 b.Property<long>("Size")
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("SourceUrl")
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("State")
                     .HasColumnType("INTEGER");
@@ -1489,9 +1495,6 @@ partial class _20270102085929_PasswordSignIn
                 b.Property<string>("PasswordHash")
                     .IsRequired()
                     .HasColumnType("TEXT");
-
-                b.Property<bool>("PasswordSignInDisabled")
-                    .HasColumnType("INTEGER");
 
                 b.Property<int>("Role")
                     .HasColumnType("INTEGER");

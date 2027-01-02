@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Events } from '../../core/events';
 import { TorrentStatus } from '../../core/models';
 import { button, mockApi, settle, setupTest, text, type } from '../../../testing/test-setup';
-import { DownloadsPage, isFinished, matchesFilter, mediaLabel, sortTorrents } from './downloads';
+import { DownloadsPage, fileNameOf, isFinished, matchesFilter, mediaLabel, sortTorrents } from './downloads';
 
 const torrent = (t: Partial<TorrentStatus>): TorrentStatus => ({
   id: 1, infoHash: 'h1', name: 'Alien.1979.1080p', state: 'Downloading', progress: 42, size: 1024, downloaded: 0, uploaded: 0, downloadRate: 0, uploadRate: 0,
@@ -271,7 +271,7 @@ describe('DownloadsPage', () => {
   it('adds a magnet link', async () => {
     const empty = { items: [], page: 1, pageSize: 200, total: 0, libraryTotal: 0 };
     const { api, fixture, el } = await render({ addMagnet: async () => undefined, movies: async () => empty, seriesList: async () => empty });
-    button(el, '+ Add torrent').click();
+    button(el, '+ Add download').click();
     await settle(fixture);
     type(el, 'textarea', 'magnet:?xt=urn:btih:abc&dn=Some.Movie');
     await settle(fixture);
@@ -279,6 +279,68 @@ describe('DownloadsPage', () => {
     await settle(fixture);
     expect(api.addMagnet).toHaveBeenCalledWith('magnet:?xt=urn:btih:abc&dn=Some.Movie', 'manual', {});
     expect(el.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  const emptyLibrary = { items: [], page: 1, pageSize: 200, total: 0, libraryTotal: 0 };
+
+  async function addDirect(configure: (dialog: HTMLElement, settled: () => Promise<void>) => Promise<void>) {
+    const { api, fixture, el } = await render({ addDirectDownload: async () => undefined, movies: async () => emptyLibrary, seriesList: async () => emptyLibrary });
+    button(el, '+ Add download').click();
+    await settle(fixture);
+    const dialog = el.querySelector('[role="dialog"]') as HTMLElement;
+    button(dialog, 'Direct link').click();
+    await settle(fixture);
+    type(dialog, '#downloads-url', 'https://files.test/Some.Movie.2020.mkv');
+    await settle(fixture);
+    await configure(dialog, () => settle(fixture));
+    button(dialog, 'Add').click();
+    await settle(fixture);
+    expect(el.querySelector('[role="dialog"]')).toBeNull();
+    return api;
+  }
+
+  it('adds a direct link with one connection by default', async () => {
+    const api = await addDirect(async dialog => { expect(dialog.querySelector('#downloads-connections')).toBeNull(); });
+    expect(api.addDirectDownload).toHaveBeenCalledWith(
+      { url: 'https://files.test/Some.Movie.2020.mkv', connections: 1, fileName: undefined, checksum: undefined }, 'manual', {});
+    expect(api.addMagnet).not.toHaveBeenCalled();
+  });
+
+  it('uses several connections for a direct link when asked to', async () => {
+    const api = await addDirect(async (dialog, settled) => {
+      (dialog.querySelector('input[type="checkbox"]') as HTMLInputElement).click();
+      await settled();
+      const select = dialog.querySelector('#downloads-connections') as HTMLSelectElement;
+      select.selectedIndex = [...select.options].findIndex(o => o.text.trim() === '8');
+      select.dispatchEvent(new Event('change'));
+      type(dialog, '#downloads-file-name', 'Other.mkv');
+      await settled();
+    });
+    expect(api.addDirectDownload).toHaveBeenCalledWith(
+      { url: 'https://files.test/Some.Movie.2020.mkv', connections: 8, fileName: 'Other.mkv', checksum: undefined }, 'manual', {});
+  });
+
+  it('shows connections instead of a swarm for direct downloads', async () => {
+    const running = torrent({ id: 5, infoHash: 'd1', name: 'File.mkv', client: 'direct', connections: 3, connectionsLimit: 4 });
+    const done = torrent({ id: 6, infoHash: 'd2', name: 'Done.mkv', client: 'direct', state: 'Completed', progress: 100 });
+    const { fixture, el } = await render({
+      downloads: async () => [running, done],
+      downloadClientStatus: async () => ({ kind: 'Embedded', connected: true, others: [{ kind: 'Direct', connected: true }] }),
+    });
+    expect(text(el)).toContain('Connections 3 of 4');
+    expect(text(el)).not.toContain('Ratio 0');
+    expect(text(el)).not.toContain('New torrents:');
+    expect(el.querySelector('[title="Download client"]')?.textContent?.trim()).toBe('Direct');
+
+    button(el, 'Finished (1)').click();
+    await settle(fixture);
+    expect(text(el)).toContain('Done.mkv');
+    expect(el.querySelector('button[title="Resume"]')).toBeNull();
+  });
+
+  it('reads the file name of a direct link', () => {
+    expect(fileNameOf(' https://host.test/a/Some%20Movie.mkv?token=x ')).toBe('Some Movie.mkv');
+    expect(fileNameOf('nonsense')).toBe('');
   });
 
   it('reports an unreachable download client', async () => {

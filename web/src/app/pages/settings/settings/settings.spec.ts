@@ -239,7 +239,7 @@ describe('SettingsPage', () => {
       providers: routed,
       api: mockApi({
         settings: async (section: string) =>
-          ({ downloads: { client: 'Embedded', qBittorrent: {} }, automation: { rssSyncIntervalMinutes: 15 }, languages: { preferred: [] } })[section] ?? {},
+          ({ downloads: { client: 'Embedded', qBittorrent: {}, direct: { maxActive: 3, maxDownloadRateKiB: 0 } }, automation: { rssSyncIntervalMinutes: 15 }, languages: { preferred: [] } })[section] ?? {},
         rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
         saveSettings: async (_: string, value: unknown) => value,
       }),
@@ -263,7 +263,7 @@ describe('SettingsPage', () => {
       providers: routed,
       api: mockApi({
         settings: async (section: string) =>
-          ({ downloads: { client: 'QBittorrent', qBittorrent: { url } }, automation: {}, languages: { preferred: [] } })[section] ?? {},
+          ({ downloads: { client: 'QBittorrent', qBittorrent: { url }, direct: { maxActive: 3, maxDownloadRateKiB: 0 } }, automation: {}, languages: { preferred: [] } })[section] ?? {},
         rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
       }),
     });
@@ -278,7 +278,7 @@ describe('SettingsPage', () => {
     const api = setupTest({
       providers: routed,
       api: mockApi({
-        settings: async (section: string) => ({ downloads: { client: 'Embedded', qBittorrent: {} }, automation, languages: { preferred: [] } })[section] ?? {},
+        settings: async (section: string) => ({ downloads: { client: 'Embedded', qBittorrent: {}, direct: { maxActive: 3, maxDownloadRateKiB: 0 } }, automation, languages: { preferred: [] } })[section] ?? {},
         rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
         saveSettings: async (_: string, value: unknown) => value,
       }),

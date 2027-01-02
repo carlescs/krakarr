@@ -58,6 +58,7 @@ public sealed class RoleAccessTests
     [InlineData("PUT", "/api/v1/episodes/1", UserRole.Manager)]
     [InlineData("GET", "/api/v1/history", UserRole.Manager)]
     [InlineData("GET", "/api/v1/downloads", UserRole.Manager)]
+    [InlineData("POST", "/api/v1/downloads/direct", UserRole.Manager)]
     [InlineData("GET", "/api/v1/search", UserRole.Manager)]
     [InlineData("GET", "/api/v1/search/indexers", UserRole.Manager)]
     [InlineData("GET", "/api/v1/system/commands", UserRole.Manager)]

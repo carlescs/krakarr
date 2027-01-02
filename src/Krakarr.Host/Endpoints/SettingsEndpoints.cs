@@ -343,6 +343,10 @@ public static class SettingsEndpoints
         if (!string.IsNullOrWhiteSpace(s.DownloadDirectory)
             && (s.DownloadDirectory.Contains('\0') || paths.Protected.Contains(Path.GetFullPath(s.DownloadDirectory))))
             return "The download directory can't be inside Krakarr's config directory or a system folder";
+        if (s.Client is not (DownloadClientKind.Embedded or DownloadClientKind.QBittorrent)) return "Choose the built-in client or qBittorrent for torrents";
+        if (s.Direct is null || s.Direct.MaxActive is < 1 or > DirectDownloadSettings.MaxActiveLimit)
+            return $"Between 1 and {DirectDownloadSettings.MaxActiveLimit} direct downloads can run at once";
+        if (s.Direct.MaxDownloadRateKiB < 0) return "The direct download limit can't be negative";
         if (s.Client != DownloadClientKind.QBittorrent) return null;
         if (string.IsNullOrWhiteSpace(s.QBittorrent.Tag)) return "A qBittorrent tag is required so Krakarr only manages its own torrents";
         var valid = Uri.TryCreate(s.QBittorrent.Url, UriKind.Absolute, out var u) && (u.Scheme == "http" || u.Scheme == "https");

@@ -59,6 +59,10 @@ public sealed record TorrentStatus
     public string? ErrorMessage { get; init; }
     /// <summary>Which client owns the torrent (<see cref="DownloadClients"/>).</summary>
     public string Client { get; init; } = DownloadClients.Embedded;
+    /// <summary>Connections a direct download uses right now; null for torrents.</summary>
+    public int? Connections { get; init; }
+    /// <summary>Connections the user allowed a direct download; null for torrents.</summary>
+    public int? ConnectionsLimit { get; init; }
 }
 
 public sealed record DownloadClientTestResult(bool Success, string? Version, string? Message);
@@ -74,6 +78,8 @@ public sealed record TorrentDetails
     public string? InfoHashV1 { get; init; }
     public string? InfoHashV2 { get; init; }
     public string? MagnetUri { get; init; }
+    /// <summary>Where a direct download comes from, without credentials or query string.</summary>
+    public string? SourceUrl { get; init; }
     public string? Comment { get; init; }
     public string? CreatedBy { get; init; }
     public DateTimeOffset? CreationDate { get; init; }

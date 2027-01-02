@@ -277,7 +277,7 @@ public sealed class EmbeddedTorrentEngine(
         InfoHash = hash,
         Name = name,
         Category = string.IsNullOrWhiteSpace(o.Category) ? "default" : o.Category,
-        SavePath = SavePathOf(o),
+        SavePath = SavePathGuard.Resolve(o, DefaultSavePath, paths),
         Paused = o.Paused,
         MediaType = o.MediaType,
         MovieId = o.MovieId,
@@ -287,26 +287,6 @@ public sealed class EmbeddedTorrentEngine(
         IndexerName = o.IndexerName,
         IndexerId = o.IndexerId,
     };
-
-    /// <summary>
-    /// The chosen save path, or the category's folder in the download directory. The category comes from requests too, so it
-    /// must not lead out of that directory ("../..", or an absolute path), and neither may end up in a protected folder.
-    /// </summary>
-    /// <exception cref="ArgumentException">The folder is not allowed.</exception>
-    private string SavePathOf(AddTorrentOptions o)
-    {
-        var savePath = o.SavePath;
-        if (string.IsNullOrWhiteSpace(savePath))
-        {
-            var category = string.IsNullOrWhiteSpace(o.Category) ? "default" : o.Category;
-            if (category.Contains('\0') || !PathGuard.IsBelow(DefaultSavePath, Path.Combine(DefaultSavePath, category)))
-                throw new ArgumentException("The category is not a valid folder name");
-            savePath = Path.Combine(DefaultSavePath, category);
-        }
-
-        savePath = PathGuard.Normalize(savePath);
-        return paths.Protected.WhyNotWritable(savePath) is { } problem ? throw new ArgumentException($"Save path not allowed: {problem}") : savePath;
-    }
 
     private async Task<Download> AddRowAsync(Download row, CancellationToken ct)
     {
