@@ -77,7 +77,7 @@ public sealed class NotificationDispatcherTests : IAsyncLifetime
 
         var bundled = Directory.CreateDirectory(Path.Combine(_config, "bundled", "notifications")).FullName;
         foreach (var name in new[] { "Webhook", "Telegram" })
-            File.Copy(Path.Combine(AppContext.BaseDirectory, $"Krakarr.Notifications.{name}.dll"), Path.Combine(bundled, name + ".dll"));
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "plugins-to-load", $"Krakarr.Notifications.{name}.plugin"), Path.Combine(bundled, name + ".dll"));
         await Plugins.ScanAsync(Ct);
     }
 
