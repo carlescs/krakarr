@@ -31,15 +31,24 @@ public sealed class IndexerRequestsTests
     [Fact]
     public async Task Follows_redirects_on_the_same_host()
     {
-        var handler = new Redirects(u => u.Scheme == "http" ? "https://idx.test/api?apikey=k" : u.AbsolutePath == "/api" ? "/v2/api?apikey=k" : null);
+        var handler = new Redirects(u => (u.Scheme, u.AbsolutePath) switch
+        {
+            ("http", _) => "https://idx.test/api?apikey=k",
+            (_, "/api") => "/v2/api?apikey=k",
+            _ => null,
+        });
+#pragma warning disable S5332 // plain http on purpose: the upgrade to https is what is tested, against a fake handler
         using var response = await SendAsync(handler, "http://idx.test/api?apikey=k");
+#pragma warning restore S5332
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("https://idx.test/v2/api?apikey=k", handler.Requests[^1].ToString());
     }
 
     [Theory]
     [InlineData("https://evil.test/api?apikey=secret")]
+#pragma warning disable S5332 // plain http on purpose: the downgrade must be refused
     [InlineData("http://idx.test/api?apikey=secret")] // downgrade
+#pragma warning restore S5332
     [InlineData("https://idx.test:8443/api?apikey=secret")]
     [InlineData("magnet:?xt=secret")]
     public async Task Never_sends_the_key_elsewhere(string target)
@@ -83,7 +92,7 @@ public sealed class IndexerRequestsTests
         using var handler = OutboundConnections.CreateHandler();
         handler.UseProxy = false;
         using var http = new HttpClient(handler);
-        var error = await Assert.ThrowsAsync<HttpRequestException>(() => http.GetAsync("http://169.254.169.254/latest/meta-data", ct));
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() => http.GetAsync("https://169.254.169.254/latest/meta-data", ct));
         Assert.Contains("link-local", PublicError.Describe(error));
 
         using var listener = new TcpListener(IPAddress.Loopback, 0);

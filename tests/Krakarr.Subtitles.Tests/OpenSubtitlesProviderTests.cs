@@ -112,7 +112,9 @@ public class OpenSubtitlesProviderTests
 
     [Theory]
     [InlineData("http://169.254.169.254/latest/meta-data")]
+#pragma warning disable S5332 // plain http on purpose: the link must be refused
     [InlineData("http://www.opensubtitles.com/download/4242")]
+#pragma warning restore S5332
     [InlineData("https://opensubtitles.com.evil.test/download/4242")]
     public async Task Ignores_download_links_to_other_hosts(string link)
     {
