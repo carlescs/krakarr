@@ -29,8 +29,7 @@ public sealed class SettingsService(KrakarrDbContext db, SettingsCache cache) : 
         var key = T.SectionKey;
         var entry = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == key, ct);
         var value = entry is null ? new T() : JsonSerializer.Deserialize<T>(entry.Value, Json) ?? new T();
-        cache.Set(T.SectionKey, value);
-        return value;
+        return (T)cache.GetOrAdd(T.SectionKey, value);
     }
 
     public async Task SaveAsync<T>(T value, CancellationToken ct = default) where T : class, ISettingsSection, new()
@@ -62,6 +61,10 @@ public sealed class SettingsCache
 
     public bool TryGet(string key, out object value) => _values.TryGetValue(key, out value!);
     public void Set(string key, object value) => _values[key] = value;
+
+    /// <summary>Caches what was read, unless a save got there first: the value read is then out of date. Returns the cached value.</summary>
+    public object GetOrAdd(string key, object value) => _values.GetOrAdd(key, value);
+
     public void RaiseChanged(string key) => Changed?.Invoke(key);
 
     /// <summary>Forgets every cached section, e.g. after settings were restored from a backup.</summary>
