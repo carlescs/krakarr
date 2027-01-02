@@ -19,7 +19,7 @@ public sealed class CredentialCheck(IPasswordHasher<User> hasher, TwoFactorServi
         if (user is null)
         {
             // Hash anyway to keep timing similar for unknown users.
-            hasher.HashPassword(new User { Username = "x", PasswordHash = "x" }, password);
+            hasher.HashPassword(new User { Username = string.Empty, PasswordHash = string.Empty }, password);
             return default;
         }
 
