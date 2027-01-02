@@ -75,7 +75,7 @@ public sealed class SearchStreamTests(KrakarrFactory factory) : IClassFixture<Kr
         var fast = await NextAsync();
         Assert.Equal("releases", fast.GetProperty("type").GetString());
         Assert.Equal("Fast", fast.GetProperty("indexer").GetProperty("indexerName").GetString());
-        Assert.Equal("Fast-1", Assert.Single(fast.GetProperty("releases").EnumerateArray()).GetProperty("release").GetProperty("guid").GetString());
+        Assert.Equal(ReleaseLinks.PublicId("Fast-1"), Assert.Single(fast.GetProperty("releases").EnumerateArray()).GetProperty("release").GetProperty("guid").GetString());
 
         torznab.Gate.SetResult();
         var slow = await NextAsync();

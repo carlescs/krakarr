@@ -66,10 +66,14 @@ public static class SearchStream
     public static bool Requested(HttpRequest request) =>
         request.Headers.Accept.Any(a => a?.Contains(ContentType, StringComparison.OrdinalIgnoreCase) == true);
 
-    /// <summary>Writes the events as newline-delimited JSON, flushing each line so the client sees it at once.</summary>
-    public static IResult Result<T>(IAsyncEnumerable<SearchStreamEvent<T>> events) => new NdjsonResult<T>(events);
+    /// <summary>
+    /// Writes the events as newline-delimited JSON, flushing each line so the client sees it at once. The releases' links
+    /// are hidden with <paramref name="links"/>.
+    /// </summary>
+    public static IResult Result<T>(IAsyncEnumerable<SearchStreamEvent<T>> events, ReleaseLinks links) where T : IReleaseRow<T> =>
+        new NdjsonResult<T>(events, links);
 
-    private sealed class NdjsonResult<T>(IAsyncEnumerable<SearchStreamEvent<T>> events) : IResult
+    private sealed class NdjsonResult<T>(IAsyncEnumerable<SearchStreamEvent<T>> events, ReleaseLinks links) : IResult where T : IReleaseRow<T>
     {
         private static readonly byte[] NewLine = "\n"u8.ToArray();
 
@@ -85,10 +89,17 @@ public static class SearchStream
 
             await foreach (var e in events.WithCancellation(ct))
             {
-                await JsonSerializer.SerializeAsync(response.Body, e, options, ct);
+                await JsonSerializer.SerializeAsync(response.Body, Hide(e), options, ct);
                 await response.Body.WriteAsync(NewLine, ct);
                 await response.Body.FlushAsync(ct);
             }
         }
+
+        private SearchStreamEvent<T> Hide(SearchStreamEvent<T> e) => e with
+        {
+            Releases = e.Releases is null ? null : links.Hide(e.Releases).ToList(),
+            Replaced = e.Replaced?.Select(ReleaseLinks.PublicId).ToList(),
+            Order = e.Order?.Select(ReleaseLinks.PublicId).ToList(),
+        };
     }
 }

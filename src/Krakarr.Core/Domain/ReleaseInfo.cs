@@ -1,12 +1,17 @@
 namespace Krakarr.Core.Domain;
 
-/// <summary>A release as returned by an indexer search or RSS feed.</summary>
+/// <summary>
+/// A release as returned by an indexer search or RSS feed. Its links may hold the indexer's API key or a passkey, so
+/// responses only carry it after <see cref="ReleaseLinks.Hide(ReleaseInfo)"/>.
+/// </summary>
 public sealed record ReleaseInfo
 {
     public required string Title { get; init; }
     public required string Guid { get; init; }
     public string? DownloadUrl { get; init; }
     public string? MagnetUrl { get; init; }
+    /// <summary>In responses, and sent back to grab the release: stands for the links (see <see cref="ReleaseLinks"/>).</summary>
+    public string? LinkToken { get; init; }
     public string? InfoHash { get; init; }
     public string? InfoUrl { get; init; }
     public long Size { get; init; }

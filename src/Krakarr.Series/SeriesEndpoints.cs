@@ -99,8 +99,10 @@ public sealed record UntrackedFileDto(string RelativePath, long Size, DateTimeOf
 public sealed record DeleteUntrackedFilesRequest(IReadOnlyList<string> Paths);
 public sealed record SeriesSearchRequest(int? SeasonNumber, IReadOnlyList<int>? EpisodeIds);
 public sealed record EpisodeReleaseDto(ReleaseInfo Release, string Quality, int QualityWeight, bool Approved, IReadOnlyList<string> Rejections, string? Episodes, bool SeasonPack, IReadOnlyList<string> Languages,
-    IReadOnlyList<string> CustomFormats, int CustomFormatScore)
+    IReadOnlyList<string> CustomFormats, int CustomFormatScore) : IReleaseRow<EpisodeReleaseDto>
 {
+    public EpisodeReleaseDto WithRelease(ReleaseInfo release) => this with { Release = release };
+
     public static EpisodeReleaseDto From(EpisodeDecision d) => new(d.Release, d.Quality.Name, d.Quality.Weight, d.Approved, d.Rejections,
         d.Episodes.Count > 0 ? SeriesService.Codes(d.Episodes) : null, d.IsSeasonPack, d.Languages,
         d.CustomFormats.Select(f => f.Name).ToList(), d.CustomFormatScore);
@@ -590,7 +592,7 @@ public static class SeriesEndpoints
         return Results.Accepted(value: command);
     }
 
-    private static async Task<IResult> ListReleasesAsync(int id, int? season, int? episodeId, HttpRequest request, SeriesService service, CancellationToken ct)
+    private static async Task<IResult> ListReleasesAsync(int id, int? season, int? episodeId, HttpRequest request, SeriesService service, ReleaseLinks links, CancellationToken ct)
     {
         var series = await service.LoadAsync(id, ct);
         if (series is null) return Results.NotFound();
@@ -598,18 +600,18 @@ public static class SeriesEndpoints
         if (episodeId is not null && episode is null) return Results.NotFound();
         if (episode is null && season is null) return Results.Problem("Specify a season or an episode", statusCode: 400);
 
-        if (SearchStream.Requested(request)) return SearchStream.Result(service.SearchStreamAsync(series, season, episode, ct));
+        if (SearchStream.Requested(request)) return SearchStream.Result(service.SearchStreamAsync(series, season, episode, ct), links);
 
         var (decisions, errors, indexers) = await service.SearchAsync(series, season, episode, requireMonitored: false, ct);
         return Results.Ok(new
         {
-            Releases = decisions.Select(EpisodeReleaseDto.From),
+            Releases = links.Hide(decisions.Select(EpisodeReleaseDto.From)),
             Errors = errors,
             Indexers = indexers,
         });
     }
 
-    private static async Task<IResult> GrabReleaseAsync(int id, GrabEpisodeReleaseRequest req, SeriesService service, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> GrabReleaseAsync(int id, GrabEpisodeReleaseRequest req, SeriesService service, ReleaseLinks links, TimeProvider time, CancellationToken ct)
     {
         var series = await service.LoadAsync(id, ct);
         if (series is null) return Results.NotFound();
@@ -621,7 +623,7 @@ public static class SeriesEndpoints
 
         try
         {
-            return Results.Ok(await service.GrabAsync(series, req.Release, decision.Episodes, ct));
+            return Results.Ok(await service.GrabAsync(series, links.Restore(req.Release), decision.Episodes, ct));
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException)
         {
