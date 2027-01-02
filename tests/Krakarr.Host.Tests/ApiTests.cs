@@ -265,6 +265,33 @@ public abstract class ApiTests
     }
 
     [Fact]
+    public async Task Direct_downloads_check_the_request_and_their_settings()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = await LoggedInClientAsync();
+        foreach (var body in new object[]
+                 {
+                     new { url = "not a link" },
+                     new { url = "file:///etc/passwd" },
+                     new { url = "https://files.example.test/a.mkv", connections = 0 },
+                     new { url = "https://files.example.test/a.mkv", connections = 17 },
+                     new { url = "https://files.example.test/a.mkv", checksum = "abc" },
+                     new { url = "https://files.example.test/a.mkv", savePath = "/etc" },
+                 })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/v1/downloads/direct", body, ct)).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync("/api/v1/downloads/direct", new { url = "https://files.example.test/a.mkv", movieId = 424242 }, ct)).StatusCode);
+
+        const string settings = "/api/v1/settings/downloads";
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync(settings, new { client = "Direct" }, ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync(settings, new { client = "Embedded", direct = new { maxActive = 0 } }, ct)).StatusCode);
+        (await client.PutAsJsonAsync(settings, new { client = "Embedded" }, ct)).EnsureSuccessStatusCode();
+        Assert.Equal(3, (await client.GetFromJsonAsync<JsonElement>(settings, ct)).GetProperty("direct").GetProperty("maxActive").GetInt32());
+    }
+
+    [Fact]
     public async Task OpenApi_document_describes_the_endpoints()
     {
         var ct = TestContext.Current.CancellationToken;

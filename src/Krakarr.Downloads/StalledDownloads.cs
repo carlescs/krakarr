@@ -47,7 +47,7 @@ public sealed class StallTracker
         }
 
         if (progressTimeout is not { } timeout || now - last.Since < timeout) return null;
-        var why = s.Seeds == 0 ? "no seeds and no progress" : "no progress";
+        var why = s.Seeds == 0 && s.Client != DownloadClients.Direct ? "no seeds and no progress" : "no progress";
         return $"Download failed: stalled ({why} for {Describe(timeout)})";
     }
 

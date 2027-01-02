@@ -21,10 +21,15 @@ public sealed class DownloadClientHealthCheck(DownloadClientRouter router) : IHe
                 ? new HealthProblem(c.Kind.ToString(), HealthSeverity.Error,
                     $"{Label(c.Kind)} is not working, so nothing can be downloaded: {c.LastError}", "/settings/downloads")
                 : new HealthProblem(c.Kind.ToString(), HealthSeverity.Warning,
-                    $"{Label(c.Kind)} still has downloads from before switching clients but is not working: {c.LastError}", "/downloads"))
+                    LeftoverProblem(c.Kind, c.LastError), "/downloads"))
             .ToList();
         return problems;
     }
+
+    /// <summary>What is wrong with a client that isn't the selected one but has downloads.</summary>
+    private static string LeftoverProblem(DownloadClientKind kind, string? error) => kind == DownloadClientKind.Direct
+        ? $"Direct downloads are not working: {error}"
+        : $"{Label(kind)} still has downloads from before switching clients but is not working: {error}";
 
     private static string Label(DownloadClientKind kind) => kind == DownloadClientKind.QBittorrent ? "qBittorrent" : "The built-in download client";
 }

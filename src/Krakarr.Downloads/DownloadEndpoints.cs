@@ -2,6 +2,7 @@ using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Http;
 using Krakarr.Data;
+using Krakarr.Downloads.Direct;
 using Krakarr.Downloads.QBittorrent;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -13,6 +14,13 @@ namespace Krakarr.Downloads;
 /// <param name="MovieId">Optional library movie to import the download into.</param>
 /// <param name="SeriesId">Optional library series to import the download into.</param>
 public sealed record AddMagnetRequest(string Magnet, string? Category, string? SavePath, bool Paused = false, int? MovieId = null, int? SeriesId = null);
+
+/// <param name="Url">The http(s) address of the file. Credentials in it (https://user:password@host/…) are sent as basic authentication.</param>
+/// <param name="Connections">Connections to fetch the file with. One unless the user asks for more; servers without range support always get one.</param>
+/// <param name="FileName">Name for the file, with its extension; null takes the server's.</param>
+/// <param name="Checksum">Optional MD5, SHA-1, SHA-256 or SHA-512 (hex, optionally prefixed "sha256:") the finished file must have.</param>
+public sealed record AddDirectRequest(string Url, string? Category, string? SavePath, bool Paused = false, int? MovieId = null, int? SeriesId = null,
+    int Connections = 1, string? FileName = null, string? Checksum = null);
 
 public sealed record GrabReleaseRequest(ReleaseInfo Release, string? Category, int? MovieId = null, int? SeriesId = null);
 
@@ -35,6 +43,7 @@ public static class DownloadEndpoints
 
         group.MapGet("/", List);
         group.MapPost("/magnet", AddMagnet);
+        group.MapPost("/direct", AddDirect);
 
         // The .torrent file is the raw body (application/x-bittorrent). A cross-site HTML form cannot send that content
         // type without a CORS preflight, so the endpoint needs no antiforgery token.
@@ -73,6 +82,12 @@ public static class DownloadEndpoints
             new ManualDownloadLink(req.MovieId, req.SeriesId), req.Category,
             new AddTorrentOptions { SavePath = await savePaths.CheckAsync(req.SavePath, ct), Paused = req.Paused },
             o => engine.AddMagnetAsync(req.Magnet, o, ct), ct));
+
+    private static Task<IResult> AddDirect(AddDirectRequest req, IDirectDownloads direct, ManualDownloadLinks links, SavePathGuard savePaths, CancellationToken ct) =>
+        AddAsync(async () => await links.AddAsync(
+            new ManualDownloadLink(req.MovieId, req.SeriesId), req.Category,
+            new AddTorrentOptions { SavePath = await savePaths.CheckAsync(req.SavePath, ct), Paused = req.Paused },
+            o => direct.AddAsync(new DirectDownloadRequest(req.Url, req.Connections, req.FileName, req.Checksum), o, ct), ct));
 
     private static Task<IResult> GrabRelease(GrabReleaseRequest req, IDownloadService downloads, ManualDownloadLinks links, CancellationToken ct) =>
         AddAsync(() => links.AddAsync(

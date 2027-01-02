@@ -711,21 +711,29 @@ public static class DownloadClients
 {
     public const string Embedded = "embedded";
     public const string QBittorrent = "qbittorrent";
+    /// <summary>Plain HTTP(S) downloads, which Krakarr fetches itself whichever torrent client is selected.</summary>
+    public const string Direct = "direct";
 }
 
-/// <summary>A torrent tracked by Krakarr, in the built-in engine or an external client.</summary>
+/// <summary>A torrent (in the built-in engine or an external client) or a direct HTTP download tracked by Krakarr.</summary>
 public class Download
 {
     public int Id { get; set; }
     /// <summary>Which client owns the torrent (<see cref="DownloadClients"/>).</summary>
     public string Client { get; set; } = DownloadClients.Embedded;
-    /// <summary>Lower-case hex info hash (v1 or v2).</summary>
+    /// <summary>Lower-case hex info hash (v1 or v2); for direct downloads, the SHA-256 of the address.</summary>
     public required string InfoHash { get; set; }
     public required string Name { get; set; }
     public string Category { get; set; } = "default";
     public string? MagnetUri { get; set; }
     /// <summary>Path of the stored .torrent file, if added from a torrent file.</summary>
     public string? TorrentFilePath { get; set; }
+    /// <summary>Address of a direct download. It may hold credentials or a signed token, so it never leaves the API whole.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? SourceUrl { get; set; }
+    /// <summary>What a direct download needs to resume: file name, version of the remote file and finished ranges (JSON).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? DirectState { get; set; }
     public required string SavePath { get; set; }
     public DownloadState State { get; set; } = DownloadState.Queued;
     public bool Paused { get; set; }

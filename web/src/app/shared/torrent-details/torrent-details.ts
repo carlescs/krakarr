@@ -12,7 +12,7 @@ import { SortHeader } from '../sort-header/sort-header';
 
 type Tab = 'overview' | 'files' | 'peers' | 'trackers';
 
-/** Live details of one torrent (works for the built-in engine and qBittorrent). */
+/** Live details of one torrent (works for the built-in engine and qBittorrent) or direct download. */
 @Component({
   selector: 'kr-torrent-details',
   imports: [RouterLink, Modal, Progress, StateBadge, SortHeader, BytesPipe, SpeedPipe, DurationPipe, DatePipe, DecimalPipe],
@@ -25,9 +25,12 @@ export class TorrentDetailsDialog implements OnInit, OnDestroy {
   readonly closed = output<void>();
 
   private readonly api = inject(Api);
-  protected readonly tabs: { id: Tab; label: string }[] = [
+  private static readonly allTabs: { id: Tab; label: string }[] = [
     { id: 'overview', label: 'Overview' }, { id: 'files', label: 'Files' }, { id: 'peers', label: 'Peers' }, { id: 'trackers', label: 'Trackers' },
   ];
+  /** A plain HTTP download: no swarm, upload or trackers to show. */
+  protected readonly direct = computed(() => this.details()?.status?.client === 'direct');
+  protected readonly tabs = computed(() => this.direct() ? TorrentDetailsDialog.allTabs.slice(0, 2) : TorrentDetailsDialog.allTabs);
   protected readonly tab = signal<Tab>('overview');
   protected readonly details = signal<TorrentDetails | null>(null);
   protected readonly error = signal<string | null>(null);

@@ -15,7 +15,7 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102083048_TwoFactor";
+    public override string LastMigrationId => "20270102085730_DirectDownloads";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -158,6 +158,9 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.Property<long?>("CompletedAt")
                     .HasColumnType("INTEGER");
 
+                b.Property<string>("DirectState")
+                    .HasColumnType("TEXT");
+
                 b.Property<long>("DownloadedBytes")
                     .HasColumnType("INTEGER");
 
@@ -216,6 +219,9 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<long>("Size")
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("SourceUrl")
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("State")
                     .HasColumnType("INTEGER");

@@ -340,6 +340,8 @@ export interface TorrentStatus {
   importMessage?: string; errorMessage?: string;
   /** The client that owns the torrent. */
   client: DownloadClientName;
+  /** Connections in use and allowed (direct downloads only). */
+  connections?: number; connectionsLimit?: number;
 }
 /** The library item a download belongs to (`GET downloads/media`), keyed by the download id. */
 export interface DownloadMediaInfo {
@@ -374,7 +376,7 @@ export interface ManualImportFile {
 export interface ManualImportOrigin { downloadId?: number; path?: string; }
 export interface ManualImportRequest extends ManualImportOrigin { move: boolean; files: ManualImportFile[]; }
 /** `Download.Client` values on the server. */
-export type DownloadClientName = 'embedded' | 'qbittorrent';
+export type DownloadClientName = 'embedded' | 'qbittorrent' | 'direct';
 
 /** A release that is never grabbed again automatically (GET /blocklist). */
 export interface BlocklistItem {
@@ -478,7 +480,11 @@ export interface TelemetrySettings {
   exportTraces: boolean; exportMetrics: boolean; exportLogs: boolean; traceSampleRatio: number; metricExportIntervalSeconds: number; libraryStatsIntervalMinutes: number;
 }
 export interface TelemetryStatus { active: boolean; signals: string[]; endpoint?: string | null; protocol?: string | null; error?: string | null; }
-export type DownloadClientKind = 'Embedded' | 'QBittorrent';
+/** `Direct` runs next to the selected torrent client and can't be selected itself. */
+export type DownloadClientKind = 'Embedded' | 'QBittorrent' | 'Direct';
+export interface DirectDownloadSettings { maxActive: number; maxDownloadRateKiB: number; }
+/** A file to fetch over HTTP(S); `connections` is 1 unless the user opts into more. */
+export interface DirectDownloadRequest { url: string; connections: number; fileName?: string; checksum?: string; }
 export type SeedLimitAction = 'Remove' | 'Stop';
 export interface QBittorrentSettings {
   url: string; username?: string; password?: string; apiKey?: string; tag: string; category?: string; savePath?: string;
@@ -491,7 +497,7 @@ export interface DownloadClientStatus {
   others?: { kind: DownloadClientKind; connected: boolean; error?: string }[];
 }
 export interface DownloadClientSettings {
-  client: DownloadClientKind; qBittorrent: QBittorrentSettings;
+  client: DownloadClientKind; qBittorrent: QBittorrentSettings; direct: DirectDownloadSettings;
   downloadDirectory?: string; listenPort: number; maxDownloadRateKiB: number; maxUploadRateKiB: number; maxConnections: number;
   seedRatioLimit: number; seedTimeLimitMinutes: number; seedLimitAction: SeedLimitAction; enableDht: boolean; enablePortForwarding: boolean;
 }
@@ -681,7 +687,7 @@ export interface TorrentTrackerDetails {
   message?: string | null; nextAnnounceSeconds?: number | null;
 }
 export interface TorrentDetails {
-  status: TorrentStatus; client: string; clientState?: string; infoHashV1?: string; infoHashV2?: string; magnetUri?: string; comment?: string;
+  status: TorrentStatus; client: string; clientState?: string; infoHashV1?: string; infoHashV2?: string; magnetUri?: string; sourceUrl?: string; comment?: string;
   createdBy?: string; creationDate?: string; isPrivate?: boolean; pieceSize?: number; pieceCount?: number; piecesHave?: number;
   totalSize?: number; selectedSize?: number; sessionDownloaded?: number; sessionUploaded?: number; wasted?: number; availability?: number;
   timeActiveSeconds?: number; seedingTimeSeconds?: number; connections?: number; connectionsLimit?: number; seedsConnected?: number;
