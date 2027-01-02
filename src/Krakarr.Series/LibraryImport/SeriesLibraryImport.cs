@@ -203,7 +203,6 @@ public sealed partial class SeriesLibraryImport(
     {
         var parsed = ReleaseParser.Parse(System.IO.Path.GetFileName(file));
         var id = Identify(series.Path, file);
-        string? numberingProblem = null;
         if (series.ContinuousNumbering && !parsed.IsEpisode)
         {
             // Files Krakarr named by continuous number, whichever numbering the releases use.
@@ -212,25 +211,33 @@ public sealed partial class SeriesLibraryImport(
             if (named.Count > 0 && named.All(e => e is not null)) return (named.Distinct().ToList()!, null);
         }
 
-        if (!parsed.IsEpisode && parsed.IsAbsolute && series.UsesAbsoluteNumbering)
-        {
-            var absolute = parsed.AbsoluteEpisodeNumbers.Select(n => EpisodeDecisionEngine.FindAbsolute(series.Episodes, n)).ToList();
-            if (absolute.All(e => e is not null)) return (absolute.Distinct().ToList()!, null);
-            numberingProblem = $"absolute episode {string.Join(", ", parsed.AbsoluteEpisodeNumbers)} unknown";
-        }
-
-        if (parsed is { IsDaily: true, AirDate: { } date } && series.UsesDailyNumbering)
-        {
-            var (aired, problem) = EpisodeDecisionEngine.FindByAirDate(series.Episodes, date);
-            if (aired is not null) return ([aired], null);
-            numberingProblem = char.ToLowerInvariant(problem![0]) + problem[1..];
-        }
+        var (numbered, numberingProblem) = MatchNumbering(series, parsed);
+        if (numbered is not null) return (numbered, null);
 
         if (id is not { } found) return (null, numberingProblem ?? "no episode number");
         var episodes = found.Episodes.Select(n => series.Episodes.FirstOrDefault(e => e.SeasonNumber == found.Season && e.EpisodeNumber == n)).ToList();
         return episodes.Any(e => e is null)
             ? (null, numberingProblem ?? $"{SeriesNaming.EpisodeCode(found.Season, found.Episodes)} unknown")
             : (episodes!, null);
+    }
+
+    /// <summary>
+    /// Episodes of a name without a season, by the numbering the series uses: absolute numbers or the air date. Neither
+    /// episodes nor a problem when the name has none, or the series doesn't use them.
+    /// </summary>
+    private static (IReadOnlyList<Episode>? Episodes, string? Problem) MatchNumbering(Core.Domain.Series series, ParsedRelease parsed)
+    {
+        if (parsed.IsAbsolute && series.UsesAbsoluteNumbering)
+        {
+            var absolute = parsed.AbsoluteEpisodeNumbers.Select(n => EpisodeDecisionEngine.FindAbsolute(series.Episodes, n)).ToList();
+            return absolute.All(e => e is not null)
+                ? (absolute.Distinct().ToList()!, null)
+                : (null, $"absolute episode {string.Join(", ", parsed.AbsoluteEpisodeNumbers)} unknown");
+        }
+
+        if (parsed is not { IsDaily: true, AirDate: { } date } || !series.UsesDailyNumbering) return (null, null);
+        var (aired, problem) = EpisodeDecisionEngine.FindByAirDate(series.Episodes, date);
+        return aired is not null ? ([aired], null) : (null, char.ToLowerInvariant(problem![0]) + problem[1..]);
     }
 
     /// <summary>Whether a file name carries episode numbers: season/episode, or absolute ones or an air date for series that use them.</summary>
