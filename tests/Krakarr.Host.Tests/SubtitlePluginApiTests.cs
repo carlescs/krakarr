@@ -38,7 +38,7 @@ public sealed class SubtitlePluginApiTests(KrakarrFactory factory) : IClassFixtu
         var client = await factory.AdminClientAsync(ct);
         var folder = Path.Combine(factory.Services.GetRequiredService<KrakarrPaths>().PluginsDirectory, "subtitles");
         Assert.True(Directory.Exists(folder));
-        File.Copy(Path.Combine(AppContext.BaseDirectory, "Krakarr.Subtitles.SamplePlugin.dll"), Path.Combine(folder, "sample.dll"));
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Krakarr.Subtitles.SamplePlugin.dll"), Path.Combine(folder, "sample.dll"), overwrite: true);
 
         var list = await PostAsync("scan");
         Assert.Equal(folder, list.GetProperty("directory").GetString());
