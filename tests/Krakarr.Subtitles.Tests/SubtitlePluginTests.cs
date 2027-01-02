@@ -76,12 +76,11 @@ public sealed class SubtitlePluginTests : IDisposable
 
     private string PathOf(params string[] parts) => Path.Combine([Paths.SubtitlePluginsDirectory, .. parts]);
 
-    private string AddBundled(string id, string dll = SampleDll)
+    private void AddBundled(string id, string dll = SampleDll)
     {
         var path = Path.Combine(Paths.BundledSubtitlePluginsDirectory, id + ".dll");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.Copy(Path.Combine(AppContext.BaseDirectory, dll), path);
-        return path;
     }
 
     private string AddSample(string id, bool inFolder = false)
