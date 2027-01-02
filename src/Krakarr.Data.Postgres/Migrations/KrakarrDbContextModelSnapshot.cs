@@ -17,7 +17,7 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102080242_IndexerSeeding";
+    public override string LastMigrationId => "20270102083052_TwoFactor";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1554,6 +1554,16 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(64)
                     .HasColumnType("character varying(64)");
 
+                b.Property<DateTimeOffset?>("TotpEnabledAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<long>("TotpLastStep")
+                    .HasColumnType("bigint");
+
+                b.Property<string>("TotpSecret")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)");
+
                 b.Property<string>("Username")
                     .IsRequired()
                     .HasMaxLength(100)
@@ -1614,6 +1624,29 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UserId");
 
                 b.ToTable("UserPasskeys");
+            });
+
+        modelBuilder.Entity("Krakarr.Core.Domain.UserRecoveryCode", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<byte[]>("CodeHash")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("bytea");
+
+                b.Property<int>("UserId")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId");
+
+                b.ToTable("UserRecoveryCodes");
             });
 
         modelBuilder.Entity("Krakarr.Core.Domain.WatchedMovie", b =>
@@ -1916,6 +1949,17 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
             });
 
         modelBuilder.Entity("Krakarr.Core.Domain.UserPasskey", b =>
+            {
+                b.HasOne("Krakarr.Core.Domain.User", "User")
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("User");
+            });
+
+        modelBuilder.Entity("Krakarr.Core.Domain.UserRecoveryCode", b =>
             {
                 b.HasOne("Krakarr.Core.Domain.User", "User")
                     .WithMany()

@@ -14,6 +14,7 @@ using Krakarr.Host.Auth;
 using Krakarr.Host.Backups;
 using Krakarr.Host.Database;
 using Krakarr.Host.Auth.Passkeys;
+using Krakarr.Host.Auth.TwoFactor;
 using Krakarr.Host.Endpoints;
 using Krakarr.Host.Hosting;
 using Krakarr.Host.Hubs;
@@ -200,6 +201,8 @@ builder.Services.TryAddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<LoginThrottle>();
 builder.Services.AddSingleton<SetupTokenStore>();
 builder.Services.AddSingleton<PasskeyChallenges>();
+builder.Services.AddScoped<TwoFactorService>();
+builder.Services.AddScoped<CredentialCheck>();
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -244,6 +247,7 @@ using (var scope = app.Services.CreateScope())
         scope.ServiceProvider.GetRequiredService<KrakarrDbContext>(), paths, app.Services.GetRequiredService<SettingsCache>());
     var setupRequired = !await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().Users.AnyAsync();
     app.Services.GetRequiredService<SetupTokenStore>().Initialize(setupRequired);
+    await TwoFactorResetFile.ApplyAsync(paths, scope.ServiceProvider.GetRequiredService<TwoFactorService>(), app.Logger);
 }
 
 if (restoreOutcome is { } restored)
@@ -279,6 +283,7 @@ app.UseRateLimiter();
 app.MapOpenApi("/api/openapi/{documentName}.json");
 app.MapAuthEndpoints();
 app.MapPasskeyEndpoints();
+app.MapTwoFactorEndpoints();
 app.MapUserEndpoints();
 app.MapSystemEndpoints();
 app.MapHealthEndpoints();

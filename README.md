@@ -543,7 +543,7 @@ Scripts and other tools use the key from *Settings → General*, sent in the `X-
 except for these, which need a signed-in admin so that a leaked key is harder to turn into lasting access:
 
 - reading or regenerating the key, or changing the other *General* settings;
-- changing users, passwords or passkeys;
+- changing users, passwords, passkeys or two-factor sign-in;
 - downloading, restoring or deleting backups (they hold the accounts and sign-in keys), or switching database.
 
 URLs end up in proxy logs and browser history, so `?apikey=` is only accepted by the [calendar feed](#calendar), because
@@ -566,6 +566,28 @@ Krakarr keeps only their public keys.
   created on, so add one per name if you reach Krakarr under several.
 - Each user can rename or remove their own passkeys. An admin resetting someone's password also removes that user's
   passkeys, so a lost or stolen device can't sign in afterwards.
+
+### Two-factor sign-in
+
+*Account → Two-factor sign-in* makes the password alone not enough: signing in then also takes a six-digit
+code from an authenticator app (TOTP: Aegis, 2FAS, Google Authenticator, most password managers). Confirm your password,
+scan the QR code and enter a code to turn it on; every other session is signed out.
+
+- You get ten **recovery codes**, each good for one sign-in without the app. They are shown once, so save them. Make new
+  ones, or turn two-factor off, with your password or a code.
+- The code is asked for whatever password was typed, and a failed sign-in doesn't say which of the two was wrong. Wrong
+  codes lock the username like wrong passwords do, and each code works once. The log does tell you when the password was
+  right and the code wasn't: change that password.
+- Passkeys don't ask for a code; they already verify you.
+- The app's key is encrypted in the database with the keys in `/config/keys`, and recovery codes are stored hashed.
+  Backups hold both the database and those keys, so keep them private. Codes depend on the server's clock being right.
+- **Lost the app and the recovery codes?** An admin can reset it in *Settings → Users → Edit*. Resetting the password
+  doesn't. If you are the only admin, put your username in a file called `reset-two-factor` in the config folder and
+  restart Krakarr; it deletes the file, turns two-factor off for you and logs it. You still need your password:
+  ```bash
+  docker exec krakarr sh -c 'echo admin > /config/reset-two-factor'
+  docker restart krakarr
+  ```
 
 ### Requests
 
@@ -746,6 +768,7 @@ With [Muelle](https://github.com/carlescs/muelle), label the service `muelle.rol
 - **Reverse proxies must be trusted explicitly.** `X-Forwarded-For`/`X-Forwarded-Proto` are only honoured from loopback
   and `Krakarr__TrustedProxies`, so clients cannot fake their IP (rate limits, logs) or HTTPS. If your proxy runs in
   another container or host, add its address or network; Krakarr logs a warning naming the address it ignored.
+- **A second factor.** Turn on [two-factor sign-in](#two-factor-sign-in) or use [passkeys](#passkeys), at least for admins.
 - **Sessions can be revoked.** Every request re-checks the account, so deleting a user, changing a role or changing a
   password applies at once, and a password change signs out every other session. *Settings → Account → Sign out other
   sessions* does the same without changing the password. Sign-ins also expire 30 days after the password (or passkey)

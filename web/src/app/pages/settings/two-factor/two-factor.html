@@ -1,0 +1,102 @@
+<section class="card max-w-2xl space-y-4 p-4 sm:p-5">
+  <div>
+    <div class="flex flex-wrap items-center gap-2">
+      <h2 class="flex-1 font-semibold text-white">Two-factor sign-in</h2>
+      @if (status()?.enabled) { <span class="badge bg-emerald-500/15 text-emerald-300">On</span> }
+    </div>
+    <p class="hint">Also asks for a code from an authenticator app when you sign in with your password. Passkeys don't need one.</p>
+  </div>
+
+  @if (recoveryCodes(); as codes) {
+    <div class="space-y-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-4">
+      <p class="text-sm text-amber-200">
+        Save these recovery codes somewhere safe, not only on your phone. Each signs you in once if you lose your authenticator app.
+        They won't be shown again.
+      </p>
+      <ul class="recovery-codes grid grid-cols-1 gap-x-6 gap-y-1 font-mono text-sm text-slate-100 sm:grid-cols-2">
+        @for (c of codes; track c) { <li>{{ c }}</li> }
+      </ul>
+      <div class="flex flex-wrap justify-end gap-2">
+        <button class="btn-secondary" type="button" (click)="copy(codes.join('\n'))">Copy codes</button>
+        <button class="btn-primary" type="button" (click)="recoveryCodes.set(null)">I've saved them</button>
+      </div>
+    </div>
+  }
+
+  @if (setup(); as s) {
+    <form class="space-y-4" (ngSubmit)="enable(s)">
+      <div class="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
+        <svg class="size-48 shrink-0 rounded-lg" [attr.viewBox]="'0 0 ' + s.qr.size + ' ' + s.qr.size" shape-rendering="crispEdges"
+             role="img" aria-label="QR code for your authenticator app">
+          <!-- Not a theme colour: the light theme turns white dark, and scanners need dark on light. -->
+          <rect width="100%" height="100%" fill="#fff" />
+          <path [attr.d]="s.qr.path" fill="#000" />
+        </svg>
+        <div class="min-w-0 space-y-3 text-sm text-slate-300">
+          <p>Scan this with an authenticator app, such as Aegis, 2FAS, Google Authenticator or your password manager.</p>
+          <div>
+            <p class="hint">Can't scan it? Enter this key instead:</p>
+            <p class="two-factor-key font-mono break-all text-slate-100">{{ s.key }}</p>
+            <button class="btn-ghost btn-sm" type="button" (click)="copy(s.key)">Copy key</button>
+          </div>
+        </div>
+      </div>
+      <div>
+        <label class="label" for="tf-code">Code from the app</label>
+        <input id="tf-code" class="input font-mono" name="code" [(ngModel)]="code" autocomplete="one-time-code" inputmode="numeric" maxlength="10" required />
+        <p class="hint">Turning it on signs you out on every other device.</p>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button class="btn-ghost" type="button" (click)="cancel()">Cancel</button>
+        <button class="btn-primary" type="submit" [disabled]="busy() || !code.trim()">Turn on</button>
+      </div>
+    </form>
+  } @else if (confirming(); as action) {
+    <form class="space-y-4 border-t border-surface-700 pt-4" (ngSubmit)="confirm(action)">
+      <p class="text-sm text-slate-300">
+        {{ action === 'disable'
+          ? 'Your password alone will be enough to sign in again.'
+          : 'Your current recovery codes stop working and you get new ones.' }}
+      </p>
+      <div>
+        @if (withCode()) {
+          <label class="label" for="tf-confirm-code">Two-factor code</label>
+          <input id="tf-confirm-code" class="input font-mono" name="code" [(ngModel)]="code" autocomplete="one-time-code" maxlength="30" required />
+        } @else {
+          <label class="label" for="tf-confirm-password">Current password</label>
+          <input id="tf-confirm-password" class="input" name="password" type="password" [(ngModel)]="password" autocomplete="current-password" required />
+        }
+        <button class="btn-ghost btn-sm mt-1" type="button" (click)="withCode.set(!withCode())">
+          {{ withCode() ? 'Use your password instead' : 'Use a code instead' }}
+        </button>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button class="btn-ghost" type="button" (click)="cancel()">Cancel</button>
+        <button [class]="action === 'disable' ? 'btn-danger' : 'btn-primary'" type="submit"
+                [disabled]="busy() || !(withCode() ? code.trim() : password)">
+          {{ action === 'disable' ? 'Turn off' : 'Make new codes' }}
+        </button>
+      </div>
+    </form>
+  } @else if (status(); as s) {
+    @if (s.enabled) {
+      <p class="text-sm" [class]="s.recoveryCodesLeft < 3 ? 'text-amber-200' : 'text-slate-400'">
+        On since {{ s.enabledAt | date: 'mediumDate' }} · {{ s.recoveryCodesLeft }} recovery {{ s.recoveryCodesLeft === 1 ? 'code' : 'codes' }} left
+      </p>
+      <div class="flex flex-wrap justify-end gap-2">
+        <button class="btn-secondary" type="button" (click)="ask('recovery-codes')">New recovery codes</button>
+        <button class="btn-secondary" type="button" (click)="ask('disable')">Turn off two-factor</button>
+      </div>
+    } @else {
+      <form class="space-y-4" (ngSubmit)="begin()">
+        <div>
+          <label class="label" for="tf-password">Current password</label>
+          <input id="tf-password" class="input" name="password" type="password" [(ngModel)]="password" autocomplete="current-password" required />
+        </div>
+        <div class="flex justify-end">
+          <button class="btn-primary" type="submit" [disabled]="busy() || !password">Set up two-factor</button>
+        </div>
+      </form>
+    }
+  }
+</section>

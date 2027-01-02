@@ -41,6 +41,29 @@ describe('UsersSettings', () => {
     expect(el.querySelector('#user-name')).toBeNull();
   });
 
+  it('resets the two-factor sign-in of others', async () => {
+    const confirm = vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
+    const list = users.map(u => ({ ...u, twoFactorEnabled: true }));
+    const api = setupTest({ api: mockApi({ users: async () => list, resetTwoFactor: async () => { list[1].twoFactorEnabled = false; } }) });
+    const fixture = TestBed.createComponent(UsersSettings);
+    await settle(fixture);
+    const el = fixture.nativeElement as HTMLElement;
+    const rows = [...el.querySelectorAll('tbody tr')] as HTMLElement[];
+    expect(text(rows[0])).toContain('2FA');
+    button(rows[0], 'Edit').click(); // your own is on the account page
+    await settle(fixture);
+    expect(() => button(el, 'Reset two-factor')).toThrow();
+    button(el, 'Cancel').click();
+    await settle(fixture);
+    button(rows[1], 'Edit').click();
+    await settle(fixture);
+    button(el, 'Reset two-factor').click();
+    await settle(fixture);
+    expect(api.resetTwoFactor).toHaveBeenCalledWith(2);
+    expect(() => button(el, 'Reset two-factor')).toThrow();
+    confirm.mockRestore();
+  });
+
   it('asks before Cancel throws edits away', async () => {
     const confirm = vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(false);
     setupTest({ api: mockApi({ users: async () => users }) });

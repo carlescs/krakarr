@@ -15,23 +15,34 @@
           <p class="hint">Printed in the Krakarr log at startup and saved as <code>setup-token</code> in the config folder.</p>
         </div>
       }
-      <div>
-        <label class="label" for="username">Username</label>
-        <input id="username" class="input" name="username" autocomplete="username" [(ngModel)]="username" required />
-      </div>
-      <div>
-        <label class="label" for="password">Password</label>
-        <input id="password" class="input" type="password" name="password" [autocomplete]="setup() ? 'new-password' : 'current-password'"
-               [(ngModel)]="password" required />
-        @if (setup()) { <p class="hint">At least 8 characters.</p> }
-      </div>
+      @if (codeStep()) {
+        <div>
+          <label class="label" for="code">Two-factor code</label>
+          <input #codeInput id="code" class="input font-mono" name="code" autocomplete="one-time-code" autocapitalize="none" spellcheck="false"
+                 maxlength="30" [(ngModel)]="code" required />
+          <p class="hint">From your authenticator app, or one of your recovery codes.</p>
+        </div>
+      } @else {
+        <div>
+          <label class="label" for="username">Username</label>
+          <input id="username" class="input" name="username" autocomplete="username" [(ngModel)]="username" required />
+        </div>
+        <div>
+          <label class="label" for="password">Password</label>
+          <input id="password" class="input" type="password" name="password" [autocomplete]="setup() ? 'new-password' : 'current-password'"
+                 [(ngModel)]="password" required />
+          @if (setup()) { <p class="hint">At least 8 characters.</p> }
+        </div>
+      }
       @if (error()) {
         <p class="rounded-lg bg-rose-500/10 px-3 py-2 text-sm text-rose-300">{{ error() }}</p>
       }
-      <button class="btn-primary w-full" type="submit" [disabled]="busy()">
+      <button class="btn-primary w-full" type="submit" [disabled]="busy() || (codeStep() && !code.trim())">
         {{ busy() ? 'Please wait…' : setup() ? 'Create account' : 'Sign in' }}
       </button>
-      @if (passkeys && !setup()) {
+      @if (codeStep()) {
+        <button class="btn-ghost w-full" type="button" (click)="back()" [disabled]="busy()">Back</button>
+      } @else if (passkeys && !setup()) {
         <div class="flex items-center gap-3 text-xs text-slate-500" aria-hidden="true">
           <span class="h-px flex-1 bg-surface-700"></span>or<span class="h-px flex-1 bg-surface-700"></span>
         </div>

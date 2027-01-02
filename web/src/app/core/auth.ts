@@ -28,8 +28,8 @@ export class Auth {
     return s;
   }
 
-  async login(username: string, password: string) {
-    await this.api.login(username, password);
+  async login(username: string, password: string, code?: string) {
+    await this.api.login(username, password, code);
     await this.refresh();
   }
 
