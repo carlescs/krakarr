@@ -82,9 +82,13 @@ export class IndexersPage implements OnInit {
   }
 
   protected async load() {
-    const [types, indexers] = await Promise.all([this.api.indexerTypes(), this.api.indexers()]);
-    this.types.set(types);
-    this.indexers.set(indexers);
+    try {
+      const [types, indexers] = await Promise.all([this.api.indexerTypes(), this.api.indexers()]);
+      this.types.set(types);
+      this.indexers.set(indexers);
+    } catch (e) {
+      this.toasts.error(errorMessage(e));
+    }
   }
 
   /** Undefined while the type's plugin isn't loaded. */
@@ -133,7 +137,7 @@ export class IndexersPage implements OnInit {
     if (!i && !usual) return;
     const form = i ? { ...structuredClone(i), defaultLanguage: i.defaultLanguage ?? null } : blankIndexer(usual.name);
     this.form.set(form);
-    if (this.type(form.type) && i) this.loadCategories(form);
+    if (this.type(form.type) && i) void this.loadCategories(form);
   }
 
   async loadCategories(f: Indexer) {
