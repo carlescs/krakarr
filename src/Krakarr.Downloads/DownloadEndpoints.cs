@@ -89,10 +89,10 @@ public static class DownloadEndpoints
             new AddTorrentOptions { SavePath = await savePaths.CheckAsync(req.SavePath, ct), Paused = req.Paused },
             o => direct.AddAsync(new DirectDownloadRequest(req.Url, req.Connections, req.FileName, req.Checksum), o, ct), ct));
 
-    private static Task<IResult> GrabRelease(GrabReleaseRequest req, IDownloadService downloads, ManualDownloadLinks links, CancellationToken ct) =>
+    private static Task<IResult> GrabRelease(GrabReleaseRequest req, IDownloadService downloads, ManualDownloadLinks links, ReleaseLinks releaseLinks, CancellationToken ct) =>
         AddAsync(() => links.AddAsync(
             new ManualDownloadLink(req.MovieId, req.SeriesId), req.Category, new AddTorrentOptions(),
-            o => downloads.GrabAsync(req.Release, o, ct), ct));
+            o => downloads.GrabAsync(releaseLinks.Restore(req.Release), o, ct), ct));
 
     private static Task<IReadOnlyList<DownloadMediaInfo>> ListMedia(DownloadMedia media, CancellationToken ct) =>
         media.ListAsync(ct);

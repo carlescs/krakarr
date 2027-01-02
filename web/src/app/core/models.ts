@@ -140,7 +140,7 @@ export interface SearchStreamEvent<T> {
 }
 
 export interface ReleaseInfo {
-  title: string; guid: string; downloadUrl?: string; magnetUrl?: string; infoHash?: string; infoUrl?: string;
+  title: string; guid: string; /** Stands for the links, which may hold secrets; sent back to grab. */ linkToken?: string; infoHash?: string; infoUrl?: string;
   size: number; seeders?: number; peers?: number; publishDate?: string; imdbId?: number; tmdbId?: number; tvdbId?: number;
   categories: number[]; indexerId: number; indexerName: string; indexerPriority: number;
   languages?: string[]; indexerLanguage?: string | null;

@@ -582,6 +582,9 @@ that back keeps the stored value. Changing the address a secret is sent to (qBit
 endpoint) requires entering the secret again. They are stored unencrypted in the database, so keep `/config` and its
 backups private.
 
+Search results don't show download or magnet links, because indexers often put your API key or passkey in them. API clients
+grab a result by sending its `release` back as it is: its `linkToken` stands for the links and is valid for 24 hours.
+
 ### Passkeys
 
 Anyone can add **passkeys** under *Settings → Account → Passkeys* (confirming their password) and then use *Sign in

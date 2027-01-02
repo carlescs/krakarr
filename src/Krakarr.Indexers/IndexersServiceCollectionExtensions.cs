@@ -19,6 +19,7 @@ public static class IndexersServiceCollectionExtensions
         services.AddScoped<IIndexerSearchService, IndexerSearchService>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IndexerBackoff>();
+        services.AddSingleton<Krakarr.Core.Domain.ReleaseLinks>();
         services.AddScoped<IHealthCheck, IndexerHealthCheck>();
         return services;
     }
