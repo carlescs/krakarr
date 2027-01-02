@@ -49,7 +49,7 @@ public sealed class XemClient(IHttpClientFactory httpClientFactory) : IXemClient
         }
         catch (HttpRequestException ex)
         {
-            throw new MetadataException($"Cannot reach TheXEM: {ex.Message}");
+            throw new MetadataException($"Cannot reach TheXEM: {PublicError.Describe(ex)}", inner: ex);
         }
 
         using (response)
@@ -67,7 +67,7 @@ public sealed class XemClient(IHttpClientFactory httpClientFactory) : IXemClient
             }
             catch (Exception ex) when (ex is JsonException or HttpRequestException or ResponseTooLargeException)
             {
-                throw new MetadataException($"TheXEM returned an invalid response: {ex.Message}");
+                throw new MetadataException($"TheXEM returned an invalid response: {PublicError.Describe(ex)}", inner: ex);
             }
 
             if (doc.RootElement.ValueKind == JsonValueKind.Object

@@ -1,3 +1,5 @@
+using Krakarr.Core.Plugins;
+
 namespace Krakarr.Core.Configuration;
 
 /// <summary>Marker for settings sections persisted as JSON in the settings table.</summary>
@@ -14,6 +16,12 @@ public sealed record GeneralSettings : ISettingsSection
 
     /// <summary>Whether the calendar feed accepts the API key as <c>?apikey=</c>. Nothing else ever does.</summary>
     public bool AllowApiKeyInFeedUrl { get; init; } = true;
+
+    /// <summary>
+    /// Admins and managers whose password alone signs them in only get a plain user's access, until they set up two-factor
+    /// sign-in or turn password sign-in off.
+    /// </summary>
+    public bool RequireSecondFactorForStaff { get; init; }
 }
 
 public sealed record MediaManagementSettings : ISettingsSection
@@ -28,6 +36,11 @@ public sealed record MediaManagementSettings : ISettingsSection
     public string EpisodeFileFormat { get; init; } = "{Series Title} - S{Season}E{Episode} - {Episode Title} [{Quality}] [{MediaInfo VideoCodec}]";
     /// <summary>Format for series with continuous numbering. Its files must be readable by number again: " - {Absolute Episode}".</summary>
     public string ContinuousEpisodeFileFormat { get; init; } = "{Series Title} - {Absolute Episode} - {Episode Title} [{Quality}] [{MediaInfo VideoCodec}]";
+    /// <summary>
+    /// Format for series with daily numbering. Its files must be readable by date or number again. The default has both: players
+    /// identify episodes by number, and two episodes can air on one day.
+    /// </summary>
+    public string DailyEpisodeFileFormat { get; init; } = "{Series Title} - {Air Date} - S{Season}E{Episode} - {Episode Title} [{Quality}] [{MediaInfo VideoCodec}]";
     public bool UseHardlinks { get; init; } = true;
     /// <summary>Minimum file size (MB) to consider when picking the main video file of a download.</summary>
     public int MinimumVideoFileSizeMb { get; init; } = 50;
@@ -112,6 +125,19 @@ public enum DownloadClientKind
     Embedded = 0,
     /// <summary>An external qBittorrent instance, driven through its WebUI API.</summary>
     QBittorrent = 1,
+    /// <summary>Direct HTTP(S) downloads. Always available next to the torrent client, so it can't be selected in settings.</summary>
+    Direct = 2,
+}
+
+/// <summary>Direct (HTTP) downloads, which work the same whichever torrent client is selected.</summary>
+public sealed record DirectDownloadSettings
+{
+    public const int MaxActiveLimit = 20;
+
+    /// <summary>Direct downloads that run at once; the others wait their turn.</summary>
+    public int MaxActive { get; init; } = 3;
+    /// <summary>KiB/s for all direct downloads together, 0 = unlimited.</summary>
+    public int MaxDownloadRateKiB { get; init; }
 }
 
 public sealed record QBittorrentSettings
@@ -174,6 +200,7 @@ public sealed record DownloadClientSettings : ISettingsSection
     public static string SectionKey => "downloads";
     public DownloadClientKind Client { get; init; } = DownloadClientKind.Embedded;
     public QBittorrentSettings QBittorrent { get; init; } = new();
+    public DirectDownloadSettings Direct { get; init; } = new();
 
     // ---- Seeding policy (applies to every client) ----
     /// <summary>Seeding is done once this ratio is reached (0 = never on ratio).</summary>
@@ -195,11 +222,25 @@ public sealed record DownloadClientSettings : ISettingsSection
     public bool EnablePortForwarding { get; init; }
 }
 
+/// <summary>What to do with PROPER and REPACK releases, which replace a faulty release of the same quality.</summary>
+public enum ProperHandling
+{
+    /// <summary>Prefer them in searches and replace a recent file of the same quality with one.</summary>
+    PreferAndUpgrade = 0,
+    /// <summary>Prefer them in searches, but never replace a file just for one.</summary>
+    PreferOnly = 1,
+    /// <summary>Treat them like any other release.</summary>
+    Ignore = 2,
+}
+
 public sealed record AutomationSettings : ISettingsSection
 {
     public static string SectionKey => "automation";
     public int RssSyncIntervalMinutes { get; init; } = 30;
     public bool SearchOnAdd { get; init; } = true;
+
+    /// <summary>How PROPER and REPACK releases are treated.</summary>
+    public ProperHandling Propers { get; init; } = ProperHandling.PreferAndUpgrade;
 
     /// <summary>
     /// After a download fails (bad import, stalled torrent), remove the torrent and its data and search for another
@@ -236,6 +277,7 @@ public sealed record AutomationSettings : ISettingsSection
     /// <summary>A problem with the settings, or null when they are usable.</summary>
     public string? Validate()
     {
+        if (!Enum.IsDefined(Propers)) return "Unknown way to treat propers and repacks";
         if (BacklogSearchIntervalHours is < 1 or > MaxBacklogSearchIntervalHours)
             return $"Backlog search interval must be between 1 and {MaxBacklogSearchIntervalHours} hours";
         if (BacklogSearchMaxItems is < 1 or > MaxBacklogSearchMaxItems)
@@ -330,17 +372,30 @@ public sealed record SubtitleProviderSettings
     public string? ApiKey { get; init; }
     public string? Username { get; init; }
     public string? Password { get; init; }
+    /// <summary>What the provider's plugin asks for besides the above, by key.</summary>
+    public PluginValues? Values { get; init; }
 
-    public SubtitleProviderSettings WithUnmaskedSecrets(SubtitleProviderSettings stored) => this with
+    /// <param name="extraFields">The fields of <see cref="Values"/>; null while the provider's plugin isn't loaded.</param>
+    public SubtitleProviderSettings WithUnmaskedSecrets(SubtitleProviderSettings stored, IReadOnlyList<PluginField>? extraFields)
     {
-        ApiKey = Secrets.Restore(ApiKey, stored.ApiKey),
-        Password = Secrets.Restore(Password, stored.Password),
-    };
+        var sameTargets = PluginFields.SameTargets(extraFields, Values, stored.Values);
+        return this with
+        {
+            ApiKey = sameTargets ? Secrets.Restore(ApiKey, stored.ApiKey) : ApiKey,
+            Password = sameTargets ? Secrets.Restore(Password, stored.Password) : Password,
+            Values = PluginFields.Restore(extraFields, Values, stored.Values),
+        };
+    }
 
-    public SubtitleProviderSettings Masked() => this with
+    /// <summary>Why the settings of <see cref="WithUnmaskedSecrets"/> can't be used, or null.</summary>
+    public string? Problem(IReadOnlyList<PluginField>? extraFields) =>
+        PluginFields.Problem(extraFields, Values) ?? Secrets.Problem("address", "API key", ApiKey) ?? Secrets.Problem("address", "password", Password);
+
+    public SubtitleProviderSettings Masked(IReadOnlyList<PluginField>? extraFields) => this with
     {
         ApiKey = Secrets.Hide(ApiKey),
         Password = Secrets.Hide(Password),
+        Values = PluginFields.Hide(extraFields, Values),
     };
 }
 
@@ -401,7 +456,8 @@ public sealed record SubtitleSettings : ISettingsSection
     }
 
     /// <summary>Replaces masked secrets (<see cref="Secrets.Mask"/>) with the stored ones.</summary>
-    public SubtitleSettings WithUnmaskedSecrets(SubtitleSettings stored) => this with
+    /// <param name="extraFields">The fields a provider declares for its <see cref="SubtitleProviderSettings.Values"/>; null for one that isn't loaded.</param>
+    public SubtitleSettings WithUnmaskedSecrets(SubtitleSettings stored, Func<string, IReadOnlyList<PluginField>?> extraFields) => this with
     {
         OpenSubtitles = OpenSubtitles with
         {
@@ -409,11 +465,11 @@ public sealed record SubtitleSettings : ISettingsSection
             Password = Secrets.Restore(OpenSubtitles.Password, stored.OpenSubtitles.Password),
         },
         Subdl = Subdl with { ApiKey = Secrets.Restore(Subdl.ApiKey, stored.Subdl.ApiKey) },
-        Providers = MapProviders((name, p) => p.WithUnmaskedSecrets(stored.GetProvider(name))),
+        Providers = MapProviders((name, p) => p.WithUnmaskedSecrets(stored.GetProvider(name), extraFields(name))),
     };
 
     /// <summary>Copy safe to return to the UI.</summary>
-    public SubtitleSettings Masked() => this with
+    public SubtitleSettings Masked(Func<string, IReadOnlyList<PluginField>?> extraFields) => this with
     {
         OpenSubtitles = OpenSubtitles with
         {
@@ -421,7 +477,7 @@ public sealed record SubtitleSettings : ISettingsSection
             Password = Secrets.Hide(OpenSubtitles.Password),
         },
         Subdl = Subdl with { ApiKey = Secrets.Hide(Subdl.ApiKey) },
-        Providers = MapProviders((_, p) => p.Masked()),
+        Providers = MapProviders((name, p) => p.Masked(extraFields(name))),
     };
 
     private Dictionary<string, SubtitleProviderSettings> MapProviders(Func<string, SubtitleProviderSettings, SubtitleProviderSettings> map) =>
@@ -453,43 +509,6 @@ public sealed record SubtitleSearchState : ISettingsSection
     public string? ProvidersSignature { get; init; }
 }
 
-/// <summary>Optional Jellyfin server; when set, downloaded movies and series link to their Jellyfin page and Jellyfin rescans changed folders.</summary>
-public sealed record JellyfinSettings : ISettingsSection
-{
-    /// <summary>Placeholder returned instead of the stored API key; sending it back keeps the stored value.</summary>
-    public const string ApiKeyMask = Secrets.Mask;
-    public static string SectionKey => "jellyfin";
-
-    /// <summary>Address Krakarr uses to reach Jellyfin (e.g. http://jellyfin:8096). Empty = integration off.</summary>
-    public string? Url { get; init; }
-    /// <summary>API key from Jellyfin → Dashboard → API Keys.</summary>
-    public string? ApiKey { get; init; }
-    /// <summary>Address the browser opens, when it differs from <see cref="Url"/> (e.g. https://jellyfin.example.com).</summary>
-    public string? PublicUrl { get; init; }
-    /// <summary>Ask Jellyfin to rescan a folder right after Krakarr imports, renames or deletes files in it.</summary>
-    public bool RefreshLibrary { get; init; } = true;
-    /// <summary>Translate Krakarr's library paths to the paths Jellyfin sees, when they differ.</summary>
-    public List<PathMapping> PathMappings { get; init; } = [];
-    /// <summary>
-    /// Default Jellyfin user whose watched state and progress Krakarr shows, for Krakarr users with no linked Jellyfin
-    /// account and none of the same name (see <c>User.JellyfinUserId</c>). Empty = not shown to them.
-    /// </summary>
-    public string? PlayStatusUserId { get; init; }
-
-    /// <summary>Replaces a masked API key with the stored one, unless <see cref="Url"/> changed (see <see cref="SecretsProblem"/>).</summary>
-    public JellyfinSettings WithSecretsFrom(JellyfinSettings stored) => this with { ApiKey = Secrets.Restore(ApiKey, stored.ApiKey, Url, stored.Url) };
-
-    /// <summary>Set when <see cref="WithSecretsFrom"/> kept the mask because the URL changed.</summary>
-    [System.Text.Json.Serialization.JsonIgnore]
-    public string? SecretsProblem => Secrets.Problem("Jellyfin URL", "API key", ApiKey);
-
-    /// <summary>Copy safe to return to the UI.</summary>
-    public JellyfinSettings Masked() => this with { ApiKey = Secrets.Hide(ApiKey) };
-
-    [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(Url) && !string.IsNullOrWhiteSpace(ApiKey);
-}
-
 /// <summary>
 /// A library path as Krakarr sees it (<see cref="From"/>) and the same folder as a media server sees it (<see cref="To"/>),
 /// e.g. <c>/data/movies</c> → <c>/media/movies</c> or <c>D:\Movies</c>.
@@ -498,64 +517,6 @@ public sealed record PathMapping
 {
     public string? From { get; init; }
     public string? To { get; init; }
-}
-
-/// <summary>Optional Emby server, asked to rescan library folders after imports, renames and deletes.</summary>
-public sealed record EmbySettings : ISettingsSection
-{
-    /// <summary>Placeholder returned instead of the stored API key; sending it back keeps the stored value.</summary>
-    public const string ApiKeyMask = Secrets.Mask;
-    public static string SectionKey => "emby";
-
-    /// <summary>Address Krakarr uses to reach Emby (e.g. http://emby:8096). Empty = integration off.</summary>
-    public string? Url { get; init; }
-    /// <summary>API key from Emby → Settings → Advanced → API Keys.</summary>
-    public string? ApiKey { get; init; }
-    public List<PathMapping> PathMappings { get; init; } = [];
-    /// <summary>Default Emby user for Krakarr users with no linked Emby account and none of the same name. Empty = not shown to them.</summary>
-    public string? PlayStatusUserId { get; init; }
-
-    /// <summary>Replaces a masked API key with the stored one, unless <see cref="Url"/> changed (see <see cref="SecretsProblem"/>).</summary>
-    public EmbySettings WithSecretsFrom(EmbySettings stored) => this with { ApiKey = Secrets.Restore(ApiKey, stored.ApiKey, Url, stored.Url) };
-
-    /// <summary>Set when <see cref="WithSecretsFrom"/> kept the mask because the URL changed.</summary>
-    [System.Text.Json.Serialization.JsonIgnore]
-    public string? SecretsProblem => Secrets.Problem("Emby URL", "API key", ApiKey);
-
-    /// <summary>Copy safe to return to the UI.</summary>
-    public EmbySettings Masked() => this with { ApiKey = Secrets.Hide(ApiKey) };
-
-    [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(Url) && !string.IsNullOrWhiteSpace(ApiKey);
-}
-
-/// <summary>Optional Plex Media Server, asked to rescan the affected library section after imports, renames and deletes.</summary>
-public sealed record PlexSettings : ISettingsSection
-{
-    /// <summary>Placeholder returned instead of the stored token; sending it back keeps the stored value.</summary>
-    public const string TokenMask = Secrets.Mask;
-    public static string SectionKey => "plex";
-
-    /// <summary>Address Krakarr uses to reach Plex (e.g. http://plex:32400). Empty = integration off.</summary>
-    public string? Url { get; init; }
-    /// <summary>An <c>X-Plex-Token</c> of the server owner.</summary>
-    public string? Token { get; init; }
-    public List<PathMapping> PathMappings { get; init; } = [];
-    /// <summary>Show the token owner's watched state and progress on titles and episodes.</summary>
-    public bool PlayStatus { get; init; }
-
-    /// <summary>Replaces a masked token with the stored one, unless <see cref="Url"/> changed (see <see cref="SecretsProblem"/>).</summary>
-    public PlexSettings WithSecretsFrom(PlexSettings stored) => this with { Token = Secrets.Restore(Token, stored.Token, Url, stored.Url) };
-
-    /// <summary>Set when <see cref="WithSecretsFrom"/> kept the mask because the URL changed.</summary>
-    [System.Text.Json.Serialization.JsonIgnore]
-    public string? SecretsProblem => Secrets.Problem("Plex URL", "token", Token);
-
-    /// <summary>Copy safe to return to the UI.</summary>
-    public PlexSettings Masked() => this with { Token = Secrets.Hide(Token) };
-
-    [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(Url) && !string.IsNullOrWhiteSpace(Token);
 }
 
 /// <summary>Transport of the OTLP exporter.</summary>

@@ -2,8 +2,12 @@ using System.Security.Cryptography;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Files;
+using Krakarr.Core.Http;
+using Krakarr.Core.Logging;
 using Krakarr.Data;
+using Krakarr.Host.Auth;
 using Krakarr.Media.Files;
+using Krakarr.Subtitles.Plugins;
 using Microsoft.EntityFrameworkCore;
 
 namespace Krakarr.Host.Endpoints;
@@ -18,11 +22,13 @@ public static class SettingsEndpoints
     public static IEndpointRouteBuilder MapSettingsEndpoints(this IEndpointRouteBuilder app)
     {
         var paths = app.ServiceProvider.GetRequiredService<KrakarrPaths>();
+        var subtitles = app.ServiceProvider.GetRequiredService<SubtitlePlugins>();
         var settings = app.MapGroup("/api/v1/settings").WithTags("Settings");
-        MapSection<GeneralSettings>(settings, "general", (current, incoming) => incoming with { ApiKey = current.ApiKey });
+        MapSection<GeneralSettings>(settings, "general", (current, incoming) => incoming with { ApiKey = current.ApiKey },
+            validateAsync: ValidateGeneralAsync);
         MapSection<MediaManagementSettings>(settings, "media",
             merge: (_, incoming) => incoming with { RecycleBinPath = NormalizeFolder(incoming.RecycleBinPath) },
-            validateAsync: (s, db, ct) => ValidateMediaManagementAsync(s, paths, db, ct));
+            validateAsync: (s, http) => ValidateMediaManagementAsync(s, paths, http.RequestServices.GetRequiredService<KrakarrDbContext>(), http.RequestAborted));
         MapSection<MetadataSettings>(settings, "metadata",
             merge: (current, incoming) => incoming.WithSecretsFrom(current) with { ReleaseRegion = MovieReleases.NormalizeRegion(incoming.ReleaseRegion) },
             present: s => s.Masked(),
@@ -34,24 +40,9 @@ public static class SettingsEndpoints
         MapSection<AutomationSettings>(settings, "automation",
             validate: s => s.Validate());
         MapSection<SubtitleSettings>(settings, "subtitles",
-            merge: MergeSubtitles,
-            present: PresentSubtitles,
-            validate: ValidateSubtitles);
-
-        MapSection<JellyfinSettings>(settings, "jellyfin",
-            merge: (current, incoming) => incoming.WithSecretsFrom(current),
-            present: s => s.Masked(),
-            validate: s => ValidateMediaServer("Jellyfin", s.Url, s.PublicUrl, s.PathMappings) ?? s.SecretsProblem);
-
-        MapSection<EmbySettings>(settings, "emby",
-            merge: (current, incoming) => incoming.WithSecretsFrom(current),
-            present: s => s.Masked(),
-            validate: s => ValidateUrlAndMappings("Emby", s.Url, s.PathMappings) ?? s.SecretsProblem);
-
-        MapSection<PlexSettings>(settings, "plex",
-            merge: (current, incoming) => incoming.WithSecretsFrom(current),
-            present: s => s.Masked(),
-            validate: s => ValidateUrlAndMappings("Plex", s.Url, s.PathMappings) ?? s.SecretsProblem);
+            merge: (current, incoming) => incoming.WithUnmaskedSecrets(current, subtitles.ExtraFields),
+            present: s => s.Masked(subtitles.ExtraFields),
+            validate: s => ValidateSubtitles(s, subtitles));
 
         MapSection<TelemetrySettings>(settings, "telemetry",
             merge: MergeTelemetry,
@@ -107,6 +98,7 @@ public static class SettingsEndpoints
         if (s.RecycleBinCleanupDays is < 0 or > RecycleBin.MaxCleanupDays)
             return $"Days to keep files in the recycle bin must be between 0 (forever) and {RecycleBin.MaxCleanupDays}";
         if (Krakarr.Series.SeriesNaming.ContinuousFormatProblem(s.ContinuousEpisodeFileFormat) is { } formatProblem) return formatProblem;
+        if (Krakarr.Series.SeriesNaming.DailyFormatProblem(s.DailyEpisodeFileFormat) is { } dailyProblem) return dailyProblem;
         if (s.RecycleBinPath is not { } bin) return null;
         if (paths.Protected.WhyNotWritable(bin) is { } problem) return $"Recycle bin not allowed: {problem}";
         var roots = await db.RootFolders.AsNoTracking().Select(r => r.Path).ToListAsync(ct);
@@ -119,15 +111,9 @@ public static class SettingsEndpoints
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return $"Cannot create the recycle bin: {ex.Message}";
+            return $"Cannot create the recycle bin: {PublicError.Describe(ex)}";
         }
     }
-
-    private static SubtitleSettings MergeSubtitles(SubtitleSettings current, SubtitleSettings incoming) =>
-        incoming.WithUnmaskedSecrets(current);
-
-    private static SubtitleSettings PresentSubtitles(SubtitleSettings s) =>
-        s.Masked();
 
     private static TelemetrySettings MergeTelemetry(TelemetrySettings current, TelemetrySettings incoming) => incoming with
     {
@@ -140,9 +126,6 @@ public static class SettingsEndpoints
         s.RemindAfterDays is < 1 or > WatchedMovieSettings.MaxRemindAfterDays
             ? $"Remind after between 1 and {WatchedMovieSettings.MaxRemindAfterDays} days"
             : null;
-
-    private static string? ValidateUrlAndMappings(string server, string? url, List<PathMapping>? mappings) =>
-        !IsHttpUrl(url) ? $"{server} URL must be an absolute http(s) URL" : ValidateMappings(mappings);
 
     private static async Task<object> GetLanguagesAsync(ISettingsService s, CancellationToken ct) =>
         new
@@ -204,7 +187,7 @@ public static class SettingsEndpoints
     private static async Task<IEnumerable<RootFolderDto>> ListRootFoldersAsync(KrakarrDbContext db, CancellationToken ct) =>
         (await db.RootFolders.AsNoTracking().OrderBy(r => r.Path).ToListAsync(ct)).Select(ToDto);
 
-    private static async Task<IResult> AddRootFolderAsync(AddRootFolderRequest req, KrakarrDbContext db, ISettingsService settings, KrakarrPaths paths, CancellationToken ct)
+    private static async Task<IResult> AddRootFolderAsync(AddRootFolderRequest req, KrakarrDbContext db, ISettingsService settings, KrakarrPaths paths, ILoggerFactory logs, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(req.Path) || !Path.IsPathRooted(req.Path))
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["path"] = ["An absolute path is required"] });
@@ -225,7 +208,8 @@ public static class SettingsEndpoints
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return Results.Problem($"Cannot create folder: {ex.Message}", statusCode: StatusCodes.Status400BadRequest);
+            logs.CreateLogger("Krakarr.Settings").LogWarning(ex, "Could not create root folder {Path}", LogValue.Clean(path));
+            return Results.Problem($"Cannot create folder: {PublicError.Describe(ex)}", statusCode: StatusCodes.Status400BadRequest);
         }
 
         var library = req.LibraryId is { } libraryId
@@ -269,18 +253,28 @@ public static class SettingsEndpoints
         }
     }
 
+    /// <summary>An admin without a second factor would take their own access away by requiring one.</summary>
+    private static async Task<string?> ValidateGeneralAsync(GeneralSettings settings, HttpContext http)
+    {
+        if (!settings.RequireSecondFactorForStaff || http.User.GetUserId() is not { } id) return null;
+        var caller = await http.RequestServices.GetRequiredService<UserSessions>().GetAsync(id, http.RequestAborted);
+        return caller is { HasSecondFactor: true }
+            ? null
+            : "Set up two-factor sign-in for yourself, or turn off your password sign-in, before you require it of others.";
+    }
+
     private static void MapSection<T>(
         RouteGroupBuilder group,
         string name,
         Func<T, T, T>? merge = null,
         Func<T, T>? present = null,
         Func<T, string?>? validate = null,
-        Func<T, KrakarrDbContext, CancellationToken, Task<string?>>? validateAsync = null)
+        Func<T, HttpContext, Task<string?>>? validateAsync = null)
         where T : class, ISettingsSection, new()
     {
         present ??= v => v;
         group.MapGet($"/{name}", async (ISettingsService s, CancellationToken ct) => present(await s.GetAsync<T>(ct)));
-        group.MapPut($"/{name}", async (T input, ISettingsService s, KrakarrDbContext db, CancellationToken ct) =>
+        group.MapPut($"/{name}", async (T input, ISettingsService s, HttpContext http, CancellationToken ct) =>
         {
             var value = merge is null ? input : merge(await s.GetAsync<T>(ct), input);
             if (validate?.Invoke(value) is { } error)
@@ -288,7 +282,7 @@ public static class SettingsEndpoints
                 return Results.Problem(error, statusCode: StatusCodes.Status400BadRequest);
             }
 
-            if (validateAsync is not null && await validateAsync(value, db, ct) is { } problem)
+            if (validateAsync is not null && await validateAsync(value, http) is { } problem)
             {
                 return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
             }
@@ -296,23 +290,6 @@ public static class SettingsEndpoints
             await s.SaveAsync(value, ct);
             return Results.Ok(present(value));
         });
-    }
-
-    /// <summary>True for an empty value or an absolute http(s) URL.</summary>
-    private static string? ValidateMappings(List<PathMapping>? mappings)
-    {
-        if (mappings is null) return "Path mappings must be a list";
-        if (mappings.Count > 20) return "Add at most 20 path mappings";
-        return mappings.Any(m => string.IsNullOrWhiteSpace(m.From) || string.IsNullOrWhiteSpace(m.To))
-            ? "Each path mapping needs both a Krakarr path and a server path"
-            : null;
-    }
-
-    private static string? ValidateMediaServer(string name, string? url, string? publicUrl, List<PathMapping>? mappings)
-    {
-        if (!IsHttpUrl(url)) return $"{name} URL must be an absolute http(s) URL";
-        if (!IsHttpUrl(publicUrl)) return $"{name} public URL must be an absolute http(s) URL";
-        return ValidateMappings(mappings);
     }
 
     private static string? ValidateMetadata(MetadataSettings s)
@@ -328,16 +305,23 @@ public static class SettingsEndpoints
         if (!string.IsNullOrWhiteSpace(s.DownloadDirectory)
             && (s.DownloadDirectory.Contains('\0') || paths.Protected.Contains(Path.GetFullPath(s.DownloadDirectory))))
             return "The download directory can't be inside Krakarr's config directory or a system folder";
+        if (s.Client is not (DownloadClientKind.Embedded or DownloadClientKind.QBittorrent)) return "Choose the built-in client or qBittorrent for torrents";
+        if (s.Direct is null || s.Direct.MaxActive is < 1 or > DirectDownloadSettings.MaxActiveLimit)
+            return $"Between 1 and {DirectDownloadSettings.MaxActiveLimit} direct downloads can run at once";
+        if (s.Direct.MaxDownloadRateKiB < 0) return "The direct download limit can't be negative";
         if (s.Client != DownloadClientKind.QBittorrent) return null;
         if (string.IsNullOrWhiteSpace(s.QBittorrent.Tag)) return "A qBittorrent tag is required so Krakarr only manages its own torrents";
         var valid = Uri.TryCreate(s.QBittorrent.Url, UriKind.Absolute, out var u) && (u.Scheme == "http" || u.Scheme == "https");
         return valid ? null : "qBittorrent URL must be an absolute http(s) URL";
     }
 
-    private static string? ValidateSubtitles(SubtitleSettings s)
+    private static string? ValidateSubtitles(SubtitleSettings s, SubtitlePlugins plugins)
     {
         if (s.Languages.Any(string.IsNullOrWhiteSpace)) return "Languages must not be empty";
-        return s.MinimumScoreMovies is < 0 or > 100 || s.MinimumScoreEpisodes is < 0 or > 100 ? "Minimum scores must be between 0 and 100" : null;
+        if (s.MinimumScoreMovies is < 0 or > 100 || s.MinimumScoreEpisodes is < 0 or > 100) return "Minimum scores must be between 0 and 100";
+        return s.Providers
+            .Select(p => p.Value.Problem(plugins.ExtraFields(p.Key)) is { } problem ? $"{p.Key}: {problem}" : null)
+            .FirstOrDefault(problem => problem is not null);
     }
 
     private static string? ValidateBackup(BackupSettings s)
@@ -346,9 +330,6 @@ public static class SettingsEndpoints
         return s.RetentionCount is < 1 or > 100 ? "Keep between 1 and 100 backups" : null;
     }
 
-    private static bool IsHttpUrl(string? value) =>
-        string.IsNullOrWhiteSpace(value)
-        || (Uri.TryCreate(value.Trim(), UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps));
 
     private static IResult? ValidateProfile(QualityProfile p)
     {

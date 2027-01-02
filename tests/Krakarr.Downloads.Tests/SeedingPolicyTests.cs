@@ -1,4 +1,3 @@
-using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 
 namespace Krakarr.Downloads.Tests;
@@ -22,17 +21,16 @@ public sealed class SeedingPolicyTests
     [InlineData(5, 10, 0, true)]
     public void Ratio_or_time_limit(double ratioLimit, int minutesLimit, double ratio, bool expected)
     {
-        var settings = new DownloadClientSettings { SeedRatioLimit = ratioLimit, SeedTimeLimitMinutes = minutesLimit };
-        Assert.Equal(expected, SeedingPolicy.IsDone(settings, Row(), ratio, Now));
+        Assert.Equal(expected, SeedingPolicy.IsDone(new SeedLimits(ratioLimit, minutesLimit), Row(), ratio, Now));
     }
 
     [Fact]
     public void Waits_for_completion_and_import()
     {
-        var settings = new DownloadClientSettings { SeedRatioLimit = 1 };
-        Assert.False(SeedingPolicy.IsDone(settings, Row(completedMinutesAgo: -1), 5, Now));
-        Assert.False(SeedingPolicy.IsDone(settings, Row(imported: false), 5, Now));
-        Assert.True(SeedingPolicy.IsDone(settings, Row(movieId: null, imported: false), 5, Now));
+        var limits = new SeedLimits(1, 0);
+        Assert.False(SeedingPolicy.IsDone(limits, Row(completedMinutesAgo: -1), 5, Now));
+        Assert.False(SeedingPolicy.IsDone(limits, Row(imported: false), 5, Now));
+        Assert.True(SeedingPolicy.IsDone(limits, Row(movieId: null, imported: false), 5, Now));
     }
 
     [Fact]

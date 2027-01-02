@@ -277,35 +277,17 @@ public sealed class EmbeddedTorrentEngine(
         InfoHash = hash,
         Name = name,
         Category = string.IsNullOrWhiteSpace(o.Category) ? "default" : o.Category,
-        SavePath = SavePathOf(o),
+        SavePath = SavePathGuard.Resolve(o, DefaultSavePath, paths),
         Paused = o.Paused,
         MediaType = o.MediaType,
         MovieId = o.MovieId,
         SeriesId = o.SeriesId,
         EpisodeIds = o.EpisodeIds.ToList(),
         QualityId = o.QualityId,
+        Revision = o.Revision,
         IndexerName = o.IndexerName,
+        IndexerId = o.IndexerId,
     };
-
-    /// <summary>
-    /// The chosen save path, or the category's folder in the download directory. The category comes from requests too, so it
-    /// must not lead out of that directory ("../..", or an absolute path), and neither may end up in a protected folder.
-    /// </summary>
-    /// <exception cref="ArgumentException">The folder is not allowed.</exception>
-    private string SavePathOf(AddTorrentOptions o)
-    {
-        var savePath = o.SavePath;
-        if (string.IsNullOrWhiteSpace(savePath))
-        {
-            var category = string.IsNullOrWhiteSpace(o.Category) ? "default" : o.Category;
-            if (category.Contains('\0') || !PathGuard.IsBelow(DefaultSavePath, Path.Combine(DefaultSavePath, category)))
-                throw new ArgumentException("The category is not a valid folder name");
-            savePath = Path.Combine(DefaultSavePath, category);
-        }
-
-        savePath = PathGuard.Normalize(savePath);
-        return paths.Protected.WhyNotWritable(savePath) is { } problem ? throw new ArgumentException($"Save path not allowed: {problem}") : savePath;
-    }
 
     private async Task<Download> AddRowAsync(Download row, CancellationToken ct)
     {
@@ -514,6 +496,7 @@ public sealed class EmbeddedTorrentEngine(
         var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
         var rows = await db.Downloads.Where(d => d.Client == DownloadClients.Embedded)
             .ToDictionaryAsync(d => d.InfoHash, StringComparer.OrdinalIgnoreCase, ct);
+        var seedRules = await IndexerSeedRules.LoadAsync(db, rows.Values, ct);
         var completedNow = new List<Download>();
         var toRemove = new List<(string InfoHash, string Name, bool DeleteData)>();
 
@@ -536,7 +519,7 @@ public sealed class EmbeddedTorrentEngine(
             }
 
             row.State = status.State;
-            if (manager is not null && await ApplySeedingPolicyAsync(row, status, manager)) toRemove.Add((row.InfoHash, row.Name, SeedingPolicy.DeleteDataOnRemove(row)));
+            if (manager is not null && await ApplySeedingPolicyAsync(row, status, manager, seedRules.For(row, _settings))) toRemove.Add((row.InfoHash, row.Name, SeedingPolicy.DeleteDataOnRemove(row)));
             UpdateCachedRow(row);
         }
 
@@ -571,11 +554,11 @@ public sealed class EmbeddedTorrentEngine(
     /// (returns true, the caller removes it after saving) or stopped, depending on the settings. A seeding torrent whose
     /// import failed is stopped too.
     /// </summary>
-    private async Task<bool> ApplySeedingPolicyAsync(Download row, TorrentStatus status, TorrentManager manager)
+    private async Task<bool> ApplySeedingPolicyAsync(Download row, TorrentStatus status, TorrentManager manager, SeedLimits limits)
     {
         var seedingDone = !row.Paused
             && status.State is DownloadState.Seeding or DownloadState.Completed
-            && SeedingPolicy.IsDone(_settings, row, status.Ratio, DateTimeOffset.UtcNow);
+            && SeedingPolicy.IsDone(limits, row, status.Ratio, DateTimeOffset.UtcNow);
         if (seedingDone && _settings.SeedLimitAction == SeedLimitAction.Remove) return true;
         if (status.State != DownloadState.Seeding) return false;
 

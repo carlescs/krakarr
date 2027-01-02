@@ -27,19 +27,25 @@ public abstract class SeriesSeasonLoadTests
             series.Episodes.Add(new Episode { SeasonNumber = 1, EpisodeNumber = 2 });
             // TheTVDB season 2 that scene releases still call season 1 (S01E03).
             series.Episodes.Add(new Episode { SeasonNumber = 2, EpisodeNumber = 1, SceneSeasonNumber = 1, SceneEpisodeNumber = 3 });
-            series.Episodes.Add(new Episode { SeasonNumber = 3, EpisodeNumber = 1 });
+            series.Episodes.Add(new Episode { SeasonNumber = 3, EpisodeNumber = 1, AirDate = new DateOnly(2024, 3, 15) });
             db.Series.Add(series);
             await db.SaveChangesAsync(ct);
             seriesId = series.Id;
         }
 
         using var check = _factory.Services.CreateScope();
+        var context = check.ServiceProvider.GetRequiredService<KrakarrDbContext>();
         var service = check.ServiceProvider.GetRequiredService<SeriesService>();
         var loaded = await service.LoadForSeasonsAsync(seriesId, [1], ct);
         Assert.NotNull(loaded);
         Assert.NotNull(loaded.QualityProfile);
         Assert.Equal(["1x1", "1x2", "2x1"], loaded.Episodes.Select(e => $"{e.SeasonNumber}x{e.EpisodeNumber}").Order());
         Assert.Equal(loaded.Episodes.Single(e => e.SeasonNumber == 2), SceneNumbering.Find(loaded.Episodes, 1, 3));
+
+        // A daily show's releases name dates.
+        context.ChangeTracker.Clear();
+        var daily = await service.LoadForSeasonsAsync(seriesId, [], ct, airDates: [new DateOnly(2024, 3, 15)]);
+        Assert.Equal(3, Assert.Single(daily!.Episodes).SeasonNumber);
     }
 }
 

@@ -36,6 +36,8 @@ public sealed class IndexerAndDownloadApiTests(KrakarrFactory factory) : IClassF
             enableInteractiveSearch = true,
             priority = 10,
             defaultLanguage = "en",
+            seedRatio = 1.5,
+            seedTimeMinutes = 4320,
         }, ct);
         create.EnsureSuccessStatusCode();
         var created = await create.Content.ReadFromJsonAsync<JsonElement>(ct);
@@ -56,6 +58,14 @@ public sealed class IndexerAndDownloadApiTests(KrakarrFactory factory) : IClassF
 
         var got = await client.GetFromJsonAsync<JsonElement>($"/api/v1/indexers/{id}", ct);
         Assert.Equal("TestTorznab", got.GetProperty("name").GetString());
+        Assert.Equal(1.5, got.GetProperty("seedRatio").GetDouble());
+        Assert.Equal(4320, got.GetProperty("seedTimeMinutes").GetInt32());
+
+        var negative = await client.PostAsJsonAsync("/api/v1/indexers",
+            new { name = "Negative", baseUrl = "https://indexer3.example.test", seedRatio = -1, seedTimeMinutes = -1 }, ct);
+        Assert.Equal(HttpStatusCode.BadRequest, negative.StatusCode);
+        var errors = (await negative.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("errors");
+        Assert.True(errors.TryGetProperty("seedRatio", out _) && errors.TryGetProperty("seedTimeMinutes", out _));
 
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/v1/indexers/999999", ct)).StatusCode);
 

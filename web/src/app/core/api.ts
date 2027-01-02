@@ -7,11 +7,12 @@ import { readNdjson } from './ndjson';
 import type { Passkey, PasskeyCreationOptionsJson, PasskeyCredentialJson, PasskeyRequestOptionsJson } from './passkeys';
 import type { PushDevice, PushStatus, PushTestResult, PushTopic } from './push';
 import {
-  AuthStatus, AutomationSettings, BlocklistItem, BackupInfo, BackupList, BackupSettings, CommandInfo, DirectoryListing, DownloadClientSettings, DownloadClientStatus, DownloadClientTestResult, GeneralSettings, HistoryPage, HistoryQuery, Indexer, SearchIndexer,
-  IndexerTestResult, ProwlarrImportResult, ProwlarrListResult, SearchStreamEvent, Language, LanguageCatalog, LanguageSettings, TorrentDetails, MovieImportCandidate, SeriesImportCandidate, ScoredSubtitle, BestSubtitleMatches, SubtitleCandidate, SubtitleCandidates, SubtitleFile, SubtitleFileRef, SubtitleProvider, SubtitleSettings, SubtitleSyncTools, RedundantSubtitlePage, TranscodeCapabilities, TranscodeExclusion, TranscodeBulkDeleteResult, TranscodeHistoryQuery, TranscodeJobDetail, TranscodeJobPage, TranscodeJobPosition, TranscodeRule, TranscodeScanResult, TranscodeScope, TranscodeSettings, TranscodeStatistics, TranscodeQueueCount, TranscodeStatus, WantedCounts, WantedList, WantedPage, WantedQuery, WantedType, WantedSubtitleLanguages, WantedSubtitlePage, WantedSubtitleQuery, Episode, EpisodeDetails, EpisodeNumbering, SeasonDetails, EpisodeRelease, MediaInfo, MediaType, MonitorMode, Series, SeriesListPage, SeriesListQuery, MediaManagementSettings, MetadataSettings, OrganizePreview, MovieOrganizePreview, Movie, MovieCollectionDetails, MovieCollectionSummary, MovieFilter, MovieListPage, MovieListQuery, MovieLookup, Quality, QualityProfile, CustomFormat, CustomFormatApp, CustomFormatImportResult, CustomFormatSchema, CustomFormatTestResult,
+  AuthStatus, AutomationSettings, BlocklistItem, BackupInfo, BackupList, BackupSettings, CommandInfo, DirectoryListing, DirectDownloadRequest, DownloadClientSettings, DownloadClientStatus, DownloadClientTestResult, GeneralSettings, HistoryPage, HistoryQuery, Indexer, SearchIndexer,
+  IndexerTestResult, ProwlarrImportResult, ProwlarrListResult, SearchStreamEvent, Language, LanguageCatalog, LanguageSettings, TorrentDetails, MovieImportCandidate, SeriesImportCandidate, ScoredSubtitle, BestSubtitleMatches, SubtitleCandidate, SubtitleCandidates, SubtitleFile, SubtitleFileRef, PluginList, SubtitleProvider, SubtitleSettings, SubtitleSyncTools, RedundantSubtitlePage, TranscodeCapabilities, TranscodeExclusion, TranscodeBulkDeleteResult, TranscodeHistoryQuery, TranscodeJobDetail, TranscodeJobPage, TranscodeJobPosition, TranscodeRule, TranscodeScanResult, TranscodeScope, TranscodeSettings, TranscodeStatistics, TranscodeQueueCount, TranscodeStatus, WantedCounts, WantedList, WantedPage, WantedQuery, WantedType, WantedSubtitleLanguages, WantedSubtitlePage, WantedSubtitleQuery, Episode, EpisodeDetails, EpisodeNumbering, SeasonDetails, EpisodeRelease, MediaInfo, MediaType, MonitorMode, Series, SeriesListPage, SeriesListQuery, MediaManagementSettings, MetadataSettings, OrganizePreview, BulkOrganizePreview, Movie, MovieCollectionDetails, MovieCollectionSummary, MovieFilter, MovieListPage, MovieListQuery, MovieLookup, Quality, QualityProfile, CustomFormat, CustomFormatApp, CustomFormatImportResult, CustomFormatSchema, CustomFormatTestResult,
   Library, SaveLibrary, ReleaseDecision, ReleaseInfo, Credits, TitleReview, MovieDetails, SeriesDetails, PersonDetails, PersonLookup, KeywordLookup, CalendarEntry, MinimumAvailability, DiscoverPage, MovieDiscoverList, SeriesDiscoverList, RootFolder, ScheduledTaskInfo, SearchResult, SearchType, SeriesLookup, SystemStatus, TorrentStatus,
-  DashboardLayout, DashboardPanelLayout, DashboardStats, OmdbInfo, UserAccount, UserRole, JellyfinSettings, EmbySettings, PlexSettings, MediaServerTestResult, MediaServerUser, MediaServerAccounts, PlayState, RecentlyPlayed, SeriesPlayStatus, TelemetrySettings, TelemetryStatus, MediaRequest, MediaRequestPage, RequestSortKey, RequestStatus, ApproveRequestOptions, AppNotification, BackgroundTask, Subscription, SubscriptionState, Subscriber, BulkResult, UntrackedFile, BulkDownloadAction, ImportIssue, ManualImportOrigin, ManualImportRequest, ManualImportScan, DownloadMediaInfo, HealthReport, IndexerStatus, WatchedMovieSettings, WatchedMoviePage, WatchedMovieAction, WatchedMovieResult,
-  AlternateTitle, AlternateTitleInput, DatabaseDetails, DatabaseInfo, DatabaseTargetRequest, DatabaseTestResult, DatabaseSwitchStaged
+  DashboardLayout, DashboardPanelLayout, DashboardStats, OmdbInfo, UserAccount, UserRole, MediaServer, MediaServerConnection, MediaServerLink, MediaServerTestResult, MediaServerUser, MediaServerAccounts, PlayState, RecentlyPlayed, SeriesPlayStatus, TelemetrySettings, TelemetryStatus, MediaRequest, MediaRequestPage, RequestSortKey, RequestStatus, ApproveRequestOptions, AppNotification, BackgroundTask, Subscription, SubscriptionState, Subscriber, BulkResult, UntrackedFile, BulkDownloadAction, ImportIssue, ManualImportOrigin, ManualImportRequest, ManualImportScan, DownloadMediaInfo, HealthReport, IndexerStatus, WatchedMovieSettings, WatchedMoviePage, WatchedMovieAction, WatchedMovieResult,
+  AlternateTitle, AlternateTitleInput, DatabaseDetails, DatabaseInfo, DatabaseTargetRequest, DatabaseTestResult, DatabaseSwitchStaged,
+  TwoFactorConfirmation, TwoFactorSetup, TwoFactorStatus, NotificationAgent, NotificationService, NotificationTestResult,
 } from './models';
 
 const API = 'api/v1';
@@ -40,10 +41,15 @@ export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/** Whether a failed sign-in only lacks the code of the account's two-factor sign-in. */
+export function needsTwoFactorCode(err: unknown): boolean {
+  return err instanceof HttpErrorResponse && err.status === 401 && err.error?.twoFactorRequired === true;
+}
+
 export type SettingsMap = {
   general: GeneralSettings; media: MediaManagementSettings; metadata: MetadataSettings;
   downloads: DownloadClientSettings; automation: AutomationSettings; subtitles: SubtitleSettings; languages: LanguageSettings;
-  jellyfin: JellyfinSettings; emby: EmbySettings; plex: PlexSettings; telemetry: TelemetrySettings; backup: BackupSettings;
+  telemetry: TelemetrySettings; backup: BackupSettings;
   watched: WatchedMovieSettings;
 };
 
@@ -91,7 +97,8 @@ export class Api {
 
   // Auth
   authStatus() { return this.get<AuthStatus>('auth/status'); }
-  login(username: string, password: string) { return this.post<void>('auth/login', { username, password }); }
+  /** Fails with `twoFactorRequired` (see `needsTwoFactorCode`) when the account also needs a `code`. */
+  login(username: string, password: string, code?: string) { return this.post<void>('auth/login', { username, password, code }); }
   setup(username: string, password: string, setupToken: string) { return this.post<void>('auth/setup', { username, password, setupToken }); }
   logout() { return this.post<void>('auth/logout'); }
   /** Signs out every other browser and device of the current user; this session stays signed in. */
@@ -112,6 +119,21 @@ export class Api {
   renamePasskey(id: number, name: string) { return this.put<Passkey>(`auth/passkeys/${id}`, { name }); }
   deletePasskey(id: number) { return this.delete<void>(`auth/passkeys/${id}`); }
 
+  /** Whether the user can sign in with their password, or only with passkeys. */
+  passwordSignIn() { return this.get<{ enabled: boolean }>('auth/password-sign-in'); }
+  setPasswordSignIn(enabled: boolean, currentPassword: string) { return this.put<void>('auth/password-sign-in', { enabled, currentPassword }); }
+
+  // Two-factor sign-in
+  twoFactor() { return this.get<TwoFactorStatus>('auth/two-factor'); }
+  /** Starts turning it on; needs the current password. Nothing changes until `enableTwoFactor`. */
+  setupTwoFactor(currentPassword: string) { return this.post<TwoFactorSetup>('auth/two-factor/setup', { currentPassword }); }
+  /** Turns it on, signs out the user's other sessions and returns the recovery codes. */
+  enableTwoFactor(token: string, code: string) { return this.post<{ recoveryCodes: string[] }>('auth/two-factor/enable', { token, code }); }
+  newRecoveryCodes(confirmation: TwoFactorConfirmation) { return this.post<{ recoveryCodes: string[] }>('auth/two-factor/recovery-codes', confirmation); }
+  disableTwoFactor(confirmation: TwoFactorConfirmation) { return this.post<void>('auth/two-factor/disable', confirmation); }
+  /** Turns off another user's two-factor sign-in (admins only). */
+  resetTwoFactor(userId: number) { return this.delete<void>(`users/${userId}/two-factor`); }
+
   // Push notifications (this user's devices)
   pushStatus() { return this.get<PushStatus>('push'); }
   addPushDevice(device: { endpoint: string; p256dh: string; auth: string; name?: string }) { return this.post<PushDevice>('push/devices', device); }
@@ -123,10 +145,10 @@ export class Api {
 
   // Users (admin)
   users() { return this.get<UserAccount[]>('users'); }
-  createUser(user: { username: string; password: string; role: UserRole; jellyfinUserId?: string | null; embyUserId?: string | null }) { return this.post<UserAccount>('users', user); }
-  updateUser(id: number, user: { username: string; role: UserRole; password?: string | null; jellyfinUserId?: string | null; embyUserId?: string | null }) { return this.put<UserAccount>(`users/${id}`, user); }
-  /** Jellyfin/Emby accounts to link users to, so each sees their own watched state. */
-  mediaServerAccounts() { return this.get<MediaServerAccounts>('users/mediaserver-accounts'); }
+  createUser(user: { username: string; password: string; role: UserRole; mediaServerAccounts?: Record<string, string> }) { return this.post<UserAccount>('users', user); }
+  updateUser(id: number, user: { username: string; role: UserRole; password?: string | null; mediaServerAccounts?: Record<string, string> }) { return this.put<UserAccount>(`users/${id}`, user); }
+  /** Accounts on the media servers to link users to, so each sees their own watched state. */
+  mediaServerAccounts() { return this.get<MediaServerAccounts[]>('users/mediaserver-accounts'); }
   deleteUser(id: number) { return this.delete<void>(`users/${id}`); }
 
   // System
@@ -173,17 +195,26 @@ export class Api {
   settings<K extends keyof SettingsMap>(section: K) { return this.get<SettingsMap[K]>(`settings/${section}`); }
   saveSettings<K extends keyof SettingsMap>(section: K, value: SettingsMap[K]) { return this.put<SettingsMap[K]>(`settings/${section}`, value); }
   telemetryStatus() { return this.get<TelemetryStatus>('settings/telemetry/status'); }
-  testJellyfin(settings: JellyfinSettings) { return this.post<MediaServerTestResult>('settings/jellyfin/test', settings); }
-  testEmby(settings: EmbySettings) { return this.post<MediaServerTestResult>('settings/emby/test', settings); }
-  testPlex(settings: PlexSettings) { return this.post<MediaServerTestResult>('settings/plex/test', settings); }
-  /** Users of the Jellyfin server in `settings` (which may not be saved yet), to pick whose play status to show. */
-  jellyfinUsers(settings: JellyfinSettings) { return this.post<MediaServerUser[]>('settings/jellyfin/users', settings); }
-  embyUsers(settings: EmbySettings) { return this.post<MediaServerUser[]>('settings/emby/users', settings); }
+  /** The media servers there are, with how those in use are set up. */
+  mediaServers() { return this.get<MediaServer[]>('settings/media-servers'); }
+  saveMediaServer(name: string, connection: MediaServerConnection) { return this.put<MediaServer>(`settings/media-servers/${encodeURIComponent(name)}`, connection); }
+  removeMediaServer(name: string) { return this.delete<void>(`settings/media-servers/${encodeURIComponent(name)}`); }
+  testMediaServer(name: string, connection: MediaServerConnection) { return this.post<MediaServerTestResult>(`settings/media-servers/${encodeURIComponent(name)}/test`, connection); }
+  /** Accounts of the server in `connection` (which may not be saved yet), to pick the default one. */
+  mediaServerUsers(name: string, connection: MediaServerConnection) { return this.post<MediaServerUser[]>(`settings/media-servers/${encodeURIComponent(name)}/accounts`, connection); }
   regenerateApiKey() { return this.post<GeneralSettings>('settings/general/regenerate-api-key'); }
   qualities() { return this.get<Quality[]>('qualities'); }
   qualityProfiles() { return this.get<QualityProfile[]>('qualityprofiles'); }
   saveQualityProfile(p: QualityProfile) { return p.id ? this.put<QualityProfile>(`qualityprofiles/${p.id}`, p) : this.post<QualityProfile>('qualityprofiles', p); }
   deleteQualityProfile(id: number) { return this.delete<void>(`qualityprofiles/${id}`); }
+
+  notificationAgents() { return this.get<NotificationAgent[]>('notification-agents'); }
+  notificationServices() { return this.get<NotificationService[]>('notification-agents/services'); }
+  saveNotificationAgent(a: NotificationAgent) {
+    return a.id ? this.put<NotificationAgent>(`notification-agents/${a.id}`, a) : this.post<NotificationAgent>('notification-agents', a);
+  }
+  deleteNotificationAgent(id: number) { return this.delete<void>(`notification-agents/${id}`); }
+  testNotificationAgent(a: NotificationAgent) { return this.post<NotificationTestResult>('notification-agents/test', a); }
 
   customFormats() { return this.get<CustomFormat[]>('customformats'); }
   customFormatSchema() { return this.get<CustomFormatSchema[]>('customformats/schema'); }
@@ -234,6 +265,9 @@ export class Api {
   downloadClientStatus() { return this.get<DownloadClientStatus>('downloads/client'); }
   testDownloadClient(settings: DownloadClientSettings) { return this.post<DownloadClientTestResult>('downloads/client/test', settings); }
   addMagnet(magnet: string, category?: string, link: DownloadLink = {}) { return this.post<unknown>('downloads/magnet', { magnet, category, ...link }); }
+  addDirectDownload(request: DirectDownloadRequest, category?: string, link: DownloadLink = {}) {
+    return this.post<unknown>('downloads/direct', { ...request, category, ...link });
+  }
   /** Sends the .torrent file as the raw body (application/x-bittorrent), which needs no antiforgery token. */
   addTorrentFile(file: File, category?: string, link: DownloadLink = {}) {
     let params = new HttpParams();
@@ -271,8 +305,8 @@ export class Api {
   /** Movies of the collection that are not in the library (asks TMDB). */
   movieCollectionMissing(id: number) { return this.get<MovieLookup[]>(`movies/collections/${id}/missing`); }
   movie(id: number) { return this.get<Movie>(`movies/${id}`); }
-  /** The movie's Jellyfin page; null (HTTP 204) when Jellyfin isn't set up or doesn't have it. */
-  movieJellyfinLink(id: number) { return this.get<{ url: string } | null>(`movies/${id}/jellyfin`); }
+  /** The movie's page in each media server that can open titles. */
+  movieLinks(id: number) { return this.get<MediaServerLink[]>(`movies/${id}/mediaserver-links`); }
   /** The movie's play state on each media server set up to report it. */
   moviePlayStatus(id: number) { return this.get<PlayState[]>(`movies/${id}/playstatus`); }
   lookupMovies(term: string) { return this.get<MovieLookup[]>('movies/lookup', { term }); }
@@ -308,9 +342,6 @@ export class Api {
   refreshMovie(id: number) { return this.post<CommandInfo>(`movies/${id}/refresh`); }
   movieOrganizePreview(id: number) { return this.get<OrganizePreview>(`movies/${id}/organize`); }
   organizeMovie(id: number, renameFolder: boolean) { return this.post<CommandInfo>(`movies/${id}/organize`, { renameFolder }); }
-  /** What organizing several movies (a selection, a library) would change. */
-  moviesOrganizePreview(ids: number[]) { return this.post<MovieOrganizePreview>('movies/bulk/organize/preview', { ids }); }
-  organizeMovies(ids: number[], renameFolder: boolean) { return this.post<CommandInfo>('movies/bulk/organize', { ids, renameFolder }); }
   searchMovie(id: number) { return this.post<CommandInfo>(`movies/${id}/search`); }
   /** Interactive search, streamed (see `ReleaseSearch`). */
   movieReleasesStream(id: number, onEvent: (e: SearchStreamEvent<ReleaseDecision>) => void, signal: AbortSignal) {
@@ -390,6 +421,11 @@ export class Api {
   }
   bulkSearch(mediaType: MediaType, ids: number[]) { return this.post<CommandInfo>(`${libraryPath(mediaType)}/bulk/search`, { ids }); }
   bulkRefresh(mediaType: MediaType, ids: number[]) { return this.post<CommandInfo>(`${libraryPath(mediaType)}/bulk/refresh`, { ids }); }
+  /** What organizing several titles (a selection, a library) would change. */
+  bulkOrganizePreview(mediaType: MediaType, ids: number[]) { return this.post<BulkOrganizePreview>(`${libraryPath(mediaType)}/bulk/organize/preview`, { ids }); }
+  bulkOrganize(mediaType: MediaType, ids: number[], renameFolder: boolean) {
+    return this.post<CommandInfo>(`${libraryPath(mediaType)}/bulk/organize`, { ids, renameFolder });
+  }
   bulkDelete(mediaType: MediaType, ids: number[], deleteFiles: boolean) {
     return this.post<BulkResult>(`${libraryPath(mediaType)}/bulk/delete`, { ids, deleteFiles });
   }
@@ -400,13 +436,11 @@ export class Api {
     return this.get<number[]>('series/ids', query as Record<string, string | number | boolean | null | undefined>);
   }
   series(id: number) { return this.get<Series>(`series/${id}`); }
-  /** The series' Jellyfin page; null (HTTP 204) when Jellyfin isn't set up or doesn't have it. */
-  seriesJellyfinLink(id: number) { return this.get<{ url: string } | null>(`series/${id}/jellyfin`); }
+  seriesLinks(id: number) { return this.get<MediaServerLink[]>(`series/${id}/mediaserver-links`); }
   /** The series' watched episodes on each media server set up to report it. */
   seriesPlayStatus(id: number) { return this.get<SeriesPlayStatus[]>(`series/${id}/playstatus`); }
   episodes(seriesId: number) { return this.get<Episode[]>(`series/${seriesId}/episodes`); }
-  /** The episode's Jellyfin page; null (HTTP 204) when Jellyfin isn't set up or doesn't have it. */
-  episodeJellyfinLink(seriesId: number, episodeId: number) { return this.get<{ url: string } | null>(`series/${seriesId}/episodes/${episodeId}/jellyfin`); }
+  episodeLinks(seriesId: number, episodeId: number) { return this.get<MediaServerLink[]>(`series/${seriesId}/episodes/${episodeId}/mediaserver-links`); }
   lookupSeries(term: string) { return this.get<SeriesLookup[]>('series/lookup', { term }); }
   addSeries(req: { tmdbId?: number; tvdbId?: number; qualityProfileId: number; rootFolderPath: string; monitor: MonitorMode; seasonFolder: boolean; searchForMissing: boolean; title?: string }) {
     return this.post<Series>('series', req);
@@ -490,6 +524,12 @@ export class Api {
     const query = provider ? `?provider=${encodeURIComponent(provider)}` : '';
     return this.post<{ name: string; success: boolean; message: string }[]>(`subtitles/providers/test${query}`, settings);
   }
+  /** The plugins of one kind, e.g. "subtitles". */
+  plugins(kind: string) { return this.get<PluginList>(`plugins/${kind}`); }
+  /** Loads plugins that are new or changed on the server, and drops deleted ones. */
+  scanPlugins(kind: string) { return this.post<PluginList>(`plugins/${kind}/scan`, {}); }
+  loadPlugin(kind: string, id: string) { return this.post<PluginList>(`plugins/${kind}/${encodeURIComponent(id)}/load`, {}); }
+  unloadPlugin(kind: string, id: string) { return this.post<PluginList>(`plugins/${kind}/${encodeURIComponent(id)}/unload`, {}); }
   /** Subtitles (external files plus tracks inside the video) of a movie, a whole series or one video file. */
   subtitleFiles(filter: { movieId?: number; seriesId?: number; movieFileId?: number; episodeFileId?: number }) { return this.get<SubtitleFile[]>('subtitles/files', filter); }
   /** A slice of the external subtitles that duplicate an embedded track, sorted by title. */
@@ -598,11 +638,11 @@ export class Api {
 
   // Library import
   scanMovieImport(rootFolderId: number) { return this.get<MovieImportCandidate[]>('movies/import/scan', { rootFolderId }); }
-  importMovies(items: { path: string; tmdbId: number; qualityProfileId: number; monitored: boolean; searchForMovie: boolean; minimumAvailability: MinimumAvailability }[]) {
+  importMovies(items: { path: string; tmdbId: number; qualityProfileId: number; monitored: boolean; searchForMovie: boolean; minimumAvailability: MinimumAvailability; rename: boolean }[]) {
     return this.post<CommandInfo>('movies/import', items);
   }
   scanSeriesImport(rootFolderId: number) { return this.get<SeriesImportCandidate[]>('series/import/scan', { rootFolderId }); }
-  importSeries(items: { path: string; tmdbId?: number; tvdbId?: number; qualityProfileId: number; monitor: MonitorMode; searchForMissing: boolean }[]) {
+  importSeries(items: { path: string; tmdbId?: number; tvdbId?: number; qualityProfileId: number; monitor: MonitorMode; searchForMissing: boolean; rename: boolean }[]) {
     return this.post<CommandInfo>('series/import', items);
   }
 }

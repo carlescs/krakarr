@@ -23,6 +23,7 @@ public sealed class SubtitleServiceTests : IAsyncLifetime
         public List<string> Downloads { get; } = [];
         public SubtitleQuery? LastQuery { get; set; }
         public bool Fail { get; set; }
+        public string Extension { get; set; } = ".srt";
         public string Name => "fake";
         public bool IsConfigured(SubtitleSettings settings) => true;
 
@@ -36,7 +37,7 @@ public sealed class SubtitleServiceTests : IAsyncLifetime
         public Task<SubtitleContent> DownloadAsync(SubtitleCandidate candidate, SubtitleSettings settings, CancellationToken ct = default)
         {
             Downloads.Add(candidate.Payload);
-            return Task.FromResult(new SubtitleContent(System.Text.Encoding.UTF8.GetBytes($"subtitle {candidate.Payload}"), ".srt"));
+            return Task.FromResult(new SubtitleContent(System.Text.Encoding.UTF8.GetBytes($"subtitle {candidate.Payload}"), Extension));
         }
 
         public Task<string> TestAsync(SubtitleSettings settings, CancellationToken ct = default) => Task.FromResult("ok");
@@ -100,8 +101,9 @@ public sealed class SubtitleServiceTests : IAsyncLifetime
     [InlineData("../../escaped")]
     [InlineData("en/x")]
     [InlineData("en\\x")]
+    [InlineData("xx-evil")]
     [InlineData("")]
-    public async Task Rejects_a_manual_download_whose_language_is_not_a_plain_code(string language)
+    public async Task Rejects_a_manual_download_whose_language_is_unknown(string language)
     {
         var ct = TestContext.Current.CancellationToken;
         using var scope = _services.CreateScope();
@@ -111,6 +113,37 @@ public sealed class SubtitleServiceTests : IAsyncLifetime
         await Assert.ThrowsAsync<SubtitleProviderException>(() =>
             service.DownloadAsync(target!, C("evil", "The.Matrix.1999", lang: language), score: null, ct: ct, manual: true));
         Assert.Equal([Path.GetFileName(_moviePath)], Directory.GetFiles(Path.GetDirectoryName(_moviePath)!).Select(Path.GetFileName));
+        Assert.Empty(_provider.Downloads); // not even asked for
+    }
+
+    [Theory]
+    [InlineData(".exe")]
+    [InlineData(".srt/../../evil")]
+    [InlineData("")]
+    public async Task Rejects_a_file_that_is_not_a_subtitle(string extension)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _provider.Extension = extension;
+        using var scope = _services.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<SubtitleService>();
+        var target = await service.GetMovieTargetAsync(_movieFileId, ct);
+
+        await Assert.ThrowsAsync<SubtitleProviderException>(() => service.DownloadAsync(target!, C("evil", "The.Matrix.1999"), score: null, ct: ct));
+        Assert.Equal([Path.GetFileName(_moviePath)], Directory.GetFiles(Path.GetDirectoryName(_moviePath)!).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task Stores_a_manual_download_under_the_known_language_code()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var scope = _services.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<SubtitleService>();
+        var target = await service.GetMovieTargetAsync(_movieFileId, ct);
+
+        var row = await service.DownloadAsync(target!, C("ok", "The.Matrix.1999", lang: "pt_BR"), score: null, ct: ct, manual: true);
+
+        Assert.Equal("pt-br", row.Language);
+        Assert.EndsWith(".pt-br.srt", row.Path);
     }
 
     private async Task SaveSettingsAsync(Func<SubtitleSettings, SubtitleSettings> change)

@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
+using Krakarr.Subtitles.Subdl;
 using Microsoft.Extensions.Configuration;
 
 namespace Krakarr.Subtitles.Tests;
@@ -171,6 +172,19 @@ public class SubdlProviderTests
         Assert.Equal(".srt", content.Extension);
         Assert.Equal("ep2-content", Encoding.UTF8.GetString(content.Data));
         Assert.Contains(api.Requests, r => r.Url == "https://dl.subdl.test/subtitle/3197651-3213944.zip");
+    }
+
+    [Theory]
+    [InlineData("https://192.0.2.1/admin")]
+    [InlineData("https://subdl.com.evil.test/a.zip")]
+    [InlineData("https://evilsubdl.com/a.zip")]
+    public async Task Never_downloads_from_another_address(string payload)
+    {
+        var api = new FakeApi { DownloadBytes = Zip(("a.srt", "x")) };
+        var candidate = new SubtitleCandidate { Provider = "subdl", Payload = payload, Language = "en" };
+
+        await Assert.ThrowsAsync<SubtitleProviderException>(() => Provider(api).DownloadAsync(candidate, Settings, TestContext.Current.CancellationToken));
+        Assert.Empty(api.Requests);
     }
 
     [Fact]

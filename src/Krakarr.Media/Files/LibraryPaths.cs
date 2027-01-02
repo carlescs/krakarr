@@ -1,3 +1,5 @@
+using Krakarr.Core.Http;
+
 namespace Krakarr.Media.Files;
 
 /// <summary>
@@ -65,7 +67,7 @@ public static class LibraryPaths
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return $"Could not delete {path}: {ex.Message}";
+            return $"Could not delete {path}: {PublicError.Describe(ex)}";
         }
 
         mediaServers.PathChanged(path);

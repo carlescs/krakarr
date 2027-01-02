@@ -3,10 +3,20 @@ using Krakarr.Core.Http;
 
 namespace Krakarr.Subtitles;
 
-/// <summary>HTTP plumbing shared by the keyless providers: errors come out as <see cref="SubtitleProviderException"/>.</summary>
-internal static class SubtitleHttp
+/// <summary>HTTP plumbing for providers: errors come out as <see cref="SubtitleProviderException"/>.</summary>
+public static class SubtitleHttp
 {
     public const string UserAgent = "Krakarr v0.1.0";
+
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>A client that gives up after 30 seconds. Plugins can't register a named client of their own, so it is set here.</summary>
+    public static HttpClient CreateClient(IHttpClientFactory factory, string name)
+    {
+        var client = factory.CreateClient(name);
+        client.Timeout = Timeout;
+        return client;
+    }
 
     public static HttpRequestMessage Get(string url, bool json = false)
     {
@@ -25,7 +35,7 @@ internal static class SubtitleHttp
         }
         catch (HttpRequestException ex)
         {
-            throw new SubtitleProviderException($"Cannot reach {providerName}: {ex.Message}");
+            throw new SubtitleProviderException($"Cannot reach {providerName}: {PublicError.Describe(ex)}", ex);
         }
     }
 
@@ -37,11 +47,30 @@ internal static class SubtitleHttp
             : new SubtitleProviderException($"{providerName} request failed with HTTP {(int)response.StatusCode}");
     }
 
+    /// <summary>
+    /// Whether <paramref name="link"/> is on the same server as <paramref name="baseUrl"/>, or an https address on one of
+    /// <paramref name="domains"/> or their subdomains.
+    /// </summary>
+    public static bool IsTrustedLink(string link, string baseUrl, string[] domains)
+    {
+        if (!Uri.TryCreate(link, UriKind.Absolute, out var uri)) return false;
+        var own = new Uri(baseUrl);
+        if (uri.Scheme == own.Scheme && uri.Authority.Equals(own.Authority, StringComparison.OrdinalIgnoreCase)) return true;
+        return uri.Scheme == Uri.UriSchemeHttps && Array.Exists(domains, d =>
+            uri.Host.Equals(d, StringComparison.OrdinalIgnoreCase) || uri.Host.EndsWith("." + d, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>Downloads a subtitle (bounded) and picks the file out of it when it is a zip archive.</summary>
     public static async Task<SubtitleContent> DownloadAsync(HttpClient client, string url, SubtitleCandidate candidate, string providerName, CancellationToken ct)
     {
         using var request = Get(url);
         using var response = await SendAsync(client, request, providerName, ct);
+        return await ReadSubtitleAsync(response, candidate, providerName, ct);
+    }
+
+    /// <summary>Reads the answer to a download (bounded) and picks the file out of it when it is a zip archive.</summary>
+    public static async Task<SubtitleContent> ReadSubtitleAsync(HttpResponseMessage response, SubtitleCandidate candidate, string providerName, CancellationToken ct)
+    {
         if (!response.IsSuccessStatusCode)
             throw new SubtitleProviderException($"{providerName} subtitle download failed with HTTP {(int)response.StatusCode}");
 

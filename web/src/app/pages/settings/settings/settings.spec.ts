@@ -146,18 +146,18 @@ describe('SettingsPage', () => {
       name: 'opensubtitles', displayName: 'OpenSubtitles', configured: true, media: 'MoviesAndEpisodes',
       description: 'Movies and episodes via OpenSubtitles.com API.', defaultEnabled: true,
       fields: [
-        { key: 'apiKey', label: 'API key', type: 'password', required: true },
-        { key: 'username', label: 'Username (optional)', type: 'text' },
-        { key: 'password', label: 'Password', type: 'password' },
+        { key: 'apiKey', label: 'API key', type: 'Secret', required: true },
+        { key: 'username', label: 'Username (optional)', type: 'Text' },
+        { key: 'password', label: 'Password', type: 'Secret' },
       ],
     },
     {
       name: 'subdl', displayName: 'SubDL', configured: true, media: 'MoviesAndEpisodes',
       description: 'Movies and episodes via SubDL.com API.', defaultEnabled: true,
-      fields: [{ key: 'apiKey', label: 'API key', type: 'password', required: true }],
+      fields: [{ key: 'apiKey', label: 'API key', type: 'Secret', required: true }],
     },
     { name: 'yifysubtitles', displayName: 'YIFY Subtitles', configured: false, media: 'MoviesOnly', description: 'Movies only.', defaultEnabled: false, fields: [] },
-    { name: 'subdivx', displayName: 'Subdivx (SubX)', configured: false, media: 'MoviesAndEpisodes', description: 'Spanish via SubX.', defaultEnabled: false, languagesNote: 'Spanish only', fields: [{ key: 'apiKey', label: 'SubX API key', type: 'password', required: true }] },
+    { name: 'subdivx', displayName: 'Subdivx (SubX)', configured: false, media: 'MoviesAndEpisodes', description: 'Spanish via SubX.', defaultEnabled: false, languagesNote: 'Spanish only', fields: [{ key: 'apiKey', label: 'SubX API key', type: 'Secret', required: true }] },
     { name: 'subtitulamos', displayName: 'Subtitulamos.tv', configured: false, media: 'EpisodesOnly', description: 'Episodes only.', defaultEnabled: false, fields: [] },
     { name: 'gestdown', displayName: 'Addic7ed (Gestdown)', configured: false, media: 'EpisodesOnly', description: 'Episodes only.', defaultEnabled: false, fields: [] },
   ];
@@ -193,6 +193,53 @@ describe('SettingsPage', () => {
     await settle(fixture);
     expect(api.saveSettings).toHaveBeenCalledTimes(1);
     expect(api.saveSettings).toHaveBeenCalledWith('subtitles', expect.objectContaining({ enabled: true, sync: expect.objectContaining({ automatic: true }) }));
+  });
+
+  it('follows the providers of plugins without marking the section as edited', async () => {
+    const subtitles = {
+      enabled: true, languages: ['en'], hearingImpaired: 'PreferNormal', minimumScoreMovies: 70, minimumScoreEpisodes: 80, searchIntervalHours: 24,
+      includeAiTranslated: false, useEmbeddedSubtitles: true, upgradeDays: 7, upgradeBelowScore: 90,
+      sync: { automatic: false, belowScore: 90, timeoutSeconds: 300 }, providers: {},
+    };
+    const plugins = (state: string) => ({ kind: 'subtitles', directory: '/plugins', plugins: [{ id: 'sample', state, version: null, error: null, providers: [], bundled: false }] });
+    let loaded = true;
+    const api = setupTest({
+      providers: routed,
+      api: mockApi({
+        settings: async (section: string) => ({ subtitles: structuredClone(subtitles), languages: { preferred: [] } })[section] ?? {},
+        subtitleLanguages: async () => [],
+        subtitleProviders: async () => loaded ? [...mockProviders, { name: 'sample', displayName: 'Sample', configured: false, plugin: 'sample', fields: [{ key: 'server', label: 'Server', type: 'Url' }] }] : mockProviders,
+        plugins: async () => plugins('Loaded'),
+        unloadPlugin: async () => { loaded = false; return plugins('Unloaded'); },
+        loadPlugin: async () => { loaded = true; return plugins('Loaded'); },
+        saveSettings: async (_: string, value: unknown) => value,
+        rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
+      }),
+    });
+    const { fixture, el } = await render();
+    await open(fixture, 'subtitles');
+    const click = async (label: string) => {
+      (el.querySelector(`[aria-label="${label}"]`) as HTMLButtonElement).click();
+      await settle(fixture);
+      TestBed.inject(UnsavedChanges).check();
+      expect(TestBed.inject(UnsavedChanges).sections().size).toBe(0);
+    };
+    expect(el.querySelector('[data-provider-card="sample"]')).not.toBeNull();
+    await click('Unload sample');
+    expect(el.querySelector('[data-provider-card="sample"]')).toBeNull();
+    await click('Load sample');
+    expect(el.querySelector('[data-provider-card="sample"]')).not.toBeNull();
+
+    // A field only this plugin has is saved by its key.
+    const server = el.querySelector('#settings-sample-server') as HTMLInputElement;
+    server.value = 'https://one.example';
+    server.dispatchEvent(new Event('input'));
+    await settle(fixture);
+    button(el, 'Save').click();
+    await settle(fixture);
+    expect(api.saveSettings).toHaveBeenCalledWith('subtitles', expect.objectContaining({
+      providers: expect.objectContaining({ sample: expect.objectContaining({ values: { server: 'https://one.example' } }) }),
+    }));
   });
 
   it('tests each subtitle provider on its own', async () => {
@@ -239,7 +286,7 @@ describe('SettingsPage', () => {
       providers: routed,
       api: mockApi({
         settings: async (section: string) =>
-          ({ downloads: { client: 'Embedded', qBittorrent: {} }, automation: { rssSyncIntervalMinutes: 15 }, languages: { preferred: [] } })[section] ?? {},
+          ({ downloads: { client: 'Embedded', qBittorrent: {}, direct: { maxActive: 3, maxDownloadRateKiB: 0 } }, automation: { rssSyncIntervalMinutes: 15 }, languages: { preferred: [] } })[section] ?? {},
         rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
         saveSettings: async (_: string, value: unknown) => value,
       }),
@@ -252,12 +299,54 @@ describe('SettingsPage', () => {
     expect(api.saveSettings).toHaveBeenCalledWith('automation', { rssSyncIntervalMinutes: 15 });
   });
 
+  it.each([
+    ['http://qbittorrent:8080', true],
+    ['http://localhost:8080', false],
+    ['http://127.0.0.1:8080', false],
+    ['https://qbittorrent.example', false],
+    ['', false],
+  ])('warns that credentials for %s travel unencrypted: %s', async (url, warned) => {
+    setupTest({
+      providers: routed,
+      api: mockApi({
+        settings: async (section: string) =>
+          ({ downloads: { client: 'QBittorrent', qBittorrent: { url }, direct: { maxActive: 3, maxDownloadRateKiB: 0 } }, automation: {}, languages: { preferred: [] } })[section] ?? {},
+        rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
+      }),
+    });
+    const { fixture, el } = await render();
+    await open(fixture, 'downloads');
+    expect(el.querySelector('#settings-qbittorrent-webui-url')).not.toBeNull();
+    expect(el.querySelector('[data-http-warning]') !== null).toBe(warned);
+  });
+
+  it('saves what to do with propers and repacks', async () => {
+    const automation = { rssSyncIntervalMinutes: 15, propers: 'PreferAndUpgrade' };
+    const api = setupTest({
+      providers: routed,
+      api: mockApi({
+        settings: async (section: string) => ({ downloads: { client: 'Embedded', qBittorrent: {}, direct: { maxActive: 3, maxDownloadRateKiB: 0 } }, automation, languages: { preferred: [] } })[section] ?? {},
+        rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
+        saveSettings: async (_: string, value: unknown) => value,
+      }),
+    });
+    const { fixture, el } = await render();
+    await open(fixture, 'downloads');
+    const select = el.querySelector<HTMLSelectElement>('#settings-propers')!;
+    expect(select.value).toBe('PreferAndUpgrade');
+    select.value = 'Ignore';
+    select.dispatchEvent(new Event('change'));
+    button(el, 'Save').click();
+    await settle(fixture);
+    expect(api.saveSettings).toHaveBeenCalledWith('automation', { ...automation, propers: 'Ignore' });
+  });
+
   it('shows the backlog search options once it is turned on', async () => {
     const automation = { rssSyncIntervalMinutes: 15, backlogSearchEnabled: false, backlogSearchIntervalHours: 24, backlogSearchMaxItems: 20, backlogSearchCutoffUnmet: true };
     const api = setupTest({
       providers: routed,
       api: mockApi({
-        settings: async (section: string) => ({ downloads: { client: 'Embedded', qBittorrent: {} }, automation, languages: { preferred: [] } })[section] ?? {},
+        settings: async (section: string) => ({ downloads: { client: 'Embedded', qBittorrent: {}, direct: { maxActive: 3, maxDownloadRateKiB: 0 } }, automation, languages: { preferred: [] } })[section] ?? {},
         rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
         saveSettings: async (_: string, value: unknown) => value,
       }),
@@ -318,7 +407,7 @@ describe('SettingsPage', () => {
   it('previews and saves the movie naming format with the video codec', async () => {
     const media = {
       renameFiles: true, movieFolderFormat: '{Movie Title} ({Release Year})', movieFileFormat: '{Movie Title} ({Release Year}) [{Quality}] [{MediaInfo VideoCodec}]',
-      seriesFolderFormat: '{Series Title}', seasonFolderFormat: 'Season {Season}', episodeFileFormat: '{Series Title} - S{Season}E{Episode}', continuousEpisodeFileFormat: '{Series Title} - {Absolute Episode}',
+      seriesFolderFormat: '{Series Title}', seasonFolderFormat: 'Season {Season}', episodeFileFormat: '{Series Title} - S{Season}E{Episode}', continuousEpisodeFileFormat: '{Series Title} - {Absolute Episode}', dailyEpisodeFileFormat: '{Series Title} - {Air Date}',
       useHardlinks: true, minimumVideoFileSizeMb: 50,
     };
     const api = setupTest({
@@ -336,6 +425,7 @@ describe('SettingsPage', () => {
     expect(input.value).toBe('{Movie Title} ({Release Year}) [{Quality}] [{MediaInfo VideoCodec}]');
     expect(el.querySelector('#settings-transcode-copy-format')).toBeNull();
     expect(text(el)).toContain('Amélie- The Fabulous Destiny (2001) [Bluray-1080p] [HEVC].mkv');
+    expect(text(el)).toContain('The Office - 2005-03-24.mkv');
 
     input.value = '{Movie Title} [{MediaInfo VideoCodec}]';
     input.dispatchEvent(new Event('input'));
@@ -376,15 +466,15 @@ describe('SettingsPage', () => {
     const api = setupTest({
       providers: routed,
       api: mockApi({
-        settings: async (section: string) => (section === 'general' ? { apiKey: 'old', instanceName: 'Krakarr', allowApiKeyInFeedUrl: true } : {}),
+        settings: async (section: string) => (section === 'general' ? { apiKey: 'old', instanceName: 'Krakarr', allowApiKeyInFeedUrl: true, requireSecondFactorForStaff: false } : {}),
         qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}), subtitleLanguages: async () => [],
-        regenerateApiKey: async () => ({ apiKey: 'new', instanceName: 'Krakarr', allowApiKeyInFeedUrl: true }),
+        regenerateApiKey: async () => ({ apiKey: 'new', instanceName: 'Krakarr', allowApiKeyInFeedUrl: true, requireSecondFactorForStaff: false }),
         saveSettings: async (_: string, value: unknown) => value,
       }),
     });
     vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     const { fixture, el } = await render('/settings/general');
-    el.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+    el.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach(box => box.click());
     await settle(fixture);
     expect(text(el)).toContain('Unsaved changes');
 
@@ -395,7 +485,7 @@ describe('SettingsPage', () => {
 
     button(el, 'Save').click();
     await settle(fixture);
-    expect(api.saveSettings).toHaveBeenCalledWith('general', { apiKey: 'new', instanceName: 'Krakarr', allowApiKeyInFeedUrl: false });
+    expect(api.saveSettings).toHaveBeenCalledWith('general', { apiKey: 'new', instanceName: 'Krakarr', allowApiKeyInFeedUrl: false, requireSecondFactorForStaff: true });
     expect(text(el)).not.toContain('Unsaved changes');
   });
 

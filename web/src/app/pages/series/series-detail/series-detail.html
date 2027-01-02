@@ -37,12 +37,7 @@
         @if (s.overview || omdb.info()?.plot; as text) { <kr-overview class="mt-4" [text]="text" /> }
         <kr-omdb-facts class="mt-4" [info]="omdb.info()" [omitCrew]="hasCrew() !== false" />
         <div class="mt-5 flex flex-wrap items-center gap-2" data-actions>
-          @if (jellyfinUrl(); as url) {
-            <a class="btn bg-violet-600/90 text-[#fff] hover:bg-violet-500" [href]="url" target="_blank" rel="noopener" title="Open in Jellyfin" data-jellyfin>
-              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l11-6.86a1 1 0 0 0 0-1.7l-11-6.86A1 1 0 0 0 8 5.14Z"/></svg>
-              Play
-            </a>
-          }
+          <kr-media-server-buttons [links]="links()" [short]="true" />
           @if (auth.isStaff()) {
             <button class="btn-primary" (click)="searchMissing()" title="Search for every missing monitored episode">
               <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" [attr.d]="icons.search" /></svg>
@@ -408,8 +403,9 @@
             <option value="Library">Library default ({{ libraryNumbering(editLibraryId) }})</option>
             <option value="Standard">Season and episode (S01E05)</option>
             <option value="Absolute">Absolute, anime (Show - 1071)</option>
+            <option value="Daily">Daily, by air date (Show 2024-03-15)</option>
           </select>
-          <p class="hint">How releases number this show. Absolute also matches season-numbered releases.</p>
+          <p class="hint">How releases number this show. Absolute and daily also match season-numbered releases. Daily names files by air date too.</p>
         </div>
         <div>
           <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="editContinuous" data-continuous /> Continuous numbering across seasons</label>

@@ -5,6 +5,7 @@ using Krakarr.Core.Logging;
 using Krakarr.Core.Telemetry;
 using Krakarr.Data;
 using Krakarr.Media.Files;
+using Krakarr.Subtitles.Plugins;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -53,9 +54,13 @@ public sealed class SubtitleService(
     ISettingsService settings,
     IEventHub eventHub,
     TimeProvider time,
-    ILogger<SubtitleService> logger)
+    ILogger<SubtitleService> logger,
+    SubtitlePlugins? plugins = null)
 {
-    public IReadOnlyList<ISubtitleProvider> Providers { get; } = providers.ToList();
+    private readonly List<ISubtitleProvider> _builtIn = providers.ToList();
+
+    /// <summary>Any registered in the container (Krakarr registers none itself) and those of the plugins loaded right now, which can change while a long search runs.</summary>
+    public IReadOnlyList<ISubtitleProvider> Providers => [.. _builtIn, .. plugins?.Providers ?? []];
 
     // ---- Targets -----------------------------------------------------------------------------
 
@@ -442,16 +447,11 @@ public sealed class SubtitleService(
         return configured.Where(p => allowed.Contains(p.Name));
     }
 
-    /// <summary>Downloads a subtitle and stores it next to the video as "{video}.{lang}[.hi][.forced].{ext}".</summary>
-    /// <param name="manual">Picked by hand in the interactive search: automatic upgrades leave it alone.</param>
     /// <summary>
-    /// The candidate comes from the client in a manual download, and the extension from the provider's file name:
-    /// keep both to a plain language code and a subtitle extension so the file can't land outside the video's folder.
+    /// The extension comes from the provider's file name: only subtitle files are written, and only in the video's folder.
     /// </summary>
     private static string SafeSubtitlePath(SubtitleTarget target, SubtitleCandidate candidate, string extension)
     {
-        if (!IsSafeLanguageCode(candidate.Language))
-            throw new SubtitleProviderException($"Invalid subtitle language '{candidate.Language}'");
         if (!SidecarFiles.IsSubtitle("x" + extension))
             throw new SubtitleProviderException($"Unsupported subtitle format '{extension}'");
         var path = SubtitlePath(target.VideoPath, candidate.Language, candidate.HearingImpaired, candidate.Forced, extension);
@@ -460,12 +460,19 @@ public sealed class SubtitleService(
         return path;
     }
 
+    /// <summary>Downloads a subtitle and stores it next to the video as "{video}.{lang}[.hi][.forced].{ext}".</summary>
+    /// <param name="manual">Picked by hand in the interactive search: automatic upgrades leave it alone.</param>
     public async Task<SubtitleFile> DownloadAsync(SubtitleTarget target, SubtitleCandidate candidate, int? score, SubtitleSettings? s = null, CancellationToken ct = default,
         bool manual = false)
     {
         s ??= await settings.GetAsync<SubtitleSettings>(ct);
         var provider = Providers.FirstOrDefault(p => p.Name == candidate.Provider)
             ?? throw new SubtitleProviderException($"Unknown subtitle provider {candidate.Provider}");
+        // A manual download takes the candidate from the client, and its language ends up in the file name.
+        candidate = candidate with
+        {
+            Language = Languages.Normalize(candidate.Language) ?? throw new SubtitleProviderException($"Unknown subtitle language '{candidate.Language}'"),
+        };
         if (!File.Exists(target.VideoPath))
             throw new SubtitleProviderException($"Video file not found: {target.VideoPath}");
 
@@ -519,10 +526,6 @@ public sealed class SubtitleService(
         await eventHub.PublishAsync(EventNames.SubtitlesUpdated, new { target.MovieId, target.SeriesId }, ct);
         return row;
     }
-
-    /// <summary>Letters, digits and dashes only ("en", "pt-br", "zh-tw"): safe to put in a file name.</summary>
-    internal static bool IsSafeLanguageCode(string? language) =>
-        !string.IsNullOrEmpty(language) && language.Length <= 16 && language.All(c => char.IsAsciiLetterOrDigit(c) || c == '-');
 
     public static string SubtitlePath(string videoPath, string language, bool hearingImpaired, bool forced, string extension)
     {

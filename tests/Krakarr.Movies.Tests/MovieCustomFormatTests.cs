@@ -27,7 +27,7 @@ public class MovieCustomFormatTests
     private static ReleaseInfo Release(string title, int seeders = 10) => new() { Title = title, Guid = title, Size = 8L << 30, Seeders = seeders };
 
     private static ReleaseDecision Eval(QualityProfile profile, string title, Quality? existing = null, int existingScore = 0) =>
-        MovieDecisionEngine.Evaluate(Matrix, profile, existing, Release(title), new(Formats: Formats), existingFormatScore: existingScore);
+        MovieDecisionEngine.Evaluate(Matrix, profile, existing is null ? null : new(existing, existingScore), Release(title), new(Formats: Formats));
 
     [Fact]
     public void Scores_matched_formats()

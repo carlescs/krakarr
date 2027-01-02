@@ -1,4 +1,5 @@
 using Krakarr.Core.Domain;
+using Krakarr.Core.Http;
 
 namespace Krakarr.Media.Files;
 
@@ -41,7 +42,7 @@ public static class ItemOrganizer
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return $"folder: {ex.Message}";
+            return $"folder: {PublicError.Describe(ex)}";
         }
 
         var prefix = current + Path.DirectorySeparatorChar;

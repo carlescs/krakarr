@@ -23,6 +23,22 @@ public sealed class SeriesImportTests : IAsyncLifetime
     private readonly RecordingNotifier _mediaServers = new();
     private readonly RecordingPush _push = new();
 
+    private readonly RecordingHistory _history = new();
+
+    /// <summary>Keeps the history entries that were announced.</summary>
+    private sealed class RecordingHistory : IEventHub
+    {
+        public List<HistoryEntry> Entries { get; } = [];
+
+        public Task PublishAsync(string eventName, object? payload, CancellationToken cancellationToken = default)
+        {
+            if (payload is HistoryEntry entry) Entries.Add(entry);
+            return Task.CompletedTask;
+        }
+
+        public Task PublishToUserAsync(int userId, string eventName, object? payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
     private sealed class RecordingPush : Krakarr.Core.Push.IPushNotifier
     {
         public List<Krakarr.Core.Push.PushMessage> Sent { get; } = [];
@@ -100,7 +116,7 @@ public sealed class SeriesImportTests : IAsyncLifetime
         services.AddSingleton<IIndexerSearchService>(unused);
         services.AddSingleton<IDownloadService>(unused);
         services.AddSingleton<ITorrentEngine>(_engine);
-        services.AddSingleton<IEventHub, NullEventHub>();
+        services.AddSingleton<IEventHub>(_history);
         services.AddSingleton<Krakarr.Core.MediaServers.IMediaServerNotifier>(_mediaServers);
         services.AddSingleton<Krakarr.Core.Push.IPushNotifier>(_push);
         services.AddSingleton(TimeProvider.System);
@@ -229,6 +245,40 @@ public sealed class SeriesImportTests : IAsyncLifetime
         Assert.True((await db.Downloads.SingleAsync(TestContext.Current.CancellationToken)).Imported);
     }
 
+    [Theory]
+    [InlineData(EpisodeNumbering.Daily)]
+    [InlineData(EpisodeNumbering.Standard)]
+    public async Task Imports_dated_files_only_into_daily_series(EpisodeNumbering numbering)
+    {
+        await UseAbsoluteNumbersAsync(anime: false); // also allows tiny files
+        var ct = TestContext.Current.CancellationToken;
+        using (var scope = _services.CreateScope())
+        {
+            var setup = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            await setup.Series.ExecuteUpdateAsync(s => s.SetProperty(x => x.Numbering, numbering), ct);
+            await setup.Episodes.Where(e => e.EpisodeNumber == 2).ExecuteUpdateAsync(s => s.SetProperty(e => e.AirDate, new DateOnly(2024, 3, 15)), ct);
+        }
+
+        const string name = "Test.Show.2024.03.15.Guest.Name.1080p.WEB-DL.H264-GRP";
+        WriteFile($"{name}.mkv");
+        await AddDownloadAsync(name, Qualities.WebDl1080.Id);
+        await RunImportAsync();
+
+        using var check = _services.CreateScope();
+        var db = check.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        if (numbering == EpisodeNumbering.Standard)
+        {
+            Assert.False(await db.EpisodeFiles.AnyAsync(ct));
+            Assert.Contains("could not determine the episode", (await db.Downloads.SingleAsync(ct)).ImportMessage);
+            return;
+        }
+
+        Assert.Equal([2], await db.Episodes.Where(e => e.EpisodeFileId != null).Select(e => e.EpisodeNumber).ToListAsync(ct));
+        var file = await db.EpisodeFiles.SingleAsync(ct);
+        Assert.Contains("Test Show - 2024-03-15 - S01E02", file.RelativePath);
+        Assert.Equal(name, file.SceneName);
+    }
+
     [Fact]
     public async Task Other_libraries_do_not_import_absolute_numbered_files()
     {
@@ -287,6 +337,28 @@ public sealed class SeriesImportTests : IAsyncLifetime
         Assert.Equal("S01E01E02E03 downloaded in WEBDL-1080p", push.Body);
         Assert.Equal($"/series/{series.Id}", push.Link);
         Assert.Equal(series.Id, push.SeriesId);
+        Assert.Equal(new HistoryNotice(Upgrade: false, Episodes: "S01E01E02E03"), Assert.Single(_history.Entries).Notice);
+    }
+
+    [Fact]
+    public async Task Files_of_a_proper_pack_are_propers_even_if_their_names_do_not_say_so()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using (var scope = _services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ISettingsService>().SaveAsync(new MediaManagementSettings { MinimumVideoFileSizeMb = 0 }, ct);
+        }
+
+        const string pack = "Test.Show.S01.PROPER.1080p.WEB-DL.x264-KRK";
+        WriteFile($"{pack}/Test.Show.S01E01.1080p.WEB-DL.x264-KRK.mkv");
+        WriteFile($"{pack}/Test.Show.S01E02.REPACK2.1080p.WEB-DL.x264-KRK.mkv");
+        await AddDownloadAsync(pack, Qualities.WebDl1080.Id);
+
+        await RunImportAsync();
+
+        using var check = _services.CreateScope();
+        var files = await check.ServiceProvider.GetRequiredService<KrakarrDbContext>().EpisodeFiles.OrderBy(f => f.RelativePath).ToListAsync(ct);
+        Assert.Equal([2, 3], files.Select(f => f.Revision));
     }
 
     [Fact]
@@ -326,6 +398,10 @@ public sealed class SeriesImportTests : IAsyncLifetime
         var last = await finalDb.Downloads.OrderBy(d => d.Id).LastAsync(TestContext.Current.CancellationToken);
         Assert.False(last.Imported);
         Assert.Contains("existing file is better", last.ImportMessage);
+
+        // New, then an upgrade, then a failure.
+        Assert.Equal([HistoryEventType.Imported, HistoryEventType.Imported, HistoryEventType.DownloadFailed], _history.Entries.Select(e => e.EventType));
+        Assert.Equal([false, true, null], _history.Entries.Select(e => e.Notice?.Upgrade));
     }
 
     [Fact]

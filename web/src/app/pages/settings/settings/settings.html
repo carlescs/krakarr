@@ -36,6 +36,11 @@
           <p class="hint break-all">Example: <span class="font-mono text-slate-400">{{ example(m.continuousEpisodeFileFormat, sampleEpisode) }}.mkv</span></p>
           <p class="hint">For series with <em>Continuous numbering</em> on (Edit on the series page). Must contain <span class="font-mono">{{ ' - {Absolute Episode}' }}</span>. Specials use the episode file format.</p>
         </div>
+        <div>
+          <label class="label" for="settings-daily-format">Daily episode file format</label><input id="settings-daily-format" class="input font-mono" [(ngModel)]="m.dailyEpisodeFileFormat" />
+          <p class="hint break-all">Example: <span class="font-mono text-slate-400">{{ example(m.dailyEpisodeFileFormat, sampleEpisode) }}.mkv</span></p>
+          <p class="hint">For series with <em>Daily</em> episode numbering. Must contain <span class="font-mono">{{ '{Air Date}' }}</span> or <span class="font-mono">{{ 'S{Season}E{Episode}' }}</span>; keep the second for shows that air two episodes a day.</p>
+        </div>
 
         <details class="rounded-lg border border-surface-700 bg-surface-900/40 text-sm">
           <summary class="cursor-pointer select-none px-4 py-2.5 font-medium text-slate-200">Naming reference</summary>
@@ -162,6 +167,11 @@
         <div class="sm:col-span-2">
           <label class="label" for="settings-qbittorrent-webui-url">WebUI URL</label>
           <input id="settings-qbittorrent-webui-url" class="input font-mono" [(ngModel)]="d.qBittorrent.url" placeholder="http://qbittorrent:8080" />
+          @if (sendsSecretsInClear(d.qBittorrent.url)) {
+            <p class="hint text-amber-300" data-http-warning>
+              Over http:// the password or API key is sent unencrypted. That is fine on the same Docker network; use https:// across any other network.
+            </p>
+          }
         </div>
         <div><label class="label" for="settings-qbittorrent-username">Username</label><input id="settings-qbittorrent-username" class="input" [(ngModel)]="d.qBittorrent.username" autocomplete="off" /></div>
         <div><label class="label" for="settings-qbittorrent-password">Password</label><input id="settings-qbittorrent-password" class="input" type="password" [(ngModel)]="d.qBittorrent.password" autocomplete="new-password" /></div>
@@ -217,6 +227,14 @@
     </section>
     }
     <section class="card mt-6 grid grid-cols-1 gap-4 p-4 sm:p-5 sm:grid-cols-2">
+      <div class="sm:col-span-2">
+        <h2 class="font-semibold text-white">Direct downloads</h2>
+        <p class="hint">Files added by link on the Downloads page. Krakarr fetches them itself, into the built-in client's download directory, whichever torrent client is selected.</p>
+      </div>
+      <div><label class="label" for="settings-direct-max-active">Downloads at once</label><input id="settings-direct-max-active" class="input" type="number" min="1" max="20" [(ngModel)]="d.direct.maxActive" /></div>
+      <div><label class="label" for="settings-direct-max-rate">Download limit (KiB/s, 0 = ∞)</label><input id="settings-direct-max-rate" class="input" type="number" min="0" [(ngModel)]="d.direct.maxDownloadRateKiB" /></div>
+    </section>
+    <section class="card mt-6 grid grid-cols-1 gap-4 p-4 sm:p-5 sm:grid-cols-2">
       <h2 class="font-semibold text-white sm:col-span-2">Seeding</h2>
       <div><label class="label" for="settings-seed-ratio-limit">Seed ratio limit (0 = none)</label><input id="settings-seed-ratio-limit" class="input" type="number" step="0.1" min="0" [(ngModel)]="d.seedRatioLimit" /></div>
       <div><label class="label" for="settings-seed-time-limit-minutes">Seed time limit (minutes, 0 = none)</label><input id="settings-seed-time-limit-minutes" class="input" type="number" min="0" [(ngModel)]="d.seedTimeLimitMinutes" /></div>
@@ -238,6 +256,15 @@
     <section class="card mt-6 grid grid-cols-1 gap-4 p-4 sm:p-5 sm:grid-cols-2">
       <h2 class="font-semibold text-white sm:col-span-2">Automation</h2>
       <div><label class="label" for="settings-rss-sync-interval-minutes">RSS sync interval (minutes, 0 = off)</label><input id="settings-rss-sync-interval-minutes" class="input" type="number" min="0" [(ngModel)]="a.rssSyncIntervalMinutes" /></div>
+      <div>
+        <label class="label" for="settings-propers">Propers and repacks</label>
+        <select id="settings-propers" class="input" aria-describedby="settings-propers-hint" [(ngModel)]="a.propers">
+          <option value="PreferAndUpgrade">Prefer and upgrade</option>
+          <option value="PreferOnly">Prefer only</option>
+          <option value="Ignore">Ignore</option>
+        </select>
+        <p class="hint" id="settings-propers-hint">Releases that fix a faulty one of the same quality. <em>Prefer and upgrade</em> also replaces files added in the last 7 days.</p>
+      </div>
     </section>
     <section class="card mt-6 grid grid-cols-1 gap-4 p-4 sm:p-5 sm:grid-cols-2">
       <div class="sm:col-span-2">
@@ -405,6 +432,9 @@
                     </div>
                     <div class="flex flex-wrap items-center gap-1.5 text-xs">
                       <span class="badge bg-surface-700/80 text-slate-300">{{ mediaLabel(p.media) }}</span>
+                      @if (p.plugin) {
+                        <span class="badge bg-surface-700/80 text-slate-300">Plugin</span>
+                      }
                       @if (p.languagesNote) {
                         <span class="badge bg-accent-500/10 text-accent-300">{{ p.languagesNote }}</span>
                       }
@@ -419,32 +449,11 @@
                   <p class="hint">{{ p.description }}</p>
                 }
 
-                @if (p.fields?.length) {
-                  <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    @for (f of p.fields; track f.key) {
-                      <div [class]="f.key === 'apiKey' ? 'sm:col-span-2' : ''">
-                        <label class="label" [attr.for]="'settings-' + p.name + '-' + f.key">{{ f.label }}</label>
-                        <div class="relative flex items-center">
-                          <input
-                            [id]="'settings-' + p.name + '-' + f.key"
-                            class="input w-full"
-                            [class]="f.type === 'password' ? 'pr-14 font-mono' : ''"
-                            [type]="f.type === 'password' && !isSecretRevealed(p.name, f.key) ? 'password' : 'text'"
-                            [attr.autocomplete]="f.key === 'password' ? 'new-password' : 'off'"
-                            [placeholder]="f.placeholder ?? ''"
-                            [(ngModel)]="cfg[f.key]" />
-                          @if (f.type === 'password' && cfg[f.key] !== secretMask) {
-                            <button type="button" class="absolute right-2 rounded px-1.5 py-0.5 text-xs text-slate-400 hover:text-white" (click)="toggleSecret(p.name, f.key)">
-                              {{ isSecretRevealed(p.name, f.key) ? 'Hide' : 'Show' }}
-                            </button>
-                          }
-                        </div>
-                        @if (f.hint) {
-                          <p class="hint mt-1">{{ f.hint }}</p>
-                        }
-                      </div>
-                    }
-                  </div>
+                @if (standardFields(p).length) {
+                  <kr-plugin-fields [fields]="standardFields(p)" [values]="standardValues(cfg)" [idPrefix]="'settings-' + p.name" />
+                }
+                @if (extraFields(p).length && cfg.values) {
+                  <kr-plugin-fields [fields]="extraFields(p)" [values]="cfg.values" [idPrefix]="'settings-' + p.name" />
                 }
 
                 @if (p.footerHint) {
@@ -466,6 +475,8 @@
           }
         </div>
       </div>
+
+      <kr-plugins kind="subtitles" (changed)="loadSubtitleProviders()" />
     </div>
   }
 }
@@ -618,6 +629,7 @@
 @if (tab() === 'backups') { <kr-backup-settings /> }
 @if (tab() === 'database') { <kr-database-settings /> }
 @if (tab() === 'media-servers') { <kr-media-server-settings /> }
+@if (tab() === 'notifications') { <kr-notification-agents /> }
 @if (tab() === 'reencoding') { <kr-transcode-settings /> }
 @if (tab() === 'reencoding-rules') { <kr-transcode-rules /> }
 @if (tab() === 'encoders') { <kr-transcode-encoders /> }
@@ -688,6 +700,10 @@
         <div>
           <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="g.allowApiKeyInFeedUrl" /> Allow the API key in calendar feed URLs</label>
           <p class="hint">Calendar apps can't send headers, so the iCal feed takes the key in its URL, where proxies may log it. Turn this off if you don't use the feed; subscribed calendars stop updating.</p>
+        </div>
+        <div>
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="g.requireSecondFactorForStaff" /> Require a second factor for admins and managers</label>
+          <p class="hint">Until they turn on two-factor sign-in, or turn password sign-in off in favour of a passkey, they only get a plain user's access. Set up your own first. The API key isn't affected.</p>
         </div>
       </section>
     }

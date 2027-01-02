@@ -72,7 +72,7 @@ jobs:
       - name: Only main can be released
         if: github.ref != 'refs/heads/main'
         run: |
-          echo "::error::Releases can only be created from main (got ${{ github.ref }})"
+          echo "::error::Releases can only be created from main (got $GITHUB_REF)"
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -90,26 +90,34 @@ jobs:
           args=(--bump "$BUMP" --notes-file release-notes.md)
           [ -n "$EXPLICIT" ] && args+=(--version "$EXPLICIT")
           [ -n "$PRE" ] && args+=(--prerelease "$PRE")
-          [ "${{ github.event_name }}" = "workflow_dispatch" ] && args+=(--manual)
+          [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && args+=(--manual)
           node scripts/release/next-version.mjs "${args[@]}"
       - name: Version used for this build
         id: build
+        env:
+          RELEASE: ${{ steps.next.outputs.release }}
+          RELEASE_VERSION: ${{ steps.next.outputs.version }}
         run: |
-          if [ "${{ steps.next.outputs.release }}" = "true" ]; then
-            echo "version=${{ steps.next.outputs.version }}" >> "$GITHUB_OUTPUT"
+          if [ "$RELEASE" = "true" ]; then
+            echo "version=$RELEASE_VERSION" >> "$GITHUB_OUTPUT"
           else
             # Not a release: a sortable dev version based on the commit count.
             echo "version=0.0.0-edge.$(git rev-list --count HEAD)+${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           fi
       - name: Summary
+        env:
+          RELEASE: ${{ steps.next.outputs.release }}
+          TAG: ${{ steps.next.outputs.tag }}
+          BUMP: ${{ steps.next.outputs.bump }}
+          PREVIOUS: ${{ steps.next.outputs.previous }}
         run: |
           {
             echo "### Version"
-            if [ "${{ steps.next.outputs.release }}" = "true" ]; then
-              echo "Releasing **${{ steps.next.outputs.tag }}** (bump: ${{ steps.next.outputs.bump }}, previous: ${{ steps.next.outputs.previous || 'none' }})"
+            if [ "$RELEASE" = "true" ]; then
+              echo "Releasing **$TAG** (bump: $BUMP, previous: ${PREVIOUS:-none})"
               echo; cat release-notes.md
             else
-              echo "No release: no feat/fix/perf/breaking commits since ${{ steps.next.outputs.previous || 'the beginning' }}. Publishing **edge** image only."
+              echo "No release: no feat/fix/perf/breaking commits since ${PREVIOUS:-the beginning}. Publishing **edge** image only."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -185,12 +193,13 @@ jobs:
           provenance: true
           sbom: true
       - name: Export digests
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          TRANSCODE_DIGEST: ${{ steps.build-transcode.outputs.digest }}
         run: |
           mkdir -p "$RUNNER_TEMP/digests/default" "$RUNNER_TEMP/digests/transcode"
-          digest="${{ steps.build.outputs.digest }}"
-          touch "$RUNNER_TEMP/digests/default/${digest#sha256:}"
-          digest="${{ steps.build-transcode.outputs.digest }}"
-          touch "$RUNNER_TEMP/digests/transcode/${digest#sha256:}"
+          touch "$RUNNER_TEMP/digests/default/${DIGEST#sha256:}"
+          touch "$RUNNER_TEMP/digests/transcode/${TRANSCODE_DIGEST#sha256:}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digest-${{ matrix.arch }}
@@ -283,12 +292,15 @@ jobs:
           docker buildx imagetools inspect "$IMAGE:edge-transcode"
       - name: Summary
         if: ${{ !failure() }}
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          TRANSCODE_TAGS: ${{ steps.meta-transcode.outputs.tags }}
         run: |
           {
             echo "### Image"
             echo '```'
-            echo "${{ steps.meta.outputs.tags }}"
-            echo "${{ steps.meta-transcode.outputs.tags }}"
+            echo "$TAGS"
+            echo "$TRANSCODE_TAGS"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -311,15 +323,17 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
         run: |
           {
             echo
             echo "### Docker"
             echo '```bash'
-            echo "docker pull ${IMAGE}:${{ needs.version.outputs.version }}"
+            echo "docker pull ${IMAGE}:${VERSION}"
             echo '```'
           } >> release-notes.md
           flags=()
-          [ "${{ needs.version.outputs.prerelease }}" = "true" ] && flags+=(--prerelease) || flags+=(--latest)
-          gh release create "$TAG" --repo "${{ github.repository }}" --target "${{ github.sha }}" \
+          [ "$PRERELEASE" = "true" ] && flags+=(--prerelease) || flags+=(--latest)
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Krakarr $TAG" --notes-file release-notes.md "${flags[@]}"

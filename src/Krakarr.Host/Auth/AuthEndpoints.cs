@@ -2,6 +2,7 @@ using Krakarr.Core.Domain;
 using Krakarr.Core.Logging;
 using Krakarr.Core.Telemetry;
 using Krakarr.Data;
+using Krakarr.Host.Auth.TwoFactor;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -9,6 +10,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Krakarr.Host.Auth;
 
 public sealed record CredentialsRequest(string Username, string Password);
+
+/// <param name="Code">Authenticator or recovery code, for accounts with two-factor sign-in.</param>
+public sealed record LoginRequest(string Username, string Password, string? Code = null);
 
 /// <summary>Changes the signed-in user's own username and, when <paramref name="NewPassword"/> is set, password.</summary>
 public sealed record ChangeCredentialsRequest(string Username, string CurrentPassword, string? NewPassword);
@@ -20,9 +24,9 @@ public static class AuthEndpoints
 {
     /// <summary>Per-IP rate limit applied to the login, setup and password endpoints.</summary>
     public const string RateLimitPolicy = "auth";
-    private const string LogCategory = "Krakarr.Auth";
+    internal const string LogCategory = "Krakarr.Auth";
 
-    private static string ClientIp(HttpContext http) => http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    internal static string ClientIp(HttpContext http) => http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
@@ -41,13 +45,14 @@ public static class AuthEndpoints
         return app;
     }
 
-    private static async Task<object> GetStatusAsync(HttpContext http, KrakarrDbContext db, CancellationToken ct) =>
+    private static async Task<object> GetStatusAsync(HttpContext http, KrakarrDbContext db, UserSessions sessions, CancellationToken ct) =>
         new
         {
             SetupRequired = !await db.Users.AnyAsync(ct),
             Authenticated = http.User.Identity?.IsAuthenticated == true,
             Username = http.User.Identity?.Name,
             Role = http.User.Identity?.IsAuthenticated == true ? http.User.GetRole() : (UserRole?)null,
+            SecondFactorRequired = await sessions.NeedsSecondFactorAsync(http.User, ct),
         };
 
     private static async Task<IResult> SetupAsync(SetupRequest req, HttpContext http, KrakarrDbContext db, IPasswordHasher<User> hasher,
@@ -86,7 +91,7 @@ public static class AuthEndpoints
         }
     }
 
-    private static async Task<IResult> LoginAsync(CredentialsRequest req, HttpContext http, KrakarrDbContext db, IPasswordHasher<User> hasher,
+    private static async Task<IResult> LoginAsync(LoginRequest req, HttpContext http, KrakarrDbContext db, CredentialCheck credentials,
         LoginThrottle throttle, ILoggerFactory loggers, CancellationToken ct)
     {
         var username = (req.Username ?? string.Empty).Trim();
@@ -95,43 +100,57 @@ public static class AuthEndpoints
 
         if (throttle.RetryAfter(username) is { } wait)
         {
-            var seconds = (int)Math.Ceiling(wait.TotalSeconds);
-            http.Response.Headers.RetryAfter = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
             logger.LogWarning("Rejected login for locked username {Username} from {Ip}", LogValue.Clean(username), ClientIp(http));
             KrakarrTelemetry.Logins.Add(1, new KeyValuePair<string, object?>(KrakarrTelemetry.OutcomeTag, "locked"));
-            return Results.Problem($"Too many failed login attempts. Try again in {seconds} seconds.", statusCode: StatusCodes.Status429TooManyRequests);
+            return Locked(http, wait);
         }
 
         var user = await db.Users.FirstOrDefaultAsync(u => u.Username == username, ct);
-        var result = PasswordVerificationResult.Failed;
-        if (user is null)
+        var hasCode = !string.IsNullOrWhiteSpace(req.Code);
+        if (user?.TotpSecret is not null && !hasCode)
         {
-            // Hash anyway to keep timing similar for unknown users.
-            hasher.HashPassword(new User { Username = "x", PasswordHash = "x" }, password);
-        }
-        else
-        {
-            result = hasher.VerifyHashedPassword(user, user.PasswordHash, password);
+            // Asked whatever the password was, and without counting as a failure: a prompt (or a lockout) that depended
+            // on the password would tell a guesser when they got it right. Both are checked once the code is there.
+            return Results.Problem("Enter the code from your authenticator app.", statusCode: StatusCodes.Status401Unauthorized,
+                extensions: new Dictionary<string, object?> { ["twoFactorRequired"] = true });
         }
 
-        if (user is null || result == PasswordVerificationResult.Failed)
+        var result = await credentials.SignInAsync(user, password, req.Code, ct);
+        if (user is null || result != CredentialCheck.SignInResult.Succeeded)
         {
             throttle.RecordFailure(username);
-            logger.LogWarning("Failed login for username {Username} from {Ip}", LogValue.Clean(username), ClientIp(http));
+            LogFailure(logger, result, username, http);
             KrakarrTelemetry.Logins.Add(1, new KeyValuePair<string, object?>(KrakarrTelemetry.OutcomeTag, KrakarrTelemetry.Failure));
-            return Results.Problem("Invalid username or password", statusCode: StatusCodes.Status401Unauthorized);
+            return Results.Problem(hasCode ? "Invalid username, password or code" : "Invalid username or password",
+                statusCode: StatusCodes.Status401Unauthorized);
         }
 
         throttle.RecordSuccess(username);
-        if (result == PasswordVerificationResult.SuccessRehashNeeded)
-        {
-            user.PasswordHash = hasher.HashPassword(user, password);
-            await db.SaveChangesAsync(ct);
-        }
+        await db.SaveChangesAsync(ct); // the password may have been hashed again
 
         await SignInAsync(http, user);
         KrakarrTelemetry.Logins.Add(1, new KeyValuePair<string, object?>(KrakarrTelemetry.OutcomeTag, KrakarrTelemetry.Success));
         return Results.NoContent();
+    }
+
+    /// <summary>Only the log tells a right password from a wrong one: someone may know it.</summary>
+    private static void LogFailure(ILogger logger, CredentialCheck.SignInResult result, string username, HttpContext http)
+    {
+        var message = result switch
+        {
+            CredentialCheck.SignInResult.WrongCode => "Failed login for username {Username} from {Ip}: the password was right, but the two-factor code wasn't",
+            CredentialCheck.SignInResult.PasskeyOnly => "Failed login for username {Username} from {Ip}: the password was right, but they only sign in with passkeys",
+            _ => "Failed login for username {Username} from {Ip}",
+        };
+        logger.LogWarning(message, LogValue.Clean(username), ClientIp(http));
+    }
+
+    /// <summary>429 for a username locked by <see cref="LoginThrottle"/>.</summary>
+    internal static IResult Locked(HttpContext http, TimeSpan wait)
+    {
+        var seconds = (int)Math.Ceiling(wait.TotalSeconds);
+        http.Response.Headers.RetryAfter = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return Results.Problem($"Too many failed login attempts. Try again in {seconds} seconds.", statusCode: StatusCodes.Status429TooManyRequests);
     }
 
     private static async Task<IResult> LogoutAsync(HttpContext http)

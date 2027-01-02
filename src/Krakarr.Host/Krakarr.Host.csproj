@@ -21,13 +21,24 @@
     <ProjectReference Include="../Krakarr.Movies/Krakarr.Movies.csproj" />
     <ProjectReference Include="../Krakarr.Series/Krakarr.Series.csproj" />
     <ProjectReference Include="../Krakarr.Subtitles/Krakarr.Subtitles.csproj" />
+    <ProjectReference Include="../Krakarr.Plugins/Krakarr.Plugins.csproj" />
+    <ProjectReference Include="../Krakarr.Notifications/Krakarr.Notifications.csproj" />
+    <ProjectReference Include="../Krakarr.MediaServers/Krakarr.MediaServers.csproj" />
     <ProjectReference Include="../Krakarr.Transcoding/Krakarr.Transcoding.csproj" />
+    <!-- Plugins: built and put in the folder of their kind, but not referenced, so they can be unloaded. One entry per kind. -->
+    <ProjectReference Include="../Plugins/Krakarr.Subtitles.*/*.csproj" ReferenceOutputAssembly="false" OutputItemType="Content"
+                      Link="plugins/subtitles/%(Filename).dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <ProjectReference Include="../Plugins/Krakarr.Notifications.*/*.csproj" ReferenceOutputAssembly="false" OutputItemType="Content"
+                      Link="plugins/notifications/%(Filename).dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <ProjectReference Include="../Plugins/Krakarr.MediaServers.*/*.csproj" ReferenceOutputAssembly="false" OutputItemType="Content"
+                      Link="plugins/mediaservers/%(Filename).dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" />
     <PackageReference Include="OpenTelemetry" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
     <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
     <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
+    <PackageReference Include="QRCoder" />
   </ItemGroup>
 
   <!--

@@ -1,3 +1,5 @@
+using Krakarr.Core.Configuration;
+using Krakarr.Media.CustomFormats;
 using Krakarr.Core.Domain;
 
 namespace Krakarr.Movies.Tests;
@@ -37,6 +39,7 @@ public class MovieDecisionEngineTests
     [InlineData("The.Matrix.1999.720p.BluRay.x264-GRP", "not wanted")]
     [InlineData("The.Matrix.1999.x264-GRP", "Unknown quality")]
     [InlineData("The.Matrix.S01E01.1080p.WEB-DL-GRP", "TV episode")]
+    [InlineData("The.Matrix.1999.03.31.1080p.WEB-DL-GRP", "TV episode")]
     public void Rejects_wrong_releases(string title, string reason)
     {
         var d = MovieDecisionEngine.Evaluate(Matrix, Hd1080, null, Release(title));
@@ -103,14 +106,99 @@ public class MovieDecisionEngineTests
     [Fact]
     public void Only_accepts_upgrades_below_cutoff()
     {
-        var webdl = MovieDecisionEngine.Evaluate(Matrix, Hd1080, Qualities.WebDl1080, Release("The.Matrix.1999.1080p.WEB-DL-GRP"));
+        var webdl = MovieDecisionEngine.Evaluate(Matrix, Hd1080, new(Qualities.WebDl1080, 0), Release("The.Matrix.1999.1080p.WEB-DL-GRP"));
         Assert.Contains(webdl.Rejections, r => r.StartsWith("Not an upgrade"));
 
-        var bluray = MovieDecisionEngine.Evaluate(Matrix, Hd1080, Qualities.WebDl1080, Release("The.Matrix.1999.1080p.BluRay-GRP"));
+        var bluray = MovieDecisionEngine.Evaluate(Matrix, Hd1080, new(Qualities.WebDl1080, 0), Release("The.Matrix.1999.1080p.BluRay-GRP"));
         Assert.True(bluray.Approved);
 
-        var cutoffMet = MovieDecisionEngine.Evaluate(Matrix, Hd1080, Qualities.Bluray1080, Release("The.Matrix.1999.1080p.BluRay-GRP"));
+        var cutoffMet = MovieDecisionEngine.Evaluate(Matrix, Hd1080, new(Qualities.Bluray1080, 0), Release("The.Matrix.1999.1080p.BluRay-GRP"));
         Assert.Contains(cutoffMet.Rejections, r => r.StartsWith("Existing file meets cutoff"));
+    }
+
+    private static readonly DateTimeOffset Now = new(2026, 11, 20, 12, 0, 0, TimeSpan.Zero);
+
+    /// <summary>A Bluray-1080p file (the profile's cutoff) by GRP, and a release judged against it.</summary>
+    private static ReleaseDecision AgainstFile(string title, ProperHandling handling = ProperHandling.PreferAndUpgrade, int ageDays = 1,
+        bool automatic = true, string? group = "GRP", string sceneName = "The.Matrix.1999.1080p.BluRay-GRP", QualityProfile? profile = null)
+    {
+        var file = new MovieFile
+        {
+            RelativePath = "x.mkv", QualityId = Qualities.Bluray1080.Id, ReleaseGroup = group, SceneName = sceneName, DateAdded = Now.AddDays(-ageDays),
+        };
+        profile ??= Hd1080;
+        return MovieDecisionEngine.Evaluate(Matrix, profile, ExistingFile.From(file, profile, CustomFormatSet.Empty), Release(title),
+            new(Revisions: RevisionRules.For(new AutomationSettings { Propers = handling }, Now, automatic)));
+    }
+
+    [Theory]
+    [InlineData("The.Matrix.1999.PROPER.1080p.BluRay-OTHER", "GRP", "The.Matrix.1999.1080p.BluRay-GRP")]
+    [InlineData("The.Matrix.1999.REPACK.1080p.BluRay-grp", "GRP", "The.Matrix.1999.1080p.BluRay-GRP")]
+    [InlineData("The.Matrix.1999.REPACK2.1080p.BluRay-GRP", "GRP", "The.Matrix.1999.REPACK.1080p.BluRay-GRP")]
+    public void Newer_revision_replaces_a_file_that_meets_the_cutoff(string title, string group, string sceneName)
+    {
+        var d = AgainstFile(title, group: group, sceneName: sceneName);
+        Assert.True(d.Approved, string.Join(", ", d.Rejections));
+    }
+
+    [Fact]
+    public void Repack_only_replaces_a_file_of_its_own_group()
+    {
+        Assert.Equal(["REPACK of another group's release (existing file: GRP)"], AgainstFile("The.Matrix.1999.REPACK.1080p.BluRay-OTHER").Rejections);
+        Assert.Equal(["REPACK of another group's release (existing file: unknown group)"],
+            AgainstFile("The.Matrix.1999.REPACK.1080p.BluRay-GRP", group: null).Rejections);
+    }
+
+    [Theory]
+    [InlineData("The.Matrix.1999.PROPER.1080p.BluRay-GRP", "The.Matrix.1999.PROPER.1080p.BluRay-GRP")] // no newer
+    [InlineData("The.Matrix.1999.1080p.BluRay-GRP", "The.Matrix.1999.PROPER.1080p.BluRay-GRP")] // older
+    [InlineData("The.Matrix.1999.PROPER.1080p.WEB-DL-GRP", "The.Matrix.1999.1080p.BluRay-GRP")] // of a worse quality
+    public void Other_releases_still_do_not_replace_a_file_that_meets_the_cutoff(string title, string sceneName) =>
+        Assert.Contains(AgainstFile(title, sceneName: sceneName).Rejections, r => r.StartsWith("Existing file meets cutoff"));
+
+    [Theory]
+    [InlineData(ProperHandling.PreferOnly)]
+    [InlineData(ProperHandling.Ignore)]
+    public void Propers_do_not_replace_files_when_the_setting_says_so(ProperHandling handling) =>
+        Assert.Contains(AgainstFile("The.Matrix.1999.PROPER.1080p.BluRay-GRP", handling).Rejections, r => r.StartsWith("Existing file meets cutoff"));
+
+    [Fact]
+    public void Propers_need_a_profile_that_allows_upgrades()
+    {
+        var profile = new QualityProfile { Name = "Fixed", AllowedQualityIds = Hd1080.AllowedQualityIds, CutoffQualityId = Hd1080.CutoffQualityId, UpgradeAllowed = false };
+        Assert.Contains("Movie already has a file and upgrades are disabled", AgainstFile("The.Matrix.1999.PROPER.1080p.BluRay-GRP", profile: profile).Rejections);
+    }
+
+    [Fact]
+    public void Only_recent_files_are_replaced_automatically_by_a_proper()
+    {
+        const string proper = "The.Matrix.1999.PROPER.1080p.BluRay-GRP";
+        Assert.True(AgainstFile(proper, ageDays: 6).Approved);
+        Assert.Contains(AgainstFile(proper, ageDays: 8).Rejections, r => r.StartsWith("Existing file is over 7 days old"));
+        Assert.True(AgainstFile(proper, ageDays: 8, automatic: false).Approved); // the user picks it
+    }
+
+    [Fact]
+    public void Proper_that_loses_custom_format_score_is_no_upgrade()
+    {
+        var d = MovieDecisionEngine.Evaluate(Matrix, Hd1080, new(Qualities.Bluray1080, 50, DateAdded: Now), Release("The.Matrix.1999.PROPER.1080p.BluRay-GRP"),
+            new(Revisions: new(ProperHandling.PreferAndUpgrade)));
+        Assert.False(d.Approved);
+    }
+
+    [Theory]
+    [InlineData(ProperHandling.PreferAndUpgrade, "The.Matrix.1999.REPACK2.1080p.BluRay-C")]
+    [InlineData(ProperHandling.PreferOnly, "The.Matrix.1999.REPACK2.1080p.BluRay-C")]
+    [InlineData(ProperHandling.Ignore, "The.Matrix.1999.1080p.BluRay-A")]
+    public void Ranks_revisions_before_seeders_unless_ignored(ProperHandling handling, string first)
+    {
+        var ranked = MovieDecisionEngine.Evaluate(Matrix, Hd1080, null,
+        [
+            Release("The.Matrix.1999.1080p.BluRay-A") with { Seeders = 500 },
+            Release("The.Matrix.1999.PROPER.1080p.BluRay-B") with { Seeders = 50 },
+            Release("The.Matrix.1999.REPACK2.1080p.BluRay-C") with { Seeders = 5 },
+        ], new(Revisions: new(handling)));
+        Assert.Equal(first, ranked[0].Release.Title);
     }
 
     [Fact]

@@ -6,6 +6,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
+using Krakarr.Core.Http;
 using Krakarr.Core.Metadata;
 using Krakarr.Data;
 
@@ -224,7 +225,7 @@ public sealed class TvdbClient(IHttpClientFactory httpClientFactory, ISettingsSe
             }
             catch (HttpRequestException ex)
             {
-                throw new MetadataException($"Cannot reach TheTVDB: {ex.Message}");
+                throw new MetadataException($"Cannot reach TheTVDB: {PublicError.Describe(ex)}", inner: ex);
             }
 
             using (response)

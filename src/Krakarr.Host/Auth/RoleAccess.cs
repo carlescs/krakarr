@@ -15,6 +15,7 @@ public static class RoleAccess
         "/api/v1/settings",
         "/api/v1/users",
         "/api/v1/indexers",
+        "/api/v1/notification-agents", // bot tokens and webhook addresses
         "/api/v1/filesystem",
         "/api/v1/downloads/client",
         "/api/v1/system/status",
@@ -23,6 +24,7 @@ public static class RoleAccess
         "/api/v1/system/backups",
         "/api/v1/system/database",
         "/api/v1/series/finished", // unmonitors every finished series at once
+        "/api/v1/plugins", // loads code
         "/api/v1/transcoding/settings", // tool paths and the cache directory decide what runs and where it writes
     ];
 
@@ -142,7 +144,10 @@ public static class RoleAccessMiddleware
         if (http.User.Identity?.IsAuthenticated == true
             && !RoleAccess.IsAllowed(http.User.GetRole(), http.Request.Method, http.Request.Path.Value ?? "/"))
         {
-            await Results.Problem("You don't have permission to do this.", statusCode: StatusCodes.Status403Forbidden).ExecuteAsync(http);
+            var message = await http.RequestServices.GetRequiredService<UserSessions>().NeedsSecondFactorAsync(http.User, http.RequestAborted)
+                ? "Set up a second factor on your account page first: Krakarr requires one for your role."
+                : "You don't have permission to do this.";
+            await Results.Problem(message, statusCode: StatusCodes.Status403Forbidden).ExecuteAsync(http);
             return;
         }
 

@@ -5,6 +5,7 @@ using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
 using Krakarr.Core.Health;
 using Krakarr.Core.Hosting;
+using Krakarr.Core.Http;
 using Krakarr.Core.Jobs;
 using Krakarr.Data;
 using Krakarr.Downloads;
@@ -13,6 +14,7 @@ using Krakarr.Host.Auth;
 using Krakarr.Host.Backups;
 using Krakarr.Host.Database;
 using Krakarr.Host.Auth.Passkeys;
+using Krakarr.Host.Auth.TwoFactor;
 using Krakarr.Host.Endpoints;
 using Krakarr.Host.Hosting;
 using Krakarr.Host.Hubs;
@@ -22,8 +24,11 @@ using Krakarr.Host.Telemetry;
 using Krakarr.Host.Watched;
 using Krakarr.Indexers;
 using Krakarr.Media;
+using Krakarr.MediaServers;
 using Krakarr.Movies;
+using Krakarr.Notifications;
 using Krakarr.Series;
+using Krakarr.Plugins;
 using Krakarr.Subtitles;
 using Krakarr.Transcoding;
 using Microsoft.AspNetCore.Authentication;
@@ -123,8 +128,9 @@ builder.Services.AddKrakarrMovies();
 builder.Services.AddKrakarrSeries(builder.Configuration);
 builder.Services.AddKrakarrSubtitles();
 builder.Services.AddKrakarrTranscoding();
-builder.Services.AddKrakarrJellyfin();
+builder.Services.AddKrakarrNotifications();
 builder.Services.AddKrakarrMediaServers();
+builder.Services.AddScoped<PlayStatusService>();
 builder.Services.AddKrakarrOmdb();
 builder.Services.AddKrakarrTelemetry();
 builder.Services.AddKrakarrBackups(restoreOutcome);
@@ -153,7 +159,8 @@ builder.Services.AddOpenApi(options => options.AddOperationTransformer((operatio
 
     return Task.CompletedTask;
 }));
-builder.Services.AddProblemDetails();
+builder.Services.AddKrakarrErrorReporting();
+builder.Services.AddKrakarrFailedRequestLogging();
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddDataProtection()
     .SetApplicationName("Krakarr")
@@ -198,6 +205,8 @@ builder.Services.TryAddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<LoginThrottle>();
 builder.Services.AddSingleton<SetupTokenStore>();
 builder.Services.AddSingleton<PasskeyChallenges>();
+builder.Services.AddScoped<TwoFactorService>();
+builder.Services.AddScoped<CredentialCheck>();
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -240,9 +249,14 @@ using (var scope = app.Services.CreateScope())
     await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().InitializeAsync();
     if (instance.IsActive) await BackupRestore.ImportPendingSettingsAsync(
         scope.ServiceProvider.GetRequiredService<KrakarrDbContext>(), paths, app.Services.GetRequiredService<SettingsCache>());
+    await LegacyMediaServerSettings.ConvertAsync(scope.ServiceProvider.GetRequiredService<KrakarrDbContext>(), app.Services.GetRequiredService<SettingsCache>());
     var setupRequired = !await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().Users.AnyAsync();
     app.Services.GetRequiredService<SetupTokenStore>().Initialize(setupRequired);
+    await TwoFactorResetFile.ApplyAsync(paths, scope.ServiceProvider.GetRequiredService<TwoFactorService>(), app.Logger);
 }
+
+// Before background work starts: the subtitle search would take a plugin that isn't loaded yet for a removed provider.
+foreach (var plugins in app.Services.GetServices<IPluginHost>()) await plugins.ScanAsync();
 
 if (restoreOutcome is { } restored)
 {
@@ -268,6 +282,7 @@ app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseKrakarrStaticFiles();
 app.UseAuthentication();
+app.UseRequestForgeryCheck();
 app.UseAuthorization();
 app.UseRoleAccess();
 app.UseHealthRefresh();
@@ -276,6 +291,8 @@ app.UseRateLimiter();
 app.MapOpenApi("/api/openapi/{documentName}.json");
 app.MapAuthEndpoints();
 app.MapPasskeyEndpoints();
+app.MapTwoFactorEndpoints();
+app.MapPasswordSignInEndpoints();
 app.MapUserEndpoints();
 app.MapSystemEndpoints();
 app.MapHealthEndpoints();
@@ -289,6 +306,7 @@ Krakarr.Host.ManualImport.ManualImportEndpoints.MapManualImportEndpoints(app);
 app.MapMovieEndpoints();
 app.MapSeriesEndpoints();
 app.MapSubtitleEndpoints();
+app.MapPluginEndpoints();
 app.MapTranscodeEndpoints();
 app.MapCalendarEndpoints();
 app.MapWantedEndpoints();
@@ -298,9 +316,10 @@ app.MapRequestEndpoints();
 app.MapSubscriptionEndpoints();
 app.MapWatchedMovieEndpoints();
 app.MapNotificationEndpoints();
+app.MapNotificationAgentEndpoints();
 app.MapPushEndpoints();
-app.MapJellyfinEndpoints();
-app.MapMediaServerEndpoints();
+app.MapMediaServerSettingsEndpoints();
+app.MapMediaServerTitleEndpoints();
 app.MapOmdbEndpoints();
 app.MapTelemetryEndpoints();
 app.MapBackupEndpoints();

@@ -28,8 +28,8 @@ export class Auth {
     return s;
   }
 
-  async login(username: string, password: string) {
-    await this.api.login(username, password);
+  async login(username: string, password: string, code?: string) {
+    await this.api.login(username, password, code);
     await this.refresh();
   }
 
@@ -119,11 +119,14 @@ export function roleGuard(min: UserRole): CanActivateFn {
   };
 }
 
-/** Sends the user to the login page whenever an API call returns 401. */
+/** Marks requests as coming from the app: the server refuses changes without this header, as another site's form can't send it. */
+const APP_REQUEST = { 'X-Requested-With': 'krakarr' };
+
+/** Marks each request as the app's own, and sends the user to the login page whenever an API call returns 401. */
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const auth = inject(Auth);
   const router = inject(Router);
-  return next(req).pipe(
+  return next(req.clone({ setHeaders: APP_REQUEST })).pipe(
     catchError((err: unknown) => {
       if (err instanceof HttpErrorResponse && err.status === 401 && !req.url.includes('/auth/')) {
         auth.markLoggedOut();

@@ -198,7 +198,7 @@ describe('SeriesDetailPage', () => {
       languages: vi.fn(async () => ({ all: [], preferred: [] })),
       wantedSubtitleLanguages: vi.fn(async () => ({ enabled: false, useEmbeddedSubtitles: true, languages: [] })),
       subtitleLanguages: vi.fn(async () => []),
-      seriesJellyfinLink: vi.fn(async () => null),
+      seriesLinks: vi.fn(async () => []),
       seriesPlayStatus: vi.fn(async () => [
         { server: 'Jellyfin', watched: 1, total: 2, episodes: [{ episodeId: 1, played: true }, { episodeId: 2, played: false, progress: 0.5 }] },
         { server: 'Plex', watched: 1, total: 2, episodes: [{ episodeId: 1, played: true }] },
@@ -554,6 +554,35 @@ describe('SeriesDetailPage', () => {
     await settle(fixture);
     expect(text(el)).toBe('Loading…');
     expect(api.series).toHaveBeenCalledTimes(3);
+  });
+
+  it('switches to daily numbering and offers to rename the files by air date', async () => {
+    let numbering = 'Library';
+    const api = mockApi({
+      series: async (id: number) => ({ id, title: 'Show', metadataTitle: 'Show', monitored: true, path: '/tv/Show', qualityProfileId: 1, libraryId: 2, numbering,
+        seasons: [{ seasonNumber: 1, monitored: true, episodeCount: 1, episodeFileCount: 1 }] }),
+      episodes: async () => [{ id: 1, seasonNumber: 1, episodeNumber: 1, airDate: '2024-03-15', title: 'One', monitored: true, episodeFile: { id: 9, relativePath: 'a.mkv', size: 1, quality: 'WEBDL-1080p' } }],
+      subtitleFiles: async () => [],
+      history: async () => ({ items: [] }),
+      updateSeries: vi.fn(async (...args: unknown[]) => { numbering = args[7] as string; }),
+      seriesOrganizePreview: async () => ({ path: '/tv/Show', newPath: null, files: [{ existing: 'a.mkv', new: 'Show - 2024-03-15 - One.mkv' }] }),
+    });
+    setupTest({ api });
+    const fixture = TestBed.createComponent(SeriesDetailPage);
+    fixture.componentRef.setInput('id', 5);
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+    button(root, 'More').click();
+    await settle(fixture);
+    button(root, 'Edit…').click();
+    await settle(fixture);
+    const select = root.querySelector<HTMLSelectElement>('#edit_numbering')!;
+    select.value = 'Daily';
+    select.dispatchEvent(new Event('change'));
+    button(root, 'Save').click();
+    await settle(fixture);
+    expect(api.updateSeries).toHaveBeenCalledWith(5, true, 1, undefined, null, 'Show', 2, 'Daily', false);
+    expect(text(root, 'kr-organize-files')).toContain('→ Show - 2024-03-15 - One.mkv');
   });
 
   it('converts to continuous numbering and offers to rename the files', async () => {

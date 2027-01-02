@@ -53,6 +53,7 @@ public sealed class DatabaseCopyTests(Postgres.PostgresServer postgres) : IDispo
         await db.SaveChangesAsync(ct);
 
         db.UserPasskeys.Add(new UserPasskey { UserId = user.Id, CredentialId = [1, 2, 3], PublicKey = [4, 5, 6], Name = "Key" });
+        db.UserRecoveryCodes.Add(new UserRecoveryCode { UserId = user.Id, CodeHash = [7, 8, 9] });
         var movie = new Movie
         {
             Title = "Movie", TmdbId = 100, Year = 2020, Path = "/movies/Movie (2020)", QualityProfileId = profile.Id, CollectionId = collection.Id,
@@ -82,6 +83,11 @@ public sealed class DatabaseCopyTests(Postgres.PostgresServer postgres) : IDispo
         db.MediaSubscriptions.Add(new MediaSubscription { UserId = user.Id, MovieId = movie.Id });
         db.NotificationDismissals.Add(new NotificationDismissal { UserId = user.Id, NotificationId = "health:disk" });
         db.PushSubscriptions.Add(new PushSubscription { UserId = user.Id, Endpoint = "https://fcm.googleapis.com/fcm/send/x", P256dh = "k", Auth = "a" });
+        db.NotificationAgents.Add(new NotificationAgent
+        {
+            Name = "Phone", Type = "ntfy", Events = NotificationEvents.Failed,
+            Settings = JsonSerializer.Deserialize<Krakarr.Core.Plugins.PluginValues>("""{"url":"https://ntfy.sh","topic":"krakarr"}""")!,
+        });
         db.WatchedMovies.Add(new WatchedMovie
         {
             MovieId = movie.Id, RequestedById = user.Id, WatchedAt = new DateTimeOffset(2026, 1, 3, 21, 0, 0, TimeSpan.Zero),
@@ -112,10 +118,12 @@ public sealed class DatabaseCopyTests(Postgres.PostgresServer postgres) : IDispo
         Assert.Equal(movie.MovieFileId, (await db.MovieFiles.SingleAsync(ct)).Id);
         Assert.Equal([Qualities.WebDl1080.Id, Qualities.Bluray1080.Id], (await db.QualityProfiles.SingleAsync(ct)).AllowedQualityIds);
         Assert.Equal([1, 2, 3], (await db.UserPasskeys.SingleAsync(ct)).CredentialId);
+        Assert.Equal([7, 8, 9], (await db.UserRecoveryCodes.SingleAsync(ct)).CodeHash);
         Assert.Equal("La Película", (await db.AlternateTitles.SingleAsync(ct)).Title);
         var stat = await db.TranscodeStats.AsNoTracking().SingleAsync(ct);
         Assert.Equal((494_000L, 3, 3000L, 12.5, "H.264 → HEVC"), (stat.Hour, stat.Count, stat.SourceBytes - stat.OutputBytes, stat.EncodeSeconds, stat.RuleName));
         Assert.Equal([1], (await db.Blocklist.SingleAsync(ct)).EpisodeIds);
+        Assert.Equal("krakarr", (await db.NotificationAgents.SingleAsync(ct)).Settings.Text("topic"));
         Assert.NotNull((await db.Episodes.SingleAsync(ct)).EpisodeFileId);
 
         // Ids carry on after the copied ones.

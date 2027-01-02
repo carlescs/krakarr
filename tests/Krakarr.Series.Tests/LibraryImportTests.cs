@@ -192,6 +192,8 @@ public sealed class SeriesLibraryImportTests : IAsyncLifetime
         services.AddSingleton<IEventHub, NullEventHub>();
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<SeriesService>();
+        services.AddSingleton<Krakarr.Core.MediaServers.IMediaServerNotifier, RecordingNotifier>();
+        services.AddScoped<SeriesOrganizer>();
         services.AddScoped<SeriesLibraryImport>();
         _services = services.BuildServiceProvider();
 
@@ -243,7 +245,7 @@ public sealed class SeriesLibraryImportTests : IAsyncLifetime
         Assert.Equal(6, row.VideoFileCount);
         Assert.Equal(5, row.EpisodeFileCount); // Bloopers has no episode number
 
-        var summary = await import.ImportAsync(new SeriesImportItem(row.Path, 9001, null, 1), ct);
+        var (_, summary) = await import.ImportAsync(new SeriesImportItem(row.Path, 9001, null, 1), ct);
         Assert.StartsWith("Test Show: 4 episode(s) linked", summary);
         Assert.Contains("S01E02.720p", summary.Replace("Test.Show.", ""));
         Assert.Contains("(duplicate)", summary);
@@ -264,6 +266,28 @@ public sealed class SeriesLibraryImportTests : IAsyncLifetime
         Assert.True(File.Exists(Path.Combine(series.Path, episodes[1].EpisodeFile!.RelativePath))); // untouched
 
         Assert.Empty(await import.ScanAsync(root, ct)); // already imported
+    }
+
+    [Fact]
+    public async Task Renames_the_folder_and_files_after_import_when_asked()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Directory.Move(Path.Combine(_root.FullName, "Test Show (2021)"), Path.Combine(_root.FullName, "testshow"));
+        using var scope = _services.CreateScope();
+
+        var (id, summary) = await scope.ServiceProvider.GetRequiredService<SeriesLibraryImport>().ImportAsync(
+            new SeriesImportItem(Path.Combine(_root.FullName, "testshow"), 9001, null, 1, Rename: true), ct);
+
+        Assert.Contains("4 episode(s) linked", summary);
+        Assert.Contains("renamed 3 files", summary);
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        var series = await db.Series.AsNoTracking().SingleAsync(ct);
+        Assert.Equal((id, Path.Combine(_root.FullName, "Test Show (2021)")), (series.Id, series.Path));
+        var files = await db.EpisodeFiles.AsNoTracking().Select(f => f.RelativePath).ToListAsync(ct);
+        Assert.Contains(files, f => f.StartsWith(Path.Combine("Season 01", "Test Show - S01E01-E02"), StringComparison.Ordinal));
+        Assert.All(files, f => Assert.True(File.Exists(Path.Combine(series.Path, f)), f));
+        Assert.True(File.Exists(Path.Combine(series.Path, "Extras", "Bloopers.mkv"))); // unknown files only move with the folder
+        Assert.Equal(4, await db.History.CountAsync(h => h.SeriesId == id && h.EventType == HistoryEventType.Renamed, ct));
     }
 
     [Fact]
@@ -442,7 +466,7 @@ public sealed class SeriesLibraryImportTests : IAsyncLifetime
         Write(showDir, "[Group] Anime Show - 02 [1080p].mkv", 2000);
         Write(showDir, "[Group] Anime Show - 03 [1080p].mkv", 2000);
 
-        var summary = await import.ImportAsync(new SeriesImportItem(showDir, 9001, null, 1), ct);
+        var (_, summary) = await import.ImportAsync(new SeriesImportItem(showDir, 9001, null, 1), ct);
         Assert.StartsWith("Test Show: 0 episode(s) linked", summary); // standard numbering
 
         var series = (await service.LoadAsync((await db.Series.SingleAsync(ct)).Id, ct))!;

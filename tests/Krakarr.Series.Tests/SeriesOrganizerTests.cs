@@ -118,6 +118,21 @@ public sealed class SeriesOrganizerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Names_files_by_air_date_when_the_library_is_daily()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        await db.Libraries.ExecuteUpdateAsync(s => s.SetProperty(l => l.DefaultNumbering, EpisodeNumbering.Daily), ct);
+        await db.Episodes.Where(e => e.EpisodeNumber == 1).ExecuteUpdateAsync(s => s.SetProperty(e => e.AirDate, new DateOnly(2024, 3, 15)), ct);
+        await db.Episodes.Where(e => e.EpisodeNumber == 2).ExecuteUpdateAsync(s => s.SetProperty(e => e.AirDate, (DateOnly?)null), ct);
+        db.ChangeTracker.Clear();
+        var preview = await scope.ServiceProvider.GetRequiredService<SeriesOrganizer>().PreviewAsync(1, ct);
+        Assert.Equal(["Test Show - 2024-03-15 - S01E01 - Chapter 1 [WEBDL-1080p].mkv", "Test Show - S01E02 - Chapter 2 [WEBDL-1080p].mkv"],
+            preview!.Files.Select(f => Path.GetFileName(f.New)).Order());
+    }
+
+    [Fact]
     public async Task Converts_files_to_continuous_numbers_and_back()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -175,6 +190,11 @@ public sealed class SeriesOrganizerTests : IAsyncLifetime
         Assert.Equal(Path.Combine(series.Path, "Season 01", "Test Show - S01E01 - Chapter 1 [WEBDL-1080p].en.srt"), subtitle.Path);
         Assert.True(File.Exists(subtitle.Path));
 
+        var history = await db.History.OrderBy(h => h.Id).ToListAsync(ct);
+        Assert.All(history, h => Assert.Equal((HistoryEventType.Renamed, (int?)series.Id), (h.EventType, h.SeriesId)));
+        Assert.Equal(["Test Show (2021)", files[0].RelativePath, files[1].RelativePath], history.Select(h => h.SourceTitle));
+        Assert.Equal(["Folder renamed from test show", $"Renamed from {Path.Combine("misc", "test.show.s01e01.mkv")}"], history.Take(2).Select(h => h.Message));
+
         using var again = _services.CreateScope();
         var second = await again.ServiceProvider.GetRequiredService<SeriesOrganizer>().PreviewAsync(1, ct);
         Assert.Null(second!.NewPath);
@@ -191,6 +211,84 @@ public sealed class SeriesOrganizerTests : IAsyncLifetime
         var series = await db.Series.AsNoTracking().SingleAsync(ct);
         Assert.Equal(Path.Combine(TvRoot, "test show"), series.Path);
         Assert.True(File.Exists(Path.Combine(series.Path, "Season 01", "Test Show - S01E02 - Chapter 2 [WEBDL-1080p].mkv")));
+    }
+
+    /// <summary>Adds a series with <paramref name="episodes"/> files that need renaming; returns its id.</summary>
+    private async Task<int> AddSeriesAsync(string title, int episodes)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        var series = new Core.Domain.Series
+        {
+            TmdbId = title.GetHashCode(StringComparison.Ordinal), Title = title, Year = 2022, Path = Path.Combine(TvRoot, title.ToLowerInvariant()),
+            QualityProfileId = await db.QualityProfiles.Select(p => p.Id).FirstAsync(ct),
+        };
+        db.Series.Add(series);
+        await db.SaveChangesAsync(ct);
+        for (var e = 1; e <= episodes; e++)
+        {
+            var file = new EpisodeFile { SeriesId = series.Id, SeasonNumber = 1, RelativePath = $"{e}.mkv", QualityId = Qualities.WebDl1080.Id };
+            Write(Path.Combine(series.Path, file.RelativePath));
+            db.EpisodeFiles.Add(file);
+            await db.SaveChangesAsync(ct);
+            db.Episodes.Add(new Episode { SeriesId = series.Id, SeasonNumber = 1, EpisodeNumber = e, Title = $"Part {e}", EpisodeFileId = file.Id });
+        }
+
+        await db.SaveChangesAsync(ct);
+        return series.Id;
+    }
+
+    private async Task<T> WithOrganizerAsync<T>(Func<SeriesOrganizer, Task<T>> action)
+    {
+        using var scope = _services.CreateScope();
+        return await action(scope.ServiceProvider.GetRequiredService<SeriesOrganizer>());
+    }
+
+    [Fact]
+    public async Task Organizes_several_series_and_reports_the_ones_it_skips()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        List<int> ids = [1, await AddSeriesAsync("Long Show", LibraryOrganizer.MaxPreviewFiles + 2), 999_999]; // the last one doesn't exist
+        Write(Path.Combine(TvRoot, "test show", "Season 01", "Test Show - S01E02 - Chapter 2 [WEBDL-1080p].mkv")); // taken
+
+        var preview = await WithOrganizerAsync(o => o.PreviewManyAsync(ids, ct));
+        Assert.Equal((2, 2, 2, 2, 14), (preview.Checked, preview.Titles, preview.TitlesWithFiles, preview.Folders, preview.Files));
+        Assert.Equal((LibraryOrganizer.MaxPreviewFiles, 12), (preview.Items[1].Files.Count, preview.Items[1].FileCount));
+
+        var progress = new List<int>();
+        var result = await WithOrganizerAsync(o => o.OrganizeManyAsync(ids, renameFolder: false, progress.Add, ct));
+        Assert.Equal((2, ids.Count), (result.Organized, progress[^1]));
+        Assert.Contains("already exists", Assert.Single(result.Problems));
+        Assert.StartsWith("Organized 2 series; 1 failed: Test Show: ", result.Summary);
+        Assert.True(File.Exists(Path.Combine(TvRoot, "long show", "Season 01", "Long Show - S01E12 - Part 12 [WEBDL-1080p].mkv")));
+
+        // The folders are left, and the file that was skipped.
+        preview = await WithOrganizerAsync(o => o.PreviewManyAsync(ids, ct));
+        Assert.Equal((2, 1, 2, 1), (preview.Titles, preview.TitlesWithFiles, preview.Folders, preview.Files));
+    }
+
+    [Fact]
+    public async Task Stops_between_series_when_cancelled()
+    {
+        List<int> ids = [1, await AddSeriesAsync("Other", 1)];
+        using var cancel = new CancellationTokenSource();
+        var result = await WithOrganizerAsync(o => o.OrganizeManyAsync(ids, renameFolder: true, _ => cancel.Cancel(), cancel.Token));
+        Assert.Equal((1, true), (result.Organized, result.Cancelled));
+        Assert.True(File.Exists(Path.Combine(TvRoot, "other", "1.mkv")));
+    }
+
+    [Fact]
+    public async Task Leaves_the_folder_when_another_series_uses_the_target()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var other = await AddSeriesAsync("Other", 0); // no files, so its folder isn't on disk
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        await db.Series.Where(s => s.Id == other).ExecuteUpdateAsync(u => u.SetProperty(s => s.Path, Path.Combine(TvRoot, "Test Show (2021)")), ct);
+
+        Assert.Contains("another series already uses", await WithOrganizerAsync(o => o.OrganizeAsync(1, renameFolder: true, ct)));
+        Assert.Equal(Path.Combine(TvRoot, "test show"), await db.Series.Where(s => s.Id == 1).Select(s => s.Path).SingleAsync(ct));
     }
 }
 

@@ -37,8 +37,43 @@ describe('UsersSettings', () => {
     await settle(fixture);
     button(el, 'Save').click();
     await settle(fixture);
-    expect(api.createUser).toHaveBeenCalledWith({ username: 'lee', password: newPassword, role: 'Manager', jellyfinUserId: null, embyUserId: null });
+    expect(api.createUser).toHaveBeenCalledWith({ username: 'lee', password: newPassword, role: 'Manager', mediaServerAccounts: {} });
     expect(el.querySelector('#user-name')).toBeNull();
+  });
+
+  it('shows which staff sign in with just a password', async () => {
+    const list = [
+      { ...users[0], role: 'Admin' as const, passwordSignInDisabled: true }, { ...users[0], id: 8, username: 'max', role: 'Manager' as const },
+      { ...users[0], id: 9, username: 'zoe', role: 'User' as const },
+    ];
+    setupTest({ api: mockApi({ users: async () => list }) });
+    const fixture = TestBed.createComponent(UsersSettings);
+    await settle(fixture);
+    const rows = [...(fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr')].map(r => text(r as HTMLElement));
+    expect(rows.map(r => [r.includes('Passkey only'), r.includes('Password only')])).toEqual([[true, false], [false, true], [false, false]]);
+  });
+
+  it('resets the two-factor sign-in of others', async () => {
+    const confirm = vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
+    const list = users.map(u => ({ ...u, twoFactorEnabled: true }));
+    const api = setupTest({ api: mockApi({ users: async () => list, resetTwoFactor: async () => { list[1].twoFactorEnabled = false; } }) });
+    const fixture = TestBed.createComponent(UsersSettings);
+    await settle(fixture);
+    const el = fixture.nativeElement as HTMLElement;
+    const rows = [...el.querySelectorAll('tbody tr')] as HTMLElement[];
+    expect(text(rows[0])).toContain('2FA');
+    button(rows[0], 'Edit').click(); // your own is on the account page
+    await settle(fixture);
+    expect(() => button(el, 'Reset two-factor')).toThrow();
+    button(el, 'Cancel').click();
+    await settle(fixture);
+    button(rows[1], 'Edit').click();
+    await settle(fixture);
+    button(el, 'Reset two-factor').click();
+    await settle(fixture);
+    expect(api.resetTwoFactor).toHaveBeenCalledWith(2);
+    expect(() => button(el, 'Reset two-factor')).toThrow();
+    confirm.mockRestore();
   });
 
   it('asks before Cancel throws edits away', async () => {
@@ -63,8 +98,8 @@ describe('UsersSettings', () => {
   it('links a Jellyfin account, matching by name until one is picked', async () => {
     const api = setupTest({
       api: mockApi({
-        users: async () => users,
-        mediaServerAccounts: async () => ({ jellyfin: [{ id: 'j1', name: 'Kim' }, { id: 'j2', name: 'Anna' }], emby: null }),
+        users: async () => [users[0], { ...users[1], mediaServerAccounts: { emby: 'e1' } }],
+        mediaServerAccounts: async () => [{ server: 'jellyfin', displayName: 'Jellyfin', accounts: [{ id: 'j1', name: 'Kim' }, { id: 'j2', name: 'Anna' }] }],
         updateUser: async () => users[1],
       }),
     });
@@ -77,7 +112,7 @@ describe('UsersSettings', () => {
 
     button(rows[1], 'Edit').click();
     await settle(fixture);
-    expect(el.querySelector('#user-emby')).toBeNull(); // Emby isn't set up
+    expect(el.querySelector('#user-emby')).toBeNull(); // Emby isn't there now; its link is kept
     const select = el.querySelector<HTMLSelectElement>('#user-jellyfin')!;
     expect([...select.options].map(o => o.textContent?.trim())).toEqual(['Automatic: Kim (same name)', 'Kim', 'Anna']);
     select.selectedIndex = 2;
@@ -85,7 +120,7 @@ describe('UsersSettings', () => {
     await settle(fixture);
     button(el, 'Save').click();
     await settle(fixture);
-    expect(api.updateUser).toHaveBeenCalledWith(2, { username: 'kim', role: 'User', password: null, jellyfinUserId: 'j2', embyUserId: null });
+    expect(api.updateUser).toHaveBeenCalledWith(2, { username: 'kim', role: 'User', password: null, mediaServerAccounts: { emby: 'e1', jellyfin: 'j2' } });
   });
 
   it('deletes a user after confirmation', async () => {

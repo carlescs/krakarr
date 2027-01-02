@@ -56,7 +56,11 @@ Then open <http://localhost:8787>:
 2. **Settings → Libraries:** add a root folder to the *Movies* library, e.g. `/data/media/movies`.
 3. **Settings → Metadata:** paste a [TMDB API key](https://www.themoviedb.org/settings/api) (v3 key or v4 read token).
 4. **Indexers:** add one or more Torznab/Newznab feeds and press *Test*, or use *Import from Prowlarr* to add the
-   torrent indexers of an existing Prowlarr (they are searched through Prowlarr's Torznab feeds).
+   torrent indexers of an existing Prowlarr (they are searched through Prowlarr's Torznab feeds). **Torrents only:** there
+   is no usenet client, so add a *Newznab* feed only if its results are torrents (`.torrent` or magnet links). `.nzb`
+   results show up in searches but can't be grabbed.
+   Trackers with their own seeding rules can have a **seed ratio** and **seed time** per indexer (imported from Prowlarr
+   when set there). Empty uses the download client's limit, 0 means no limit, and whichever is reached first counts.
 5. **Movies → Add movie:** search, add, and Krakarr searches, downloads and imports it for you.
 6. **Already have a library?** *Movies → Import library* / *Series → Import library* scans a root folder and matches each
    sub-folder by its name (see [Library import](#library-import)).
@@ -90,6 +94,17 @@ Then open <http://localhost:8787>:
   `GERMAN`, `iTA`, `PT-BR`, …) and the indexer's `language` attribute. Subtitle tags (`ENG SUBS`, `VOSTFR`) are ignored.
   `MULTi`/`DUAL` releases also count as English. Untagged releases are assumed to be in the indexer's **default
   language** (set per indexer), or English when it has none.
+
+### Propers and repacks
+
+A PROPER or REPACK replaces a faulty release of the same quality. *Settings → Download client → Automation* says what to do with them:
+
+- **Prefer and upgrade** (default): they rank before other releases of the same quality and score, and replace a file of the same
+  quality even when it already meets the profile's cutoff, as long as the profile allows upgrades and the custom format score
+  doesn't drop. A REPACK only replaces a file from the same release group. Automatic grabs (RSS sync, backlog search,
+  *Search & download*) only replace files added in the last 7 days; in *Search releases* you can pick one for any file.
+- **Prefer only:** they rank first, but never replace a file by themselves.
+- **Ignore:** they are treated like any other release.
 
 ### Custom formats
 
@@ -142,9 +157,11 @@ Then open <http://localhost:8787>:
 first, and renaming the title's folder is optional. Subtitles next to a video move with it, and a file is never
 overwritten: one whose new name is taken is skipped, and the job's result in *Activity* says so.
 
-Movies can also be organized together: *Organize all files* in the menu of a movie library, or *Organize files* in the
-bulk actions of a selection. The renames run in the background, with their progress and a Cancel button in the tasks
-menu; cancelling stops before the next movie and keeps what was already renamed.
+Movies and series can also be organized together: *Organize all files* in the menu of a library, or *Organize files* in
+the bulk actions of a selection. The renames run in the background, with their progress and a Cancel button in the tasks
+menu; cancelling stops before the next title and keeps what was already renamed.
+
+Every move is recorded in the title's history and under *Activity → History* as *Renamed*, with the old name.
 
 ### Recycle bin
 
@@ -217,10 +234,15 @@ can be configured as any other.
 - A library can change type, or be deleted (with its root folders, never the files), while it holds no titles.
 - **Extra indexer categories** are searched on top of each indexer's movie or TV categories, for searches and RSS
   (e.g. 5070, TV/Anime).
-- **Episode numbering** (series): *Season and episode*, or *Absolute*, where releases and files numbered by absolute
+- **Episode numbering** (series): *Season and episode*, *Absolute* or *Daily*. Each series can override its library's
+  numbering in its edit dialog, and season-numbered releases keep working with all three. With *Absolute*, releases and files numbered by absolute
   episode without a season (`[SubsPlease] Show - 1071 (1080p)`, `Show - 01-12`) map to the episodes with that absolute
-  number, and episode searches also query `Title 1071`. Season-numbered releases keep working with absolute numbering.
-  Each series can override its library's numbering in its edit dialog.
+  number, and episode searches also query `Title 1071`. 
+  With *Daily* (talk shows, news), releases and files named by date (`Show.2024.03.15.Guest.720p`, `Show 15-03-2024`; day
+  first, never month first) map to the episode that aired that day. Episodes are searched by date and then by season and
+  episode, and seasons also as `Title 2024`. A date on which two episodes aired is not matched, since it can't tell them
+  apart. Files are named with the *Daily episode file format* of *Settings → Media management* (default
+  `{Series Title} - {Air Date} - S{Season}E{Episode} - {Episode Title} …`).
 - **Continuous numbering** (series edit dialog, off by default) converts a series from season-based to running numbers:
   episodes are listed as 14 rather than 1 of season 2, and files are named with the *Continuous episode file format* of
   *Settings → Media management* (default `{Series Title} - {Absolute Episode} - {Episode Title} …`, `Show - 014 - Title`).
@@ -249,8 +271,8 @@ can be configured as any other.
 - **Import:** each video file is matched to its episode(s) (multi-episode files included). It is renamed with
   *Settings → Media management* formats (default `{Series Title} - S{Season}E{Episode} - {Episode Title} [{Quality}]`
   in `Season {Season}` folders) and hardlinked. Samples and extras are skipped.
-- Anime absolute numbering is a library or series setting (see [Libraries](#libraries)). Not yet supported: daily shows
-  (date-based numbering).
+- Anime (absolute numbers) and daily shows (air dates) are a library or series setting: see *Episode numbering* in
+  [Libraries](#libraries).
 
 ### Discover
 
@@ -317,7 +339,9 @@ after the cinema date when neither is known). Interactive search always works. M
 ### Library import
 
 *Movies → Import library* and *Series → Import library* adopt folders that already exist in a root folder, **in place**.
-Nothing is moved or renamed.
+Nothing is moved or renamed, unless you tick **Rename folders and files after import**: each title is then
+[organized](#organize-files) right after it is imported, its folder included. A folder or file whose new name is taken
+keeps its name, and the task result says so.
 
 - **Matching** uses the folder name. `Title (Year)`, `Title [Year]` and release-style names
   (`The.Matrix.1999.1080p.BluRay-GRP`) are understood, and id tags win when present: `{tmdb-603}`, `[tmdbid-603]`,
@@ -375,6 +399,39 @@ Nothing is moved or renamed.
   follows it in the tasks menu of the top bar (automatic syncs show there for admins and managers) (progress, time left, cancel, then the outcome). Subtitles (SRT, VTT,
   ASS/SSA) can also be shifted by hand by ± ms.
 
+#### Subtitle plugins
+
+Every provider is a plugin. The ones above come with Krakarr and can be unloaded in **Settings → Subtitles** like any other;
+their settings are kept. More can be added as .NET libraries, without rebuilding Krakarr:
+
+1. Put the plugin in `/config/plugins/subtitles`: either `Name.dll`, or a folder `Name` with `Name.dll` and the libraries
+   it needs.
+2. Press **Settings → Subtitles → Scan for plugins**, or restart. Its providers appear next to the included ones, with
+   their own switch, keys and **Test** button.
+
+**Unload** takes a plugin's providers away while Krakarr runs (searches already using it finish first) and keeps it
+unloaded after a restart, until **Load**. To update one, replace its files and scan again; to remove it, delete them and
+scan. A plugin that can't be loaded shows why there and under *Health*.
+
+To replace an included provider, add a plugin with the same file name (e.g. `Krakarr.Subtitles.Subdl.dll`), which is used
+instead for as long as it is there. One with another file name can only use the name of an included provider while that one is unloaded.
+
+> A plugin is code that runs with all of Krakarr's rights: only add ones you trust. There is deliberately no upload in the
+> UI or API. To keep anything inside the container from adding one, mount the folder read-only:
+> `-v ./plugins:/config/plugins/subtitles:ro`. Backups don't include plugins.
+
+To write one, start from [`samples/Krakarr.Subtitles.SamplePlugin`](samples/Krakarr.Subtitles.SamplePlugin): implement
+`ISubtitleProvider` (the included ones in [`src/Plugins`](src/Plugins) are fuller examples), build it against the Krakarr version you run, and copy the DLL (with the DLLs of any packages it uses)
+from its output folder. Its memory is freed after unloading unless something outside still refers to it, such as a timer or
+thread it started, an event it subscribed to, or its own types serialized with the default `JsonSerializerOptions` (use
+`JsonDocument`, or an options instance of its own); stop those in `Dispose`.
+
+A provider can ask for an API key, a user name and a password, and for settings of its own: texts, secrets, addresses, numbers,
+switches, choices and path mappings. Krakarr shows them on its card, stores them, and masks the secrets. When an address is
+changed, the stored secrets have to be entered again. While the plugin is unloaded its settings are kept, but not shown.
+
+Over the API, plugins are under `/api/v1/plugins/subtitles` (admins only).
+
 ### Re-encoding (H.264 → HEVC / AV1)
 
 Off by default. Re-encodes library files that match your rules to a more efficient codec, with the GPU when there is
@@ -428,18 +485,31 @@ To encode with the GPU, pass it to the container:
 
 ### Media servers (Jellyfin, Emby, Plex)
 
-- **Settings → Media servers:** enter the URL Krakarr reaches each server on and its key: a Jellyfin API key
+- **Settings → Media servers:** add a server and enter the URL Krakarr reaches it on and its key: a Jellyfin API key
   (Dashboard → API Keys), an Emby API key (Settings → Advanced → API Keys) or the Plex owner's `X-Plex-Token`. **Test**
-  checks the connection; an empty URL turns a server off.
-- **Library refresh:** after Krakarr imports, upgrades, renames or deletes files, the configured servers rescan just the
-  affected folder instead of waiting for their scheduled scan. Jellyfin and Emby get the folder through
+  checks the connection; **✕** removes a server and its settings.
+- **Library refresh:** after Krakarr imports, upgrades, renames or deletes files, the servers with *Rescan the affected
+  folder* on (the default) rescan just that one instead of waiting for their scheduled scan. Jellyfin and Emby get the folder through
   `/Library/Media/Updated` (falling back to a full library refresh); Plex refreshes the library section that contains it.
   Changes are grouped per folder for a few seconds, so a season pack triggers one rescan, not one per episode.
 - **Path mappings:** when a server sees the library under another path (e.g. Krakarr's `/data/tv` is `/media/tv` or
   `D:\TV` on the server), add a mapping so it gets paths it knows.
+- **Show what was watched:** movies and episodes show their watched state and progress. On Jellyfin and Emby each user sees
+  the account linked to them in *Settings → Users*, else the one with the same name, else the default account; Plex shows
+  its owner's to everybody.
 - **Open in Jellyfin:** downloaded movies and series show a button to their Jellyfin page, for every user. The title is
   found by its TMDB, TheTVDB or IMDb id (falling back to name and year), so the button appears once Jellyfin has scanned
   it. Set a public URL too if browsers open Jellyfin on a different address.
+
+#### Media server plugins
+
+Each server is a plugin, listed below the servers in *Settings → Media servers*. They work like
+[subtitle plugins](#subtitle-plugins), in `/config/plugins/mediaservers`, so another server (Kodi…) can be added without
+rebuilding Krakarr. While a plugin is unloaded, its server keeps its settings and the accounts linked to users, but Krakarr
+doesn't talk to it. To write one, implement `IMediaServer`, mostly through `HttpMediaServer`
+([`Krakarr.MediaServers.Plex`](src/Plugins/Krakarr.MediaServers.Plex) is an example): testing the connection and rescanning
+folders are required; play status, accounts and links to titles are optional. Path mappings, the grouping of changes and
+matching with the library are Krakarr's.
 
 ### Telemetry (OpenTelemetry)
 
@@ -459,7 +529,7 @@ SigNoz, Aspire Dashboard and so on. Changes apply right away, without a restart,
   | `krakarr.library.movies`, `.series`, `.episodes` | Library totals by state (downloaded, missing, unaired, unmonitored) |
   | `krakarr.library.size`, `krakarr.library.subtitles` | Media bytes per media type, subtitle files |
   | `krakarr.library.items.added` / `.removed` | Movies and series added or removed |
-  | `krakarr.history.events` | Grabbed, imported, download failed, file deleted, subtitle downloaded |
+  | `krakarr.history.events` | Grabbed, imported, download failed, file deleted, subtitle downloaded, renamed |
   | `krakarr.downloads.torrents`, `.rate`, `.remaining`, `.pending_import` | Download client state, throughput and backlog |
   | `krakarr.downloads.grabs`, `.grabbed.size` | Releases sent to the client, by indexer and outcome |
   | `krakarr.indexer.queries`, `.query.duration`, `.releases` | Per-indexer query count, latency, errors and results |
@@ -474,6 +544,29 @@ SigNoz, Aspire Dashboard and so on. Changes apply right away, without a restart,
 Library totals come from a few aggregate queries every few minutes (configurable), and only while metrics are exported.
 With telemetry off, nothing listens to the instrumentation, so it costs next to nothing.
 
+### Direct downloads
+
+*Downloads → + Add download → Direct link* fetches a file from an `http://` or `https://` address. It works next to either
+torrent client. Link it to a movie or series and it is imported like a torrent; otherwise it stays in the download directory.
+
+- **Resumable:** a pause, lost connection or restart goes on where it stopped. When the file on the server changed in the
+  meantime it is fetched from the start, never mixed. Servers that can't send parts of a file start over after an interruption.
+- **Several connections:** off by default, and chosen for each download (2–16). The file is split between them, and one that
+  finishes early takes over part of the largest range left. If the server refuses some of them, Krakarr goes on with fewer.
+- **Retries:** network errors and busy servers are retried, at longer and longer intervals. A link that is gone or refused
+  (404, 403…) fails the download; *Resume* tries again and keeps what was fetched. Library downloads without progress also
+  count as [stalled](#failed-downloads).
+- **Checks:** the size is always checked, and a checksum (MD5, SHA-1, SHA-256 or SHA-512) if you enter one. Links that open a
+  web page instead of a file are refused.
+- **Logins:** `https://user:password@host/…` uses basic authentication. The credentials are only sent to that server, and the
+  address is shown without them and without its query string. Pages that need a browser login, captcha or click don't work.
+- **Limits:** *Settings → Download client → Direct downloads* sets how many run at once (3) and their total speed.
+- An imported direct download is removed with its file (the library keeps its copy), unless seeding is set to *Stop* there.
+- Addresses of the machine itself (`localhost`, link-local) are refused; the local network is allowed.
+
+The API is `POST /api/v1/downloads/direct` with `url` and optionally `connections`, `fileName`, `checksum`, `category`,
+`savePath`, `paused` and `movieId` or `seriesId`.
+
 ### Using an existing qBittorrent instead of the built-in client
 
 *Settings → Download client → qBittorrent* switches Krakarr from its built-in engine to an external qBittorrent
@@ -487,6 +580,7 @@ With telemetry off, nothing listens to the instrumentation, so it costs next to 
   while Krakarr sees `/data/downloads`, set *Remote path* = `/downloads` and *Local path* = `/data/downloads`.
   For hardlinks, both containers should mount the same host directory.
 - **Seeding** follows Krakarr's seeding settings (ratio/time limit, then remove or stop). With both limits at 0, qBittorrent's own share limits apply.
+  An indexer's own seed ratio and time are also set on the torrent in qBittorrent when it is added.
 - Use **Test** to check the URL, credentials and tag before saving. The password is never sent back to the browser.
 
 Each download stays with the client that added it. Switching only changes where *new* torrents go: torrents
@@ -538,7 +632,7 @@ Scripts and other tools use the key from *Settings → General*, sent in the `X-
 except for these, which need a signed-in admin so that a leaked key is harder to turn into lasting access:
 
 - reading or regenerating the key, or changing the other *General* settings;
-- changing users, passwords or passkeys;
+- changing users, passwords, passkeys, password sign-in or two-factor sign-in;
 - downloading, restoring or deleting backups (they hold the accounts and sign-in keys), or switching database.
 
 URLs end up in proxy logs and browser history, so `?apikey=` is only accepted by the [calendar feed](#calendar), because
@@ -548,6 +642,12 @@ Stored passwords and keys for other services are never shown again: settings and
 that back keeps the stored value. Changing the address a secret is sent to (qBittorrent, indexer, media server or OTLP
 endpoint) requires entering the secret again. They are stored unencrypted in the database, so keep `/config` and its
 backups private.
+
+Search results don't show download or magnet links, because indexers often put your API key or passkey in them. API clients
+grab a result by sending its `release` back as it is: its `linkToken` stands for the links and is valid for 24 hours.
+
+Torrent details show only the host of trackers whose address may hold a passkey, and leave those trackers out of the magnet
+link. Private torrents have no magnet link there, as it wouldn't work without the tracker.
 
 ### Passkeys
 
@@ -561,6 +661,39 @@ Krakarr keeps only their public keys.
   created on, so add one per name if you reach Krakarr under several.
 - Each user can rename or remove their own passkeys. An admin resetting someone's password also removes that user's
   passkeys, so a lost or stolen device can't sign in afterwards.
+- With a passkey in place you can **turn off password sign-in** in the same card, so a guessed or leaked password no
+  longer gets anyone in. The password still confirms changes to your account, and your last passkey can't be removed
+  while it is off. An attempt with the password is answered like a wrong one; only the log says why.
+- **Lost your passkeys with password sign-in off?** An admin's password reset turns it back on. If you are the only admin,
+  use the [`reset-two-factor` file](#two-factor-sign-in).
+
+### Two-factor sign-in
+
+*Account → Two-factor sign-in* makes the password alone not enough: signing in then also takes a six-digit
+code from an authenticator app (TOTP: Aegis, 2FAS, Google Authenticator, most password managers). Confirm your password,
+scan the QR code and enter a code to turn it on; every other session is signed out.
+
+- You get ten **recovery codes**, each good for one sign-in without the app. They are shown once, so save them. Make new
+  ones, or turn two-factor off, with your password or a code.
+- The code is asked for whatever password was typed, and a failed sign-in doesn't say which of the two was wrong. Wrong
+  codes lock the username like wrong passwords do, and each code works once. The log does tell you when the password was
+  right and the code wasn't: change that password.
+- Passkeys don't ask for a code; they already verify you.
+- The app's key is encrypted in the database with the keys in `/config/keys`, and recovery codes are stored hashed.
+  Backups hold both the database and those keys, so keep them private. Codes depend on the server's clock being right.
+- **Lost the app and the recovery codes?** An admin can reset it in *Settings → Users → Edit*. Resetting the password
+  doesn't. If you are the only admin, put your username in a file called `reset-two-factor` in the config folder and
+  restart Krakarr; it deletes the file, turns two-factor off and password sign-in on for you, and logs it. You still need your password:
+  ```bash
+  docker exec krakarr sh -c 'echo admin > /config/reset-two-factor'
+  docker restart krakarr
+  ```
+
+**Requiring it for staff.** With *Settings → General → Require a second factor for admins and managers*, they only get a
+plain user's access while their password alone signs them in. Turning on two-factor sign-in or turning off password
+sign-in gives their role back right away. A passkey next to a working password doesn't count, as the password would still
+be enough. You need your own second factor to turn this on, *Settings → Users* marks staff without one as *Password only*,
+and the API key isn't affected.
 
 ### Requests
 
@@ -631,6 +764,40 @@ notifications → Turn on for this device*. Each device picks what it is told ab
   access to them; messages are end-to-end encrypted for the device.
 - Signing out turns notifications off for that device. *Send test* checks a device, and other devices can be removed
   from the same page.
+
+### Notification services
+
+Admins can have Krakarr report to **Discord**, **Telegram**, **ntfy**, **Gotify** or any **webhook**, in *Settings →
+Notifications → Add service*. Each service picks what it is told about: grabbed, imported, upgraded (an import that
+replaced a file), download failed and subtitle downloaded. *Send test* tries the values in the form before you save them.
+
+- Messages carry the title, year or episode, quality, release name, indexer and poster, and why a download failed. They
+  never name paths on your server.
+- Files you remove yourself and files that a rescan finds on disk are not reported.
+- A webhook gets a `POST` with JSON, and the `Authorization` header you set, if any:
+
+  ```json
+  {
+    "event": "Imported", "mediaType": "Movie", "title": "Dune", "year": 2021, "episodes": null, "quality": "Bluray-1080p",
+    "release": "Dune.2021.1080p.BluRay.x264-GRP", "indexer": "My tracker", "details": null,
+    "posterUrl": "https://image.tmdb.org/t/p/w500/…", "movieId": 12, "seriesId": null, "date": "2027-01-02T10:00:00+00:00"
+  }
+  ```
+
+  `event` is `Grabbed`, `Imported`, `Upgraded`, `Failed`, `SubtitleDownloaded` or `Test`.
+- A service that is unreachable or busy is tried three times; after that the message is dropped and logged. Redirects are
+  not followed. Tokens and Discord webhook URLs are never shown again once saved.
+
+#### Notification plugins
+
+Each service is a plugin, listed below the services in *Settings → Notifications*. They work like
+[subtitle plugins](#subtitle-plugins), in `/config/plugins/notifications`, so another service (email, Slack…) can be added
+without rebuilding Krakarr. While a plugin is unloaded, the services that use it stay in the list as *Unavailable*, keep
+their settings and get no messages.
+
+To write one, implement `INotificationService`, or derive from `HttpNotificationService` when a message is one HTTP request:
+the included ones, such as [`Krakarr.Notifications.Gotify`](src/Plugins/Krakarr.Notifications.Gotify), are short examples.
+What it asks for is declared as fields, which Krakarr shows, checks and stores; a field of the type `Secret` is masked.
 
 ### Health checks
 
@@ -722,11 +889,26 @@ With [Muelle](https://github.com/carlescs/muelle), label the service `muelle.rol
   *Delete with files* only ever removes folders inside a root folder.
 - **Brute-force protection.** Credential endpoints are rate limited per IP, repeated failures lock the username
   temporarily, and failed logins are logged as warnings (with the client IP) for tools like fail2ban.
-- **Expose it carefully.** Krakarr serves plain HTTP. Put a TLS reverse proxy in front before exposing it to the
-  internet, and set `AllowedHosts`.
+- **Use HTTPS.** Krakarr serves plain HTTP, so without a proxy passwords and the login cookie travel unencrypted. Put a
+  TLS reverse proxy (Caddy, Traefik, nginx…) in front before using it outside a network you trust, and never forward port
+  8787 itself to the internet. With the proxy in place:
+  - publish the port only to the proxy: `127.0.0.1:8787:8787` when it runs on the same host, or no `ports:` entry at all
+    when it shares a Docker network with Krakarr;
+  - set `Krakarr__TrustedProxies` to the proxy's address, `Krakarr__SecureCookies=true` and `AllowedHosts` to your host
+    name.
+
+  With Caddy, the whole proxy configuration is:
+  ```
+  krakarr.example.com {
+      reverse_proxy krakarr:8787
+  }
+  ```
+- **Other services over HTTP.** The qBittorrent password (or API key) is sent as it is when its URL starts with `http://`.
+  That is fine on the same host or Docker network; use `https://` across any other network. Settings shows a reminder.
 - **Reverse proxies must be trusted explicitly.** `X-Forwarded-For`/`X-Forwarded-Proto` are only honoured from loopback
   and `Krakarr__TrustedProxies`, so clients cannot fake their IP (rate limits, logs) or HTTPS. If your proxy runs in
   another container or host, add its address or network; Krakarr logs a warning naming the address it ignored.
+- **A second factor.** Turn on [two-factor sign-in](#two-factor-sign-in) or use [passkeys](#passkeys) with password sign-in off, and require it for admins and managers in *Settings → General*.
 - **Sessions can be revoked.** Every request re-checks the account, so deleting a user, changing a role or changing a
   password applies at once, and a password change signs out every other session. *Settings → Account → Sign out other
   sessions* does the same without changing the password. Sign-ins also expire 30 days after the password (or passkey)
@@ -770,6 +952,8 @@ src/
   Krakarr.Movies/        TMDB, decision engine, search/grab, import, RSS sync (Radarr)
   Krakarr.Series/        TMDB/TVDB, episode decisions, search/grab, import, RSS    (Sonarr)
   Krakarr.Subtitles/     Subtitle providers, scoring, search task, files  (Bazarr)
+  Krakarr.Notifications/ Discord, Telegram, ntfy, Gotify and webhook messages about grabs, imports and failures (each a plugin)
+  Krakarr.MediaServers/  Jellyfin, Emby and Plex: folder rescans, play status, links to titles (each a plugin)
   Krakarr.Transcoding/   Rule-based re-encoding: encoder detection, ffmpeg jobs, safe replacement (Tdarr-like)
 web/                     Angular 22 + Tailwind 4 frontend
 tests/                   xUnit v3 unit + HTTP integration tests
@@ -845,8 +1029,8 @@ API documentation (OpenAPI) is served at `/api/openapi/v1.json`.
 
 ## Roadmap
 
-- **Series (Sonarr):** daily numbering, scene absolute numbering (TheXEM), anime naming tokens
-- **Subtitles (Bazarr):** more providers (Podnapisi, Addic7ed, …), embedded subtitle detection, per-series language profiles, encoding fixes
-- **Indexers (Prowlarr):** native tracker definitions (Cardigann-style), per-indexer stats, Torznab proxy for other apps
-- **Downloads:** per-torrent limits, file selection, Usenet (NZB) support
-- Lists (Trakt/IMDb), notifications to Discord, Telegram, ntfy and webhooks, per-season requests, optional renaming of imported libraries
+- **Movies and series:** import lists such as Trakt and IMDb ([#104](https://github.com/carlescs/krakarr/issues/104)), delay profiles ([#106](https://github.com/carlescs/krakarr/issues/106)), import from Radarr and Sonarr ([#116](https://github.com/carlescs/krakarr/issues/116))
+- **Subtitles (Bazarr):** languages per library or title ([#311](https://github.com/carlescs/krakarr/issues/311)), encoding fixes ([#5](https://github.com/carlescs/krakarr/issues/5))
+- **Indexers (Prowlarr):** native tracker definitions, Cardigann-style ([#113](https://github.com/carlescs/krakarr/issues/113)), statistics ([#315](https://github.com/carlescs/krakarr/issues/315)), Torznab proxy for other apps
+- **Downloads:** per-torrent limits, queueing, file selection and speed schedules ([#112](https://github.com/carlescs/krakarr/issues/112)), VPN binding ([#111](https://github.com/carlescs/krakarr/issues/111)), seeding rules per indexer ([#102](https://github.com/carlescs/krakarr/issues/102)), Usenet ([#308](https://github.com/carlescs/krakarr/issues/308))
+- **Requests:** quotas, auto-approval, 4K and choosing seasons ([#115](https://github.com/carlescs/krakarr/issues/115)), problem reports ([#310](https://github.com/carlescs/krakarr/issues/310))

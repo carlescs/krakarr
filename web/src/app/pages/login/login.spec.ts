@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -84,7 +85,43 @@ describe('LoginPage', () => {
     type(el, '#password', 'secret');
     button(el, 'Sign in').click();
     await settle(fixture);
-    expect(api.login).toHaveBeenCalledWith('admin', 'secret');
+    expect(api.login).toHaveBeenCalledWith('admin', 'secret', undefined);
+    expect(navigate).toHaveBeenCalledWith('/');
+  });
+
+  it('asks for the two-factor code when the account needs one', async () => {
+    const api = mockApi({
+      login: async (_user: string, _password: string, code?: string) => {
+        if (!code) throw new HttpErrorResponse({ status: 401, error: { detail: 'Enter the code', twoFactorRequired: true } });
+        if (code !== '123456') throw new HttpErrorResponse({ status: 401, error: { detail: 'Invalid username, password or code' } });
+      },
+      authStatus: async () => ({ setupRequired: false, authenticated: true }),
+    });
+    const { fixture, navigate, el } = await render(api, false);
+    type(el, '#username', 'admin');
+    type(el, '#password', 'secret');
+    button(el, 'Sign in').click();
+    await settle(fixture);
+    expect(el.querySelector('#password')).toBeNull();
+    expect(text(el)).not.toContain('Enter the code');
+
+    type(el, '#code', '999999');
+    await settle(fixture);
+    button(el, 'Sign in').click();
+    await settle(fixture);
+    expect(text(el)).toContain('Invalid username, password or code');
+
+    // Back to correct the password: what was typed is still there.
+    button(el, 'Back').click();
+    await settle(fixture);
+    expect((el.querySelector('#username') as HTMLInputElement).value).toBe('admin');
+    button(el, 'Sign in').click();
+    await settle(fixture);
+    type(el, '#code', ' 123456 ');
+    await settle(fixture);
+    button(el, 'Sign in').click();
+    await settle(fixture);
+    expect(api.login).toHaveBeenLastCalledWith('admin', 'secret', '123456');
     expect(navigate).toHaveBeenCalledWith('/');
   });
 

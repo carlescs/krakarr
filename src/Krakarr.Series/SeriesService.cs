@@ -59,16 +59,19 @@ public sealed class SeriesService(
     /// which covers everything <see cref="SceneNumbering"/> can return for those seasons.
     /// </summary>
     /// <param name="absoluteNumbers">Also loads the episodes with these absolute numbers (anime releases without a season).</param>
+    /// <param name="airDates">Also loads the episodes that aired on these dates (releases of daily shows).</param>
     public Task<Core.Domain.Series?> LoadForSeasonsAsync(int id, IReadOnlyCollection<int> seasons, CancellationToken ct = default,
-        IReadOnlyCollection<int>? absoluteNumbers = null)
+        IReadOnlyCollection<int>? absoluteNumbers = null, IReadOnlyCollection<DateOnly>? airDates = null)
     {
         IReadOnlyCollection<int> absolute = absoluteNumbers ?? [];
+        IReadOnlyCollection<DateOnly> dates = airDates ?? [];
         return db.Series
             .Include(s => s.QualityProfile)
             .Include(s => s.Library)
             .Include(s => s.Episodes.Where(e => seasons.Contains(e.SeasonNumber)
                 || (e.SceneSeasonNumber != null && seasons.Contains(e.SceneSeasonNumber.Value))
-                || (e.AbsoluteNumber != null && absolute.Contains(e.AbsoluteNumber.Value))))
+                || (e.AbsoluteNumber != null && absolute.Contains(e.AbsoluteNumber.Value))
+                || (e.AirDate != null && dates.Contains(e.AirDate.Value))))
             .ThenInclude(e => e.EpisodeFile)
             .Include(s => s.AlternateTitles)
             .AsSplitQuery()
@@ -383,6 +386,7 @@ public sealed class SeriesService(
             SourceTitle = Path.GetFileName(Path.TrimEndingDirectorySeparator(series.Path)),
             SeriesId = series.Id,
             Message = $"Imported existing files: {Codes(linked)}",
+            Notice = new(Silent: true),
         };
         db.History.Add(imported);
         historyEntries.Add(imported);
@@ -522,6 +526,7 @@ public sealed class SeriesService(
     // ---- Search & grab -----------------------------------------------------------------------
 
     /// <summary>Searches indexers for a season or a single episode and evaluates every release.</summary>
+    /// <param name="requireMonitored">Automatic searches, which only grab monitored episodes.</param>
     public async Task<(IReadOnlyList<EpisodeDecision> Decisions, IReadOnlyList<IndexerError> Errors, IReadOnlyList<IndexerQueryStatus> Indexers)> SearchAsync(
         Core.Domain.Series series, int? seasonNumber, Episode? episode, bool requireMonitored, CancellationToken ct = default)
     {
@@ -536,9 +541,14 @@ public sealed class SeriesService(
         var languages = (await settings.GetAsync<LanguageSettings>(ct)).For(series.Languages);
         var formats = await FormatsAsync(ct);
         var blocklist = await FailedDownloads.ForSeriesAsync(db, series.Id, ct);
-        var decisions = EpisodeDecisionEngine.Evaluate(series, series.QualityProfile!, result.Releases, scope, requireMonitored, Today, new(languages, formats, blocklist));
+        var decisions = EpisodeDecisionEngine.Evaluate(series, series.QualityProfile!, result.Releases, scope, requireMonitored, Today,
+            new(languages, formats, blocklist, await RevisionRulesAsync(automatic: requireMonitored, ct)));
         return (decisions, result.Errors, result.Indexers);
     }
+
+    /// <param name="automatic">Krakarr grabs the best release itself: a PROPER or REPACK then only replaces recent files.</param>
+    private async Task<RevisionRules> RevisionRulesAsync(bool automatic, CancellationToken ct) =>
+        RevisionRules.For(await settings.GetAsync<AutomationSettings>(ct), time.GetUtcNow(), automatic);
 
     /// <summary>Interactive search for a season or an episode that hands out evaluated releases as each indexer answers (see <see cref="SearchStream"/>).</summary>
     public async IAsyncEnumerable<SearchStreamEvent<EpisodeReleaseDto>> SearchStreamAsync(
@@ -550,13 +560,14 @@ public sealed class SeriesService(
         var formats = await FormatsAsync(ct);
         var blocklist = await FailedDownloads.ForSeriesAsync(db, series.Id, ct);
 
+        var criteria = new ReleaseCriteria(languages, formats, blocklist, await RevisionRulesAsync(automatic: false, ct));
         var run = await indexerSearch.StartAsync(Criteria(series, season, episode), ct: ct);
         series.LastSearched = time.GetUtcNow();
         if (episode is not null) episode.LastSearched = series.LastSearched;
         await db.SaveChangesAsync(ct);
 
         var events = run.EventsAsync(
-            releases => EpisodeDecisionEngine.Evaluate(series, series.QualityProfile!, releases, scope, requireMonitored: false, Today, new(languages, formats, blocklist))
+            releases => EpisodeDecisionEngine.Evaluate(series, series.QualityProfile!, releases, scope, requireMonitored: false, Today, criteria)
                 .Select(EpisodeReleaseDto.From).ToList(),
             row => row.Release, ct);
         await foreach (var e in events) yield return e;
@@ -565,7 +576,6 @@ public sealed class SeriesService(
     /// <summary>Search for a season or an episode, in the scene numbering releases use (see <see cref="SceneNumbering"/>).</summary>
     internal static SearchCriteria Criteria(Core.Domain.Series series, int? season, Episode? episode)
     {
-        var absolute = EpisodeDecisionEngine.UsesAbsoluteNumbering(series);
         int? searchSeason = season, searchEpisode = null;
         if (episode is not null)
         {
@@ -589,9 +599,16 @@ public sealed class SeriesService(
                 .Select(t => new AlternateTitleInfo(SeriesNaming.BaseTitle(t.Title), t.Language))
                 .ToList(),
             ExtraCategories = series.Library?.SearchCategories ?? [],
-            AbsoluteEpisode = absolute ? episode?.AbsoluteNumber : null,
+            AbsoluteEpisode = series.UsesAbsoluteNumbering ? episode?.AbsoluteNumber : null,
+            AirDate = series.UsesDailyNumbering ? episode?.AirDate : null,
+            AirYears = series.UsesDailyNumbering && episode is null ? AirYears(series, season) : [],
         };
     }
+
+    /// <summary>Years the season's episodes aired in, latest first: releases of a daily show name the date, not the season.</summary>
+    private static List<int> AirYears(Core.Domain.Series series, int? season) => series.Episodes
+        .Where(e => season is null || e.SeasonNumber == season)
+        .Select(e => e.AirDate?.Year).OfType<int>().Distinct().OrderDescending().ToList();
 
     /// <summary>
     /// Automatic search: for each season with wanted episodes, search the season (packs and single episodes),
@@ -711,7 +728,8 @@ public sealed class SeriesService(
 
     public async Task<Download> GrabAsync(Core.Domain.Series series, ReleaseInfo release, IReadOnlyList<Episode> episodes, CancellationToken ct = default)
     {
-        var quality = ReleaseParser.ParseQuality(release.Title);
+        var parsed = ReleaseParser.Parse(release.Title);
+        var quality = parsed.Quality;
         var download = await downloads.GrabAsync(release, new AddTorrentOptions
         {
             Category = "tv",
@@ -719,6 +737,7 @@ public sealed class SeriesService(
             SeriesId = series.Id,
             EpisodeIds = episodes.Select(e => e.Id).ToList(),
             QualityId = quality.Id,
+            Revision = parsed.Revision,
             DisplayName = release.Title,
         }, ct);
 
@@ -730,6 +749,7 @@ public sealed class SeriesService(
             QualityId = quality.Id,
             Indexer = release.IndexerName,
             Message = Codes(episodes),
+            Notice = new(Episodes: Codes(episodes)),
         };
         db.History.Add(entry);
         await db.SaveChangesAsync(ct);

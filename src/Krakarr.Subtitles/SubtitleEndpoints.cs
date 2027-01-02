@@ -1,9 +1,12 @@
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
+using Krakarr.Core.Http;
 using Krakarr.Core.Jobs;
+using Krakarr.Core.Plugins;
 using Krakarr.Data;
 using Krakarr.Media.Files;
+using Krakarr.Subtitles.Plugins;
 using Krakarr.Subtitles.Sync;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -21,6 +24,7 @@ public sealed record SubtitleFileDto(int Id, int? MovieFileId, int? EpisodeFileI
 public sealed record SubtitleSyncToolsDto(bool Alass, bool Ffsubsync, bool Ffmpeg);
 public sealed record SubtitleShiftRequest(int OffsetMs);
 
+/// <param name="Plugin">Id of the added plugin it comes from; null when it comes with Krakarr.</param>
 public sealed record SubtitleProviderDto(
     string Name,
     string DisplayName,
@@ -28,9 +32,10 @@ public sealed record SubtitleProviderDto(
     SubtitleProviderMedia Media,
     string Description,
     bool DefaultEnabled,
-    IReadOnlyList<SubtitleProviderField> Fields,
+    IReadOnlyList<PluginField> Fields,
     string? LanguagesNote = null,
-    string? FooterHint = null);
+    string? FooterHint = null,
+    string? Plugin = null);
 /// <param name="NotFound">Searching all wanted files only: true = only files marked "not found", false = only unmarked files, null = all.</param>
 public sealed record SubtitleSearchRequest(int? MovieFileId, int? EpisodeFileId, int? MovieId = null, int? SeriesId = null, IReadOnlyList<string>? Providers = null, bool? NotFound = null);
 /// <summary>Files missing a wanted language: still searched automatically, and marked "not found".</summary>
@@ -121,18 +126,25 @@ public static class SubtitleEndpoints
             var d = p.Descriptor;
             return new SubtitleProviderDto(
                 p.Name, p.DisplayName, p.IsConfigured(s),
-                d.Media, d.Description, d.DefaultEnabled, d.Fields ?? [], d.LanguagesNote, d.FooterHint);
+                d.Media, d.Description, d.DefaultEnabled, SubtitleProviderFields.Of(d), d.LanguagesNote, d.FooterHint,
+                p is PluginSubtitleProvider { Bundled: false } added ? added.PluginId : null);
         });
     }
 
     /// <summary>Tests every provider, or only <paramref name="provider"/> (its name) when given.</summary>
-    private static async Task<List<object>> TestProvidersAsync(SubtitleSettings input, string? provider, SubtitleService service, ISettingsService settings, CancellationToken ct)
+    private static async Task<List<object>> TestProvidersAsync(SubtitleSettings input, string? provider, SubtitleService service, SubtitlePlugins plugins, ISettingsService settings, CancellationToken ct)
     {
-        input = input.WithUnmaskedSecrets(await settings.GetAsync<SubtitleSettings>(ct));
+        input = input.WithUnmaskedSecrets(await settings.GetAsync<SubtitleSettings>(ct), plugins.ExtraFields);
 
         var results = new List<object>();
         foreach (var p in service.Providers.Where(p => string.IsNullOrEmpty(provider) || p.Name == provider))
         {
+            if (input.GetProvider(p.Name).Problem(plugins.ExtraFields(p.Name)) is { } problem)
+            {
+                results.Add(new { p.Name, Success = false, Message = problem });
+                continue;
+            }
+
             try
             {
                 results.Add(new { p.Name, Success = true, Message = await p.TestAsync(input, ct) });
@@ -369,6 +381,8 @@ public static class SubtitleEndpoints
 
     private static async Task<IResult> DownloadAsync(SubtitleDownloadRequest req, SubtitleService service, CancellationToken ct)
     {
+        if (Languages.Normalize(req.Candidate.Language) is null)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["candidate.language"] = ["Unknown language"] });
         var target = await ResolveAsync(service, req.MovieFileId, req.EpisodeFileId, ct);
         if (target is null) return Results.NotFound();
         try
@@ -421,7 +435,7 @@ public static class SubtitleEndpoints
         }
         catch (Exception ex) when (ex is IOException or NotSupportedException or InvalidDataException or UnauthorizedAccessException)
         {
-            return Results.Problem(ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
+            return Results.Problem(PublicError.Describe(ex), statusCode: StatusCodes.Status422UnprocessableEntity);
         }
     }
 

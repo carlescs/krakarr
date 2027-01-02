@@ -42,4 +42,24 @@ public sealed class SavePathGuard(KrakarrDbContext db, ISettingsService settings
             ? PathGuard.Normalize(savePath)
             : throw new ArgumentException($"Save path not allowed: {savePath} is outside the download directory and the root folders");
     }
+
+    /// <summary>
+    /// The chosen save path, or the category's folder in the download directory. The category comes from requests too, so it
+    /// must not lead out of that directory ("../..", or an absolute path), and neither may end up in a protected folder.
+    /// </summary>
+    /// <exception cref="ArgumentException">The folder is not allowed.</exception>
+    internal static string Resolve(AddTorrentOptions o, string downloadDirectory, KrakarrPaths paths)
+    {
+        var savePath = o.SavePath;
+        if (string.IsNullOrWhiteSpace(savePath))
+        {
+            var category = string.IsNullOrWhiteSpace(o.Category) ? "default" : o.Category;
+            if (category.Contains('\0') || !PathGuard.IsBelow(downloadDirectory, Path.Combine(downloadDirectory, category)))
+                throw new ArgumentException("The category is not a valid folder name");
+            savePath = Path.Combine(downloadDirectory, category);
+        }
+
+        savePath = PathGuard.Normalize(savePath);
+        return paths.Protected.WhyNotWritable(savePath) is { } problem ? throw new ArgumentException($"Save path not allowed: {problem}") : savePath;
+    }
 }

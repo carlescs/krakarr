@@ -51,9 +51,15 @@ public sealed class SeriesImportService(
     }
 
     /// <summary>The library episodes a file covers, or why it covers none.</summary>
-    private static (List<Episode>? Episodes, string? Problem) FileEpisodes(Core.Domain.Series series, ParsedRelease parsed, bool absoluteNumbering)
+    private static (List<Episode>? Episodes, string? Problem) FileEpisodes(Core.Domain.Series series, ParsedRelease parsed)
     {
-        if (absoluteNumbering && parsed.IsAbsolute)
+        if (series.UsesDailyNumbering && parsed is { IsDaily: true, AirDate: { } date })
+        {
+            var (aired, problem) = EpisodeDecisionEngine.FindByAirDate(series.Episodes, date);
+            return aired is null ? (null, char.ToLowerInvariant(problem![0]) + problem[1..]) : ([aired], null);
+        }
+
+        if (series.UsesAbsoluteNumbering && parsed.IsAbsolute)
         {
             // Anime files numbered absolutely ("Show - 1071.mkv").
             var absolute = parsed.AbsoluteEpisodeNumbers.Select(n => EpisodeDecisionEngine.FindAbsolute(series.Episodes, n)).Distinct().ToList();
@@ -137,7 +143,7 @@ public sealed class SeriesImportService(
         MediaManagementSettings media, CancellationToken ct)
     {
         var run = new FileImportRun(series, download, ReleaseParser.Parse(download.Name), files.Count == 1,
-            EpisodeDecisionEngine.UsesAbsoluteNumbering(series), media, (await settings.GetAsync<LanguageSettings>(ct)).For(series.Languages), mode);
+            media, (await settings.GetAsync<LanguageSettings>(ct)).For(series.Languages), mode);
         var samples = 0;
         foreach (var (path, _) in files)
         {
@@ -150,7 +156,7 @@ public sealed class SeriesImportService(
 
     /// <summary>What one import is working with, and what it found so far.</summary>
     private sealed record FileImportRun(Core.Domain.Series Series, Download Download, ParsedRelease DownloadParsed, bool SingleFile,
-        bool AbsoluteNumbering, MediaManagementSettings Media, IReadOnlyList<string> WantedLanguages, TransferMode? Mode)
+        MediaManagementSettings Media, IReadOnlyList<string> WantedLanguages, TransferMode? Mode)
     {
         public List<Episode> Imported { get; } = [];
         public List<string> Problems { get; } = [];
@@ -162,7 +168,7 @@ public sealed class SeriesImportService(
     /// <param name="Mode">How it goes into the library; null = as the settings say.</param>
     private sealed record EpisodeFileSource(List<Episode> Episodes, string Path, Quality Quality, string? ReleaseGroup, string SceneName,
         MediaInfo MediaInfo, MediaInfoSummary? Summary, string ReleaseName, string? Indexer, TransferMode? Mode,
-        IReadOnlyList<string>? Languages = null, IReadOnlySet<string>? Reserved = null);
+        IReadOnlyList<string>? Languages = null, IReadOnlySet<string>? Reserved = null, int? Revision = null);
 
     private enum FileOutcome { Imported, Skipped, Sample }
 
@@ -172,12 +178,12 @@ public sealed class SeriesImportService(
         var (series, download, downloadParsed) = (run.Series, run.Download, run.DownloadParsed);
         var fileName = Path.GetFileName(path);
         var parsed = ReleaseParser.Parse(fileName);
-        if (!IsEpisode(parsed, run.AbsoluteNumbering) && run.SingleFile)
+        if (!EpisodeDecisionEngine.NamesEpisodes(parsed, series.EffectiveNumbering) && run.SingleFile)
         {
             parsed = downloadParsed; // single file with an uninformative name: trust the release name
         }
 
-        var (targets, problem) = FileEpisodes(series, parsed, run.AbsoluteNumbering);
+        var (targets, problem) = FileEpisodes(series, parsed);
         if (targets is null)
         {
             run.Problems.Add($"{fileName}: {problem}");
@@ -204,9 +210,9 @@ public sealed class SeriesImportService(
         }
 
         // Keep the file's own release name when it is informative (season packs), for subtitle matching later.
-        var sceneName = ReleaseParser.Parse(fileName).IsEpisode ? Path.GetFileNameWithoutExtension(fileName) : download.Name;
+        var sceneName = ReleaseParser.Parse(fileName) is { IsEpisode: true } or { IsDaily: true } ? Path.GetFileNameWithoutExtension(fileName) : download.Name;
         await ImportFileAsync(series, new(targets, path, quality, parsed.ReleaseGroup ?? downloadParsed.ReleaseGroup, sceneName, mediaInfo, summary,
-            download.Name, download.IndexerName, run.Mode), run.Media, ct);
+            download.Name, download.IndexerName, run.Mode, Revision: download.Revision), run.Media, ct);
         if (MediaInfoChecks.Mislabelled(summary, sceneName) is { } mislabelled) run.Notes.Add($"{fileName}: {mislabelled}");
         if (MediaInfoChecks.UnwantedAudio(summary, run.WantedLanguages) is { } audio) run.Notes.Add($"{fileName}: {audio}");
         run.Imported.AddRange(targets);
@@ -216,6 +222,21 @@ public sealed class SeriesImportService(
     /// <summary>Runtime the file should roughly have: its episodes' runtimes, or the series runtime where an episode has none.</summary>
     private static int Runtime(Core.Domain.Series series, IReadOnlyList<Episode> episodes) =>
         episodes.Sum(e => e.Runtime > 0 ? e.Runtime : series.Runtime);
+
+    /// <summary>Episodes whose file the running import replaced: an import that only replaced files is an upgrade.</summary>
+    private readonly HashSet<int> _replaced = [];
+
+    /// <summary>What to tell about an import of <paramref name="episodes"/>, and starts afresh for the next one.</summary>
+    private HistoryNotice TakeNotice(List<Episode> episodes)
+    {
+        var upgrade = episodes.TrueForAll(e => _replaced.Contains(e.Id));
+        _replaced.Clear();
+        return new(upgrade, SeriesService.Codes(episodes));
+    }
+
+    /// <summary>The highest revision known of a file: the grabbed release's, its torrent's name (a PROPER pack's files often lack the tag) or its own.</summary>
+    private static int RevisionOf(EpisodeFileSource source) => Math.Max(source.Revision ?? 1,
+        Math.Max(ReleaseParser.Parse(source.SceneName).Revision, ReleaseParser.Parse(source.ReleaseName).Revision));
 
     /// <summary>Puts one video in the series folder in place of the files its episodes had. Returns where it went and how.</summary>
     private async Task<(string Destination, TransferMode Mode)> ImportFileAsync(Core.Domain.Series series, EpisodeFileSource source, MediaManagementSettings media,
@@ -240,6 +261,7 @@ public sealed class SeriesImportService(
 
             foreach (var e in series.Episodes.Where(e => e.EpisodeFileId == old.Id))
             {
+                _replaced.Add(e.Id);
                 e.EpisodeFileId = null;
                 e.EpisodeFile = null;
             }
@@ -258,6 +280,7 @@ public sealed class SeriesImportService(
             QualityId = quality.Id,
             ReleaseGroup = releaseGroup,
             SceneName = source.SceneName,
+            Revision = RevisionOf(source),
             MediaInfo = MediaInfoSummary.Serialize(source.Summary),
             EmbeddedSubtitles = EmbeddedSubtitleList.Format(EmbeddedSubtitleList.FromTracks(source.MediaInfo.Subtitles)),
         };
@@ -339,7 +362,7 @@ public sealed class SeriesImportService(
 
         if (_lastMatched is not { } series) return null;
         var rejections = new List<string>();
-        var (episodes, problem) = FileEpisodes(series, file.Release, EpisodeDecisionEngine.UsesAbsoluteNumbering(series));
+        var (episodes, problem) = FileEpisodes(series, file.Release);
         if (episodes is null)
         {
             rejections.Add($"{char.ToUpperInvariant(problem![0])}{problem[1..]}");
@@ -360,7 +383,7 @@ public sealed class SeriesImportService(
 
     private async Task<int?> FindSeriesAsync(ParsedRelease release, CancellationToken ct)
     {
-        if (release.SeasonNumber is null && !release.IsAbsolute) return null; // not named like an episode
+        if (release.SeasonNumber is null && !release.IsAbsolute && !release.IsDaily) return null; // not named like an episode
         var title = ReleaseParser.NormalizeTitle(release.Title);
         if (title.Length == 0) return null;
         _titles ??= (await db.Series.AsNoTracking().Select(s => new { s.Id, s.Year, s.Title, s.MetadataTitle }).ToListAsync(ct))
@@ -391,7 +414,7 @@ public sealed class SeriesImportService(
         var mediaInfo = await MediaInfoReader.ReadAsync(source.Path, ct);
         var ownName = Path.GetFileNameWithoutExtension(source.Path);
         var (destination, mode) = await ImportFileAsync(series, new(episodes, source.Path, choice.Quality, choice.ReleaseGroup,
-            ReleaseParser.Parse(ownName).IsEpisode ? ownName : source.ReleaseName, mediaInfo, MediaInfoSummary.From(mediaInfo),
+            ReleaseParser.Parse(ownName) is { IsEpisode: true } or { IsDaily: true } ? ownName : source.ReleaseName, mediaInfo, MediaInfoSummary.From(mediaInfo),
             source.ReleaseName, source.Indexer, source.Mode, choice.Languages, source.Reserved), media, ct);
 
         var codes = SeriesService.Codes(episodes);
@@ -403,6 +426,7 @@ public sealed class SeriesImportService(
             QualityId = choice.Quality.Id,
             Indexer = source.Indexer,
             Message = $"Manual import of {codes}: {mode} → {destination}",
+            Notice = TakeNotice(episodes),
         };
         db.History.Add(entry);
         await db.SaveChangesAsync(ct);
@@ -434,6 +458,7 @@ public sealed class SeriesImportService(
                 Indexer = download.IndexerName,
                 Message = $"Imported {SeriesService.Codes(imported)}" + (problems.Count > 0 ? $" · skipped: {string.Join("; ", problems)}" : string.Empty)
                     + (notes.Count > 0 ? $" · {string.Join("; ", notes)}" : string.Empty),
+                Notice = TakeNotice(imported),
             };
         }
         else
@@ -477,6 +502,4 @@ public sealed class SeriesImportService(
         var body = $"{SeriesService.Codes(imported)} downloaded" + (quality == Qualities.Unknown ? string.Empty : $" in {quality.Name}");
         return new PushMessage(PushKind.Imported, series.Title, body, $"/series/{series.Id}", $"import-{download.Id}", SeriesId: series.Id);
     }
-
-    private static bool IsEpisode(ParsedRelease parsed, bool absoluteNumbering) => parsed.IsEpisode || (absoluteNumbering && parsed.IsAbsolute);
 }

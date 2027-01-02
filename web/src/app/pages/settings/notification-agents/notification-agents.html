@@ -1,0 +1,79 @@
+<section class="card max-w-3xl space-y-3 p-4 sm:p-5">
+  <div class="flex flex-wrap items-center gap-2">
+    <h2 class="flex-1 font-semibold text-white">Notification services</h2>
+    <button class="btn-secondary btn-sm" type="button" [disabled]="services().length === 0" (click)="edit(null)">+ Add service</button>
+  </div>
+  <p class="hint">
+    Services such as Discord, Telegram, ntfy or your own webhook get a message when Krakarr grabs, imports or upgrades something, or a download fails.
+    Each user turns on notifications for their own phone or browser on their account page.
+  </p>
+
+  @if (loading()) {
+    <p class="text-sm text-slate-400">Loading…</p>
+  } @else if (agents().length === 0) {
+    <p class="text-sm text-slate-400" data-empty>No notification services yet.</p>
+  } @else {
+    <ul class="divide-y divide-surface-700 rounded-lg border border-surface-700" data-agents>
+      @for (a of agents(); track a.id) {
+        <li>
+          <button type="button" class="flex w-full flex-col items-start gap-1 px-3 py-2 text-left hover:bg-surface-800" (click)="edit(a)">
+            <span class="flex flex-wrap items-center gap-2">
+              <span class="font-medium text-white">{{ a.name }}</span>
+              <span class="badge bg-surface-700 text-slate-300">{{ service(a.type)?.displayName ?? a.type }}</span>
+              @if (!service(a.type)) { <span class="badge bg-rose-500/15 text-rose-300">Unavailable</span> }
+              @if (!a.enabled) { <span class="badge bg-amber-500/15 text-amber-300">Off</span> }
+            </span>
+            <span class="text-xs text-slate-400">{{ summary(a) }}</span>
+          </button>
+        </li>
+      }
+    </ul>
+  }
+</section>
+
+<kr-plugins class="mt-5 block max-w-3xl" kind="notifications" (changed)="pluginsChanged()" />
+
+@if (form(); as a) {
+  <kr-modal [title]="a.id ? 'Edit notification service' : 'New notification service'" width="max-w-xl" (closed)="editor.close()">
+    @let info = service(a.type);
+    <div class="space-y-4">
+      @if (info) {
+        <div>
+          <label class="label" for="agent-type">Service</label>
+          <select id="agent-type" class="input" [ngModel]="a.type" (ngModelChange)="typeChanged(a, $event)">
+            @for (t of services(); track t.name) { <option [value]="t.name">{{ t.displayName }}</option> }
+          </select>
+          @if (info.hint) { <p class="hint mt-1">{{ info.hint }}</p> }
+        </div>
+      } @else {
+        <p class="text-sm text-amber-300" data-unavailable>
+          The plugin of this service ({{ a.type }}) isn't loaded, so nothing is sent. Its settings are kept, and can be changed once the plugin is back.
+        </p>
+      }
+      <div><label class="label" for="agent-name">Name</label><input id="agent-name" class="input" maxlength="100" [(ngModel)]="a.name" /></div>
+      @if (info) { <kr-plugin-fields [fields]="info.fields" [values]="a.settings" idPrefix="agent" /> }
+      <fieldset>
+        <legend class="label">Tell it about</legend>
+        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          @for (e of events; track e.event) {
+            <label class="flex items-center gap-2 text-sm text-slate-200">
+              <input type="checkbox" class="accent-accent-500" [attr.data-event]="e.event" [checked]="a.events.includes(e.event)"
+                (change)="toggle(a, e.event, $any($event.target).checked)" />
+              {{ e.label }}
+            </label>
+          }
+        </div>
+      </fieldset>
+      <label class="flex items-center gap-2 text-sm text-slate-200"><input type="checkbox" class="accent-accent-500" [(ngModel)]="a.enabled" /> Enabled</label>
+      @if (testResult(); as r) {
+        <p class="text-sm" [class]="r.success ? 'text-emerald-300' : 'text-rose-300'" role="status" data-test-result>{{ r.message }}</p>
+      }
+    </div>
+    <ng-container footer>
+      @if (a.id) { <button class="btn-danger mr-auto" type="button" [disabled]="busy()" (click)="remove(a)">Delete</button> }
+      @if (info) { <button class="btn-secondary" type="button" [disabled]="busy()" (click)="test(a)">Send test</button> }
+      <button class="btn-ghost" type="button" (click)="editor.close()">Cancel</button>
+      <button class="btn-primary" type="button" [disabled]="busy()" (click)="save(a)">Save</button>
+    </ng-container>
+  </kr-modal>
+}

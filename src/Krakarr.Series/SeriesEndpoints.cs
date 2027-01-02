@@ -99,8 +99,10 @@ public sealed record UntrackedFileDto(string RelativePath, long Size, DateTimeOf
 public sealed record DeleteUntrackedFilesRequest(IReadOnlyList<string> Paths);
 public sealed record SeriesSearchRequest(int? SeasonNumber, IReadOnlyList<int>? EpisodeIds);
 public sealed record EpisodeReleaseDto(ReleaseInfo Release, string Quality, int QualityWeight, bool Approved, IReadOnlyList<string> Rejections, string? Episodes, bool SeasonPack, IReadOnlyList<string> Languages,
-    IReadOnlyList<string> CustomFormats, int CustomFormatScore)
+    IReadOnlyList<string> CustomFormats, int CustomFormatScore) : IReleaseRow<EpisodeReleaseDto>
 {
+    public EpisodeReleaseDto WithRelease(ReleaseInfo release) => this with { Release = release };
+
     public static EpisodeReleaseDto From(EpisodeDecision d) => new(d.Release, d.Quality.Name, d.Quality.Weight, d.Approved, d.Rejections,
         d.Episodes.Count > 0 ? SeriesService.Codes(d.Episodes) : null, d.IsSeasonPack, d.Languages,
         d.CustomFormats.Select(f => f.Name).ToList(), d.CustomFormatScore);
@@ -142,6 +144,8 @@ public static class SeriesEndpoints
         group.MapPost("/bulk/search", BulkSearchAsync);
         group.MapPost("/bulk/refresh", BulkRefreshAsync);
         group.MapPost("/bulk/delete", BulkDeleteAsync);
+        group.MapPost("/bulk/organize/preview", PreviewBulkOrganizeAsync);
+        group.MapPost("/bulk/organize", BulkOrganizeAsync);
         group.MapGet("/{id:int}/episodes", ListEpisodesAsync);
 
         // Media info of one episode file, for the episode dialog (kept out of the episode list, which can be long).
@@ -277,16 +281,18 @@ public static class SeriesEndpoints
         var command = commands.Enqueue($"Library import ({items.Count} series)", async (sp, token) =>
         {
             var import = sp.GetRequiredService<LibraryImport.SeriesLibraryImport>();
+            var importDb = sp.GetRequiredService<KrakarrDbContext>();
             var lines = new List<string>();
             foreach (var item in items)
             {
+                importDb.ChangeTracker.Clear();
                 try
                 {
-                    lines.Add(await import.ImportAsync(item, token));
+                    var imported = await import.ImportAsync(item, token);
+                    lines.Add(imported.Summary);
                     if (item.SearchForMissing && item.Monitor != MonitorMode.None)
                     {
-                        var seriesId = await sp.GetRequiredService<KrakarrDbContext>().Series.Where(s => s.Path == System.IO.Path.TrimEndingDirectorySeparator(item.Path)).Select(s => s.Id).FirstAsync(token);
-                        lines.Add(await sp.GetRequiredService<SeriesService>().AutoSearchAsync(seriesId, null, null, token));
+                        lines.Add(await sp.GetRequiredService<SeriesService>().AutoSearchAsync(imported.Id, null, null, token));
                     }
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or MetadataException)
@@ -436,7 +442,7 @@ public static class SeriesEndpoints
     private static async Task<IResult> BulkSearchAsync(BulkIdsRequest req, KrakarrDbContext db, ICommandQueue commands, CancellationToken ct)
     {
         if (BulkLimits.Clean(req.Ids) is not { } requested) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
-        var ids = await db.Series.AsNoTracking().Where(x => requested.Contains(x.Id)).OrderBy(x => x.SortTitle).Select(x => x.Id).ToListAsync(ct);
+        var ids = await ExistingIdsAsync(db, requested, ct);
         if (ids.Count == 0) return Results.NotFound();
         var command = LibraryBulkOperations.EnqueueBulkSearch(
             commands,
@@ -454,7 +460,7 @@ public static class SeriesEndpoints
     private static async Task<IResult> BulkRefreshAsync(BulkIdsRequest req, KrakarrDbContext db, ICommandQueue commands, CancellationToken ct)
     {
         if (BulkLimits.Clean(req.Ids) is not { } requested) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
-        var ids = await db.Series.AsNoTracking().Where(x => requested.Contains(x.Id)).OrderBy(x => x.SortTitle).Select(x => x.Id).ToListAsync(ct);
+        var ids = await ExistingIdsAsync(db, requested, ct);
         if (ids.Count == 0) return Results.NotFound();
         var command = commands.Enqueue($"Refresh: {ids.Count} series", (sp, token) => RefreshManyAsync(sp, ids, token));
         return Results.Accepted(value: command);
@@ -575,6 +581,26 @@ public static class SeriesEndpoints
         return Results.Accepted(value: command);
     }
 
+    private static async Task<IResult> PreviewBulkOrganizeAsync(BulkIdsRequest req, KrakarrDbContext db, SeriesOrganizer organizer, CancellationToken ct)
+    {
+        if (BulkLimits.Clean(req.Ids) is not { } requested) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
+        return Results.Ok(await organizer.PreviewManyAsync(await ExistingIdsAsync(db, requested, ct), ct));
+    }
+
+    private static async Task<IResult> BulkOrganizeAsync(BulkOrganizeRequest req, HttpContext http, KrakarrDbContext db, ICommandQueue commands,
+        BackgroundTasks tasks, CancellationToken ct)
+    {
+        if (BulkLimits.Clean(req.Ids) is not { } requested) return Results.Problem(BulkLimits.InvalidMessage, statusCode: 400);
+        var ids = await ExistingIdsAsync(db, requested, ct);
+        if (ids.Count == 0) return Results.NotFound();
+        return Results.Accepted(value: LibraryOrganizer.Enqueue<SeriesOrganizer>(
+            commands, tasks, $"{ids.Count} series", ids, req.RenameFolder, MediaSubscriptions.GetUserId(http.User)));
+    }
+
+    /// <summary>The series of a selection that exist, by title.</summary>
+    private static Task<List<int>> ExistingIdsAsync(KrakarrDbContext db, IReadOnlyList<int> ids, CancellationToken ct) =>
+        db.Series.AsNoTracking().Where(s => ids.Contains(s.Id)).OrderBy(s => s.SortTitle).ThenBy(s => s.Id).Select(s => s.Id).ToListAsync(ct);
+
     private static async Task<IResult> SearchAsync(int id, SeriesSearchRequest? req, KrakarrDbContext db, ICommandQueue commands, CancellationToken ct)
     {
         var series = await db.Series.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id, ct);
@@ -590,7 +616,7 @@ public static class SeriesEndpoints
         return Results.Accepted(value: command);
     }
 
-    private static async Task<IResult> ListReleasesAsync(int id, int? season, int? episodeId, HttpRequest request, SeriesService service, CancellationToken ct)
+    private static async Task<IResult> ListReleasesAsync(int id, int? season, int? episodeId, HttpRequest request, SeriesService service, ReleaseLinks links, CancellationToken ct)
     {
         var series = await service.LoadAsync(id, ct);
         if (series is null) return Results.NotFound();
@@ -598,18 +624,18 @@ public static class SeriesEndpoints
         if (episodeId is not null && episode is null) return Results.NotFound();
         if (episode is null && season is null) return Results.Problem("Specify a season or an episode", statusCode: 400);
 
-        if (SearchStream.Requested(request)) return SearchStream.Result(service.SearchStreamAsync(series, season, episode, ct));
+        if (SearchStream.Requested(request)) return SearchStream.Result(service.SearchStreamAsync(series, season, episode, ct), links);
 
         var (decisions, errors, indexers) = await service.SearchAsync(series, season, episode, requireMonitored: false, ct);
         return Results.Ok(new
         {
-            Releases = decisions.Select(EpisodeReleaseDto.From),
+            Releases = links.Hide(decisions.Select(EpisodeReleaseDto.From)),
             Errors = errors,
             Indexers = indexers,
         });
     }
 
-    private static async Task<IResult> GrabReleaseAsync(int id, GrabEpisodeReleaseRequest req, SeriesService service, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> GrabReleaseAsync(int id, GrabEpisodeReleaseRequest req, SeriesService service, ReleaseLinks links, TimeProvider time, CancellationToken ct)
     {
         var series = await service.LoadAsync(id, ct);
         if (series is null) return Results.NotFound();
@@ -621,7 +647,7 @@ public static class SeriesEndpoints
 
         try
         {
-            return Results.Ok(await service.GrabAsync(series, req.Release, decision.Episodes, ct));
+            return Results.Ok(await service.GrabAsync(series, links.Restore(req.Release), decision.Episodes, ct));
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException)
         {

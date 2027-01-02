@@ -98,8 +98,16 @@ export function matchesFilter(d: TorrentStatus, filter: string, media?: Download
 }
 
 export function clientLabel(kind: DownloadClientKind | DownloadClientName): string {
+  if (kind === 'Direct' || kind === 'direct') return 'Direct';
   return kind === 'QBittorrent' || kind === 'qbittorrent' ? 'qBittorrent' : 'Built-in';
 }
+
+/** File name in a direct link (its last path segment), to suggest a library item from; empty when there is none. */
+export function fileNameOf(url: string): string {
+  try { return decodeURIComponent(new URL(url.trim()).pathname.split('/').pop() ?? ''); } catch { return ''; }
+}
+
+const DEFAULT_CONNECTIONS = 4;
 
 /**
  * Finished torrents go on the Seeding tab, whether they are still uploading or stopped: qBittorrent keeps completed
@@ -137,6 +145,8 @@ export class DownloadsPage implements OnInit, OnDestroy {
   protected readonly list = computed(() => this.events.downloads());
   protected readonly showSeeding = signal(readShowSeeding());
   protected readonly seedingCount = computed(() => this.list().filter(isFinished).length);
+  /** Direct downloads don't seed, so with one on the tab it's simply "Finished". */
+  protected readonly finishedLabel = computed(() => this.list().some(d => d.client === 'direct' && isFinished(d)) ? 'Finished' : 'Seeding');
   protected readonly sorts = SORTS;
   protected readonly sort = signal(readSort());
   /** Text filter on name, category and linked title; it narrows the current tab. */
@@ -165,9 +175,12 @@ export class DownloadsPage implements OnInit, OnDestroy {
   protected readonly totalUp = computed(() => this.list().reduce((s, d) => s + d.uploadRate, 0));
   protected readonly addOpen = signal(false);
   protected readonly client = signal<DownloadClientStatus | null>(null);
-  /** Torrents live in more than one client (e.g. some left seeding after switching): label each row with its client. */
+  /**
+   * Torrents live in more than one client (e.g. some left seeding after switching): label each row with its client.
+   * Direct downloads don't count (they run next to any torrent client) and always have their label.
+   */
   protected readonly multiClient = computed(() =>
-    (this.client()?.others?.length ?? 0) > 0 || new Set(this.list().map(d => d.client)).size > 1);
+    (this.client()?.others ?? []).some(c => c.kind !== 'Direct') || new Set(this.list().map(d => d.client).filter(c => c !== 'direct')).size > 1);
   protected readonly clientErrors = computed(() => {
     const c = this.client();
     if (!c) return [];
@@ -184,11 +197,21 @@ export class DownloadsPage implements OnInit, OnDestroy {
   protected readonly removing = signal<TorrentStatus | null>(null);
   protected readonly details = signal<TorrentStatus | null>(null);
   protected readonly magnet = signal('');
+  /** What the add dialog adds: a torrent (magnet or file), or a file behind a plain link. */
+  protected readonly addKind = signal<'torrent' | 'direct'>('torrent');
+  protected readonly url = signal('');
+  protected readonly fileName = signal('');
+  protected readonly checksum = signal('');
+  /** Several connections are an opt-in for each download: many servers limit or ban clients that open more than one. */
+  protected readonly multiConnection = signal(false);
+  protected readonly connections = signal(DEFAULT_CONNECTIONS);
+  protected readonly connectionOptions = [2, 3, 4, 6, 8, 12, 16];
   protected category = 'manual';
   protected readonly file = signal<File | null>(null);
   protected readonly link = signal<MediaLink | null>(null);
   /** Torrent name to suggest a library item from: the magnet's dn= or the file name. */
   protected readonly addHint = computed(() => {
+    if (this.addKind() === 'direct') return this.fileName().trim() || fileNameOf(this.url());
     const file = this.file();
     if (file) return file.name.replace(/\.torrent$/i, '');
     try { return new URLSearchParams(this.magnet().trim().replace(/^magnet:\?/i, '')).get('dn') ?? ''; } catch { return ''; }
@@ -242,12 +265,24 @@ export class DownloadsPage implements OnInit, OnDestroy {
       const file = this.file();
       const magnet = this.magnet().trim();
       const link = linkFields(this.link());
-      if (file) await this.api.addTorrentFile(file, this.category, link);
+      const url = this.url().trim();
+      if (this.addKind() === 'direct') {
+        if (!url) return;
+        await this.api.addDirectDownload({
+          url, connections: this.multiConnection() ? this.connections() : 1,
+          fileName: this.fileName().trim() || undefined, checksum: this.checksum().trim() || undefined,
+        }, this.category, link);
+      } else if (file) await this.api.addTorrentFile(file, this.category, link);
       else if (magnet) await this.api.addMagnet(magnet, this.category, link);
       else return;
-      this.toasts.success('Torrent added');
+      this.toasts.success(this.addKind() === 'direct' ? 'Download added' : 'Torrent added');
       this.addOpen.set(false);
       this.magnet.set('');
+      this.url.set('');
+      this.fileName.set('');
+      this.checksum.set('');
+      this.multiConnection.set(false);
+      this.connections.set(DEFAULT_CONNECTIONS);
       this.file.set(null);
       this.setLink(null);
     } catch (e) {

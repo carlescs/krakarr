@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
+using Krakarr.Subtitles.YifySubtitles;
 using Microsoft.Extensions.Configuration;
 
 namespace Krakarr.Subtitles.Tests;

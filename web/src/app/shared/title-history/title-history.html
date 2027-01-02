@@ -11,8 +11,8 @@
         @for (h of items(); track h.id) {
           <li class="flex flex-wrap items-center gap-3 py-2">
             <span class="badge w-20 justify-center sm:w-24"
-                  [class]="h.eventType === 'Imported' ? 'bg-emerald-500/15 text-emerald-300' : h.eventType === 'Grabbed' ? 'bg-accent-500/15 text-accent-300' : h.eventType === 'SubtitleDownloaded' ? 'bg-violet-500/15 text-violet-300' : 'bg-rose-500/15 text-rose-300'">
-              {{ h.eventType === 'DownloadFailed' ? 'Failed' : h.eventType === 'FileDeleted' ? 'Deleted' : h.eventType === 'SubtitleDownloaded' ? 'Subtitle' : h.eventType }}
+                  [class]="events[h.eventType].style">
+              {{ events[h.eventType].label }}
             </span>
             <span class="min-w-0 flex-1 truncate max-sm:order-1 max-sm:basis-full" [title]="h.sourceTitle">{{ h.sourceTitle }}</span>
             <span class="text-xs text-slate-500">{{ h.quality }}</span>

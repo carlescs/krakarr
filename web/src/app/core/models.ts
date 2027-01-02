@@ -3,15 +3,22 @@ export type DownloadState = 'Queued' | 'FetchingMetadata' | 'Downloading' | 'Pau
 export type MovieStatus = 'Announced' | 'InCinemas' | 'Released';
 export type MinimumAvailability = 'Announced' | 'InCinemas' | 'Released';
 export type ReleaseDateType = 'Theatrical' | 'Digital' | 'Physical';
-export type HistoryEventType = 'Grabbed' | 'DownloadFailed' | 'Imported' | 'FileDeleted' | 'SubtitleDownloaded';
+export type HistoryEventType = 'Grabbed' | 'DownloadFailed' | 'Imported' | 'FileDeleted' | 'SubtitleDownloaded' | 'Renamed';
 export type CommandStatus = 'Queued' | 'Running' | 'Completed' | 'Failed';
 export type SearchType = 'Generic' | 'Movie' | 'Tv';
 
 export type UserRole = 'Admin' | 'Manager' | 'User';
-export interface AuthStatus { setupRequired: boolean; authenticated: boolean; username?: string; role?: UserRole | null; }
-export interface UserAccount { id: number; username: string; role: UserRole; createdAt: string; jellyfinUserId?: string | null; embyUserId?: string | null; }
+/** `secondFactorRequired`: the user is staff, but only has a plain user's `role` until they set up a second factor. */
+export interface AuthStatus { setupRequired: boolean; authenticated: boolean; username?: string; role?: UserRole | null; secondFactorRequired?: boolean; }
+export interface UserAccount { id: number; username: string; role: UserRole; createdAt: string; mediaServerAccounts?: Record<string, string>; twoFactorEnabled?: boolean; passwordSignInDisabled?: boolean; }
+/** The signed-in user's own two-factor sign-in. */
+export interface TwoFactorStatus { enabled: boolean; enabledAt: string | null; recoveryCodesLeft: number; }
+/** A key for the authenticator app, not in use until a code is sent back with `token`. `qr.path` is an SVG path in a `size` × `size` view box. */
+export interface TwoFactorSetup { key: string; uri: string; qr: { size: number; path: string }; token: string; }
+/** Confirms a change with the password or an authenticator/recovery code. */
+export type TwoFactorConfirmation = { currentPassword: string } | { code: string };
 /** Media server accounts Krakarr users can be linked to; null when that server isn't set up or can't be reached. */
-export interface MediaServerAccounts { jellyfin: MediaServerUser[] | null; emby: MediaServerUser[] | null; }
+export interface MediaServerAccounts { server: string; displayName: string; accounts: MediaServerUser[]; }
 
 export interface Quality { id: number; name: string; source: string; resolution: number; weight: number; }
 
@@ -27,6 +34,16 @@ export interface QualityProfile {
 }
 
 export interface ProfileFormatScore { formatId: number; score: number; }
+
+export type NotificationEvent = 'Grabbed' | 'Imported' | 'Upgraded' | 'Failed' | 'SubtitleDownloaded';
+
+/** Someone to tell about downloads, through the service named `type`. Secrets in `settings` are masked once saved. */
+export interface NotificationAgent {
+  id: number; name: string; type: string; enabled: boolean; events: NotificationEvent[]; settings: Record<string, unknown>;
+}
+/** A kind of service an agent can use, from a plugin. */
+export interface NotificationService { name: string; displayName: string; hint?: string | null; fields: PluginField[]; }
+export interface NotificationTestResult { success: boolean; message: string; }
 
 export type CustomFormatCondition =
   | 'ReleaseTitle' | 'ReleaseGroup' | 'Edition' | 'Language' | 'Source' | 'Resolution' | 'QualityModifier' | 'Size'
@@ -81,6 +98,8 @@ export interface Indexer {
   movieCategories: number[]; tvCategories: number[]; enabled: boolean; enableRss: boolean; priority: number; minimumSeeders: number;
   /** Audio language assumed for untagged releases from this indexer; null = English. */
   defaultLanguage?: string | null;
+  /** Ratio and minutes its torrents seed for; 0 = no limit, null = the download client's setting. */
+  seedRatio?: number | null; seedTimeMinutes?: number | null;
 }
 
 /** An indexer that failed its last query; searches skip it until `disabledUntil`. */
@@ -121,7 +140,7 @@ export interface SearchStreamEvent<T> {
 }
 
 export interface ReleaseInfo {
-  title: string; guid: string; downloadUrl?: string; magnetUrl?: string; infoHash?: string; infoUrl?: string;
+  title: string; guid: string; /** Stands for the links, which may hold secrets; sent back to grab. */ linkToken?: string; infoHash?: string; infoUrl?: string;
   size: number; seeders?: number; peers?: number; publishDate?: string; imdbId?: number; tmdbId?: number; tvdbId?: number;
   categories: number[]; indexerId: number; indexerName: string; indexerPriority: number;
   languages?: string[]; indexerLanguage?: string | null;
@@ -255,8 +274,8 @@ export interface PersonDetails {
   knownForDepartment?: string; imdbId?: string; credits: PersonCredit[];
 }
 export type SeriesStatus = 'Continuing' | 'Ended' | 'Upcoming';
-/** How releases number a series' episodes: as its library does, by season only, or also absolutely (anime). */
-export type EpisodeNumbering = 'Library' | 'Standard' | 'Absolute';
+/** How releases number a series' episodes: as its library does, by season only, or also absolutely (anime) or by air date (daily shows). */
+export type EpisodeNumbering = 'Library' | 'Standard' | 'Absolute' | 'Daily';
 export type MonitorMode = 'All' | 'Future' | 'Missing' | 'FirstSeason' | 'LatestSeason' | 'None';
 export interface SeasonInfo {
   seasonNumber: number; monitored: boolean; episodeCount: number; episodeFileCount: number; totalEpisodeCount: number; sizeOnDisk: number;
@@ -332,6 +351,8 @@ export interface TorrentStatus {
   importMessage?: string; errorMessage?: string;
   /** The client that owns the torrent. */
   client: DownloadClientName;
+  /** Connections in use and allowed (direct downloads only). */
+  connections?: number; connectionsLimit?: number;
 }
 /** The library item a download belongs to (`GET downloads/media`), keyed by the download id. */
 export interface DownloadMediaInfo {
@@ -366,7 +387,7 @@ export interface ManualImportFile {
 export interface ManualImportOrigin { downloadId?: number; path?: string; }
 export interface ManualImportRequest extends ManualImportOrigin { move: boolean; files: ManualImportFile[]; }
 /** `Download.Client` values on the server. */
-export type DownloadClientName = 'embedded' | 'qbittorrent';
+export type DownloadClientName = 'embedded' | 'qbittorrent' | 'direct';
 
 /** A release that is never grabbed again automatically (GET /blocklist). */
 export interface BlocklistItem {
@@ -402,18 +423,18 @@ export interface ScheduledTaskInfo {
 }
 export interface CommandInfo { id: string; name: string; status: CommandStatus; message?: string; queued: string; started?: string; ended?: string; }
 
-export interface GeneralSettings { apiKey: string; instanceName: string; allowApiKeyInFeedUrl: boolean; }
+export interface GeneralSettings { apiKey: string; instanceName: string; allowApiKeyInFeedUrl: boolean; requireSecondFactorForStaff: boolean; }
 /** A file of a movie or series whose path differs from what the naming settings produce. */
 export interface OrganizeItem { existing: string; new: string; problem?: string | null; }
 export interface OrganizePreview { path: string; newPath?: string | null; files: OrganizeItem[]; }
-/** What organizing one movie of several would change: its folder, its file or both. */
-export interface MovieOrganizeChange { id: number; title: string; year: number; path: string; newPath?: string | null; file?: OrganizeItem | null; }
-/** What organizing several movies would change; `items` holds the first changes, the numbers count them all. */
-export interface MovieOrganizePreview { checked: number; movies: number; folders: number; files: number; items: MovieOrganizeChange[]; }
+/** What organizing one title of several would change; `files` holds the first renames, `fileCount` counts them all. */
+export interface BulkOrganizeChange { id: number; title: string; year: number; path: string; newPath?: string | null; files: OrganizeItem[]; fileCount: number; }
+/** What organizing several titles would change; `items` holds the first changes, the numbers count them all. */
+export interface BulkOrganizePreview { checked: number; titles: number; titlesWithFiles: number; folders: number; files: number; items: BulkOrganizeChange[]; }
 
 export interface MediaManagementSettings {
   renameFiles: boolean; movieFolderFormat: string; movieFileFormat: string; useHardlinks: boolean; minimumVideoFileSizeMb: number;
-  seriesFolderFormat: string; seasonFolderFormat: string; episodeFileFormat: string; continuousEpisodeFileFormat: string;
+  seriesFolderFormat: string; seasonFolderFormat: string; episodeFileFormat: string; continuousEpisodeFileFormat: string; dailyEpisodeFileFormat: string;
   /** Folder deleted and upgraded files are moved to; empty = delete them right away. */
   recycleBinPath?: string | null;
   /** Days files stay in the recycle bin; 0 = forever. */
@@ -438,11 +459,22 @@ export interface MetadataSettings {
 }
 /** A library path as Krakarr sees it (from) and as the media server sees it (to). */
 export interface PathMapping { from: string; to: string; }
-export interface JellyfinSettings {
-  url?: string | null; apiKey?: string | null; publicUrl?: string | null; refreshLibrary?: boolean; pathMappings?: PathMapping[]; playStatusUserId?: string | null;
+/** How a media server is set up: `settings` are the fields its plugin asks for, the rest is alike for every server. */
+export interface MediaServerConnection {
+  settings: Record<string, unknown>; refreshLibrary: boolean; pathMappings: PathMapping[]; playStatus: boolean;
+  /** Whose play status users without an account of their own see. */
+  defaultAccount: string | null;
 }
-export interface EmbySettings { url?: string | null; apiKey?: string | null; pathMappings?: PathMapping[]; playStatusUserId?: string | null; }
-export interface PlexSettings { url?: string | null; token?: string | null; pathMappings?: PathMapping[]; playStatus?: boolean; }
+/** A media server a plugin provides, or one in use whose plugin isn't loaded (`available` is false). */
+export interface MediaServer {
+  name: string; displayName: string; hint?: string | null; available: boolean; fields: PluginField[];
+  /** What it can do: report what was watched, per account, and open titles. */
+  playStatus: boolean; accounts: boolean; links: boolean;
+  /** Null while it isn't in use. */
+  connection: MediaServerConnection | null;
+}
+/** A title's page in a media server; `url` is null while the server doesn't have it. */
+export interface MediaServerLink { server: string; displayName: string; url: string | null; }
 /** Asks whether to delete movies once they were watched on a media server that reports play status. */
 export interface WatchedMovieSettings { enabled: boolean; requireApproval: boolean; remindAfterDays: number; }
 export type WatchedMovieStatus = 'Pending' | 'AwaitingApproval' | 'Kept';
@@ -456,7 +488,7 @@ export interface WatchedMoviePage { enabled: boolean; requireApproval: boolean; 
 export type WatchedMovieAction = 'delete' | 'keep' | 'remind';
 export interface WatchedMovieResult { outcome: 'Deleted' | 'AwaitingApproval' | 'Kept' | 'Snoozed'; remindAt?: string | null; }
 export interface MediaServerTestResult { success: boolean; serverName?: string; version?: string; message?: string; }
-/** A user account on a Jellyfin or Emby server. */
+/** A user account on a media server. */
 export interface MediaServerUser { id: string; name?: string | null; }
 /** A movie's play state on one media server; `progress` (0–1) is set while it is part-way watched. */
 export interface PlayState { server: string; played: boolean; playCount: number; progress?: number | null; lastPlayed?: string | null; }
@@ -470,7 +502,11 @@ export interface TelemetrySettings {
   exportTraces: boolean; exportMetrics: boolean; exportLogs: boolean; traceSampleRatio: number; metricExportIntervalSeconds: number; libraryStatsIntervalMinutes: number;
 }
 export interface TelemetryStatus { active: boolean; signals: string[]; endpoint?: string | null; protocol?: string | null; error?: string | null; }
-export type DownloadClientKind = 'Embedded' | 'QBittorrent';
+/** `Direct` runs next to the selected torrent client and can't be selected itself. */
+export type DownloadClientKind = 'Embedded' | 'QBittorrent' | 'Direct';
+export interface DirectDownloadSettings { maxActive: number; maxDownloadRateKiB: number; }
+/** A file to fetch over HTTP(S); `connections` is 1 unless the user opts into more. */
+export interface DirectDownloadRequest { url: string; connections: number; fileName?: string; checksum?: string; }
 export type SeedLimitAction = 'Remove' | 'Stop';
 export interface QBittorrentSettings {
   url: string; username?: string; password?: string; apiKey?: string; tag: string; category?: string; savePath?: string;
@@ -483,12 +519,14 @@ export interface DownloadClientStatus {
   others?: { kind: DownloadClientKind; connected: boolean; error?: string }[];
 }
 export interface DownloadClientSettings {
-  client: DownloadClientKind; qBittorrent: QBittorrentSettings;
+  client: DownloadClientKind; qBittorrent: QBittorrentSettings; direct: DirectDownloadSettings;
   downloadDirectory?: string; listenPort: number; maxDownloadRateKiB: number; maxUploadRateKiB: number; maxConnections: number;
   seedRatioLimit: number; seedTimeLimitMinutes: number; seedLimitAction: SeedLimitAction; enableDht: boolean; enablePortForwarding: boolean;
 }
+/** What to do with PROPER and REPACK releases, which replace a faulty release of the same quality. */
+export type ProperHandling = 'PreferAndUpgrade' | 'PreferOnly' | 'Ignore';
 export interface AutomationSettings {
-  rssSyncIntervalMinutes: number; searchOnAdd: boolean;
+  rssSyncIntervalMinutes: number; searchOnAdd: boolean; propers: ProperHandling;
   /** After a failed download: remove it (with its data) and search for another release. */
   redownloadFailed: boolean;
   /** Minutes a torrent may look for metadata before it fails; 0 = never. */
@@ -557,6 +595,8 @@ export interface DirectoryListing { path: string; parent?: string; directories: 
 export type HearingImpairedMode = 'PreferNormal' | 'PreferHearingImpaired' | 'ExcludeHearingImpaired';
 export interface SubtitleProviderSettings {
   enabled: boolean; apiKey?: string; username?: string; password?: string;
+  /** Any other field the provider declares, by key. */
+  values?: Record<string, unknown> | null;
 }
 export interface SubtitleSettings {
   enabled: boolean; languages: string[]; hearingImpaired: HearingImpairedMode; minimumScoreMovies: number; minimumScoreEpisodes: number;
@@ -642,14 +682,24 @@ export interface RedundantSubtitlePage { items: RedundantSubtitle[]; offset: num
 /** The subtitle languages Krakarr looks for (Settings › Subtitles). */
 export interface WantedSubtitleLanguages { enabled: boolean; useEmbeddedSubtitles: boolean; languages: string[]; }
 export type SubtitleProviderMedia = 'MoviesAndEpisodes' | 'MoviesOnly' | 'EpisodesOnly';
-export interface SubtitleProviderField {
-  key: 'apiKey' | 'username' | 'password'; label: string; type: string;
-  hint?: string | null; placeholder?: string | null; required?: boolean;
-}
 export interface SubtitleProvider {
   name: string; displayName: string; configured: boolean;
   media?: SubtitleProviderMedia; description?: string; defaultEnabled?: boolean;
-  fields?: SubtitleProviderField[]; languagesNote?: string | null; footerHint?: string | null;
+  fields?: PluginField[]; languagesNote?: string | null; footerHint?: string | null;
+  /** Id of the added plugin it comes from; empty when it comes with Krakarr. */
+  plugin?: string | null;
+}
+/** A DLL (or folder), bundled or from the server's plugins folder; `id` is its name. */
+export interface Plugin {
+  id: string; state: 'Loaded' | 'Unloaded' | 'Failed'; version: string | null; error: string | null; providers: string[];
+  bundled: boolean;
+}
+/** The plugins of one kind (e.g. "subtitles"). */
+export interface PluginList { kind: string; directory: string; plugins: Plugin[]; }
+/** A setting a plugin declares. */
+export interface PluginField {
+  key: string; label: string; type: 'Text' | 'Secret' | 'Url' | 'Number' | 'Switch' | 'Choice' | 'PathMappings';
+  hint?: string | null; placeholder?: string | null; required?: boolean; options?: { value: string; label: string }[] | null;
 }
 export interface SubtitleFileRef { movieFileId?: number; episodeFileId?: number; }
 
@@ -673,7 +723,7 @@ export interface TorrentTrackerDetails {
   message?: string | null; nextAnnounceSeconds?: number | null;
 }
 export interface TorrentDetails {
-  status: TorrentStatus; client: string; clientState?: string; infoHashV1?: string; infoHashV2?: string; magnetUri?: string; comment?: string;
+  status: TorrentStatus; client: string; clientState?: string; infoHashV1?: string; infoHashV2?: string; magnetUri?: string; sourceUrl?: string; comment?: string;
   createdBy?: string; creationDate?: string; isPrivate?: boolean; pieceSize?: number; pieceCount?: number; piecesHave?: number;
   totalSize?: number; selectedSize?: number; sessionDownloaded?: number; sessionUploaded?: number; wasted?: number; availability?: number;
   timeActiveSeconds?: number; seedingTimeSeconds?: number; connections?: number; connectionsLimit?: number; seedsConnected?: number;

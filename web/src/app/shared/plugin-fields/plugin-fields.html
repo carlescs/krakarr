@@ -1,0 +1,69 @@
+@for (f of fields(); track f.key) {
+  @let id = idPrefix() + '-' + f.key;
+  @if (f.type === 'Switch') {
+    <div class="sm:col-span-2">
+      <label class="flex items-center gap-2 text-sm text-slate-300">
+        <input type="checkbox" class="accent-accent-500" [id]="id" [(ngModel)]="values()[f.key]" /> {{ f.label }}
+      </label>
+      @if (f.hint) {
+        <p class="hint mt-1">{{ f.hint }}</p>
+      }
+    </div>
+  } @else if (f.type === 'PathMappings') {
+    <div class="space-y-2 sm:col-span-2">
+      <span class="label">{{ f.label }}</span>
+      @for (m of mappings(f.key); track $index) {
+        <div class="flex items-center gap-2">
+          <input class="input" [attr.aria-label]="f.label + ': path in Krakarr'" placeholder="/data/movies" [(ngModel)]="m.from" />
+          <input class="input" [attr.aria-label]="f.label + ': path on the other side'" placeholder="/movies" [(ngModel)]="m.to" />
+          <button type="button" class="btn-secondary shrink-0 px-3 py-1 text-xs" [attr.aria-label]="'Remove mapping ' + ($index + 1)" (click)="removeMapping(f.key, $index)">Remove</button>
+        </div>
+      }
+      <button type="button" class="btn-secondary text-xs" [attr.aria-label]="'Add to ' + f.label" (click)="addMapping(f.key)">Add mapping</button>
+      @if (f.hint) {
+        <p class="hint">{{ f.hint }}</p>
+      }
+    </div>
+  } @else {
+    <div [class]="f.type === 'Url' || f.key === 'apiKey' ? 'sm:col-span-2' : ''">
+      <label class="label" [attr.for]="id">{{ f.label }}</label>
+      @switch (f.type) {
+        @case ('Secret') {
+          <div class="relative flex items-center">
+            <input
+              [id]="id"
+              class="input w-full pr-14 font-mono"
+              [type]="isRevealed(f.key) ? 'text' : 'password'"
+              [attr.autocomplete]="f.key === 'password' ? 'new-password' : 'off'"
+              [placeholder]="f.placeholder ?? ''"
+              [(ngModel)]="values()[f.key]" />
+            @if (values()[f.key] !== secretMask) {
+              <button type="button" class="absolute right-2 rounded px-1.5 py-0.5 text-xs text-slate-400 hover:text-white" (click)="toggle(f.key)">
+                {{ isRevealed(f.key) ? 'Hide' : 'Show' }}
+              </button>
+            }
+          </div>
+        }
+        @case ('Number') {
+          <input [id]="id" type="number" step="any" class="input w-full" [placeholder]="f.placeholder ?? ''" [(ngModel)]="values()[f.key]" />
+        }
+        @case ('Choice') {
+          <select [id]="id" class="input w-full" [(ngModel)]="values()[f.key]">
+            @if (!values()[f.key]) {
+              <option [ngValue]="values()[f.key]">{{ f.placeholder || 'Choose…' }}</option>
+            }
+            @for (o of f.options; track o.value) {
+              <option [ngValue]="o.value">{{ o.label }}</option>
+            }
+          </select>
+        }
+        @default {
+          <input [id]="id" type="text" class="input w-full" autocomplete="off" [placeholder]="f.placeholder ?? ''" [(ngModel)]="values()[f.key]" />
+        }
+      }
+      @if (f.hint) {
+        <p class="hint mt-1">{{ f.hint }}</p>
+      }
+    </div>
+  }
+}

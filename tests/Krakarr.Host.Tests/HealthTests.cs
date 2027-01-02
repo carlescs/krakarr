@@ -281,6 +281,7 @@ public sealed class HealthEndpointTests(KrakarrFactory factory) : IClassFixture<
         // The liveness probe stays anonymous and unchanged.
         var anonymous = await factory.CreateClient().GetAsync("/api/v1/health", ct);
         Assert.Equal(HttpStatusCode.OK, anonymous.StatusCode);
+        Assert.Equal("""{"status":"ok"}""", await anonymous.Content.ReadAsStringAsync(ct)); // no version for strangers
         Assert.Equal(HttpStatusCode.Unauthorized, (await factory.CreateClient().GetAsync("/api/v1/system/health", ct)).StatusCode);
     }
 }

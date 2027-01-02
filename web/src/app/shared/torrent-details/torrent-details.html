@@ -15,27 +15,27 @@
       @if (d.clientState) { <span class="badge bg-surface-700 font-mono text-slate-300" title="Client state">{{ d.clientState }}</span> }
       <span class="text-slate-400">{{ d.status.progress | number: '1.0-2' }}% of {{ d.status.size | bytes }}</span>
       <span class="text-slate-400">↓ {{ d.status.downloadRate | speed }}</span>
-      <span class="text-slate-400">↑ {{ d.status.uploadRate | speed }}</span>
+      @if (!direct()) { <span class="text-slate-400">↑ {{ d.status.uploadRate | speed }}</span> }
       @if (d.status.state === 'Downloading') { <span class="text-slate-400">ETA {{ d.status.etaSeconds | duration }}</span> }
       <span class="text-xs text-slate-500 sm:ml-auto">{{ d.client }}</span>
     </div>
 
     <!-- Piece map -->
     @if (d.pieces) {
-      <div class="mb-1 flex h-3 overflow-hidden rounded bg-surface-800" [title]="(d.piecesHave ?? '?') + ' / ' + (d.pieceCount ?? '?') + ' pieces'">
+      <div class="mb-1 flex h-3 overflow-hidden rounded bg-surface-800" [title]="direct() ? 'Downloaded parts of the file' : (d.piecesHave ?? '?') + ' / ' + (d.pieceCount ?? '?') + ' pieces'">
         @for (c of pieceChars(); track $index) {
           <div class="h-full flex-1" [class]="c === '2' ? 'bg-accent-500' : c === '1' ? 'bg-amber-400' : 'bg-transparent'"></div>
         }
       </div>
-      <p class="mb-4 text-xs text-slate-500">Pieces: {{ d.piecesHave ?? '?' }} / {{ d.pieceCount ?? '?' }}{{ d.pieceSize ? ' × ' + (d.pieceSize | bytes) : '' }}
-        · <span class="text-accent-300">■</span> have <span class="text-amber-300">■</span> partial</p>
+      <p class="mb-4 text-xs text-slate-500">@if (!direct()) { Pieces: {{ d.piecesHave ?? '?' }} / {{ d.pieceCount ?? '?' }}{{ d.pieceSize ? ' × ' + (d.pieceSize | bytes) : '' }} · }
+        <span class="text-accent-300">■</span> have <span class="text-amber-300">■</span> partial</p>
     } @else {
       <kr-progress class="mb-4" [value]="d.status.progress" />
     }
 
     <!-- Tabs -->
     <div class="mb-4 flex gap-1 overflow-x-auto border-b border-surface-700 [scrollbar-width:none]">
-      @for (t of tabs; track t.id) {
+      @for (t of tabs(); track t.id) {
         <button class="-mb-px whitespace-nowrap border-b-2 px-3 py-1.5 text-sm font-medium"
                 [class]="tab() === t.id ? 'border-accent-400 text-white' : 'border-transparent text-slate-400 hover:text-slate-200'"
                 (click)="tab.set(t.id)">
@@ -48,27 +48,32 @@
       @switch (tab()) {
         @case ('overview') {
           <div class="grid grid-cols-1 gap-x-8 gap-y-6 md:grid-cols-2">
-            <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
+            <dl class="grid content-start grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
               <dt class="col-span-2 mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Transfer</dt>
               <dt class="text-slate-500">Downloaded</dt><dd>{{ d.status.downloaded | bytes }} @if (d.sessionDownloaded != null) { <span class="text-slate-500">({{ d.sessionDownloaded | bytes }} this session)</span> }</dd>
+              @if (!direct()) {
               <dt class="text-slate-500">Uploaded</dt><dd>{{ d.status.uploaded | bytes }} @if (d.sessionUploaded != null) { <span class="text-slate-500">({{ d.sessionUploaded | bytes }} this session)</span> }</dd>
               <dt class="text-slate-500">Ratio</dt><dd>{{ d.status.ratio | number: '1.2-3' }}</dd>
+              }
               @if (d.wasted != null) { <dt class="text-slate-500">Wasted</dt><dd>{{ d.wasted | bytes }}</dd> }
               @if (d.averageDownloadRate != null) { <dt class="text-slate-500">Avg. speed</dt><dd>↓ {{ d.averageDownloadRate | speed }} · ↑ {{ d.averageUploadRate | speed }}</dd> }
-              <dt class="text-slate-500">Limits</dt><dd>↓ {{ limit(d.downloadLimit) }} · ↑ {{ limit(d.uploadLimit) }}</dd>
+              <dt class="text-slate-500">Limits</dt><dd>↓ {{ limit(d.downloadLimit) }}{{ direct() ? ' (all direct downloads)' : ' · ↑ ' + limit(d.uploadLimit) }}</dd>
               @if (d.timeActiveSeconds != null) { <dt class="text-slate-500">Time active</dt><dd>{{ d.timeActiveSeconds | duration }}</dd> }
               @if (d.seedingTimeSeconds != null) { <dt class="text-slate-500">Seeding time</dt><dd>{{ d.seedingTimeSeconds | duration }}</dd> }
               @if (d.lastActivity) { <dt class="text-slate-500">Last activity</dt><dd>{{ d.lastActivity | date: 'medium' }}</dd> }
+              @if (!direct()) {
               <dt class="col-span-2 mt-3 mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Swarm</dt>
               <dt class="text-slate-500">Seeds</dt><dd>{{ d.seedsConnected ?? d.status.seeds }}{{ d.seedsTotal != null ? ' (' + d.seedsTotal + ' in swarm)' : '' }}</dd>
               <dt class="text-slate-500">Peers</dt><dd>{{ d.peersConnected ?? d.status.leechers }}{{ d.peersTotal != null ? ' (' + d.peersTotal + ' ' + (d.seedsTotal != null ? 'in swarm' : 'known') + ')' : '' }}</dd>
+              }
               @if (d.connections != null) { <dt class="text-slate-500">Connections</dt><dd>{{ d.connections }}{{ d.connectionsLimit ? ' / ' + d.connectionsLimit : '' }}</dd> }
               @if (d.availability != null) { <dt class="text-slate-500">Availability</dt><dd>{{ d.availability | number: '1.0-3' }}</dd> }
               @if (d.lastSeenComplete) { <dt class="text-slate-500">Last seen complete</dt><dd>{{ d.lastSeenComplete | date: 'medium' }}</dd> }
               @if (d.nextAnnounceSeconds != null) { <dt class="text-slate-500">Next announce</dt><dd>{{ d.nextAnnounceSeconds | duration }}</dd> }
             </dl>
-            <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
-              <dt class="col-span-2 mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Torrent</dt>
+            <dl class="grid content-start grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
+              <dt class="col-span-2 mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">{{ direct() ? 'File' : 'Torrent' }}</dt>
+              @if (d.sourceUrl) { <dt class="text-slate-500">Source</dt><dd class="break-all font-mono text-xs">{{ d.sourceUrl }}</dd> }
               @if (d.totalSize != null) { <dt class="text-slate-500">Total size</dt><dd>{{ d.totalSize | bytes }}{{ d.selectedSize != null && d.selectedSize !== d.totalSize ? ' (' + (d.selectedSize | bytes) + ' selected)' : '' }}</dd> }
               @if (d.infoHashV1) { <dt class="text-slate-500">Info hash v1</dt><dd class="break-all font-mono text-xs">{{ d.infoHashV1 }}</dd> }
               @if (d.infoHashV2) { <dt class="text-slate-500">Info hash v2</dt><dd class="break-all font-mono text-xs">{{ d.infoHashV2 }}</dd> }
@@ -172,7 +177,7 @@
               </tr>
             </thead>
             <tbody>
-              @for (t of trackerSort.rows(); track t.url) {
+              @for (t of trackerSort.rows(); track $index) {
                 <tr>
                   <td class="w-full max-w-0">
                     <div class="truncate font-mono text-xs" [title]="t.url">{{ t.url }}</div>

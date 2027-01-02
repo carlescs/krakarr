@@ -37,7 +37,7 @@
                 <li class="flex flex-wrap items-center gap-2 text-sm" data-seeding-download>
                   <kr-state-badge [state]="d.state" />
                   <ng-container *ngTemplateOutlet="name; context: { $implicit: d }" />
-                  <span class="text-xs text-slate-400">Ratio {{ d.ratio.toFixed(2) }}@if (d.uploadRate > 0) { · ↑ {{ d.uploadRate | speed }} }</span>
+                  @if (d.client !== 'direct') { <span class="text-xs text-slate-400">Ratio {{ d.ratio.toFixed(2) }}@if (d.uploadRate > 0) { · ↑ {{ d.uploadRate | speed }} }</span> }
                 </li>
               }
             </ul>

@@ -15,7 +15,7 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230155108_ContinuousNumbering";
+    public override string LastMigrationId => "20270102183036_MediaServerAccounts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -158,6 +158,9 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.Property<long?>("CompletedAt")
                     .HasColumnType("INTEGER");
 
+                b.Property<string>("DirectState")
+                    .HasColumnType("TEXT");
+
                 b.Property<long>("DownloadedBytes")
                     .HasColumnType("INTEGER");
 
@@ -175,6 +178,9 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER");
 
                 b.Property<long?>("ImportedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("IndexerId")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("IndexerName")
@@ -204,6 +210,9 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.Property<int?>("QualityId")
                     .HasColumnType("INTEGER");
 
+                b.Property<int?>("Revision")
+                    .HasColumnType("INTEGER");
+
                 b.Property<string>("SavePath")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -213,6 +222,9 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<long>("Size")
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("SourceUrl")
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("State")
                     .HasColumnType("INTEGER");
@@ -337,6 +349,9 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("ReleaseGroup")
                     .HasColumnType("TEXT");
 
+                b.Property<int?>("Revision")
+                    .HasColumnType("INTEGER");
+
                 b.Property<string>("SceneName")
                     .HasColumnType("TEXT");
 
@@ -446,6 +461,12 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER");
 
                 b.Property<int>("Protocol")
+                    .HasColumnType("INTEGER");
+
+                b.Property<double?>("SeedRatio")
+                    .HasColumnType("REAL");
+
+                b.Property<int?>("SeedTimeMinutes")
                     .HasColumnType("INTEGER");
 
                 b.PrimitiveCollection<string>("TvCategories")
@@ -884,6 +905,9 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("ReleaseGroup")
                     .HasColumnType("TEXT");
 
+                b.Property<int?>("Revision")
+                    .HasColumnType("INTEGER");
+
                 b.Property<string>("SceneName")
                     .HasColumnType("TEXT");
 
@@ -898,6 +922,37 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("MovieId");
 
                 b.ToTable("MovieFiles");
+            });
+
+        modelBuilder.Entity("Krakarr.Core.Domain.NotificationAgent", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("Enabled")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Events")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Settings")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Type")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.ToTable("NotificationAgents");
             });
 
         modelBuilder.Entity("Krakarr.Core.Domain.NotificationDismissal", b =>
@@ -1471,17 +1526,18 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(4000)
                     .HasColumnType("TEXT");
 
-                b.Property<string>("EmbyUserId")
-                    .HasMaxLength(64)
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("JellyfinUserId")
-                    .HasMaxLength(64)
-                    .HasColumnType("TEXT");
+                b.Property<string>("MediaServerAccounts")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT")
+                    .HasDefaultValueSql("'{}'");
 
                 b.Property<string>("PasswordHash")
                     .IsRequired()
                     .HasColumnType("TEXT");
+
+                b.Property<bool>("PasswordSignInDisabled")
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("Role")
                     .HasColumnType("INTEGER");
@@ -1489,6 +1545,16 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("SecurityStamp")
                     .IsRequired()
                     .HasMaxLength(64)
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("TotpEnabledAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("TotpLastStep")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("TotpSecret")
+                    .HasMaxLength(1000)
                     .HasColumnType("TEXT");
 
                 b.Property<string>("Username")
@@ -1549,6 +1615,27 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UserId");
 
                 b.ToTable("UserPasskeys");
+            });
+
+        modelBuilder.Entity("Krakarr.Core.Domain.UserRecoveryCode", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<byte[]>("CodeHash")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("BLOB");
+
+                b.Property<int>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId");
+
+                b.ToTable("UserRecoveryCodes");
             });
 
         modelBuilder.Entity("Krakarr.Core.Domain.WatchedMovie", b =>
@@ -1849,6 +1936,17 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
             });
 
         modelBuilder.Entity("Krakarr.Core.Domain.UserPasskey", b =>
+            {
+                b.HasOne("Krakarr.Core.Domain.User", "User")
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("User");
+            });
+
+        modelBuilder.Entity("Krakarr.Core.Domain.UserRecoveryCode", b =>
             {
                 b.HasOne("Krakarr.Core.Domain.User", "User")
                     .WithMany()

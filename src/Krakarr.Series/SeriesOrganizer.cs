@@ -1,6 +1,8 @@
+using System.Runtime.CompilerServices;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
+using Krakarr.Core.Http;
 using Krakarr.Core.MediaServers;
 using Krakarr.Data;
 using Krakarr.Media.Files;
@@ -22,90 +24,118 @@ public sealed record OrganizeRequest(bool RenameFolder);
 /// optionally, the series folder). Subtitle files next to a video are renamed with it.
 /// </summary>
 public sealed class SeriesOrganizer(KrakarrDbContext db, ISettingsService settings, IEventHub eventHub, IMediaServerNotifier mediaServers, ILogger<SeriesOrganizer> logger)
+    : LibraryOrganizer(db, eventHub, logger)
 {
+    /// <summary>Series planned per query when organizing several: few, as each may have hundreds of episodes.</summary>
+    private const int BatchSize = 20;
+
+    private readonly KrakarrDbContext _db = db;
+    private readonly IEventHub _eventHub = eventHub;
+    private readonly ILogger<SeriesOrganizer> _logger = logger;
+
+    protected override string ItemLabel => "series";
+
     public async Task<OrganizePreview?> PreviewAsync(int seriesId, CancellationToken ct = default)
     {
-        var series = await db.Series.AsNoTracking().FirstOrDefaultAsync(s => s.Id == seriesId, ct);
+        var series = await _db.Series.AsNoTracking().Include(s => s.Library).FirstOrDefaultAsync(s => s.Id == seriesId, ct);
         if (series is null) return null;
         var media = await settings.GetAsync<MediaManagementSettings>(ct);
-        var files = await db.EpisodeFiles.AsNoTracking().Where(f => f.SeriesId == seriesId).ToListAsync(ct);
-        return new OrganizePreview(series.Path, await FolderTargetAsync(series, media, ct), Plan(series, files, await EpisodesByFileAsync(seriesId, ct), media));
+        var files = await _db.EpisodeFiles.AsNoTracking().Where(f => f.SeriesId == seriesId).ToListAsync(ct);
+        return new OrganizePreview(series.Path, FolderTarget(await RootsAsync(ct), series, media), Plan(series, files, await EpisodesByFileAsync([seriesId], ct), media));
     }
 
-    /// <summary>Applies the plan and returns a one-line summary for the command log.</summary>
-    public async Task<string> OrganizeAsync(int seriesId, bool renameFolder, CancellationToken ct = default)
+    protected override async IAsyncEnumerable<OrganizeBatch> PlanManyAsync(IReadOnlyList<int> ids, [EnumeratorCancellation] CancellationToken ct)
     {
-        var series = await db.Series.FirstOrDefaultAsync(s => s.Id == seriesId, ct) ?? throw new KeyNotFoundException($"Series {seriesId} not found");
         var media = await settings.GetAsync<MediaManagementSettings>(ct);
-        var files = await db.EpisodeFiles.Where(f => f.SeriesId == seriesId).ToListAsync(ct);
-        var fileIds = files.Select(f => f.Id).ToList();
-        var subtitles = await db.SubtitleFiles.Where(s => s.EpisodeFileId != null && fileIds.Contains(s.EpisodeFileId.Value)).ToListAsync(ct);
-        var problems = new List<string>();
-        var summary = new List<string>();
-
-        if (renameFolder && await FolderTargetAsync(series, media, ct) is { } target)
+        var roots = await RootsAsync(ct);
+        foreach (var batch in ids.Chunk(BatchSize))
         {
-            var oldFolder = series.Path;
-            if (MoveSeriesFolder(series, target, subtitles, problems))
+            var found = await _db.Series.AsNoTracking().Include(s => s.Library).Where(s => batch.Contains(s.Id)).ToDictionaryAsync(s => s.Id, ct);
+            var files = (await _db.EpisodeFiles.AsNoTracking().Where(f => batch.Contains(f.SeriesId)).ToListAsync(ct)).ToLookup(f => f.SeriesId);
+            var episodes = await EpisodesByFileAsync(batch, ct);
+            var changes = new List<BulkOrganizeItem>();
+            foreach (var id in batch)
             {
-                mediaServers.PathChanged(oldFolder);
-                mediaServers.PathChanged(series.Path);
-                summary.Add($"moved folder to {target}");
-                await db.SaveChangesAsync(ct);
+                if (!found.TryGetValue(id, out var series)) continue;
+                var renames = Plan(series, files[id], episodes, media).Where(i => i.Problem is null).ToList();
+                var folder = FolderTarget(roots, series, media);
+                if (folder is null && renames.Count == 0) continue;
+                changes.Add(new BulkOrganizeItem(id, series.Title, series.Year, series.Path, folder,
+                    renames.Take(MaxPreviewFiles).Select(i => new BulkOrganizeFile(i.Existing, i.New)).ToList(), renames.Count));
             }
+
+            yield return new OrganizeBatch(batch.Length, found.Count, changes);
+        }
+    }
+
+    protected override async Task<OrganizeOutcome> ApplyAsync(int id, bool renameFolder)
+    {
+        var ct = CancellationToken.None;
+        var series = await _db.Series.Include(s => s.Library).FirstOrDefaultAsync(s => s.Id == id, ct) ?? throw new KeyNotFoundException($"Series {id} not found");
+        var media = await settings.GetAsync<MediaManagementSettings>(ct);
+        var files = await _db.EpisodeFiles.Where(f => f.SeriesId == id).ToListAsync(ct);
+        var fileIds = files.Select(f => f.Id).ToList();
+        var subtitles = await _db.SubtitleFiles.Where(s => s.EpisodeFileId != null && fileIds.Contains(s.EpisodeFileId.Value)).ToListAsync(ct);
+        var outcome = new OrganizeOutcome(series.Title);
+
+        if (renameFolder && FolderTarget(await RootsAsync(ct), series, media) is { } target)
+        {
+            if (await MoveFolderAsync(series, target, subtitles, outcome) is { } problem) outcome.Problems.Add(problem);
+            else outcome.Done.Add($"moved folder to {target}");
         }
 
-        var plan = Plan(series, files, await EpisodesByFileAsync(seriesId, ct), media);
-        problems.AddRange(plan.Where(p => p.Problem is not null).Select(p => $"{p.Existing}: {p.Problem}"));
-        var pending = plan.Where(p => p.Problem is null).ToList();
+        var plan = Plan(series, files, await EpisodesByFileAsync([id], ct), media);
+        outcome.Problems.AddRange(plan.Where(p => p.Problem is not null).Select(p => $"{p.Existing}: {p.Problem}"));
         var touchedDirs = new HashSet<string>(StringComparer.Ordinal);
-        var renamed = 0;
+        var renamed = RenameAll(series, plan.Where(p => p.Problem is null).ToList(), files, subtitles, outcome, touchedDirs);
+        await _db.SaveChangesAsync(ct);
+        foreach (var dir in touchedDirs) LibraryFiles.DeleteEmptyFolders(series.Path, dir);
+        if (renamed > 0)
+        {
+            mediaServers.PathChanged(series.Path);
+            outcome.Done.Add($"renamed {renamed} file{(renamed == 1 ? "" : "s")}");
+        }
 
-        // Files can block each other (A → B while B → C), so retry the blocked ones while progress is made.
+        await _eventHub.PublishAsync(EventNames.SeriesUpdated, new { series.Id }, ct);
+        return outcome;
+    }
+
+    /// <summary>
+    /// Renames the planned files and returns how many were. Files can block each other (A → B while B → C), so the blocked
+    /// ones are retried while progress is made.
+    /// </summary>
+    private int RenameAll(Core.Domain.Series series, List<OrganizeItem> pending, List<EpisodeFile> files, List<SubtitleFile> subtitles,
+        OrganizeOutcome outcome, HashSet<string> touchedDirs)
+    {
+        var renamed = 0;
         while (pending.Count > 0)
         {
-            var blocked = new List<OrganizeItem>();
-            foreach (var item in pending)
-            {
-                switch (Rename(series, item, files, subtitles, problems, touchedDirs))
-                {
-                    case RenameOutcome.Renamed:
-                        renamed++;
-                        break;
-                    case RenameOutcome.Blocked:
-                        blocked.Add(item);
-                        break;
-                }
-            }
-
+            var results = pending.ConvertAll(item => (Item: item, Result: Rename(series, item, files, subtitles, outcome, touchedDirs)));
+            renamed += results.Count(r => r.Result == RenameOutcome.Renamed);
+            var blocked = results.Where(r => r.Result == RenameOutcome.Blocked).Select(r => r.Item).ToList();
             if (blocked.Count == pending.Count)
             {
-                problems.AddRange(blocked.Select(b => $"{b.Existing}: {b.New} already exists"));
+                outcome.Problems.AddRange(blocked.Select(b => $"{b.Existing}: {b.New} already exists"));
                 break;
             }
 
             pending = blocked;
         }
 
-        await db.SaveChangesAsync(ct);
-        foreach (var dir in touchedDirs) LibraryFiles.DeleteEmptyFolders(series.Path, dir);
-        if (renamed > 0) mediaServers.PathChanged(series.Path);
-        await eventHub.PublishAsync(EventNames.SeriesUpdated, new { series.Id }, ct);
-
-        return Summary(series, renamed, summary, problems);
+        return renamed;
     }
 
     private enum RenameOutcome { Renamed, Blocked, Failed }
 
     /// <summary>Moves one file (and its subtitles) to its planned name; Blocked while another file still has that name.</summary>
     private RenameOutcome Rename(Core.Domain.Series series, OrganizeItem item, List<EpisodeFile> files, List<SubtitleFile> subtitles,
-        List<string> problems, HashSet<string> touchedDirs)
+        OrganizeOutcome outcome, HashSet<string> touchedDirs)
     {
         var source = Path.Combine(series.Path, item.Existing);
         var destination = Path.Combine(series.Path, item.New);
         if (!File.Exists(source))
         {
-            problems.Add($"{item.Existing}: file not found");
+            outcome.Problems.Add($"{item.Existing}: file not found");
             return RenameOutcome.Failed;
         }
 
@@ -120,22 +150,15 @@ public sealed class SeriesOrganizer(KrakarrDbContext db, ISettingsService settin
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            problems.Add($"{item.Existing}: {ex.Message}");
+            outcome.Problems.Add($"{item.Existing}: {PublicError.Describe(ex)}");
             return RenameOutcome.Failed;
         }
 
         files.First(f => f.Id == item.EpisodeFileId).RelativePath = item.New;
+        Record(outcome, series, FileMove(item.Existing, item.New));
         touchedDirs.Add(Path.GetDirectoryName(source)!);
-        logger.LogInformation("Organized {Source} to {Destination}", source, destination);
+        _logger.LogInformation("Organized {Source} to {Destination}", source, destination);
         return RenameOutcome.Renamed;
-    }
-
-    private static string Summary(Core.Domain.Series series, int renamed, List<string> summary, List<string> problems)
-    {
-        var plural = renamed == 1 ? "" : "s";
-        summary.Insert(0, renamed == 0 && summary.Count == 0 && problems.Count == 0 ? "already organized" : $"renamed {renamed} file{plural}");
-        var skipped = problems.Count > 0 ? $" · skipped: {string.Join("; ", problems)}" : string.Empty;
-        return $"{series.Title}: {string.Join(", ", summary)}{skipped}";
     }
 
     /// <summary>Episode files whose relative path differs from the configured naming. Pure; unit tested.</summary>
@@ -177,30 +200,41 @@ public sealed class SeriesOrganizer(KrakarrDbContext db, ISettingsService settin
         return series.SeasonFolder ? Path.Combine(SeriesNaming.BuildSeasonFolder(file.SeasonNumber, media.SeasonFolderFormat), fileName) : fileName;
     }
 
-    private async Task<ILookup<int, Episode>> EpisodesByFileAsync(int seriesId, CancellationToken ct) =>
-        (await db.Episodes.AsNoTracking()
-            .Where(e => e.SeriesId == seriesId && e.EpisodeFileId != null)
-            .Select(e => new Episode { Id = e.Id, SeriesId = e.SeriesId, SeasonNumber = e.SeasonNumber, EpisodeNumber = e.EpisodeNumber, AbsoluteNumber = e.AbsoluteNumber, Title = e.Title, EpisodeFileId = e.EpisodeFileId })
+    private async Task<ILookup<int, Episode>> EpisodesByFileAsync(int[] seriesIds, CancellationToken ct) =>
+        (await _db.Episodes.AsNoTracking()
+            .Where(e => seriesIds.Contains(e.SeriesId) && e.EpisodeFileId != null)
+            .Select(e => new Episode { Id = e.Id, SeriesId = e.SeriesId, SeasonNumber = e.SeasonNumber, EpisodeNumber = e.EpisodeNumber, AbsoluteNumber = e.AbsoluteNumber, AirDate = e.AirDate, Title = e.Title, EpisodeFileId = e.EpisodeFileId })
             .ToListAsync(ct))
         .ToLookup(e => e.EpisodeFileId!.Value);
 
     /// <summary>The folder the series should live in, when it differs from its current one and sits directly in a series root folder.</summary>
-    private async Task<string?> FolderTargetAsync(Core.Domain.Series series, MediaManagementSettings media, CancellationToken ct)
+    private static string? FolderTarget(List<string> roots, Core.Domain.Series series, MediaManagementSettings media) =>
+        ItemOrganizer.FolderTarget(roots, series.Path, () => SeriesNaming.BuildSeriesFolder(series, media.SeriesFolderFormat));
+
+    private Task<List<string>> RootsAsync(CancellationToken ct) =>
+        _db.RootFolders.AsNoTracking().Where(r => r.MediaType == MediaType.Series).Select(r => r.Path).ToListAsync(ct);
+
+    /// <summary>Moves the series folder and saves its new path. Returns why it could not, or null when it did.</summary>
+    private async Task<string?> MoveFolderAsync(Core.Domain.Series series, string target, List<SubtitleFile> subtitles, OrganizeOutcome outcome)
     {
-        var roots = await db.RootFolders.AsNoTracking().Where(r => r.MediaType == MediaType.Series).Select(r => r.Path).ToListAsync(ct);
-        return ItemOrganizer.FolderTarget(roots, series.Path, () => SeriesNaming.BuildSeriesFolder(series, media.SeriesFolderFormat));
+        // A series without files may not have its folder on disk yet, so the database has to be asked as well.
+        if (await _db.Series.AnyAsync(s => s.Id != series.Id && s.Path == target, CancellationToken.None)) return $"another series already uses {target}";
+
+        var oldFolder = series.Path;
+        if (ItemOrganizer.MoveFolder(oldFolder, target, subtitles) is { } problem) return problem;
+
+        series.Path = target;
+        Record(outcome, series, FolderMove(oldFolder, target));
+        await _db.SaveChangesAsync(CancellationToken.None);
+        _logger.LogInformation("Moved series folder {Source} to {Destination}", oldFolder, target);
+        mediaServers.PathChanged(oldFolder);
+        mediaServers.PathChanged(target);
+        return null;
     }
 
-    private bool MoveSeriesFolder(Core.Domain.Series series, string target, List<SubtitleFile> subtitles, List<string> problems)
+    private void Record(OrganizeOutcome outcome, Core.Domain.Series series, HistoryEntry entry)
     {
-        if (ItemOrganizer.MoveFolder(series.Path, target, subtitles) is { } problem)
-        {
-            problems.Add(problem);
-            return false;
-        }
-
-        logger.LogInformation("Moved series folder {Source} to {Destination}", series.Path, target);
-        series.Path = target;
-        return true;
+        entry.SeriesId = series.Id;
+        Record(outcome, entry);
     }
 }

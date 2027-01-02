@@ -2,8 +2,11 @@
 
 ARG VERSION=0.0.0-dev
 
+# Base images are pinned by digest (of the multi-arch index), so a moved tag can't change what is built. Dependabot
+# updates tag and digest together.
+
 # ---- 1. Angular frontend (platform independent output, so build it natively) ---------------
-FROM --platform=$BUILDPLATFORM node:26-alpine AS web
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -12,7 +15,7 @@ COPY web/ ./
 RUN npx ng build --configuration production
 
 # ---- 2. .NET backend ----------------------------------------------------------------------
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0 AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0@sha256:d50f6bd1a60bcc7a16eb0ea542e5663a7ddba5308a35f106c53e5c4465873831 AS build
 ARG TARGETARCH
 ARG VERSION
 WORKDIR /src
@@ -29,7 +32,7 @@ COPY --from=web /src/src/Krakarr.Host/wwwroot /app/wwwroot
 # a few MB instead of the hundreds a full ffmpeg brings. The video parsers (no decoders) let ffprobe report the size and
 # pixel format of containers whose headers don't carry them (MPEG-TS, AVI) for media info. Cross-compiled natively for the target, on the runtime's
 # Ubuntu release so the glibc matches.
-FROM --platform=$BUILDPLATFORM ubuntu:26.04 AS tools
+FROM --platform=$BUILDPLATFORM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS tools
 ARG TARGETARCH
 ARG FFMPEG_VERSION=9.0.2
 ARG FFMPEG_SHA256=8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e
@@ -77,7 +80,7 @@ RUN read _ _ target < /target \
     && rm -rf /tmp/rustup-init $CARGO_HOME/registry
 
 # ---- 4. Runtime ---------------------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0@sha256:7307feb1b08419ff3d001b9f0280fbc090f5ec31f8de3caddac5b460e9e284a9 AS runtime
 ARG VERSION
 LABEL org.opencontainers.image.title="Krakarr" \
       org.opencontainers.image.description="Movies, series, subtitles, indexers and torrents in one container" \

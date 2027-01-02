@@ -1,20 +1,15 @@
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
+using Krakarr.Core.Plugins;
 
 namespace Krakarr.Subtitles;
 
-public class SubtitleProviderException(string message) : Exception(message);
+public class SubtitleProviderException(string message, Exception? inner = null) : Exception(message, inner);
 
 /// <summary>The provider asked us to back off (rate limit or download quota); nothing was sent.</summary>
 public sealed class SubtitleRateLimitException(string message, DateTimeOffset until) : SubtitleProviderException(message)
 {
     public DateTimeOffset Until { get; } = until;
-
-    public static SubtitleRateLimitException RateLimited(DateTimeOffset until) =>
-        new($"OpenSubtitles rate limit reached; paused until {until.ToLocalTime():HH:mm:ss}", until);
-
-    public static SubtitleRateLimitException QuotaReached(DateTimeOffset until) =>
-        new($"OpenSubtitles download quota reached; downloads paused until {until.ToLocalTime():g}", until);
 }
 
 /// <summary>What we know about the video we need subtitles for.</summary>
@@ -68,13 +63,22 @@ public enum SubtitleProviderMedia
     EpisodesOnly,
 }
 
+/// <summary>
+/// A setting the provider asks for. "apiKey", "username" and "password" are in <see cref="SubtitleProviderSettings"/>, any other key
+/// in its <see cref="SubtitleProviderSettings.Values"/>.
+/// </summary>
+/// <param name="Type">"text", "password", "url", "number", "switch", "choice" or "pathMappings".</param>
 public sealed record SubtitleProviderField(
     string Key,
     string Label,
     string Type = "text",
     string? Hint = null,
     string? Placeholder = null,
-    bool Required = false);
+    bool Required = false)
+{
+    /// <summary>What a "choice" offers.</summary>
+    public IReadOnlyList<PluginFieldOption>? Options { get; init; }
+}
 
 public sealed record SubtitleProviderDescriptor(
     string Description,

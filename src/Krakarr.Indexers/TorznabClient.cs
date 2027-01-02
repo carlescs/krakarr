@@ -39,6 +39,16 @@ public sealed record SearchCriteria
     /// name no season.
     /// </summary>
     public int? AbsoluteEpisode { get; init; }
+    /// <summary>
+    /// Air date of the wanted episode (daily shows): searched instead of <see cref="Season"/> and <see cref="Episode"/>, which
+    /// get a query of their own.
+    /// </summary>
+    public DateOnly? AirDate { get; init; }
+    /// <summary>
+    /// Years the wanted season of a daily show aired in, latest first: also searched as the text query "Title 2024" (at most
+    /// <see cref="TorznabClient.MaxYearQueries"/>), since its releases name dates rather than seasons.
+    /// </summary>
+    public IReadOnlyList<int> AirYears { get; init; } = [];
 }
 
 public interface ITorznabClient
@@ -53,6 +63,9 @@ public sealed class TorznabClient(IHttpClientFactory httpClientFactory, ILogger<
 
     /// <summary>Most extra text queries per indexer and search for alternate titles.</summary>
     public const int MaxAlternateQueries = 2;
+
+    /// <summary>Most extra text queries per indexer and search for the years of a daily show's season, which rarely spans more.</summary>
+    public const int MaxYearQueries = 2;
 
     private static readonly ConcurrentDictionary<string, (IndexerCapabilities Caps, DateTimeOffset Fetched)> CapsCache = new();
 
@@ -116,24 +129,27 @@ public sealed class TorznabClient(IHttpClientFactory httpClientFactory, ILogger<
     private static string OneLine(string? value) => (value ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
 
     /// <summary>
-    /// Extra text-only searches: alternate titles (see <see cref="AlternateQueries"/>) and, for an anime episode, the title
-    /// followed by its absolute number ("Show 05").
+    /// Extra text-only searches: alternate titles (see <see cref="AlternateQueries"/>), for an anime episode the title
+    /// followed by its absolute number ("Show 05"), and for a season of a daily show the title followed by its years ("Show 2024").
+    /// An episode of a daily show, searched by date first, is also searched by season and episode.
     /// </summary>
     internal static IReadOnlyList<SearchCriteria> ExtraQueries(Indexer indexer, SearchCriteria criteria, IndexerCapabilities caps)
     {
-        var textOnly = criteria with { ImdbId = null, TmdbId = null, TvdbId = null, AbsoluteEpisode = null };
+        var textOnly = criteria with { ImdbId = null, TmdbId = null, TvdbId = null, AbsoluteEpisode = null, AirYears = [] };
         var extras = AlternateQueries(indexer, criteria, caps).Select(q => textOnly with { Query = q }).ToList();
-        if (!criteria.Rss && criteria.AbsoluteEpisode is { } absolute && !string.IsNullOrWhiteSpace(criteria.Query))
+        if (criteria.Rss) return extras;
+        if (criteria.AirDate is not null && criteria.Season is not null) extras.Add(criteria with { AirDate = null });
+        if (string.IsNullOrWhiteSpace(criteria.Query)) return extras;
+
+        // No season or episode: they would restrict a tv-search to releases the indexer numbered by season.
+        var unnumbered = textOnly with { Season = null, Episode = null };
+        if (criteria.AbsoluteEpisode is { } absolute)
         {
-            // No season or episode: they would restrict a tv-search to releases the indexer numbered by season.
-            extras.Add(textOnly with
-            {
-                Query = $"{criteria.Query} {absolute.ToString("00", CultureInfo.InvariantCulture)}",
-                Season = null,
-                Episode = null,
-            });
+            extras.Add(unnumbered with { Query = $"{criteria.Query} {absolute.ToString("00", CultureInfo.InvariantCulture)}" });
         }
 
+        extras.AddRange(criteria.AirYears.Take(MaxYearQueries)
+            .Select(year => unnumbered with { Query = $"{criteria.Query} {year.ToString(CultureInfo.InvariantCulture)}" }));
         return extras;
     }
 
@@ -191,11 +207,16 @@ public sealed class TorznabClient(IHttpClientFactory httpClientFactory, ILogger<
         return null;
     }
 
-    /// <summary>Without a tv-search mode the episode has to be part of the text query ("Show S01E02").</summary>
+    /// <summary>Without a tv-search mode the episode has to be part of the text query ("Show S01E02", "Show 2024 03 15").</summary>
     private static string TextQuery(SearchCriteria criteria, string mode)
     {
         var query = criteria.Query!;
-        if (criteria.Type == SearchType.Tv && mode != "tvsearch" && criteria.Season is { } s)
+        if (criteria.Type != SearchType.Tv || mode == "tvsearch") return query;
+        if (criteria.AirDate is { } date)
+        {
+            query += date.ToString(" yyyy MM dd", CultureInfo.InvariantCulture);
+        }
+        else if (criteria.Season is { } s)
         {
             query += criteria.Episode is { } e
                 ? $" S{s.ToString("00", CultureInfo.InvariantCulture)}E{e.ToString("00", CultureInfo.InvariantCulture)}"
@@ -243,7 +264,13 @@ public sealed class TorznabClient(IHttpClientFactory httpClientFactory, ILogger<
             p.Add(("q", TextQuery(criteria, mode)));
         }
 
-        if (criteria.Season is { } season && mode == "tvsearch")
+        if (criteria.AirDate is { } date && mode == "tvsearch")
+        {
+            // How Newznab asks for a date. The slash is literal: "/" alone would be the culture's separator.
+            p.Add(("season", date.ToString("yyyy", CultureInfo.InvariantCulture)));
+            p.Add(("ep", date.ToString("MM'/'dd", CultureInfo.InvariantCulture)));
+        }
+        else if (criteria.Season is { } season && mode == "tvsearch")
         {
             p.Add(("season", season.ToString(CultureInfo.InvariantCulture)));
             if (criteria.Episode is { } ep)
@@ -272,7 +299,7 @@ public sealed class TorznabClient(IHttpClientFactory httpClientFactory, ILogger<
     private async Task<XDocument> GetXmlAsync(Uri url, CancellationToken ct)
     {
         var http = httpClientFactory.CreateClient(HttpClientName);
-        using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var response = await IndexerRequests.SendAsync(http, url, u => new HttpRequestMessage(HttpMethod.Get, u), ct);
         if (!response.IsSuccessStatusCode)
         {
             throw new IndexerException($"Indexer responded with HTTP {(int)response.StatusCode}");

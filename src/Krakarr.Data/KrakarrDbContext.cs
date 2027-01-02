@@ -1,4 +1,5 @@
 using Krakarr.Core.Domain;
+using Krakarr.Core.Plugins;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +19,7 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
 
     public DbSet<User> Users => Set<User>();
     public DbSet<UserPasskey> UserPasskeys => Set<UserPasskey>();
+    public DbSet<UserRecoveryCode> UserRecoveryCodes => Set<UserRecoveryCode>();
     public DbSet<SettingEntry> Settings => Set<SettingEntry>();
     public DbSet<Library> Libraries => Set<Library>();
     public DbSet<RootFolder> RootFolders => Set<RootFolder>();
@@ -41,6 +43,7 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
     public DbSet<WatchedMovie> WatchedMovies => Set<WatchedMovie>();
     public DbSet<AlternateTitle> AlternateTitles => Set<AlternateTitle>();
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
+    public DbSet<NotificationAgent> NotificationAgents => Set<NotificationAgent>();
     public DbSet<TranscodeJob> TranscodeJobs => Set<TranscodeJob>();
     public DbSet<TranscodeStat> TranscodeStats => Set<TranscodeStat>();
 
@@ -113,9 +116,21 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.HasIndex(x => x.Username).IsUnique();
             e.Property(x => x.Username).HasMaxLength(100);
             e.Property(x => x.SecurityStamp).HasMaxLength(64);
-            e.Property(x => x.JellyfinUserId).HasMaxLength(64);
-            e.Property(x => x.EmbyUserId).HasMaxLength(64);
+            e.Property(x => x.MediaServerAccounts).HasDefaultValueSql("'{}'").HasConversion(
+                v => JsonSerializer.Serialize(v, JsonColumn),
+                v => JsonSerializer.Deserialize<Dictionary<string, string>>(v, JsonColumn) ?? new Dictionary<string, string>(),
+                new ValueComparer<Dictionary<string, string>>(
+                    (a, b) => (a ?? new()).Count == (b ?? new()).Count && !(a ?? new()).Except(b ?? new()).Any(),
+                    v => v.Aggregate(0, (h, x) => h ^ HashCode.Combine(x.Key, x.Value)),
+                    v => new(v)));
             e.Property(x => x.DashboardLayout).HasMaxLength(4000);
+            e.Property(x => x.TotpSecret).HasMaxLength(1000);
+        });
+
+        modelBuilder.Entity<UserRecoveryCode>(e =>
+        {
+            e.Property(x => x.CodeHash).HasMaxLength(32);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<UserPasskey>(e =>
@@ -255,6 +270,7 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
         {
             e.HasIndex(x => x.Date);
             e.HasIndex(x => x.MovieId);
+            e.Ignore(x => x.Notice);
         });
 
         modelBuilder.Entity<BlocklistEntry>(e =>
@@ -343,6 +359,17 @@ public class KrakarrDbContext(DbContextOptions<KrakarrDbContext> options) : DbCo
             e.Property(x => x.Name).HasMaxLength(PushSubscriptionLimits.Name);
             e.HasIndex(x => x.UserId);
             e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<NotificationAgent>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(NotificationAgent.MaxNameLength);
+            e.Property(x => x.Type).HasMaxLength(NotificationAgent.MaxTypeLength);
+            // Stored as a JSON text column: replaced as a whole and never queried into.
+            e.Property(x => x.Settings).HasConversion(
+                v => JsonSerializer.Serialize(v, JsonColumn),
+                v => JsonSerializer.Deserialize<PluginValues>(v, JsonColumn) ?? new PluginValues(),
+                new ValueComparer<PluginValues>((a, b) => ReferenceEquals(a, b), v => v.Count, v => v));
         });
 
         modelBuilder.Entity<TranscodeJob>(e =>

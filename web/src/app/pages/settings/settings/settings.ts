@@ -21,9 +21,12 @@ import { HealthSettings } from '../health/health';
 import { BackupSettingsPanel } from '../backups/backups';
 import { DatabaseSettings } from '../database/database';
 import { LibrarySettings } from '../libraries/libraries';
+import { NotificationAgents } from '../notification-agents/notification-agents';
 import { MediaServerSettings } from '../media-servers/media-servers';
 import { CustomFormats } from '../custom-formats/custom-formats';
 import { SETTINGS_SECTIONS, SettingsTab, settingsTitle } from '../../../core/settings-nav';
+import { PluginFields } from '../../../shared/plugin-fields/plugin-fields';
+import { Plugins } from '../../../shared/plugins/plugins';
 import { TranscodeSettingsForm } from '../transcode-settings/transcode-settings';
 import { TranscodeRules } from '../transcode-rules/transcode-rules';
 import { TranscodeEncoders } from '../transcode-encoders/transcode-encoders';
@@ -56,6 +59,7 @@ const NAMING_TOKENS: { title: string; usedIn: string; tokens: TokenDoc[] }[] = [
       { token: 'Season', description: 'Season number, two digits', example: '01' },
       { token: 'Episode', description: 'Episode number, two digits; several episodes as 01-E02', example: '01' },
       { token: 'Absolute Episode', description: 'Running number across seasons, three digits; consecutive episodes as 014-015. Empty for specials', example: '014' },
+      { token: 'Air Date', description: 'Date the episode aired. Empty when unknown, or when a file holds episodes of several days', example: '2005-03-24' },
       { token: 'Episode Title', description: 'Episode title; several episodes joined with " + "', example: 'Pilot' },
       { token: 'Quality', description: 'Quality of the file', example: 'WEBDL-1080p' },
       { token: 'Release Group', description: 'Group that made the release, when known', example: 'KRK' },
@@ -93,11 +97,14 @@ export function buildName(format: string, values: Record<string, string>): strin
   return result.replace(/\s{2,}/g, ' ').trim();
 }
 
+/** Subtitle provider fields stored as properties of `SubtitleProviderSettings`. */
+const STANDARD_FIELDS = ['apiKey', 'username', 'password'];
+
 type Tab = SettingsTab;
 
 @Component({
   selector: 'kr-settings',
-  imports: [RouterLink, LanguagePicker, FormsModule, Modal, UsersSettings, LibrarySettings, HealthSettings, BackupSettingsPanel, DatabaseSettings, MediaServerSettings, SortHeader, CustomFormats, TranscodeSettingsForm, TranscodeRules, TranscodeEncoders],
+  imports: [RouterLink, LanguagePicker, FormsModule, Modal, UsersSettings, LibrarySettings, HealthSettings, BackupSettingsPanel, DatabaseSettings, MediaServerSettings, NotificationAgents, SortHeader, CustomFormats, PluginFields, Plugins, TranscodeSettingsForm, TranscodeRules, TranscodeEncoders],
   templateUrl: './settings.html',
   host: {
     // After the forms' own handlers, as events bubble up to the page.
@@ -142,7 +149,6 @@ export class SettingsPage implements OnInit {
   protected readonly subtitleProviders = signal<SubtitleProvider[]>([]);
   /** Which subtitle sync tools the server found (null while loading). */
   protected readonly syncTools = signal<SubtitleSyncTools | null>(null);
-  protected readonly revealedSecrets = signal<ReadonlySet<string>>(new Set());
   protected readonly telemetry = signal<TelemetrySettings | null>(null);
   protected readonly telemetryStatus = signal<TelemetryStatus | null>(null);
   protected readonly saving = signal(false);
@@ -242,6 +248,8 @@ export class SettingsPage implements OnInit {
     const filled = structuredClone(current);
     this.ensureProviderEntries(filled, this.subtitleProviders());
     this.ensureProviderEntries(saved, this.subtitleProviders());
+    // Nor is the entry of a provider that went away with its plugin before it was ever saved.
+    for (const name of Object.keys(filled.providers)) if (!saved.providers[name]) delete filled.providers[name];
     const values = new SavedValues<SettingsMap>();
     values.set('subtitles', saved);
     return values.changed('subtitles', filled);
@@ -302,14 +310,19 @@ export class SettingsPage implements OnInit {
       subs.sync ??= { automatic: false, belowScore: 90, timeoutSeconds: 300 };
     }
     this.api.subtitleSyncTools().then(t => this.syncTools.set(t), () => {});
+    this.loadSubtitleProviders();
+    this.subtitles.set(subs);
+    this.saved.set('subtitles', subs);
+    this.languages.set(langs);
+  }
+
+  /** Also after plugins were loaded or unloaded; unsaved edits stay. */
+  protected loadSubtitleProviders() {
     this.api.subtitleProviders().then(list => {
       this.subtitleProviders.set(list);
       const current = this.subtitles();
       if (current) this.ensureProviderEntries(current, list);
     }, () => {});
-    this.subtitles.set(subs);
-    this.saved.set('subtitles', subs);
-    this.languages.set(langs);
   }
 
   /** Compact duration without zero parts: "30m", "1d", "1h 30m", "4.2s". */
@@ -356,19 +369,35 @@ export class SettingsPage implements OnInit {
   protected addLanguage(list: string[], code: string) { return code && !list.includes(code) ? [...list, code] : list; }
   protected removeLanguage(list: string[], code: string) { return list.filter(c => c !== code); }
 
+  /** True for an http:// URL to another host, where the credentials sent with each request can be read on the way. */
+  protected sendsSecretsInClear(url: string | null | undefined) {
+    if (!url || !URL.canParse(url)) return false;
+    const { protocol, hostname } = new URL(url);
+    return protocol === 'http:' && !/^(localhost|127(\.\d+){3}|\[::1\])$/.test(hostname);
+  }
+
   protected isTestingSubtitles(provider: SubtitleProviderName) { return this.testingSubtitles().has(provider); }
   protected isTestingAnySubtitles() { return this.testingSubtitles().size > 0; }
 
   private ensureProviderEntries(subs: SubtitleSettings, providers: SubtitleProvider[]) {
     subs.providers ??= {};
     for (const p of providers) {
-      if (subs.providers[p.name]) continue;
-      if (p.name === 'opensubtitles' && subs.openSubtitles) subs.providers[p.name] = { ...subs.openSubtitles };
-      else if (p.name === 'subdl' && subs.subdl) subs.providers[p.name] = { ...subs.subdl };
-      else if (p.name === 'gestdown' && subs.gestdown) subs.providers[p.name] = { ...subs.gestdown };
-      else subs.providers[p.name] = { enabled: p.defaultEnabled ?? false };
+      if (!subs.providers[p.name]) subs.providers[p.name] = this.defaultEntry(subs, p);
+      if (this.extraFields(p).length) subs.providers[p.name].values ??= {};
     }
   }
+
+  private defaultEntry(subs: SubtitleSettings, p: SubtitleProvider): SubtitleProviderSettings {
+    if (p.name === 'opensubtitles' && subs.openSubtitles) return { ...subs.openSubtitles };
+    if (p.name === 'subdl' && subs.subdl) return { ...subs.subdl };
+    if (p.name === 'gestdown' && subs.gestdown) return { ...subs.gestdown };
+    return { enabled: p.defaultEnabled ?? false };
+  }
+
+  /** The API key and account are properties of a provider's settings; any other field it declares is in their `values`. */
+  protected standardFields(provider: SubtitleProvider) { return (provider.fields ?? []).filter(f => STANDARD_FIELDS.includes(f.key)); }
+  protected extraFields(provider: SubtitleProvider) { return (provider.fields ?? []).filter(f => !STANDARD_FIELDS.includes(f.key)); }
+  protected standardValues(cfg: SubtitleProviderSettings) { return cfg as unknown as Record<string, unknown>; }
 
   protected providerSettings(subs: SubtitleSettings, provider: SubtitleProvider): SubtitleProviderSettings {
     subs.providers ??= {};
@@ -381,7 +410,8 @@ export class SettingsPage implements OnInit {
   protected isProviderReady(subs: SubtitleSettings, provider: SubtitleProvider): boolean {
     const cfg = this.providerSettings(subs, provider);
     if (!cfg.enabled) return false;
-    return (provider.fields ?? []).every(f => !f.required || !!cfg[f.key]?.trim());
+    const filled = (value: unknown) => typeof value === 'string' ? !!value.trim() : value !== undefined && value !== null;
+    return (provider.fields ?? []).every(f => !f.required || filled(STANDARD_FIELDS.includes(f.key) ? this.standardValues(cfg)[f.key] : cfg.values?.[f.key]));
   }
 
   protected providerStatus(subs: SubtitleSettings, provider: SubtitleProvider): { label: string; cls: string } {
@@ -401,23 +431,6 @@ export class SettingsPage implements OnInit {
       case 'EpisodesOnly': return 'TV only';
       default: return 'Movies & TV';
     }
-  }
-
-  /** What the server returns for a stored secret (`Secrets.Mask`); there is nothing to reveal until it is replaced. */
-  protected readonly secretMask = '********';
-
-  protected isSecretRevealed(providerName: string, fieldKey: string): boolean {
-    return this.revealedSecrets().has(`${providerName}.${fieldKey}`);
-  }
-
-  protected toggleSecret(providerName: string, fieldKey: string) {
-    const key = `${providerName}.${fieldKey}`;
-    this.revealedSecrets.update(s => {
-      const next = new Set(s);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
   }
 
   async testSubtitles(settings: SubtitleSettings, provider: SubtitleProviderName) {
@@ -565,7 +578,7 @@ export class SettingsPage implements OnInit {
       const updated = await this.api.regenerateApiKey();
       this.saved.set('general', updated);
       // Only the key changed: an unsaved edit next to it stays.
-      this.general.update(g => ({ ...updated, allowApiKeyInFeedUrl: g?.allowApiKeyInFeedUrl ?? updated.allowApiKeyInFeedUrl }));
+      this.general.update(g => ({ ...(g ?? updated), apiKey: updated.apiKey }));
       this.unsaved.check();
     } catch (e) {
       this.toasts.error(errorMessage(e));

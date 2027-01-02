@@ -269,6 +269,7 @@ public sealed class MovieService(
             MovieId = movie.Id,
             QualityId = movieFile.QualityId,
             Message = "Imported existing file",
+            Notice = new(Silent: true),
         };
         db.History.Add(imported);
         historyEntries.Add(imported);
@@ -340,12 +341,13 @@ public sealed class MovieService(
         db.MovieCollections.Where(c => !db.Movies.Any(m => m.CollectionId == c.Id)).ExecuteDeleteAsync(ct);
 
     /// <summary>Searches all indexers for a movie and evaluates every release.</summary>
+    /// <param name="automatic">Krakarr grabs the best one itself: a PROPER or REPACK then only replaces a recent file.</param>
     public async Task<(IReadOnlyList<ReleaseDecision> Decisions, IReadOnlyList<IndexerError> Errors, IReadOnlyList<IndexerQueryStatus> Indexers)> SearchAsync(
-        Movie movie, CancellationToken ct = default)
+        Movie movie, bool automatic = false, CancellationToken ct = default)
     {
         var profile = movie.QualityProfile ?? await db.QualityProfiles.FirstAsync(p => p.Id == movie.QualityProfileId, ct);
         var formats = await FormatsAsync(ct);
-        var (existing, existingScore) = await ExistingFileAsync(movie, profile, formats, ct);
+        var existing = await ExistingFileAsync(movie, profile, formats, ct);
         await EnsureAlternateTitlesAsync(movie, ct);
 
         var result = await indexerSearch.SearchAsync(Criteria(movie, await SearchCategoriesAsync(movie, ct)), ct: ct);
@@ -355,7 +357,8 @@ public sealed class MovieService(
 
         var languages = (await settings.GetAsync<LanguageSettings>(ct)).For(movie.Languages);
         var blocklist = await FailedDownloads.ForMovieAsync(db, movie.Id, ct);
-        return (MovieDecisionEngine.Evaluate(movie, profile, existing, result.Releases, new(languages, formats, blocklist), existingScore), result.Errors, result.Indexers);
+        return (MovieDecisionEngine.Evaluate(movie, profile, existing, result.Releases,
+            new(languages, formats, blocklist, await RevisionRulesAsync(automatic, ct))), result.Errors, result.Indexers);
     }
 
     /// <summary>Interactive search that hands out evaluated releases as each indexer answers (see <see cref="SearchStream"/>).</summary>
@@ -363,17 +366,18 @@ public sealed class MovieService(
     {
         var profile = movie.QualityProfile ?? await db.QualityProfiles.FirstAsync(p => p.Id == movie.QualityProfileId, ct);
         var formats = await FormatsAsync(ct);
-        var (existing, existingScore) = await ExistingFileAsync(movie, profile, formats, ct);
+        var existing = await ExistingFileAsync(movie, profile, formats, ct);
         var languages = (await settings.GetAsync<LanguageSettings>(ct)).For(movie.Languages);
         var blocklist = await FailedDownloads.ForMovieAsync(db, movie.Id, ct);
         await EnsureAlternateTitlesAsync(movie, ct);
 
+        var criteria = new ReleaseCriteria(languages, formats, blocklist, await RevisionRulesAsync(automatic: false, ct));
         var run = await indexerSearch.StartAsync(Criteria(movie, await SearchCategoriesAsync(movie, ct)), ct: ct);
         movie.LastSearched = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
 
         var events = run.EventsAsync(
-            releases => MovieDecisionEngine.Evaluate(movie, profile, existing, releases, new(languages, formats, blocklist), existingScore).Select(ReleaseDecisionDto.From).ToList(),
+            releases => MovieDecisionEngine.Evaluate(movie, profile, existing, releases, criteria).Select(ReleaseDecisionDto.From).ToList(),
             row => row.Release, ct);
         await foreach (var e in events) yield return e;
     }
@@ -431,7 +435,7 @@ public sealed class MovieService(
             return $"{movie.Title}: not available yet (minimum availability: {AvailabilityLabel(movie.MinimumAvailability)})";
         }
 
-        var (decisions, errors, _) = await SearchAsync(movie, ct);
+        var (decisions, errors, _) = await SearchAsync(movie, automatic: true, ct);
         var best = decisions.FirstOrDefault(d => d.Approved);
         if (best is null)
         {
@@ -445,13 +449,15 @@ public sealed class MovieService(
 
     public async Task<Download> GrabAsync(Movie movie, ReleaseInfo release, CancellationToken ct = default)
     {
-        var quality = Media.Parsing.ReleaseParser.ParseQuality(release.Title);
+        var parsed = Media.Parsing.ReleaseParser.Parse(release.Title);
+        var quality = parsed.Quality;
         var download = await downloads.GrabAsync(release, new AddTorrentOptions
         {
             Category = "movies",
             MediaType = MediaType.Movie,
             MovieId = movie.Id,
             QualityId = quality.Id,
+            Revision = parsed.Revision,
             DisplayName = release.Title,
         }, ct);
 
@@ -473,12 +479,15 @@ public sealed class MovieService(
     public Task<bool> HasActiveDownloadAsync(int movieId, CancellationToken ct = default) =>
         db.Downloads.AnyAsync(d => d.MovieId == movieId && !d.Imported && d.ImportMessage == null, ct);
 
-    private async Task<(Quality? Quality, int FormatScore)> ExistingFileAsync(Movie movie, QualityProfile profile, CustomFormatSet formats, CancellationToken ct)
+    private async Task<ExistingFile?> ExistingFileAsync(Movie movie, QualityProfile profile, CustomFormatSet formats, CancellationToken ct)
     {
-        if (movie.MovieFileId is not { } fileId) return (null, 0);
+        if (movie.MovieFileId is not { } fileId) return null;
         var file = await db.MovieFiles.AsNoTracking().FirstOrDefaultAsync(f => f.Id == fileId, ct);
-        return file is null ? (null, 0) : (Qualities.FindById(file.QualityId), formats.ScoreOf(file, profile));
+        return file is null ? null : ExistingFile.From(file, profile, formats);
     }
+
+    private async Task<RevisionRules> RevisionRulesAsync(bool automatic, CancellationToken ct) =>
+        RevisionRules.For(await settings.GetAsync<AutomationSettings>(ct), (time ?? TimeProvider.System).GetUtcNow(), automatic);
 
     /// <summary>UTC date used for release-date and availability checks.</summary>
     public DateOnly Today => TodayOf(time ?? TimeProvider.System);

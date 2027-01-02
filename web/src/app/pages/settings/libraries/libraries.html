@@ -29,6 +29,7 @@
             <span class="font-medium text-white">{{ l.name }}</span>
             <span class="badge" [class]="l.mediaType === 'Series' ? 'bg-violet-500/15 text-violet-300' : 'bg-accent-500/15 text-accent-300'">{{ typeLabel(l.mediaType) }}</span>
             @if (l.mediaType === 'Series' && l.defaultNumbering === 'Absolute') { <span class="badge bg-rose-500/15 text-rose-300" title="Releases numbered by absolute episode map to its series">Absolute</span> }
+            @if (l.mediaType === 'Series' && l.defaultNumbering === 'Daily') { <span class="badge bg-amber-500/15 text-amber-300" title="Releases named by air date map to its series">Daily</span> }
             @if (l.searchCategories.length) { <span class="badge bg-surface-700 text-slate-300" title="Indexer categories searched on top of each indexer's own">+ {{ l.searchCategories.join(', ') }}</span> }
             <span class="text-sm text-slate-400">{{ l.itemCount }} {{ l.mediaType === 'Series' ? 'series' : (l.itemCount === 1 ? 'movie' : 'movies') }}</span>
             <span class="ml-auto flex items-center gap-1">
@@ -104,8 +105,9 @@
           <select id="library-numbering" class="input" [ngModel]="f.defaultNumbering" (ngModelChange)="patch({ defaultNumbering: $event })">
             <option value="Standard">Season and episode (S01E05)</option>
             <option value="Absolute">Absolute, as anime (Show - 1071)</option>
+            <option value="Daily">Daily, by air date (Show 2024-03-15)</option>
           </select>
-          <p class="hint">How releases number its series. Each series can override it. Absolute also matches season-numbered releases.</p>
+          <p class="hint">How releases number its series. Each series can override it. Absolute and daily also match season-numbered releases.</p>
         </div>
       }
       <div>

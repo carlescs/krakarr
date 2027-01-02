@@ -1,5 +1,6 @@
 using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
+using Krakarr.Core.Http;
 using Krakarr.Core.MediaServers;
 using Krakarr.Data;
 using Krakarr.Media.Files;
@@ -87,7 +88,7 @@ public static class UntrackedEpisodeFiles
             }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
             {
-                errors.Add($"{relative}: {ex.Message}");
+                errors.Add($"{relative}: {PublicError.Describe(ex)}");
                 continue;
             }
 

@@ -1,3 +1,5 @@
+using Krakarr.Core.Plugins;
+
 namespace Krakarr.Core.Domain;
 
 public enum MediaType
@@ -35,19 +37,30 @@ public class User
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     /// <summary>
-    /// The Jellyfin account whose watched state and progress this user sees. Null = the Jellyfin user with the same name,
-    /// else the default user from the Jellyfin settings.
+    /// The accounts on media servers whose watched state and progress this user sees, by the server's name. Without one it is
+    /// the account with the same name, else the server's default account.
     /// </summary>
-    public string? JellyfinUserId { get; set; }
-
-    /// <summary>The Emby account whose watched state this user sees; null works as for <see cref="JellyfinUserId"/>.</summary>
-    public string? EmbyUserId { get; set; }
+    public Dictionary<string, string> MediaServerAccounts { get; set; } = [];
 
     /// <summary>
     /// The user's dashboard arrangement as JSON (panel order, sizes and hidden panels); null = the default layout. Panel
     /// ids belong to the web UI, which ignores ones it doesn't know.
     /// </summary>
     public string? DashboardLayout { get; set; }
+
+    /// <summary>
+    /// The authenticator app's key (RFC 6238), encrypted with the data protection keys; null = two-factor sign-in is off.
+    /// </summary>
+    public string? TotpSecret { get; set; }
+
+    /// <summary>When two-factor sign-in was turned on.</summary>
+    public DateTimeOffset? TotpEnabledAt { get; set; }
+
+    /// <summary>Time step of the last code accepted: that code and older ones are refused, so none works twice.</summary>
+    public long TotpLastStep { get; set; }
+
+    /// <summary>The user only signs in with passkeys; the password still confirms changes to the account.</summary>
+    public bool PasswordSignInDisabled { get; set; }
 
     public static string NewSecurityStamp() => Guid.NewGuid().ToString("N");
 }
@@ -73,6 +86,16 @@ public class UserPasskey
     public required string Name { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? LastUsedAt { get; set; }
+}
+
+/// <summary>A single-use code that replaces the authenticator app's code when <see cref="User"/> has lost it. Deleted once used.</summary>
+public class UserRecoveryCode
+{
+    public int Id { get; set; }
+    public int UserId { get; set; }
+    public User? User { get; set; }
+    /// <summary>SHA-256 of the code. The codes are random and long, so they need no salt or slow hash.</summary>
+    public required byte[] CodeHash { get; set; }
 }
 
 /// <summary>Key/value settings store; values are JSON documents per section.</summary>
@@ -262,6 +285,10 @@ public class Indexer
     /// (<see cref="MediaLanguages"/> code). Null = English, the scene convention.
     /// </summary>
     public string? DefaultLanguage { get; set; }
+    /// <summary>Ratio its torrents seed to (0 = no ratio limit); null = the download client's setting.</summary>
+    public double? SeedRatio { get; set; }
+    /// <summary>Minutes its torrents seed for after completion (0 = no time limit); null = the download client's setting.</summary>
+    public int? SeedTimeMinutes { get; set; }
     public DateTimeOffset Added { get; set; } = DateTimeOffset.UtcNow;
 }
 
@@ -399,6 +426,13 @@ public interface ILibraryFile
 {
     int QualityId { get; set; }
     string? SceneName { get; set; }
+    string? ReleaseGroup { get; }
+    DateTimeOffset DateAdded { get; }
+    /// <summary>
+    /// The release's revision (1, or 2 and up for a PROPER or REPACK) when it was imported; null = as the scene name says.
+    /// Stored because a torrent's own name may lack the tag its indexer listed.
+    /// </summary>
+    int? Revision { get; set; }
     /// <summary>Ids of the custom formats the file's release matched when it was imported (null = not evaluated).</summary>
     List<int>? CustomFormatIds { get; set; }
     /// <summary>Custom format score of the file's release under its profile when it was imported.</summary>
@@ -417,6 +451,7 @@ public class MovieFile : ILibraryFile
     public int QualityId { get; set; }
     public string? ReleaseGroup { get; set; }
     public string? SceneName { get; set; }
+    public int? Revision { get; set; }
     public List<int>? CustomFormatIds { get; set; }
     public int CustomFormatScore { get; set; }
     public DateTimeOffset DateAdded { get; set; } = DateTimeOffset.UtcNow;
@@ -466,6 +501,8 @@ public enum EpisodeNumbering
     Standard = 1,
     /// <summary>Absolute episode numbers ("Show - 1071") as well as seasons and episodes.</summary>
     Absolute = 2,
+    /// <summary>Air dates ("Show 2024-03-15", talk shows and news) as well as seasons and episodes.</summary>
+    Daily = 3,
 }
 
 public class Series : IOmdbFields, ILibraryItem
@@ -510,15 +547,17 @@ public class Series : IOmdbFields, ILibraryItem
     public bool ContinuousNumbering { get; set; }
 
     /// <summary>
-    /// True when releases numbered by absolute episode map to this series: its own <see cref="Numbering"/>, else its
+    /// The numbering in effect, never <see cref="EpisodeNumbering.Library"/>: the series' own <see cref="Numbering"/>, else its
     /// library's default (needs <see cref="Library"/> loaded).
     /// </summary>
-    public bool UsesAbsoluteNumbering => Numbering switch
-    {
-        EpisodeNumbering.Absolute => true,
-        EpisodeNumbering.Standard => false,
-        _ => Library?.DefaultNumbering == EpisodeNumbering.Absolute,
-    };
+    public EpisodeNumbering EffectiveNumbering =>
+        Numbering == EpisodeNumbering.Library ? Library?.DefaultNumbering ?? EpisodeNumbering.Standard : Numbering;
+
+    /// <summary>True when releases numbered by absolute episode map to this series (needs <see cref="Library"/> loaded).</summary>
+    public bool UsesAbsoluteNumbering => EffectiveNumbering == EpisodeNumbering.Absolute;
+
+    /// <summary>True when releases named by air date map to this series (needs <see cref="Library"/> loaded).</summary>
+    public bool UsesDailyNumbering => EffectiveNumbering == EpisodeNumbering.Daily;
     public DateTimeOffset Added { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? LastRefreshed { get; set; }
     public DateTimeOffset? LastSearched { get; set; }
@@ -624,6 +663,7 @@ public class EpisodeFile : ILibraryFile
     public int QualityId { get; set; }
     public string? ReleaseGroup { get; set; }
     public string? SceneName { get; set; }
+    public int? Revision { get; set; }
     public List<int>? CustomFormatIds { get; set; }
     public int CustomFormatScore { get; set; }
     public DateTimeOffset DateAdded { get; set; } = DateTimeOffset.UtcNow;
@@ -686,21 +726,31 @@ public static class DownloadClients
 {
     public const string Embedded = "embedded";
     public const string QBittorrent = "qbittorrent";
+    /// <summary>Plain HTTP(S) downloads, which Krakarr fetches itself whichever torrent client is selected.</summary>
+    public const string Direct = "direct";
 }
 
-/// <summary>A torrent tracked by Krakarr, in the built-in engine or an external client.</summary>
+/// <summary>A torrent (in the built-in engine or an external client) or a direct HTTP download tracked by Krakarr.</summary>
 public class Download
 {
     public int Id { get; set; }
     /// <summary>Which client owns the torrent (<see cref="DownloadClients"/>).</summary>
     public string Client { get; set; } = DownloadClients.Embedded;
-    /// <summary>Lower-case hex info hash (v1 or v2).</summary>
+    /// <summary>Lower-case hex info hash (v1 or v2); for direct downloads, the SHA-256 of the address.</summary>
     public required string InfoHash { get; set; }
     public required string Name { get; set; }
     public string Category { get; set; } = "default";
+    /// <summary>Its tracker addresses may hold a passkey.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
     public string? MagnetUri { get; set; }
     /// <summary>Path of the stored .torrent file, if added from a torrent file.</summary>
     public string? TorrentFilePath { get; set; }
+    /// <summary>Address of a direct download. It may hold credentials or a signed token, so it never leaves the API whole.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? SourceUrl { get; set; }
+    /// <summary>What a direct download needs to resume: file name, version of the remote file and finished ranges (JSON).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? DirectState { get; set; }
     public required string SavePath { get; set; }
     public DownloadState State { get; set; } = DownloadState.Queued;
     public bool Paused { get; set; }
@@ -718,7 +768,11 @@ public class Download
     /// <summary>Episodes this download is expected to contain (series downloads).</summary>
     public List<int> EpisodeIds { get; set; } = [];
     public int? QualityId { get; set; }
+    /// <summary>Revision the grabbed release's title names (1, or 2 and up for a PROPER or REPACK); null = not grabbed from an indexer.</summary>
+    public int? Revision { get; set; }
     public string? IndexerName { get; set; }
+    /// <summary>The indexer it was grabbed from, for that indexer's seeding limits. Not a foreign key: the indexer may be deleted.</summary>
+    public int? IndexerId { get; set; }
     public bool Imported { get; set; }
     public DateTimeOffset? ImportedAt { get; set; }
     /// <summary>Set when automatic import failed; import is not retried until cleared.</summary>
@@ -752,6 +806,8 @@ public enum HistoryEventType
     Imported = 3,
     FileDeleted = 4,
     SubtitleDownloaded = 5,
+    /// <summary>A file or folder got another name or place (Organize files).</summary>
+    Renamed = 6,
 }
 
 public class HistoryEntry
@@ -767,7 +823,16 @@ public class HistoryEntry
     public string? Message { get; set; }
     /// <summary>Subtitle language for <see cref="HistoryEventType.SubtitleDownloaded"/> entries.</summary>
     public string? Language { get; set; }
+    /// <summary>What notifications say beyond the entry itself. Only set while the event is announced: neither stored nor sent to the UI.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public HistoryNotice? Notice { get; set; }
 }
+
+/// <summary>What only the code that recorded a <see cref="HistoryEntry"/> knows about it.</summary>
+/// <param name="Upgrade">The import replaced a file the library already had.</param>
+/// <param name="Episodes">The episodes it is about, e.g. "S01E02, S01E03".</param>
+/// <param name="Silent">Not news: the user did it themselves, or a rescan found files that were there already.</param>
+public sealed record HistoryNotice(bool Upgrade = false, string? Episodes = null, bool Silent = false);
 
 public enum RequestStatus
 {
@@ -933,4 +998,37 @@ public static class PushSubscriptionLimits
     public const int Endpoint = 2048;
     public const int Key = 200;
     public const int Name = 100;
+}
+
+/// <summary>What an agent is told about.</summary>
+[Flags]
+public enum NotificationEvents
+{
+    None = 0,
+    Grabbed = 1,
+    /// <summary>A download was imported for something the library didn't have yet.</summary>
+    Imported = 2,
+    /// <summary>An import replaced a file the library had.</summary>
+    Upgraded = 4,
+    /// <summary>A download failed, or couldn't be imported.</summary>
+    Failed = 8,
+    SubtitleDownloaded = 16,
+
+    All = Grabbed | Imported | Upgraded | Failed | SubtitleDownloaded,
+}
+
+/// <summary>An outside service (Discord, Telegram, a webhook…) that is told about grabs, imports and failures.</summary>
+public class NotificationAgent
+{
+    public const int MaxNameLength = 100;
+    public const int MaxTypeLength = 32;
+
+    public int Id { get; set; }
+    public required string Name { get; set; }
+    /// <summary>Name of the service that sends to it ("discord"). Its plugin may be unloaded or gone.</summary>
+    public required string Type { get; set; }
+    public bool Enabled { get; set; } = true;
+    public NotificationEvents Events { get; set; }
+    /// <summary>What the service asks for, by key. Replace it rather than changing it: it is saved as a whole.</summary>
+    public PluginValues Settings { get; set; } = [];
 }
