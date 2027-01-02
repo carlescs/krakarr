@@ -25,6 +25,7 @@ import { NotificationAgents } from '../notification-agents/notification-agents';
 import { MediaServerSettings } from '../media-servers/media-servers';
 import { CustomFormats } from '../custom-formats/custom-formats';
 import { SETTINGS_SECTIONS, SettingsTab, settingsTitle } from '../../../core/settings-nav';
+import { SubtitlePlugins } from '../subtitle-plugins/subtitle-plugins';
 import { TranscodeSettingsForm } from '../transcode-settings/transcode-settings';
 import { TranscodeRules } from '../transcode-rules/transcode-rules';
 import { TranscodeEncoders } from '../transcode-encoders/transcode-encoders';
@@ -99,7 +100,7 @@ type Tab = SettingsTab;
 
 @Component({
   selector: 'kr-settings',
-  imports: [RouterLink, LanguagePicker, FormsModule, Modal, UsersSettings, LibrarySettings, HealthSettings, BackupSettingsPanel, DatabaseSettings, MediaServerSettings, NotificationAgents, SortHeader, CustomFormats, TranscodeSettingsForm, TranscodeRules, TranscodeEncoders],
+  imports: [RouterLink, LanguagePicker, FormsModule, Modal, UsersSettings, LibrarySettings, HealthSettings, BackupSettingsPanel, DatabaseSettings, MediaServerSettings, NotificationAgents, SortHeader, CustomFormats, SubtitlePlugins, TranscodeSettingsForm, TranscodeRules, TranscodeEncoders],
   templateUrl: './settings.html',
   host: {
     // After the forms' own handlers, as events bubble up to the page.
@@ -244,6 +245,8 @@ export class SettingsPage implements OnInit {
     const filled = structuredClone(current);
     this.ensureProviderEntries(filled, this.subtitleProviders());
     this.ensureProviderEntries(saved, this.subtitleProviders());
+    // Nor is the entry of a provider that went away with its plugin before it was ever saved.
+    for (const name of Object.keys(filled.providers)) if (!saved.providers[name]) delete filled.providers[name];
     const values = new SavedValues<SettingsMap>();
     values.set('subtitles', saved);
     return values.changed('subtitles', filled);
@@ -304,14 +307,19 @@ export class SettingsPage implements OnInit {
       subs.sync ??= { automatic: false, belowScore: 90, timeoutSeconds: 300 };
     }
     this.api.subtitleSyncTools().then(t => this.syncTools.set(t), () => {});
+    this.loadSubtitleProviders();
+    this.subtitles.set(subs);
+    this.saved.set('subtitles', subs);
+    this.languages.set(langs);
+  }
+
+  /** Also after plugins were loaded or unloaded; unsaved edits stay. */
+  protected loadSubtitleProviders() {
     this.api.subtitleProviders().then(list => {
       this.subtitleProviders.set(list);
       const current = this.subtitles();
       if (current) this.ensureProviderEntries(current, list);
     }, () => {});
-    this.subtitles.set(subs);
-    this.saved.set('subtitles', subs);
-    this.languages.set(langs);
   }
 
   /** Compact duration without zero parts: "30m", "1d", "1h 30m", "4.2s". */

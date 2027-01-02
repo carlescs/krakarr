@@ -5,6 +5,7 @@ using Krakarr.Core.Logging;
 using Krakarr.Core.Telemetry;
 using Krakarr.Data;
 using Krakarr.Media.Files;
+using Krakarr.Subtitles.Plugins;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -53,9 +54,13 @@ public sealed class SubtitleService(
     ISettingsService settings,
     IEventHub eventHub,
     TimeProvider time,
-    ILogger<SubtitleService> logger)
+    ILogger<SubtitleService> logger,
+    SubtitlePlugins? plugins = null)
 {
-    public IReadOnlyList<ISubtitleProvider> Providers { get; } = providers.ToList();
+    private readonly List<ISubtitleProvider> _builtIn = providers.ToList();
+
+    /// <summary>The built-in providers and those of the plugins loaded right now, which can change while a long search runs.</summary>
+    public IReadOnlyList<ISubtitleProvider> Providers => [.. _builtIn, .. plugins?.Providers ?? []];
 
     // ---- Targets -----------------------------------------------------------------------------
 

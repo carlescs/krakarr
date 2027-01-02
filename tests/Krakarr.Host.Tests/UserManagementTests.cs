@@ -96,6 +96,8 @@ public sealed class RoleAccessTests
     [InlineData("POST", "/api/v1/qualityprofiles", UserRole.Admin)]
     [InlineData("DELETE", "/api/v1/rootfolders/1", UserRole.Admin)]
     [InlineData("POST", "/api/v1/subtitles/providers/test", UserRole.Admin)]
+    [InlineData("GET", "/api/v1/subtitles/plugins", UserRole.Admin)]
+    [InlineData("POST", "/api/v1/subtitles/plugins/scan", UserRole.Admin)]
     [InlineData("GET", "/api/v1/transcoding/settings", UserRole.Admin)]
     [InlineData("PUT", "/api/v1/transcoding/settings", UserRole.Admin)]
     [InlineData("PUT", "/api/v1/transcoding/rules", UserRole.Manager)]

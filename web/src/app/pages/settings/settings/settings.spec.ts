@@ -195,6 +195,41 @@ describe('SettingsPage', () => {
     expect(api.saveSettings).toHaveBeenCalledWith('subtitles', expect.objectContaining({ enabled: true, sync: expect.objectContaining({ automatic: true }) }));
   });
 
+  it('follows the providers of plugins without marking the section as edited', async () => {
+    const subtitles = {
+      enabled: true, languages: ['en'], hearingImpaired: 'PreferNormal', minimumScoreMovies: 70, minimumScoreEpisodes: 80, searchIntervalHours: 24,
+      includeAiTranslated: false, useEmbeddedSubtitles: true, upgradeDays: 7, upgradeBelowScore: 90,
+      sync: { automatic: false, belowScore: 90, timeoutSeconds: 300 }, providers: {},
+    };
+    const plugins = (state: string) => ({ directory: '/plugins', plugins: [{ id: 'sample', state, version: null, error: null, providers: [] }] });
+    let loaded = true;
+    setupTest({
+      providers: routed,
+      api: mockApi({
+        settings: async (section: string) => ({ subtitles: structuredClone(subtitles), languages: { preferred: [] } })[section] ?? {},
+        subtitleLanguages: async () => [],
+        subtitleProviders: async () => loaded ? [...mockProviders, { name: 'sample', displayName: 'Sample', configured: false, plugin: 'sample' }] : mockProviders,
+        subtitlePlugins: async () => plugins('Loaded'),
+        unloadSubtitlePlugin: async () => { loaded = false; return plugins('Unloaded'); },
+        loadSubtitlePlugin: async () => { loaded = true; return plugins('Loaded'); },
+        rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
+      }),
+    });
+    const { fixture, el } = await render();
+    await open(fixture, 'subtitles');
+    const click = async (label: string) => {
+      (el.querySelector(`[aria-label="${label}"]`) as HTMLButtonElement).click();
+      await settle(fixture);
+      TestBed.inject(UnsavedChanges).check();
+      expect(TestBed.inject(UnsavedChanges).sections().size).toBe(0);
+    };
+    expect(el.querySelector('[data-provider-card="sample"]')).not.toBeNull();
+    await click('Unload sample');
+    expect(el.querySelector('[data-provider-card="sample"]')).toBeNull();
+    await click('Load sample');
+    expect(el.querySelector('[data-provider-card="sample"]')).not.toBeNull();
+  });
+
   it('tests each subtitle provider on its own', async () => {
     const subtitles = {
       enabled: true, languages: ['en'], hearingImpaired: 'PreferNormal', minimumScoreMovies: 70, minimumScoreEpisodes: 80, searchIntervalHours: 24,

@@ -24,6 +24,7 @@ public static class RoleAccess
         "/api/v1/system/backups",
         "/api/v1/system/database",
         "/api/v1/series/finished", // unmonitors every finished series at once
+        "/api/v1/subtitles/plugins", // loads code
         "/api/v1/transcoding/settings", // tool paths and the cache directory decide what runs and where it writes
     ];
 
