@@ -356,6 +356,13 @@ export class SettingsPage implements OnInit {
   protected addLanguage(list: string[], code: string) { return code && !list.includes(code) ? [...list, code] : list; }
   protected removeLanguage(list: string[], code: string) { return list.filter(c => c !== code); }
 
+  /** True for an http:// URL to another host, where the credentials sent with each request can be read on the way. */
+  protected sendsSecretsInClear(url: string | null | undefined) {
+    if (!url || !URL.canParse(url)) return false;
+    const { protocol, hostname } = new URL(url);
+    return protocol === 'http:' && !/^(localhost|127(\.\d+){3}|\[::1\])$/.test(hostname);
+  }
+
   protected isTestingSubtitles(provider: SubtitleProviderName) { return this.testingSubtitles().has(provider); }
   protected isTestingAnySubtitles() { return this.testingSubtitles().size > 0; }
 
