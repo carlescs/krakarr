@@ -491,6 +491,8 @@ public enum EpisodeNumbering
     Standard = 1,
     /// <summary>Absolute episode numbers ("Show - 1071") as well as seasons and episodes.</summary>
     Absolute = 2,
+    /// <summary>Air dates ("Show 2024-03-15", talk shows and news) as well as seasons and episodes.</summary>
+    Daily = 3,
 }
 
 public class Series : IOmdbFields, ILibraryItem
@@ -535,15 +537,17 @@ public class Series : IOmdbFields, ILibraryItem
     public bool ContinuousNumbering { get; set; }
 
     /// <summary>
-    /// True when releases numbered by absolute episode map to this series: its own <see cref="Numbering"/>, else its
+    /// The numbering in effect, never <see cref="EpisodeNumbering.Library"/>: the series' own <see cref="Numbering"/>, else its
     /// library's default (needs <see cref="Library"/> loaded).
     /// </summary>
-    public bool UsesAbsoluteNumbering => Numbering switch
-    {
-        EpisodeNumbering.Absolute => true,
-        EpisodeNumbering.Standard => false,
-        _ => Library?.DefaultNumbering == EpisodeNumbering.Absolute,
-    };
+    public EpisodeNumbering EffectiveNumbering =>
+        Numbering == EpisodeNumbering.Library ? Library?.DefaultNumbering ?? EpisodeNumbering.Standard : Numbering;
+
+    /// <summary>True when releases numbered by absolute episode map to this series (needs <see cref="Library"/> loaded).</summary>
+    public bool UsesAbsoluteNumbering => EffectiveNumbering == EpisodeNumbering.Absolute;
+
+    /// <summary>True when releases named by air date map to this series (needs <see cref="Library"/> loaded).</summary>
+    public bool UsesDailyNumbering => EffectiveNumbering == EpisodeNumbering.Daily;
     public DateTimeOffset Added { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? LastRefreshed { get; set; }
     public DateTimeOffset? LastSearched { get; set; }

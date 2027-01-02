@@ -17,10 +17,11 @@ public static partial class ReleaseParser
         var normalized = Separators().Replace(title, " ").Trim();
 
         var (season, episodes) = ParseEpisodes(normalized);
-        var absolute = season is null ? ParseAbsoluteEpisodes(normalized) : null;
-        var (mediaTitle, year) = (absolute, season) switch
+        var aired = season is null ? ParseAirDate(normalized) : null;
+        var absolute = season is null && aired is null ? ParseAbsoluteEpisodes(normalized) : null;
+        var (mediaTitle, year) = (aired?.Index ?? absolute?.Index, season) switch
         {
-            ({ } abs, _) => ParseAbsoluteTitle(normalized[..abs.Index]),
+            ({ } index, _) => ParseTitleBefore(normalized[..index]),
             (_, not null) => ParseSeriesTitle(normalized),
             _ => ParseMovieTitle(normalized),
         };
@@ -47,6 +48,7 @@ public static partial class ReleaseParser
             SeasonNumber = season,
             EpisodeNumbers = episodes,
             AbsoluteEpisodeNumbers = absolute?.Numbers ?? [],
+            AirDate = aired?.Date,
             Languages = ParseLanguages(tail),
             IsMultiLanguage = MultiLanguageRegex().IsMatch(tail),
             Hdr = tags.Hdr,
@@ -168,16 +170,9 @@ public static partial class ReleaseParser
         }
 
         var before = m.Success ? text[..m.Index] : text;
-        int? year = null;
-        var ym = YearRegex().Match(before);
-        if (ym.Success && ym.Index > 0)
-        {
-            year = int.Parse(ym.Groups["year"].Value, CultureInfo.InvariantCulture);
-            before = before[..ym.Index];
-        }
-
-        var cleaned = CleanTitle(before);
-        return (cleaned.Length > 0 ? cleaned : null, year);
+        // "Show - 2024-03-15 - S29E20": the date is the episode's, not the year of the series.
+        if (ParseAirDate(before) is { Index: > 0 } aired) before = before[..aired.Index];
+        return ParseTitleBefore(before);
     }
 
     private static (int? Season, List<int> Episodes) ParseEpisodes(string text)
@@ -240,7 +235,23 @@ public static partial class ReleaseParser
         return first == 0 || last < first || last - first >= 500 ? [] : Enumerable.Range(first, last - first + 1).ToList();
     }
 
-    private static (string? Title, int? Year) ParseAbsoluteTitle(string before)
+    /// <summary>
+    /// Air date in the name of a daily show: year first ("2024 03 15") or day first ("15-03-2024"), two digits each for day and
+    /// month. Month-first dates are not read: most could be either. Index is where the date starts.
+    /// </summary>
+    private static (int Index, DateOnly Date)? ParseAirDate(string text)
+    {
+        foreach (Match m in AirDateRegex().Matches(text))
+        {
+            var written = $"{m.Groups["year"].Value}-{m.Groups["month"].Value}-{m.Groups["day"].Value}";
+            if (DateOnly.TryParseExact(written, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) return (m.Index, date);
+        }
+
+        return null;
+    }
+
+    /// <summary>Title, and the year after it when there is one, of the text before the episode number or air date.</summary>
+    private static (string? Title, int? Year) ParseTitleBefore(string before)
     {
         int? year = null;
         var ym = YearRegex().Match(before);
@@ -325,6 +336,9 @@ public static partial class ReleaseParser
 
     [GeneratedRegex(@"\s-\s(?<abs>\d{2,4})(?:-(?<end>\d{2,4}))?(?=\s|$|[\[\(])")]
     private static partial Regex NamedAbsoluteRegex();
+
+    [GeneratedRegex(@"(?<![a-z0-9])(?:(?<year>(?:19|20)\d{2})(?<s>[ -])(?<month>\d{2})\k<s>(?<day>\d{2})|(?<day>\d{2})(?<s>[ -])(?<month>\d{2})\k<s>(?<year>(?:19|20)\d{2}))(?![a-z0-9])", RegexOptions.IgnoreCase)]
+    private static partial Regex AirDateRegex();
 
     [GeneratedRegex(@"^\[(?<group>[^\]]{1,40})\]")]
     private static partial Regex FansubGroup();

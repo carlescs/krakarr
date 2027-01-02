@@ -52,6 +52,10 @@ public abstract class LibraryTests(KrakarrFactory factory)
         Assert.Equal(["Movies", "Series"], Names(libraries));
         Assert.Equal(["Movie", "Series"], libraries.EnumerateArray().Select(l => l.GetProperty("mediaType").GetString()));
 
+        var daily = await ReadAsync(await client.PutAsJsonAsync($"/api/v1/libraries/{Library.SeededSeries}",
+            new { name = "Talk shows", mediaType = "Series", icon = "tv", defaultNumbering = "Daily" }, Ct));
+        Assert.Equal("Daily", daily.GetProperty("defaultNumbering").GetString());
+
         // The seeded Series library becomes an anime one: settings, not a special kind of library.
         var anime = await ReadAsync(await client.PutAsJsonAsync($"/api/v1/libraries/{Library.SeededSeries}",
             new { name = "Anime", mediaType = "Series", icon = "torii", defaultNumbering = "Absolute", searchCategories = new[] { 5070, 5070 } }, Ct));

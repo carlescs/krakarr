@@ -408,8 +408,9 @@
             <option value="Library">Library default ({{ libraryNumbering(editLibraryId) }})</option>
             <option value="Standard">Season and episode (S01E05)</option>
             <option value="Absolute">Absolute, anime (Show - 1071)</option>
+            <option value="Daily">Daily, by air date (Show 2024-03-15)</option>
           </select>
-          <p class="hint">How releases number this show. Absolute also matches season-numbered releases.</p>
+          <p class="hint">How releases number this show. Absolute and daily also match season-numbered releases. Daily names files by air date too.</p>
         </div>
         <div>
           <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent-500" [(ngModel)]="editContinuous" data-continuous /> Continuous numbering across seasons</label>

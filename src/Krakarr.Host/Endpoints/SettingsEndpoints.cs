@@ -109,6 +109,7 @@ public static class SettingsEndpoints
         if (s.RecycleBinCleanupDays is < 0 or > RecycleBin.MaxCleanupDays)
             return $"Days to keep files in the recycle bin must be between 0 (forever) and {RecycleBin.MaxCleanupDays}";
         if (Krakarr.Series.SeriesNaming.ContinuousFormatProblem(s.ContinuousEpisodeFileFormat) is { } formatProblem) return formatProblem;
+        if (Krakarr.Series.SeriesNaming.DailyFormatProblem(s.DailyEpisodeFileFormat) is { } dailyProblem) return dailyProblem;
         if (s.RecycleBinPath is not { } bin) return null;
         if (paths.Protected.WhyNotWritable(bin) is { } problem) return $"Recycle bin not allowed: {problem}";
         var roots = await db.RootFolders.AsNoTracking().Select(r => r.Path).ToListAsync(ct);

@@ -89,7 +89,7 @@ export class SeriesDetailPage implements OnInit {
   private readonly api = inject(Api);
   /** What "Library default" means for the library picked in the edit dialog. */
   protected readonly libraryNumbering = (libraryId: number) =>
-    this.libraryList.byId(libraryId)?.defaultNumbering === 'Absolute' ? 'absolute' : 'season and episode';
+    ({ Standard: 'season and episode', Absolute: 'absolute', Daily: 'daily' })[this.libraryList.byId(libraryId)?.defaultNumbering ?? 'Standard'];
   /** Series libraries, for moving the series to another one in the edit dialog. */
   protected readonly libraries = computed(() => this.libraryList.series());
   private readonly libraryList = inject(Libraries);
@@ -658,9 +658,16 @@ export class SeriesDetailPage implements OnInit {
     }
   }
 
+  /** Daily shows name their files by air date, so switching to or from it renames them. */
+  private isDaily(numbering: EpisodeNumbering, libraryId: number): boolean {
+    return (numbering === 'Library' ? this.libraryList.byId(libraryId)?.defaultNumbering : numbering) === 'Daily';
+  }
+
   async saveEdit() {
     const before = this.series();
-    const renumbered = !!before && this.editContinuous !== (before.continuousNumbering ?? false);
+    const wasDaily = !!before && this.isDaily(before.numbering ?? 'Library', before.libraryId);
+    const renumbered = !!before && (this.editContinuous !== (before.continuousNumbering ?? false)
+      || this.isDaily(this.editNumbering, this.editLibraryId) !== wasDaily);
     try {
       await this.api.updateSeries(this.id(), this.editMonitored, this.editProfileId, this.editSeasonFolder, this.editLanguages, this.editTitle.trim(),
         this.editLibraryId || undefined, this.editNumbering, this.editContinuous);

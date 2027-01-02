@@ -174,6 +174,37 @@ public class TorznabTests
     }
 
     [Fact]
+    public void Daily_episodes_are_searched_by_date_and_by_number()
+    {
+        var caps = new IndexerCapabilities { TvSearchAvailable = true, TvSearchParams = new HashSet<string> { "q", "season", "ep", "tvdbid" } };
+        var criteria = new SearchCriteria { Type = SearchType.Tv, Query = "Late Show", TvdbId = 71256, Season = 29, Episode = 20, AirDate = new DateOnly(2024, 3, 5) };
+        var p = TorznabClient.BuildSearchParameters(Indexer, criteria, caps);
+        Assert.Contains(("tvdbid", "71256"), p);
+        Assert.Equal(["2024"], p.Where(x => x.Key == "season").Select(x => x.Value));
+        Assert.Equal(["03/05"], p.Where(x => x.Key == "ep").Select(x => x.Value));
+
+        var numbered = TorznabClient.BuildSearchParameters(Indexer, Assert.Single(TorznabClient.ExtraQueries(Indexer, criteria, caps)), caps);
+        Assert.Contains(("tvdbid", "71256"), numbered);
+        Assert.Contains(("season", "29"), numbered);
+        Assert.Contains(("ep", "20"), numbered);
+
+        // No tv-search: the date is part of the text.
+        Assert.Contains(("q", "Late Show 2024 03 05"), TorznabClient.BuildSearchParameters(Indexer, criteria, new IndexerCapabilities()));
+    }
+
+    [Fact]
+    public void Seasons_of_daily_shows_are_also_searched_by_year()
+    {
+        var caps = new IndexerCapabilities { TvSearchAvailable = true, TvSearchParams = new HashSet<string> { "q", "season", "ep", "tvdbid" } };
+        var criteria = new SearchCriteria { Type = SearchType.Tv, Query = "Late Show", TvdbId = 71256, Season = 29, AirYears = [2024, 2023, 2022] };
+        Assert.Contains(("season", "29"), TorznabClient.BuildSearchParameters(Indexer, criteria, caps));
+        var extras = TorznabClient.ExtraQueries(Indexer, criteria, caps).Select(c => TorznabClient.BuildSearchParameters(Indexer, c, caps)).ToList();
+        Assert.Equal(["Late Show 2024", "Late Show 2023"], extras.Select(p => p.Single(x => x.Key == "q").Value));
+        Assert.All(extras, p => Assert.DoesNotContain(p, x => x.Key is "tvdbid" or "season" or "ep"));
+        Assert.Empty(TorznabClient.ExtraQueries(Indexer, criteria with { Rss = true }, caps));
+    }
+
+    [Fact]
     public void Anime_episodes_are_also_searched_by_absolute_number()
     {
         var caps = new IndexerCapabilities { TvSearchAvailable = true, TvSearchParams = new HashSet<string> { "q", "season", "ep", "tvdbid" } };

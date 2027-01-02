@@ -118,6 +118,21 @@ public sealed class SeriesOrganizerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Names_files_by_air_date_when_the_library_is_daily()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        await db.Libraries.ExecuteUpdateAsync(s => s.SetProperty(l => l.DefaultNumbering, EpisodeNumbering.Daily), ct);
+        await db.Episodes.Where(e => e.EpisodeNumber == 1).ExecuteUpdateAsync(s => s.SetProperty(e => e.AirDate, new DateOnly(2024, 3, 15)), ct);
+        await db.Episodes.Where(e => e.EpisodeNumber == 2).ExecuteUpdateAsync(s => s.SetProperty(e => e.AirDate, (DateOnly?)null), ct);
+        db.ChangeTracker.Clear();
+        var preview = await scope.ServiceProvider.GetRequiredService<SeriesOrganizer>().PreviewAsync(1, ct);
+        Assert.Equal(["Test Show - 2024-03-15 - S01E01 - Chapter 1 [WEBDL-1080p].mkv", "Test Show - S01E02 - Chapter 2 [WEBDL-1080p].mkv"],
+            preview!.Files.Select(f => Path.GetFileName(f.New)).Order());
+    }
+
+    [Fact]
     public async Task Converts_files_to_continuous_numbers_and_back()
     {
         var ct = TestContext.Current.CancellationToken;

@@ -37,6 +37,7 @@ public class MovieDecisionEngineTests
     [InlineData("The.Matrix.1999.720p.BluRay.x264-GRP", "not wanted")]
     [InlineData("The.Matrix.1999.x264-GRP", "Unknown quality")]
     [InlineData("The.Matrix.S01E01.1080p.WEB-DL-GRP", "TV episode")]
+    [InlineData("The.Matrix.1999.03.31.1080p.WEB-DL-GRP", "TV episode")]
     public void Rejects_wrong_releases(string title, string reason)
     {
         var d = MovieDecisionEngine.Evaluate(Matrix, Hd1080, null, Release(title));

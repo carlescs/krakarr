@@ -339,7 +339,7 @@ describe('SettingsPage', () => {
   it('previews and saves the movie naming format with the video codec', async () => {
     const media = {
       renameFiles: true, movieFolderFormat: '{Movie Title} ({Release Year})', movieFileFormat: '{Movie Title} ({Release Year}) [{Quality}] [{MediaInfo VideoCodec}]',
-      seriesFolderFormat: '{Series Title}', seasonFolderFormat: 'Season {Season}', episodeFileFormat: '{Series Title} - S{Season}E{Episode}', continuousEpisodeFileFormat: '{Series Title} - {Absolute Episode}',
+      seriesFolderFormat: '{Series Title}', seasonFolderFormat: 'Season {Season}', episodeFileFormat: '{Series Title} - S{Season}E{Episode}', continuousEpisodeFileFormat: '{Series Title} - {Absolute Episode}', dailyEpisodeFileFormat: '{Series Title} - {Air Date}',
       useHardlinks: true, minimumVideoFileSizeMb: 50,
     };
     const api = setupTest({
@@ -357,6 +357,7 @@ describe('SettingsPage', () => {
     expect(input.value).toBe('{Movie Title} ({Release Year}) [{Quality}] [{MediaInfo VideoCodec}]');
     expect(el.querySelector('#settings-transcode-copy-format')).toBeNull();
     expect(text(el)).toContain('Amélie- The Fabulous Destiny (2001) [Bluray-1080p] [HEVC].mkv');
+    expect(text(el)).toContain('The Office - 2005-03-24.mkv');
 
     input.value = '{Movie Title} [{MediaInfo VideoCodec}]';
     input.dispatchEvent(new Event('input'));

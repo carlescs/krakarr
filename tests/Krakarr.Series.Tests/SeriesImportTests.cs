@@ -229,6 +229,40 @@ public sealed class SeriesImportTests : IAsyncLifetime
         Assert.True((await db.Downloads.SingleAsync(TestContext.Current.CancellationToken)).Imported);
     }
 
+    [Theory]
+    [InlineData(EpisodeNumbering.Daily)]
+    [InlineData(EpisodeNumbering.Standard)]
+    public async Task Imports_dated_files_only_into_daily_series(EpisodeNumbering numbering)
+    {
+        await UseAbsoluteNumbersAsync(anime: false); // also allows tiny files
+        var ct = TestContext.Current.CancellationToken;
+        using (var scope = _services.CreateScope())
+        {
+            var setup = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+            await setup.Series.ExecuteUpdateAsync(s => s.SetProperty(x => x.Numbering, numbering), ct);
+            await setup.Episodes.Where(e => e.EpisodeNumber == 2).ExecuteUpdateAsync(s => s.SetProperty(e => e.AirDate, new DateOnly(2024, 3, 15)), ct);
+        }
+
+        const string name = "Test.Show.2024.03.15.Guest.Name.1080p.WEB-DL.H264-GRP";
+        WriteFile($"{name}.mkv");
+        await AddDownloadAsync(name, Qualities.WebDl1080.Id);
+        await RunImportAsync();
+
+        using var check = _services.CreateScope();
+        var db = check.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        if (numbering == EpisodeNumbering.Standard)
+        {
+            Assert.False(await db.EpisodeFiles.AnyAsync(ct));
+            Assert.Contains("could not determine the episode", (await db.Downloads.SingleAsync(ct)).ImportMessage);
+            return;
+        }
+
+        Assert.Equal([2], await db.Episodes.Where(e => e.EpisodeFileId != null).Select(e => e.EpisodeNumber).ToListAsync(ct));
+        var file = await db.EpisodeFiles.SingleAsync(ct);
+        Assert.Contains("Test Show - 2024-03-15 - S01E02", file.RelativePath);
+        Assert.Equal(name, file.SceneName);
+    }
+
     [Fact]
     public async Task Other_libraries_do_not_import_absolute_numbered_files()
     {

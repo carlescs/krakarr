@@ -223,7 +223,8 @@ public sealed class MovieImportService(
         var alternates = (await MovieRssSyncTask.AlternateTitleMatchesAsync(db, [title], ct)).Select(g => g.Key).ToHashSet();
         var named = _titles.Where(m => m.Title == title || m.OriginalTitle == title || alternates.Contains(m.Id)).ToList();
         // Remakes share a title: the year tells them apart, give or take one.
-        if (release.Year is { } year)
+        // So does a date in the name, which the parser reads as an episode's air date.
+        if ((release.Year ?? release.AirDate?.Year) is { } year)
         {
             named = named.Where(m => m.Year == 0 || Math.Abs(m.Year - year) <= 1).OrderBy(m => Math.Abs(m.Year - year)).ToList();
             return named.Count > 0 ? named[0].Id : null;

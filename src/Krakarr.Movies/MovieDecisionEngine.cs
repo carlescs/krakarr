@@ -46,7 +46,7 @@ public static class MovieDecisionEngine
     /// <summary>Without an id match, the parsed title and year must be the movie's (and not an episode).</summary>
     private static void CheckIdentity(Movie movie, ParsedRelease parsed, List<string> rejections)
     {
-        if (parsed.IsEpisode || parsed.IsSeasonPack)
+        if (parsed.IsEpisode || parsed.IsSeasonPack || parsed.IsDaily)
         {
             rejections.Add("Release is a TV episode/season");
         }

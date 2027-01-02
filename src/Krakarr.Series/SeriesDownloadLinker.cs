@@ -28,21 +28,10 @@ public sealed class SeriesDownloadLinker(KrakarrDbContext db, IEventHub eventHub
         return options with { MediaType = MediaType.Series, SeriesId = id, MovieId = null };
     }
 
-    /// <summary>The series' episodes the release name covers (none when it names neither a season nor absolute numbers).</summary>
+    /// <summary>The series' episodes the release name covers (none when it names neither a season nor numbers or a date the series uses).</summary>
     private async Task<IReadOnlyList<Episode>> EpisodesOfAsync(int seriesId, ParsedRelease parsed, CancellationToken ct)
     {
         var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
-        if (parsed.IsAbsolute && await db.Series.AnyAsync(s => s.Id == seriesId
-                && (s.Numbering == EpisodeNumbering.Absolute || (s.Numbering == EpisodeNumbering.Library && s.Library!.DefaultNumbering == EpisodeNumbering.Absolute)), ct))
-        {
-            // Anime releases without a season ("Show - 05"): the episodes with those absolute numbers.
-            var numbers = parsed.AbsoluteEpisodeNumbers.ToList();
-            var candidates = await db.Episodes.AsNoTracking()
-                .Where(e => e.SeriesId == seriesId && e.AbsoluteNumber != null && numbers.Contains(e.AbsoluteNumber.Value))
-                .ToListAsync(ct);
-            return EpisodeDecisionEngine.MapEpisodes(candidates, parsed, today, absoluteNumbering: true);
-        }
-
         if (parsed.SeasonNumber is { } season)
         {
             // Only the parsed season's episodes (in library or scene numbering), without their files.
@@ -52,7 +41,20 @@ public sealed class SeriesDownloadLinker(KrakarrDbContext db, IEventHub eventHub
             return EpisodeDecisionEngine.MapEpisodes(candidates, parsed, today);
         }
 
-        return [];
+        if (!parsed.IsAbsolute && !parsed.IsDaily) return [];
+        var numbering = await db.Series.Where(s => s.Id == seriesId)
+            .Select(s => s.Numbering == EpisodeNumbering.Library ? s.Library!.DefaultNumbering : s.Numbering)
+            .FirstOrDefaultAsync(ct);
+        if (!EpisodeDecisionEngine.NamesEpisodes(parsed, numbering)) return [];
+
+        // Anime releases without a season ("Show - 05") or daily shows: only the episodes with those absolute numbers or that date.
+        var numbers = parsed.AbsoluteEpisodeNumbers.ToList();
+        var date = parsed.AirDate;
+        var named = await db.Episodes.AsNoTracking()
+            .Where(e => e.SeriesId == seriesId
+                && (date != null ? e.AirDate == date : e.AbsoluteNumber != null && numbers.Contains(e.AbsoluteNumber.Value)))
+            .ToListAsync(ct);
+        return EpisodeDecisionEngine.MapEpisodes(named, parsed, today, numbering);
     }
 
     public async Task OnAddedAsync(Download download, CancellationToken ct = default)
