@@ -21,7 +21,10 @@ public sealed record ProwlarrImportRequest(string Url, string ApiKey, IReadOnlyL
 
 public sealed record ProwlarrImportResult(int Added, int Updated);
 
-public sealed record SearchResultDto(ReleaseInfo Release, string Quality, string? ParsedTitle, int? ParsedYear);
+public sealed record SearchResultDto(ReleaseInfo Release, string Quality, string? ParsedTitle, int? ParsedYear) : IReleaseRow<SearchResultDto>
+{
+    public SearchResultDto WithRelease(ReleaseInfo release) => this with { Release = release };
+}
 
 /// <summary>The manual search's query string.</summary>
 /// <param name="IndexerIds">Comma-separated ids of the indexers to search; null = all enabled ones.</param>
@@ -244,7 +247,7 @@ public static class IndexerEndpoints
             .ToListAsync(ct);
 
     private static async Task<IResult> SearchAsync(
-        [AsParameters] IndexerSearchQuery query, HttpRequest request, IIndexerSearchService search, CancellationToken ct)
+        [AsParameters] IndexerSearchQuery query, HttpRequest request, IIndexerSearchService search, ReleaseLinks links, CancellationToken ct)
     {
         List<int>? ids = null;
         if (!string.IsNullOrWhiteSpace(query.IndexerIds))
@@ -272,13 +275,13 @@ public static class IndexerEndpoints
         if (SearchStream.Requested(request))
         {
             var run = await search.StartAsync(criteria, ids, ct);
-            return SearchStream.Result(run.EventsAsync(ToSearchResults, r => r.Release, ct));
+            return SearchStream.Result(run.EventsAsync(ToSearchResults, r => r.Release, ct), links);
         }
 
         var result = await search.SearchAsync(criteria, ids, ct);
         return Results.Ok(new
         {
-            Results = ToSearchResults(result.Releases),
+            Results = links.Hide(ToSearchResults(result.Releases)),
             result.Errors,
             result.Indexers,
         });

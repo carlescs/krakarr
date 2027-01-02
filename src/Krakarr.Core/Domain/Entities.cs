@@ -732,6 +732,8 @@ public class Download
     public required string InfoHash { get; set; }
     public required string Name { get; set; }
     public string Category { get; set; } = "default";
+    /// <summary>Its tracker addresses may hold a passkey.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
     public string? MagnetUri { get; set; }
     /// <summary>Path of the stored .torrent file, if added from a torrent file.</summary>
     public string? TorrentFilePath { get; set; }

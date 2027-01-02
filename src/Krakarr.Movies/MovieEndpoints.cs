@@ -94,8 +94,10 @@ public sealed record UpdateMovieRequest(bool Monitored, int QualityProfileId, Mi
     int? LibraryId = null);
 
 public sealed record ReleaseDecisionDto(ReleaseInfo Release, string Quality, int QualityWeight, bool Approved, IReadOnlyList<string> Rejections, IReadOnlyList<string> Languages,
-    IReadOnlyList<string> CustomFormats, int CustomFormatScore)
+    IReadOnlyList<string> CustomFormats, int CustomFormatScore) : IReleaseRow<ReleaseDecisionDto>
 {
+    public ReleaseDecisionDto WithRelease(ReleaseInfo release) => this with { Release = release };
+
     public static ReleaseDecisionDto From(ReleaseDecision d) => new(d.Release, d.Quality.Name, d.Quality.Weight, d.Approved, d.Rejections, d.Languages,
         d.CustomFormats.Select(f => f.Name).ToList(), d.CustomFormatScore);
 }
@@ -573,28 +575,28 @@ public static class MovieEndpoints
         return Results.Accepted(value: command);
     }
 
-    private static async Task<IResult> ListReleasesAsync(int id, HttpRequest request, KrakarrDbContext db, MovieService movies, CancellationToken ct)
+    private static async Task<IResult> ListReleasesAsync(int id, HttpRequest request, KrakarrDbContext db, MovieService movies, ReleaseLinks links, CancellationToken ct)
     {
         var movie = await db.Movies.Include(m => m.QualityProfile).FirstOrDefaultAsync(m => m.Id == id, ct);
         if (movie is null) return Results.NotFound();
-        if (SearchStream.Requested(request)) return SearchStream.Result(movies.SearchStreamAsync(movie, ct));
+        if (SearchStream.Requested(request)) return SearchStream.Result(movies.SearchStreamAsync(movie, ct), links);
 
         var (decisions, errors, indexers) = await movies.SearchAsync(movie, ct);
         return Results.Ok(new
         {
-            Releases = decisions.Select(ReleaseDecisionDto.From),
+            Releases = links.Hide(decisions.Select(ReleaseDecisionDto.From)),
             Errors = errors,
             Indexers = indexers,
         });
     }
 
-    private static async Task<IResult> GrabReleaseAsync(int id, GrabMovieReleaseRequest req, KrakarrDbContext db, MovieService movies, CancellationToken ct)
+    private static async Task<IResult> GrabReleaseAsync(int id, GrabMovieReleaseRequest req, KrakarrDbContext db, MovieService movies, ReleaseLinks links, CancellationToken ct)
     {
         var movie = await db.Movies.FirstOrDefaultAsync(m => m.Id == id, ct);
         if (movie is null) return Results.NotFound();
         try
         {
-            var download = await movies.GrabAsync(movie, req.Release, ct);
+            var download = await movies.GrabAsync(movie, links.Restore(req.Release), ct);
             return Results.Ok(download);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException)
