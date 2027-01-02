@@ -168,7 +168,7 @@ public sealed class SeriesImportService(
     /// <param name="Mode">How it goes into the library; null = as the settings say.</param>
     private sealed record EpisodeFileSource(List<Episode> Episodes, string Path, Quality Quality, string? ReleaseGroup, string SceneName,
         MediaInfo MediaInfo, MediaInfoSummary? Summary, string ReleaseName, string? Indexer, TransferMode? Mode,
-        IReadOnlyList<string>? Languages = null, IReadOnlySet<string>? Reserved = null);
+        IReadOnlyList<string>? Languages = null, IReadOnlySet<string>? Reserved = null, int? Revision = null);
 
     private enum FileOutcome { Imported, Skipped, Sample }
 
@@ -212,7 +212,7 @@ public sealed class SeriesImportService(
         // Keep the file's own release name when it is informative (season packs), for subtitle matching later.
         var sceneName = ReleaseParser.Parse(fileName) is { IsEpisode: true } or { IsDaily: true } ? Path.GetFileNameWithoutExtension(fileName) : download.Name;
         await ImportFileAsync(series, new(targets, path, quality, parsed.ReleaseGroup ?? downloadParsed.ReleaseGroup, sceneName, mediaInfo, summary,
-            download.Name, download.IndexerName, run.Mode), run.Media, ct);
+            download.Name, download.IndexerName, run.Mode, Revision: download.Revision), run.Media, ct);
         if (MediaInfoChecks.Mislabelled(summary, sceneName) is { } mislabelled) run.Notes.Add($"{fileName}: {mislabelled}");
         if (MediaInfoChecks.UnwantedAudio(summary, run.WantedLanguages) is { } audio) run.Notes.Add($"{fileName}: {audio}");
         run.Imported.AddRange(targets);
@@ -233,6 +233,10 @@ public sealed class SeriesImportService(
         _replaced.Clear();
         return new(upgrade, SeriesService.Codes(episodes));
     }
+
+    /// <summary>The highest revision known of a file: the grabbed release's, its torrent's name (a PROPER pack's files often lack the tag) or its own.</summary>
+    private static int RevisionOf(EpisodeFileSource source) => Math.Max(source.Revision ?? 1,
+        Math.Max(ReleaseParser.Parse(source.SceneName).Revision, ReleaseParser.Parse(source.ReleaseName).Revision));
 
     /// <summary>Puts one video in the series folder in place of the files its episodes had. Returns where it went and how.</summary>
     private async Task<(string Destination, TransferMode Mode)> ImportFileAsync(Core.Domain.Series series, EpisodeFileSource source, MediaManagementSettings media,
@@ -276,6 +280,7 @@ public sealed class SeriesImportService(
             QualityId = quality.Id,
             ReleaseGroup = releaseGroup,
             SceneName = source.SceneName,
+            Revision = RevisionOf(source),
             MediaInfo = MediaInfoSummary.Serialize(source.Summary),
             EmbeddedSubtitles = EmbeddedSubtitleList.Format(EmbeddedSubtitleList.FromTracks(source.MediaInfo.Subtitles)),
         };

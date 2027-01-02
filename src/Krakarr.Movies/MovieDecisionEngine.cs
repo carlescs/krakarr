@@ -25,17 +25,16 @@ public sealed record ReleaseDecision
 public static class MovieDecisionEngine
 {
     /// <param name="criteria">Wanted languages, custom formats and blocklist (null = none of them).</param>
-    /// <param name="existingFormatScore">Custom format score of the existing file under <paramref name="profile"/>.</param>
+    /// <param name="existing">The movie's file (null = it has none).</param>
     public static IReadOnlyList<ReleaseDecision> Evaluate(
         Movie movie,
         QualityProfile profile,
-        Quality? existingFileQuality,
+        ExistingFile? existing,
         IEnumerable<ReleaseInfo> releases,
-        ReleaseCriteria? criteria = null,
-        int existingFormatScore = 0)
+        ReleaseCriteria? criteria = null)
     {
-        var decisions = releases.Select(r => Evaluate(movie, profile, existingFileQuality, r, criteria, existingFormatScore)).ToList();
-        return Rank(decisions);
+        var decisions = releases.Select(r => Evaluate(movie, profile, existing, r, criteria)).ToList();
+        return Rank(decisions, criteria?.Revisions);
     }
 
     /// <summary>True when the indexer tagged the release with the movie's TMDB or IMDb id.</summary>
@@ -62,17 +61,19 @@ public static class MovieDecisionEngine
         }
     }
 
-    private static string? UpgradeRejection(QualityProfile profile, Quality existingQuality, int existingScore, Quality quality, int score) =>
-        FormatUpgrade.Evaluate(profile, existingQuality, existingScore, quality, score) switch
+    private static string? UpgradeRejection(QualityProfile profile, ExistingFile existing, ReleaseEvaluation release, RevisionRules? revisions) =>
+        FormatUpgrade.Evaluate(profile, existing, release, revisions) switch
         {
             UpgradeVerdict.UpgradesDisabled => "Movie already has a file and upgrades are disabled",
-            UpgradeVerdict.CutoffMet => $"Existing file meets cutoff ({FormatUpgrade.Describe(existingQuality, existingScore)})",
-            UpgradeVerdict.NotBetter => $"Not an upgrade over existing {FormatUpgrade.Describe(existingQuality, existingScore)}",
+            UpgradeVerdict.CutoffMet => $"Existing file meets cutoff ({existing.Description})",
+            UpgradeVerdict.NotBetter => $"Not an upgrade over existing {existing.Description}",
+            UpgradeVerdict.RepackOfAnotherGroup => $"REPACK of another group's release (existing file: {existing.ReleaseGroup ?? "unknown group"})",
+            UpgradeVerdict.FileTooOld => $"Existing file is over {RevisionRules.RecentDays} days old: not replaced automatically by a PROPER or REPACK",
             _ => null,
         };
 
-    public static ReleaseDecision Evaluate(Movie movie, QualityProfile profile, Quality? existingFileQuality, ReleaseInfo release,
-        ReleaseCriteria? criteria = null, int existingFormatScore = 0)
+    public static ReleaseDecision Evaluate(Movie movie, QualityProfile profile, ExistingFile? existing, ReleaseInfo release,
+        ReleaseCriteria? criteria = null)
     {
         criteria ??= ReleaseCriteria.None;
         var rejections = new List<string>();
@@ -89,8 +90,7 @@ public static class MovieDecisionEngine
             ProfileChecks.CheckSize(profile, release.Size / 1024 / 1024, "", rejections);
         }
 
-        if (existingFileQuality is not null
-            && UpgradeRejection(profile, existingFileQuality, existingFormatScore, eval.Parsed.Quality, eval.CustomFormatScore) is { } upgrade)
+        if (existing is not null && UpgradeRejection(profile, existing, eval, criteria.Revisions) is { } upgrade)
         {
             rejections.Add(upgrade);
         }
@@ -111,13 +111,13 @@ public static class MovieDecisionEngine
         ReleaseEvaluation.TitleMatchesAny(parsedTitle, movie.Title, movie.OriginalTitle, movie.AlternateTitles.Select(t => t.Title));
 
     /// <summary>Approved first, then preferred language, best quality, custom format score, propers/repacks, seeders and indexer priority.</summary>
-    public static IReadOnlyList<ReleaseDecision> Rank(IEnumerable<ReleaseDecision> decisions) =>
+    public static IReadOnlyList<ReleaseDecision> Rank(IEnumerable<ReleaseDecision> decisions, RevisionRules? revisions = null) =>
         decisions
             .OrderByDescending(d => d.Approved)
             .ThenBy(d => d.LanguageRank)
             .ThenByDescending(d => d.Quality.Weight)
             .ThenByDescending(d => d.CustomFormatScore)
-            .ThenByDescending(d => d.Parsed.IsProper || d.Parsed.IsRepack)
+            .ThenByDescending(d => RevisionRules.Rank(revisions, d.Parsed))
             .ThenByDescending(d => d.Release.Seeders ?? 0)
             .ThenBy(d => d.Release.IndexerPriority)
             .ThenByDescending(d => d.Release.Size)

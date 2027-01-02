@@ -1,3 +1,5 @@
+using Krakarr.Core.Configuration;
+using Krakarr.Media.CustomFormats;
 using Krakarr.Core.Domain;
 using static Krakarr.Series.Tests.TestData;
 
@@ -140,6 +142,63 @@ public class EpisodeDecisionEngineTests
 
         e1.EpisodeFile.QualityId = Qualities.Bluray1080.Id;
         Assert.Contains(Eval(s, "The.Office.S01E01.1080p.BluRay.x264-GRP").Rejections, r => r.Contains("meets cutoff"));
+    }
+
+    private static readonly DateTimeOffset Now = new(2026, 11, 20, 12, 0, 0, TimeSpan.Zero);
+
+    /// <summary>Gives the first episodes of season 1 a Bluray-1080p file (the profile's cutoff) each, by GRP.</summary>
+    private static List<EpisodeFile> AddFiles(Core.Domain.Series s, int count, int ageDays = 1)
+    {
+        var files = new List<EpisodeFile>();
+        foreach (var e in s.Episodes.Where(e => e.SeasonNumber == 1).Take(count))
+        {
+            e.EpisodeFile = new EpisodeFile
+            {
+                Id = e.Id, SeriesId = 1, RelativePath = $"{e.Id}.mkv", QualityId = Qualities.Bluray1080.Id, ReleaseGroup = "GRP",
+                SceneName = $"The.Office.S01E0{e.EpisodeNumber}.1080p.BluRay-GRP", DateAdded = Now.AddDays(-ageDays),
+            };
+            e.EpisodeFileId = e.Id;
+            files.Add(e.EpisodeFile);
+        }
+
+        return files;
+    }
+
+    private static EpisodeDecision EvalRevision(Core.Domain.Series s, string title, bool automatic = true) =>
+        EpisodeDecisionEngine.Evaluate(s, Hd1080, Release(title, sizeMb: 6000), null, automatic, Today,
+            new(Revisions: RevisionRules.For(new AutomationSettings(), Now, automatic)));
+
+    [Fact]
+    public void Proper_or_own_repack_replaces_an_episode_that_meets_the_cutoff()
+    {
+        var s = Office();
+        AddFiles(s, 1);
+        Assert.True(EvalRevision(s, "The.Office.S01E01.PROPER.1080p.BluRay-OTHER").Approved);
+        Assert.True(EvalRevision(s, "The.Office.S01E01.REPACK.1080p.BluRay-GRP").Approved);
+        Assert.Equal(["REPACK of another group's release (S01E01: GRP)"], EvalRevision(s, "The.Office.S01E01.REPACK.1080p.BluRay-OTHER").Rejections);
+    }
+
+    [Fact]
+    public void Proper_season_pack_must_fix_every_episode_with_a_file()
+    {
+        const string pack = "The.Office.S01.PROPER.1080p.BluRay-GRP";
+        var s = Office();
+        var files = AddFiles(s, 3); // the fourth is missing
+        Assert.True(EvalRevision(s, pack).Approved);
+
+        // Already a PROPER, though its name doesn't say so.
+        files[1].Revision = 2;
+        Assert.Equal([$"S01E02 meets cutoff (Bluray-1080p)"], EvalRevision(s, pack).Rejections);
+    }
+
+    [Fact]
+    public void Only_recent_episodes_are_replaced_automatically_by_a_proper()
+    {
+        const string proper = "The.Office.S01E01.PROPER.1080p.BluRay-GRP";
+        var s = Office();
+        AddFiles(s, 1, ageDays: 8);
+        Assert.Contains(EvalRevision(s, proper).Rejections, r => r.StartsWith("S01E01's file is over 7 days old"));
+        Assert.True(EvalRevision(s, proper, automatic: false).Approved);
     }
 
     [Fact]

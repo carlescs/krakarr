@@ -284,6 +284,7 @@ public sealed class EmbeddedTorrentEngine(
         SeriesId = o.SeriesId,
         EpisodeIds = o.EpisodeIds.ToList(),
         QualityId = o.QualityId,
+        Revision = o.Revision,
         IndexerName = o.IndexerName,
         IndexerId = o.IndexerId,
     };

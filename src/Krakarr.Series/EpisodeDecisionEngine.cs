@@ -36,7 +36,7 @@ public static class EpisodeDecisionEngine
     public static IReadOnlyList<EpisodeDecision> Evaluate(
         Core.Domain.Series series, QualityProfile profile, IEnumerable<ReleaseInfo> releases,
         SearchScope? scope, bool requireMonitored, DateOnly today, ReleaseCriteria? criteria = null) =>
-        Rank(releases.Select(r => Evaluate(series, profile, r, scope, requireMonitored, today, criteria)));
+        Rank(releases.Select(r => Evaluate(series, profile, r, scope, requireMonitored, today, criteria)), criteria?.Revisions);
 
     private static EpisodeDecision Decision(ReleaseInfo release, ReleaseEvaluation eval, List<Episode> mapped, List<string> rejections) => new()
     {
@@ -130,19 +130,19 @@ public static class EpisodeDecisionEngine
         mapped.Count == 0 ? season is not null && season != wantedSeason : mapped.Any(e => e.SeasonNumber != wantedSeason);
 
     /// <summary>Upgrades: every covered episode that already has a file must benefit.</summary>
-    private static void CheckUpgrades(QualityProfile profile, CustomFormatSet formats, List<Episode> mapped, Quality quality, int score,
-        List<string> rejections)
+    private static void CheckUpgrades(QualityProfile profile, ReleaseCriteria criteria, List<Episode> mapped, ReleaseEvaluation release, List<string> rejections)
     {
         foreach (var ep in mapped.Where(e => e.EpisodeFile is not null))
         {
-            var existing = Qualities.FindById(ep.EpisodeFile!.QualityId);
-            var existingScore = formats.ScoreOf(ep.EpisodeFile, profile);
+            var existing = ExistingFile.From(ep.EpisodeFile!, profile, criteria.Formats ?? CustomFormatSet.Empty);
             var code = SeriesNaming.EpisodeCode(ep.SeasonNumber, [ep.EpisodeNumber]);
-            var rejection = FormatUpgrade.Evaluate(profile, existing, existingScore, quality, score) switch
+            var rejection = FormatUpgrade.Evaluate(profile, existing, release, criteria.Revisions) switch
             {
                 UpgradeVerdict.UpgradesDisabled => $"{code} already has a file and upgrades are disabled",
-                UpgradeVerdict.CutoffMet => $"{code} meets cutoff ({FormatUpgrade.Describe(existing, existingScore)})",
-                UpgradeVerdict.NotBetter => $"Not an upgrade for {code} ({FormatUpgrade.Describe(existing, existingScore)})",
+                UpgradeVerdict.CutoffMet => $"{code} meets cutoff ({existing.Description})",
+                UpgradeVerdict.NotBetter => $"Not an upgrade for {code} ({existing.Description})",
+                UpgradeVerdict.RepackOfAnotherGroup => $"REPACK of another group's release ({code}: {existing.ReleaseGroup ?? "unknown group"})",
+                UpgradeVerdict.FileTooOld => $"{code}'s file is over {RevisionRules.RecentDays} days old: not replaced automatically by a PROPER or REPACK",
                 _ => null,
             };
             if (rejection is not null) rejections.Add(rejection);
@@ -202,7 +202,7 @@ public static class EpisodeDecisionEngine
             ProfileChecks.CheckSize(profile, release.Size / mapped.Count / 1024 / 1024, " per episode", rejections);
         }
 
-        CheckUpgrades(profile, criteria.Formats ?? CustomFormatSet.Empty, mapped, eval.Parsed.Quality, eval.CustomFormatScore, rejections);
+        CheckUpgrades(profile, criteria, mapped, eval, rejections);
         if (requireMonitored)
         {
             CheckMonitored(series, mapped, rejections);
@@ -282,14 +282,14 @@ public static class EpisodeDecisionEngine
             SeriesNaming.NormalizedTitle);
 
     /// <summary>Approved first, then preferred language, best quality, custom format score, larger coverage (season packs), propers, seeders, indexer priority.</summary>
-    public static IReadOnlyList<EpisodeDecision> Rank(IEnumerable<EpisodeDecision> decisions) =>
+    public static IReadOnlyList<EpisodeDecision> Rank(IEnumerable<EpisodeDecision> decisions, RevisionRules? revisions = null) =>
         decisions
             .OrderByDescending(d => d.Approved)
             .ThenBy(d => d.LanguageRank)
             .ThenByDescending(d => d.Quality.Weight)
             .ThenByDescending(d => d.CustomFormatScore)
             .ThenByDescending(d => d.Episodes.Count)
-            .ThenByDescending(d => d.Parsed.IsProper || d.Parsed.IsRepack)
+            .ThenByDescending(d => RevisionRules.Rank(revisions, d.Parsed))
             .ThenByDescending(d => d.Release.Seeders ?? 0)
             .ThenBy(d => d.Release.IndexerPriority)
             .ToList();
