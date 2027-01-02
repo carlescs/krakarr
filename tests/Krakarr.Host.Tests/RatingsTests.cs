@@ -63,20 +63,11 @@ public sealed class RatingsFactory : KrakarrFactory
 
 public sealed class RatingsTests(RatingsFactory factory) : IClassFixture<RatingsFactory>
 {
-    private async Task<HttpClient> AdminAsync(CancellationToken ct)
-    {
-        var client = factory.CreateClient(new() { HandleCookies = true });
-        var status = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/status", ct);
-        var url = status.GetProperty("setupRequired").GetBoolean() ? "/api/v1/auth/setup" : "/api/v1/auth/login";
-        (await client.PostAsJsonAsync(url, new { username = "admin", password = "correct-horse", setupToken = KrakarrFactory.TestSetupToken }, ct)).EnsureSuccessStatusCode();
-        return client;
-    }
-
     [Fact]
     public async Task Returns_imdb_rotten_tomatoes_and_metacritic_scores_and_caches_them()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = await AdminAsync(ct);
+        var client = await factory.AdminClientAsync(ct);
 
         // Off: nothing to show, and OMDb isn't contacted.
         Assert.Equal(HttpStatusCode.NoContent, (await client.GetAsync("/api/v1/ratings/tt0133093", ct)).StatusCode);

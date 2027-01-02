@@ -22,15 +22,6 @@ public sealed class RatingsRefreshFactory : KrakarrFactory
 
 public sealed class RatingsRefreshTests(RatingsRefreshFactory factory) : IClassFixture<RatingsRefreshFactory>
 {
-    private async Task<HttpClient> AdminAsync(CancellationToken ct)
-    {
-        var client = factory.CreateClient(new() { HandleCookies = true });
-        var status = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/status", ct);
-        var url = status.GetProperty("setupRequired").GetBoolean() ? "/api/v1/auth/setup" : "/api/v1/auth/login";
-        (await client.PostAsJsonAsync(url, new { username = "admin", password = "correct-horse", setupToken = KrakarrFactory.TestSetupToken }, ct)).EnsureSuccessStatusCode();
-        return client;
-    }
-
     private async Task RunTaskAsync(CancellationToken ct)
     {
         using var scope = factory.Services.CreateScope();
@@ -73,7 +64,7 @@ public sealed class RatingsRefreshTests(RatingsRefreshFactory factory) : IClassF
             (matrixId, unknownId, officeId) = (matrixRow.Id, unknownRow.Id, officeRow.Id);
         }
 
-        var client = await AdminAsync(ct);
+        var client = await factory.AdminClientAsync(ct);
 
         // Off: the task does nothing.
         await RunTaskAsync(ct);
