@@ -14,7 +14,7 @@ public sealed record LibraryDto(
     int? DefaultQualityProfileId, MonitorMode DefaultMonitor, int ItemCount, IReadOnlyList<int> RootFolderIds);
 
 /// <param name="MediaType">Can change only while the library holds no titles; its root folders follow.</param>
-/// <param name="DefaultNumbering">Series libraries: <see cref="EpisodeNumbering.Standard"/> or <see cref="EpisodeNumbering.Absolute"/>.</param>
+/// <param name="DefaultNumbering">Series libraries: any but <see cref="EpisodeNumbering.Library"/>.</param>
 /// <param name="SearchCategories">Indexer categories searched on top of each indexer's movie or TV ones (e.g. 5070 TV/Anime).</param>
 public sealed record SaveLibraryRequest(
     string Name, MediaType MediaType, string Icon, EpisodeNumbering DefaultNumbering = EpisodeNumbering.Standard,
@@ -125,7 +125,7 @@ public static partial class LibraryEndpoints
         if (name.Length > Library.MaxNameLength) return Bad($"The name must be at most {Library.MaxNameLength} characters");
         if (!Enum.IsDefined(req.MediaType)) return Bad("Unknown media type");
         if (req.Icon is null || !IconKey().IsMatch(req.Icon.Trim())) return Bad("Pick an icon");
-        if (req.DefaultNumbering is not (EpisodeNumbering.Standard or EpisodeNumbering.Absolute)) return Bad("Pick season or absolute numbering");
+        if (req.DefaultNumbering == EpisodeNumbering.Library || !Enum.IsDefined(req.DefaultNumbering)) return Bad("Pick season, absolute or daily numbering");
         if (req.SearchCategories is { } categories && (categories.Count > Library.MaxSearchCategories || categories.Any(c => c <= 0)))
             return Bad($"Categories are up to {Library.MaxSearchCategories} positive numbers, e.g. 5070");
         return Enum.IsDefined(req.DefaultMonitor) ? null : Bad("Unknown monitor option");

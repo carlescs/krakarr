@@ -87,7 +87,7 @@ public class AnimeDecisionTests
     {
         var series = Frieren();
         var parsed = ReleaseParser.Parse("[SubsPlease] Sousou no Frieren - 04 (1080p)");
-        Assert.Equal([4], EpisodeDecisionEngine.MapEpisodes(series.Episodes, parsed, Today, absoluteNumbering: true).Select(e => e.EpisodeNumber));
+        Assert.Equal([4], EpisodeDecisionEngine.MapEpisodes(series.Episodes, parsed, Today, EpisodeNumbering.Absolute).Select(e => e.EpisodeNumber));
         Assert.Empty(EpisodeDecisionEngine.MapEpisodes(series.Episodes, parsed, Today));
     }
 

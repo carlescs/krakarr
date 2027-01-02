@@ -34,6 +34,11 @@ public sealed record MediaManagementSettings : ISettingsSection
     public string EpisodeFileFormat { get; init; } = "{Series Title} - S{Season}E{Episode} - {Episode Title} [{Quality}] [{MediaInfo VideoCodec}]";
     /// <summary>Format for series with continuous numbering. Its files must be readable by number again: " - {Absolute Episode}".</summary>
     public string ContinuousEpisodeFileFormat { get; init; } = "{Series Title} - {Absolute Episode} - {Episode Title} [{Quality}] [{MediaInfo VideoCodec}]";
+    /// <summary>
+    /// Format for series with daily numbering. Its files must be readable by date or number again. The default has both: players
+    /// identify episodes by number, and two episodes can air on one day.
+    /// </summary>
+    public string DailyEpisodeFileFormat { get; init; } = "{Series Title} - {Air Date} - S{Season}E{Episode} - {Episode Title} [{Quality}] [{MediaInfo VideoCodec}]";
     public bool UseHardlinks { get; init; } = true;
     /// <summary>Minimum file size (MB) to consider when picking the main video file of a download.</summary>
     public int MinimumVideoFileSizeMb { get; init; } = 50;

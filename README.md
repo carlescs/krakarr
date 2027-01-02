@@ -221,10 +221,15 @@ can be configured as any other.
 - A library can change type, or be deleted (with its root folders, never the files), while it holds no titles.
 - **Extra indexer categories** are searched on top of each indexer's movie or TV categories, for searches and RSS
   (e.g. 5070, TV/Anime).
-- **Episode numbering** (series): *Season and episode*, or *Absolute*, where releases and files numbered by absolute
+- **Episode numbering** (series): *Season and episode*, *Absolute* or *Daily*. Each series can override its library's
+  numbering in its edit dialog, and season-numbered releases keep working with all three. With *Absolute*, releases and files numbered by absolute
   episode without a season (`[SubsPlease] Show - 1071 (1080p)`, `Show - 01-12`) map to the episodes with that absolute
-  number, and episode searches also query `Title 1071`. Season-numbered releases keep working with absolute numbering.
-  Each series can override its library's numbering in its edit dialog.
+  number, and episode searches also query `Title 1071`. 
+  With *Daily* (talk shows, news), releases and files named by date (`Show.2024.03.15.Guest.720p`, `Show 15-03-2024`; day
+  first, never month first) map to the episode that aired that day. Episodes are searched by date and then by season and
+  episode, and seasons also as `Title 2024`. A date on which two episodes aired is not matched, since it can't tell them
+  apart. Files are named with the *Daily episode file format* of *Settings → Media management* (default
+  `{Series Title} - {Air Date} - S{Season}E{Episode} - {Episode Title} …`).
 - **Continuous numbering** (series edit dialog, off by default) converts a series from season-based to running numbers:
   episodes are listed as 14 rather than 1 of season 2, and files are named with the *Continuous episode file format* of
   *Settings → Media management* (default `{Series Title} - {Absolute Episode} - {Episode Title} …`, `Show - 014 - Title`).
@@ -253,8 +258,8 @@ can be configured as any other.
 - **Import:** each video file is matched to its episode(s) (multi-episode files included). It is renamed with
   *Settings → Media management* formats (default `{Series Title} - S{Season}E{Episode} - {Episode Title} [{Quality}]`
   in `Season {Season}` folders) and hardlinked. Samples and extras are skipped.
-- Anime absolute numbering is a library or series setting (see [Libraries](#libraries)). Not yet supported: daily shows
-  (date-based numbering).
+- Anime (absolute numbers) and daily shows (air dates) are a library or series setting: see *Episode numbering* in
+  [Libraries](#libraries).
 
 ### Discover
 
@@ -921,7 +926,6 @@ API documentation (OpenAPI) is served at `/api/openapi/v1.json`.
 
 ## Roadmap
 
-- **Series (Sonarr):** daily shows, matched by air date ([#3](https://github.com/carlescs/krakarr/issues/3))
 - **Movies and series:** import lists such as Trakt and IMDb ([#104](https://github.com/carlescs/krakarr/issues/104)), delay profiles ([#106](https://github.com/carlescs/krakarr/issues/106)), PROPER/REPACK upgrades ([#309](https://github.com/carlescs/krakarr/issues/309)), renaming during library import ([#4](https://github.com/carlescs/krakarr/issues/4)), import from Radarr and Sonarr ([#116](https://github.com/carlescs/krakarr/issues/116))
 - **Subtitles (Bazarr):** languages per library or title ([#311](https://github.com/carlescs/krakarr/issues/311)), encoding fixes ([#5](https://github.com/carlescs/krakarr/issues/5))
 - **Indexers (Prowlarr):** native tracker definitions, Cardigann-style ([#113](https://github.com/carlescs/krakarr/issues/113)), statistics ([#315](https://github.com/carlescs/krakarr/issues/315)), Torznab proxy for other apps

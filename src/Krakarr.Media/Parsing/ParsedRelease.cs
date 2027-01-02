@@ -19,6 +19,11 @@ public sealed record ParsedRelease
     /// the name has no season/episode numbers; series of anime libraries map them with <c>Episode.AbsoluteNumber</c>.
     /// </summary>
     public IReadOnlyList<int> AbsoluteEpisodeNumbers { get; init; } = [];
+    /// <summary>
+    /// Air date of a daily show's name without a season ("Show.2024.03.15", "Show 15-03-2024"). Only set when the name has no
+    /// season/episode numbers; series with daily numbering map it with <c>Episode.AirDate</c>.
+    /// </summary>
+    public DateOnly? AirDate { get; init; }
     /// <summary>Audio languages tagged in the name (<see cref="MediaLanguages"/> codes), in order of appearance.</summary>
     public IReadOnlyList<string> Languages { get; init; } = [];
     /// <summary>Tagged MULTi / DUAL: several audio tracks, usually including the original (English) one.</summary>
@@ -41,6 +46,7 @@ public sealed record ParsedRelease
     public bool IsSeasonPack => SeasonNumber is not null && EpisodeNumbers.Count == 0;
     public bool IsEpisode => EpisodeNumbers.Count > 0;
     public bool IsAbsolute => SeasonNumber is null && AbsoluteEpisodeNumbers.Count > 0;
+    public bool IsDaily => SeasonNumber is null && AirDate is not null;
     /// <summary>Dolby Vision with no HDR10/HDR10+ fallback layer: plays with wrong colours on non-DV displays.</summary>
     public bool IsDolbyVisionOnly => Hdr.Contains(ReleaseTags.DolbyVision) && !Hdr.Contains(ReleaseTags.Hdr10) && !Hdr.Contains(ReleaseTags.Hdr10Plus);
 }

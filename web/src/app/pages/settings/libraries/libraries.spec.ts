@@ -102,6 +102,17 @@ describe('LibrarySettings', () => {
     });
   });
 
+  it('marks libraries of daily shows', async () => {
+    setupTest({ api: mockApi({ libraries: async () => [testLibrary(4, 'Talk shows', 'Series', { defaultNumbering: 'Daily' })], rootFolders: async () => [], qualityProfiles: async () => [] }) });
+    const fixture = TestBed.createComponent(LibrarySettings);
+    await settle(fixture);
+    const el = fixture.nativeElement as HTMLElement;
+    expect(text(cards(el)[0])).toContain('Daily');
+    button(cards(el)[0], 'Edit').click();
+    await settle(fixture);
+    expect((el.querySelector('#library-numbering') as HTMLSelectElement).value).toBe('Daily');
+  });
+
   it('reorders, deletes libraries and removes root folders', async () => {
     vi.spyOn(Dialogs.prototype, 'confirm').mockResolvedValue(true);
     const api = setupTest({

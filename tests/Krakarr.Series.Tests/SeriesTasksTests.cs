@@ -167,4 +167,45 @@ public sealed class SeriesTasksTests : IAsyncLifetime
         Assert.Single(_downloads.Grabbed);
         Assert.Equal(series.Id, _downloads.Grabbed[0].Options.SeriesId);
     }
+
+    [Theory]
+    [InlineData(EpisodeNumbering.Library, EpisodeNumbering.Daily, 1)]
+    [InlineData(EpisodeNumbering.Daily, EpisodeNumbering.Standard, 1)]
+    [InlineData(EpisodeNumbering.Library, EpisodeNumbering.Standard, 0)]
+    public async Task Rss_and_manual_downloads_map_dated_releases_of_daily_series(EpisodeNumbering numbering, EpisodeNumbering library, int expected)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
+        var aired = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-3));
+        var series = new Core.Domain.Series
+        {
+            Title = "Late Show", MetadataTitle = "Late Show", Year = 1996, Path = Path.Combine(_root.FullName, "Late Show"), Monitored = true, Numbering = numbering,
+            QualityProfile = new QualityProfile { Name = "HD", CutoffQualityId = Qualities.WebDl1080.Id, AllowedQualityIds = [Qualities.WebDl1080.Id] },
+            Library = new Library { Name = "Talk shows", MediaType = MediaType.Series, DefaultNumbering = library },
+            Seasons = [new Season { SeasonNumber = 29, Monitored = true }],
+            Episodes = [.. Enumerable.Range(1, 3).Select(n => new Episode { SeasonNumber = 29, EpisodeNumber = n, Monitored = true, AirDate = aired.AddDays(n - 2) })],
+        };
+        db.Series.Add(series);
+        await db.SaveChangesAsync(ct);
+        var wanted = series.Episodes.Single(e => e.AirDate == aired).Id;
+        var name = $"Late.Show.{aired:yyyy.MM.dd}.Guest.1080p.WEB-DL.H264-GRP";
+
+        _indexerSearch.NextResult = new IndexerSearchResult(
+            [new ReleaseInfo { Guid = "daily", Title = name, DownloadUrl = "magnet:?xt=urn:btih:CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC", IndexerId = 1, IndexerName = "Idx", Size = 1_500_000_000, Seeders = 5 }],
+            [], []);
+        await scope.ServiceProvider.GetRequiredService<SeriesRssSyncTask>().ExecuteAsync(ct);
+        Assert.Equal(expected, _downloads.Grabbed.Count);
+        if (expected > 0) Assert.Equal([wanted], _downloads.Grabbed[0].Options.EpisodeIds);
+
+        db.ChangeTracker.Clear();
+        var download = new Download { InfoHash = new string('D', 40), Name = name, SavePath = _root.FullName, MediaType = MediaType.Series, SeriesId = series.Id };
+        db.Downloads.Add(download);
+        await db.SaveChangesAsync(ct);
+        var linker = new SeriesDownloadLinker(db, scope.ServiceProvider.GetRequiredService<Krakarr.Core.Events.IEventHub>(), TimeProvider.System,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<SeriesDownloadLinker>.Instance);
+        await linker.OnAddedAsync(download, ct);
+        var linked = (await db.Downloads.AsNoTracking().SingleAsync(d => d.InfoHash == download.InfoHash, ct)).EpisodeIds;
+        Assert.Equal(expected > 0 ? [wanted] : [], linked);
+    }
 }
