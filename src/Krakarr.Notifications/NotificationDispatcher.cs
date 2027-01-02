@@ -81,6 +81,8 @@ public sealed class NotificationDispatcher(
         {
             var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
             agents = await db.NotificationAgents.AsNoTracking().Where(a => a.Enabled && (a.Events & message.Event) != 0).ToListAsync(ct);
+            // An agent whose plugin is unloaded or gone waits for it: nothing is queued up meanwhile.
+            agents.RemoveAll(a => sender.Find(a.Type) is null);
             if (agents.Count == 0) return 0;
             message = await WithTitleAsync(db, message, ct);
         }
@@ -110,7 +112,8 @@ public sealed class NotificationDispatcher(
     {
         for (var attempt = 0; ; attempt++)
         {
-            var result = await sender.SendAsync(agent.Type, agent.Settings, message, ct);
+            if (sender.Find(agent.Type) is not { } service) return false; // unloaded between attempts
+            var result = await sender.SendAsync(service, agent.Settings, message, ct);
             if (result.Delivered) return true;
             if (!result.Retry || attempt == RetryDelays.Length)
             {

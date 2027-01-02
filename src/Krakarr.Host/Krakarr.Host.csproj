@@ -27,6 +27,8 @@
     <!-- Plugins: built and put in the folder of their kind, but not referenced, so they can be unloaded. One entry per kind. -->
     <ProjectReference Include="../Plugins/Krakarr.Subtitles.*/*.csproj" ReferenceOutputAssembly="false" OutputItemType="Content"
                       Link="plugins/subtitles/%(Filename).dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <ProjectReference Include="../Plugins/Krakarr.Notifications.*/*.csproj" ReferenceOutputAssembly="false" OutputItemType="Content"
+                      Link="plugins/notifications/%(Filename).dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" />
     <PackageReference Include="OpenTelemetry" />

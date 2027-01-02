@@ -1,10 +1,10 @@
 <section class="card max-w-3xl space-y-3 p-4 sm:p-5">
   <div class="flex flex-wrap items-center gap-2">
     <h2 class="flex-1 font-semibold text-white">Notification services</h2>
-    <button class="btn-secondary btn-sm" type="button" (click)="edit(null)">+ Add service</button>
+    <button class="btn-secondary btn-sm" type="button" [disabled]="services().length === 0" (click)="edit(null)">+ Add service</button>
   </div>
   <p class="hint">
-    Discord, Telegram, ntfy, Gotify or your own webhook get a message when Krakarr grabs, imports or upgrades something, or a download fails.
+    Services such as Discord, Telegram, ntfy or your own webhook get a message when Krakarr grabs, imports or upgrades something, or a download fails.
     Each user turns on notifications for their own phone or browser on their account page.
   </p>
 
@@ -19,7 +19,8 @@
           <button type="button" class="flex w-full flex-col items-start gap-1 px-3 py-2 text-left hover:bg-surface-800" (click)="edit(a)">
             <span class="flex flex-wrap items-center gap-2">
               <span class="font-medium text-white">{{ a.name }}</span>
-              <span class="badge bg-surface-700 text-slate-300">{{ types[a.type].label }}</span>
+              <span class="badge bg-surface-700 text-slate-300">{{ service(a.type)?.displayName ?? a.type }}</span>
+              @if (!service(a.type)) { <span class="badge bg-rose-500/15 text-rose-300">Unavailable</span> }
               @if (!a.enabled) { <span class="badge bg-amber-500/15 text-amber-300">Off</span> }
             </span>
             <span class="text-xs text-slate-400">{{ summary(a) }}</span>
@@ -30,37 +31,27 @@
   }
 </section>
 
+<kr-plugins class="mt-5 block max-w-3xl" kind="notifications" (changed)="pluginsChanged()" />
+
 @if (form(); as a) {
   <kr-modal [title]="a.id ? 'Edit notification service' : 'New notification service'" width="max-w-xl" (closed)="editor.close()">
-    @let info = types[a.type];
+    @let info = service(a.type);
     <div class="space-y-4">
-      <div>
-        <label class="label" for="agent-type">Service</label>
-        <select id="agent-type" class="input" [ngModel]="a.type" (ngModelChange)="typeChanged(a, $event)">
-          @for (t of typeNames; track t) { <option [value]="t">{{ types[t].label }}</option> }
-        </select>
-        <p class="hint mt-1">{{ info.hint }}</p>
-      </div>
+      @if (info) {
+        <div>
+          <label class="label" for="agent-type">Service</label>
+          <select id="agent-type" class="input" [ngModel]="a.type" (ngModelChange)="typeChanged(a, $event)">
+            @for (t of services(); track t.name) { <option [value]="t.name">{{ t.displayName }}</option> }
+          </select>
+          @if (info.hint) { <p class="hint mt-1">{{ info.hint }}</p> }
+        </div>
+      } @else {
+        <p class="text-sm text-amber-300" data-unavailable>
+          The plugin of this service ({{ a.type }}) isn't loaded, so nothing is sent. Its settings are kept, and can be changed once the plugin is back.
+        </p>
+      }
       <div><label class="label" for="agent-name">Name</label><input id="agent-name" class="input" maxlength="100" [(ngModel)]="a.name" /></div>
-      @if (info.url; as url) {
-        <div>
-          <label class="label" for="agent-url">{{ url.label }}</label>
-          <input id="agent-url" class="input" type="url" autocomplete="off" [placeholder]="url.placeholder" [(ngModel)]="a.settings.url" />
-        </div>
-      }
-      @if (a.type === 'Ntfy') {
-        <div><label class="label" for="agent-topic">Topic</label><input id="agent-topic" class="input" autocomplete="off" maxlength="64" [(ngModel)]="a.settings.topic" /></div>
-      }
-      <div>
-        <label class="label" for="agent-token">{{ info.token.label }}{{ info.token.optional ? ' (optional)' : '' }}</label>
-        <input id="agent-token" class="input" type="password" autocomplete="new-password" [placeholder]="info.token.placeholder ?? ''" [(ngModel)]="a.settings.token" />
-      </div>
-      @if (a.type === 'Telegram') {
-        <div>
-          <label class="label" for="agent-chat">Chat id</label>
-          <input id="agent-chat" class="input" autocomplete="off" placeholder="123456789 or @channel" [(ngModel)]="a.settings.chatId" />
-        </div>
-      }
+      @if (info) { <kr-plugin-fields [fields]="info.fields" [values]="a.settings" idPrefix="agent" /> }
       <fieldset>
         <legend class="label">Tell it about</legend>
         <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -80,7 +71,7 @@
     </div>
     <ng-container footer>
       @if (a.id) { <button class="btn-danger mr-auto" type="button" [disabled]="busy()" (click)="remove(a)">Delete</button> }
-      <button class="btn-secondary" type="button" [disabled]="busy()" (click)="test(a)">Send test</button>
+      @if (info) { <button class="btn-secondary" type="button" [disabled]="busy()" (click)="test(a)">Send test</button> }
       <button class="btn-ghost" type="button" (click)="editor.close()">Cancel</button>
       <button class="btn-primary" type="button" [disabled]="busy()" (click)="save(a)">Save</button>
     </ng-container>

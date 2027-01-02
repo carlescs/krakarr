@@ -1,3 +1,5 @@
+using Krakarr.Core.Plugins;
+
 namespace Krakarr.Core.Domain;
 
 public enum MediaType
@@ -1001,15 +1003,6 @@ public static class PushSubscriptionLimits
     public const int Name = 100;
 }
 
-public enum NotificationAgentType
-{
-    Webhook = 0,
-    Discord = 1,
-    Telegram = 2,
-    Ntfy = 3,
-    Gotify = 4,
-}
-
 /// <summary>What an agent is told about.</summary>
 [Flags]
 public enum NotificationEvents
@@ -1027,31 +1020,18 @@ public enum NotificationEvents
     All = Grabbed | Imported | Upgraded | Failed | SubtitleDownloaded,
 }
 
-/// <summary>Where an agent sends to; which values it needs depends on its <see cref="NotificationAgentType"/>.</summary>
-public sealed record NotificationAgentSettings
-{
-    /// <summary>Webhook address, or the ntfy or Gotify server.</summary>
-    public string? Url { get; init; }
-    /// <summary>
-    /// The secret: Discord webhook URL (whoever has it can post), Telegram bot token, ntfy access token, Gotify application
-    /// token, or the webhook's <c>Authorization</c> header.
-    /// </summary>
-    public string? Token { get; init; }
-    /// <summary>Telegram chat id, or a channel's @name.</summary>
-    public string? ChatId { get; init; }
-    /// <summary>ntfy topic.</summary>
-    public string? Topic { get; init; }
-}
-
 /// <summary>An outside service (Discord, Telegram, a webhook…) that is told about grabs, imports and failures.</summary>
 public class NotificationAgent
 {
     public const int MaxNameLength = 100;
+    public const int MaxTypeLength = 32;
 
     public int Id { get; set; }
     public required string Name { get; set; }
-    public NotificationAgentType Type { get; set; }
+    /// <summary>Name of the service that sends to it ("discord"). Its plugin may be unloaded or gone.</summary>
+    public required string Type { get; set; }
     public bool Enabled { get; set; } = true;
     public NotificationEvents Events { get; set; }
-    public NotificationAgentSettings Settings { get; set; } = new();
+    /// <summary>What the service asks for, by key. Replace it rather than changing it: it is saved as a whole.</summary>
+    public PluginValues Settings { get; set; } = [];
 }

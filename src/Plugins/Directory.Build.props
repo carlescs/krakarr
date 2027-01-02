@@ -15,4 +15,7 @@
     <ProjectReference Include="$(MSBuildThisFileDirectory)../Krakarr.Subtitles/Krakarr.Subtitles.csproj" Private="false" ExcludeAssets="runtime" />
     <InternalsVisibleTo Include="Krakarr.Subtitles.Tests" />
   </ItemGroup>
+  <ItemGroup Condition="$(MSBuildProjectName.StartsWith('Krakarr.Notifications.'))">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../Krakarr.Notifications/Krakarr.Notifications.csproj" Private="false" ExcludeAssets="runtime" />
+  </ItemGroup>
 </Project>
