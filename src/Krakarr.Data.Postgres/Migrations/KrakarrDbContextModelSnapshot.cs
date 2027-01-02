@@ -17,7 +17,7 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102090926_PasswordSignIn";
+    public override string LastMigrationId => "20270102094757_NotificationAgents";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -947,6 +947,37 @@ partial class KrakarrDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("MovieId");
 
                 b.ToTable("MovieFiles");
+            });
+
+        modelBuilder.Entity("Krakarr.Core.Domain.NotificationAgent", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<bool>("Enabled")
+                    .HasColumnType("boolean");
+
+                b.Property<int>("Events")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<string>("Settings")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int>("Type")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.ToTable("NotificationAgents");
             });
 
         modelBuilder.Entity("Krakarr.Core.Domain.NotificationDismissal", b =>

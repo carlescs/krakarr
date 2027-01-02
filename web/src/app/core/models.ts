@@ -35,6 +35,16 @@ export interface QualityProfile {
 
 export interface ProfileFormatScore { formatId: number; score: number; }
 
+export type NotificationAgentType = 'Discord' | 'Telegram' | 'Ntfy' | 'Gotify' | 'Webhook';
+export type NotificationEvent = 'Grabbed' | 'Imported' | 'Upgraded' | 'Failed' | 'SubtitleDownloaded';
+
+/** A service that is told about downloads. `settings.token` is masked once saved, and is the whole webhook URL for Discord. */
+export interface NotificationAgent {
+  id: number; name: string; type: NotificationAgentType; enabled: boolean; events: NotificationEvent[];
+  settings: { url: string | null; token: string | null; chatId: string | null; topic: string | null };
+}
+export interface NotificationTestResult { success: boolean; message: string; }
+
 export type CustomFormatCondition =
   | 'ReleaseTitle' | 'ReleaseGroup' | 'Edition' | 'Language' | 'Source' | 'Resolution' | 'QualityModifier' | 'Size'
   | 'Indexer' | 'Hdr' | 'VideoCodec' | 'Audio' | 'StreamingService' | 'ReleaseType' | 'Flag';

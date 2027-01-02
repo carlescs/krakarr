@@ -1,0 +1,120 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Krakarr.Core.Domain;
+using Krakarr.Core.Events;
+using Krakarr.Data;
+using Krakarr.Notifications;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Krakarr.Host.Tests;
+
+/// <summary>Stands in for Gotify and friends, and for whoever else listens to history.</summary>
+public sealed class NotificationAgentFakes : HttpMessageHandler, IHistoryObserver
+{
+    public ConcurrentQueue<(Uri Uri, string? Key)> Requests { get; } = new();
+    public ConcurrentQueue<HistoryEntry> History { get; } = new();
+    public HttpStatusCode Answer { get; set; } = HttpStatusCode.OK;
+
+    public void Added(HistoryEntry entry) => History.Enqueue(entry);
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        Requests.Enqueue((request.RequestUri!, request.Headers.TryGetValues("X-Gotify-Key", out var key) ? key.Single() : null));
+        return Task.FromResult(new HttpResponseMessage(Answer));
+    }
+}
+
+public sealed class NotificationAgentFactory : KrakarrFactory
+{
+    public NotificationAgentFakes Fakes { get; } = new();
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<IHistoryObserver>(Fakes);
+            services.AddHttpClient(NotificationSender.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => Fakes);
+        });
+    }
+}
+
+public sealed class NotificationAgentTests(NotificationAgentFactory factory) : IClassFixture<NotificationAgentFactory>
+{
+    private const string Agents = "/api/v1/notification-agents";
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static object Gotify(string? token, string url = "https://gotify.example.com", string name = "Phone", int id = 0) =>
+        new { id, name, type = "Gotify", enabled = true, events = new[] { "Imported", "Failed" }, settings = new { url, token } };
+
+    private async Task<string?> StoredTokenAsync(int id)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return (await scope.ServiceProvider.GetRequiredService<KrakarrDbContext>().NotificationAgents.AsNoTracking().SingleAsync(a => a.Id == id, Ct)).Settings.Token;
+    }
+
+    [Fact]
+    public async Task Agents_are_created_edited_tested_and_deleted_without_showing_their_token()
+    {
+        var client = await factory.AdminClientAsync(Ct);
+        var created = await client.PostAsJsonAsync(Agents, Gotify("secret-1"), Ct);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetInt32();
+
+        var list = await client.GetStringAsync(Agents, Ct);
+        Assert.DoesNotContain("secret-1", list, StringComparison.Ordinal);
+        var listed = JsonDocument.Parse(list).RootElement.EnumerateArray().Single(a => a.GetProperty("id").GetInt32() == id);
+        Assert.Equal("********", listed.GetProperty("settings").GetProperty("token").GetString());
+        Assert.Equal(["Imported", "Failed"], listed.GetProperty("events").EnumerateArray().Select(e => e.GetString()));
+
+        // The mask stands for the stored token, in the form's test as well...
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync($"{Agents}/{id}", Gotify("********", name: "Renamed"), Ct)).StatusCode);
+        Assert.Equal("secret-1", await StoredTokenAsync(id));
+        var test = await (await client.PostAsJsonAsync($"{Agents}/test", Gotify("********", id: id), Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.True(test.GetProperty("success").GetBoolean());
+        Assert.Equal((new Uri("https://gotify.example.com/message"), "secret-1"), factory.Fakes.Requests.Last());
+
+        // ...but never goes to another server or kind of service.
+        var sent = factory.Fakes.Requests.Count;
+        var elsewhere = Gotify("********", "https://elsewhere.example.com", id: id);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"{Agents}/{id}", elsewhere, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"{Agents}/test", elsewhere, Ct)).StatusCode);
+        var webhook = new { id, name = "Hook", type = "Webhook", enabled = true, events = Array.Empty<string>(), settings = new { url = "https://gotify.example.com", token = "********" } };
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"{Agents}/{id}", webhook, Ct)).StatusCode);
+        Assert.Equal(sent, factory.Fakes.Requests.Count);
+
+        factory.Fakes.Answer = HttpStatusCode.Unauthorized;
+        var failed = await (await client.PostAsJsonAsync($"{Agents}/test", Gotify("wrong"), Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
+        factory.Fakes.Answer = HttpStatusCode.OK;
+        Assert.False(failed.GetProperty("success").GetBoolean());
+        Assert.Contains("HTTP 401", failed.GetProperty("message").GetString(), StringComparison.Ordinal);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{Agents}/{id}", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync($"{Agents}/{id}", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsJsonAsync($"{Agents}/{id}", Gotify("x"), Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Incomplete_agents_are_refused()
+    {
+        var client = await factory.AdminClientAsync(Ct);
+        foreach (var bad in new[] { Gotify("t", name: " "), Gotify("t", name: new string('n', 101)), Gotify(null), Gotify("t", url: "nowhere"), Gotify("********") })
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(Agents, bad, Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Observers_hear_about_announced_history_only()
+    {
+        var hub = factory.Services.GetRequiredService<IEventHub>();
+        var entry = new HistoryEntry { EventType = HistoryEventType.Grabbed, SourceTitle = "Dune", Notice = new(Episodes: "S01E01") };
+        await hub.PublishAsync(EventNames.HistoryAdded, entry, Ct);
+        await hub.PublishAsync(EventNames.MovieUpdated, new { Id = 1 }, Ct);
+        Assert.Same(entry, Assert.Single(factory.Fakes.History));
+        Assert.DoesNotContain("notice", JsonSerializer.Serialize(entry, JsonSerializerOptions.Web), StringComparison.OrdinalIgnoreCase);
+    }
+}

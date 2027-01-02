@@ -698,6 +698,29 @@ notifications → Turn on for this device*. Each device picks what it is told ab
 - Signing out turns notifications off for that device. *Send test* checks a device, and other devices can be removed
   from the same page.
 
+### Notification services
+
+Admins can have Krakarr report to **Discord**, **Telegram**, **ntfy**, **Gotify** or any **webhook**, in *Settings →
+Notifications → Add service*. Each service picks what it is told about: grabbed, imported, upgraded (an import that
+replaced a file), download failed and subtitle downloaded. *Send test* tries the values in the form before you save them.
+
+- Messages carry the title, year or episode, quality, release name, indexer and poster, and why a download failed. They
+  never name paths on your server.
+- Files you remove yourself and files that a rescan finds on disk are not reported.
+- A webhook gets a `POST` with JSON, and the `Authorization` header you set, if any:
+
+  ```json
+  {
+    "event": "Imported", "mediaType": "Movie", "title": "Dune", "year": 2021, "episodes": null, "quality": "Bluray-1080p",
+    "release": "Dune.2021.1080p.BluRay.x264-GRP", "indexer": "My tracker", "details": null,
+    "posterUrl": "https://image.tmdb.org/t/p/w500/…", "movieId": 12, "seriesId": null, "date": "2027-01-02T10:00:00+00:00"
+  }
+  ```
+
+  `event` is `Grabbed`, `Imported`, `Upgraded`, `Failed`, `SubtitleDownloaded` or `Test`.
+- A service that is unreachable or busy is tried three times; after that the message is dropped and logged. Redirects are
+  not followed. Tokens and Discord webhook URLs are never shown again once saved.
+
 ### Health checks
 
 *Settings → Health* (admins) lists setup problems that would otherwise go unnoticed, and each one also shows in the
@@ -851,6 +874,7 @@ src/
   Krakarr.Movies/        TMDB, decision engine, search/grab, import, RSS sync (Radarr)
   Krakarr.Series/        TMDB/TVDB, episode decisions, search/grab, import, RSS    (Sonarr)
   Krakarr.Subtitles/     Subtitle providers, scoring, search task, files  (Bazarr)
+  Krakarr.Notifications/ Discord, Telegram, ntfy, Gotify and webhook messages about grabs, imports and failures
   Krakarr.Transcoding/   Rule-based re-encoding: encoder detection, ffmpeg jobs, safe replacement (Tdarr-like)
 web/                     Angular 22 + Tailwind 4 frontend
 tests/                   xUnit v3 unit + HTTP integration tests
@@ -931,4 +955,3 @@ API documentation (OpenAPI) is served at `/api/openapi/v1.json`.
 - **Indexers (Prowlarr):** native tracker definitions, Cardigann-style ([#113](https://github.com/carlescs/krakarr/issues/113)), statistics ([#315](https://github.com/carlescs/krakarr/issues/315)), Torznab proxy for other apps
 - **Downloads:** per-torrent limits, queueing, file selection and speed schedules ([#112](https://github.com/carlescs/krakarr/issues/112)), VPN binding ([#111](https://github.com/carlescs/krakarr/issues/111)), seeding rules per indexer ([#102](https://github.com/carlescs/krakarr/issues/102)), Usenet ([#308](https://github.com/carlescs/krakarr/issues/308))
 - **Requests:** quotas, auto-approval, 4K and choosing seasons ([#115](https://github.com/carlescs/krakarr/issues/115)), problem reports ([#310](https://github.com/carlescs/krakarr/issues/310))
-- **Notifications:** Discord, Telegram, ntfy and webhooks ([#6](https://github.com/carlescs/krakarr/issues/6))

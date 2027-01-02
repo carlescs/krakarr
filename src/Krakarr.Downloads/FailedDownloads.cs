@@ -53,6 +53,7 @@ public sealed class FailedDownloads(
             QualityId = download.QualityId,
             Indexer = download.IndexerName,
             Message = reason,
+            Notice = new(Silent: byUser),
         };
         db.History.Add(entry);
         await db.SaveChangesAsync(ct);

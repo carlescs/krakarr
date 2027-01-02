@@ -15,6 +15,7 @@ public static class RoleAccess
         "/api/v1/settings",
         "/api/v1/users",
         "/api/v1/indexers",
+        "/api/v1/notification-agents", // bot tokens and webhook addresses
         "/api/v1/filesystem",
         "/api/v1/downloads/client",
         "/api/v1/system/status",

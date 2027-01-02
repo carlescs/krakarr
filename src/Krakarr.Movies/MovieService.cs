@@ -269,6 +269,7 @@ public sealed class MovieService(
             MovieId = movie.Id,
             QualityId = movieFile.QualityId,
             Message = "Imported existing file",
+            Notice = new(Silent: true),
         };
         db.History.Add(imported);
         historyEntries.Add(imported);

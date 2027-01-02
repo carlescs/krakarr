@@ -33,6 +33,22 @@ public sealed class MovieImportAndTasksTests : IAsyncLifetime
         public void PathChanged(string path) => Paths.Add(path);
     }
 
+    private readonly RecordingHistory _history = new();
+
+    /// <summary>Keeps the history entries that were announced.</summary>
+    private sealed class RecordingHistory : IEventHub
+    {
+        public List<HistoryEntry> Entries { get; } = [];
+
+        public Task PublishAsync(string eventName, object? payload, CancellationToken cancellationToken = default)
+        {
+            if (payload is HistoryEntry entry) Entries.Add(entry);
+            return Task.CompletedTask;
+        }
+
+        public Task PublishToUserAsync(int userId, string eventName, object? payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
     private sealed class RecordingPush : IPushNotifier
     {
         public List<PushMessage> Sent { get; } = [];
@@ -90,7 +106,7 @@ public sealed class MovieImportAndTasksTests : IAsyncLifetime
         services.AddLogging();
         services.AddDbContext<KrakarrDbContext>(o => o.UseSqlite(_connection));
         services.AddKrakarrData();
-        services.AddSingleton<IEventHub, NullEventHub>();
+        services.AddSingleton<IEventHub>(_history);
         services.AddSingleton<ITorrentEngine>(_engine);
         services.AddSingleton<IMediaServerNotifier>(_mediaServers);
         services.AddSingleton<IPushNotifier>(_push);
@@ -183,6 +199,7 @@ public sealed class MovieImportAndTasksTests : IAsyncLifetime
         reloaded = await db.Movies.AsNoTracking().Include(m => m.MovieFile).FirstAsync(m => m.Id == movie.Id, ct);
         Assert.Equal(Qualities.Bluray1080.Id, reloaded.MovieFile!.QualityId);
         Assert.True(dl2.Imported);
+        Assert.Equal([false, true], _history.Entries.Select(e => e.Notice!.Upgrade));
 
         // The replaced file is in the recycle bin.
         var recycled = Assert.Single(Directory.GetFiles(Path.Combine(_root.FullName, "bin"), "*", SearchOption.AllDirectories));

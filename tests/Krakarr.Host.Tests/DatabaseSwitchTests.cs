@@ -83,6 +83,10 @@ public sealed class DatabaseCopyTests(Postgres.PostgresServer postgres) : IDispo
         db.MediaSubscriptions.Add(new MediaSubscription { UserId = user.Id, MovieId = movie.Id });
         db.NotificationDismissals.Add(new NotificationDismissal { UserId = user.Id, NotificationId = "health:disk" });
         db.PushSubscriptions.Add(new PushSubscription { UserId = user.Id, Endpoint = "https://fcm.googleapis.com/fcm/send/x", P256dh = "k", Auth = "a" });
+        db.NotificationAgents.Add(new NotificationAgent
+        {
+            Name = "Phone", Type = NotificationAgentType.Ntfy, Events = NotificationEvents.Failed, Settings = new() { Url = "https://ntfy.sh", Topic = "krakarr" },
+        });
         db.WatchedMovies.Add(new WatchedMovie
         {
             MovieId = movie.Id, RequestedById = user.Id, WatchedAt = new DateTimeOffset(2026, 1, 3, 21, 0, 0, TimeSpan.Zero),
@@ -118,6 +122,7 @@ public sealed class DatabaseCopyTests(Postgres.PostgresServer postgres) : IDispo
         var stat = await db.TranscodeStats.AsNoTracking().SingleAsync(ct);
         Assert.Equal((494_000L, 3, 3000L, 12.5, "H.264 → HEVC"), (stat.Hour, stat.Count, stat.SourceBytes - stat.OutputBytes, stat.EncodeSeconds, stat.RuleName));
         Assert.Equal([1], (await db.Blocklist.SingleAsync(ct)).EpisodeIds);
+        Assert.Equal("krakarr", (await db.NotificationAgents.SingleAsync(ct)).Settings.Topic);
         Assert.NotNull((await db.Episodes.SingleAsync(ct)).EpisodeFileId);
 
         // Ids carry on after the copied ones.

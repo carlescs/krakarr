@@ -9,6 +9,7 @@
     <Project Path="src/Krakarr.Indexers/Krakarr.Indexers.csproj" />
     <Project Path="src/Krakarr.Media/Krakarr.Media.csproj" />
     <Project Path="src/Krakarr.Movies/Krakarr.Movies.csproj" />
+    <Project Path="src/Krakarr.Notifications/Krakarr.Notifications.csproj" />
     <Project Path="src/Krakarr.Series/Krakarr.Series.csproj" />
     <Project Path="src/Krakarr.Subtitles/Krakarr.Subtitles.csproj" />
     <Project Path="src/Krakarr.Transcoding/Krakarr.Transcoding.csproj" />
@@ -19,6 +20,7 @@
     <Project Path="tests/Krakarr.Indexers.Tests/Krakarr.Indexers.Tests.csproj" />
     <Project Path="tests/Krakarr.Media.Tests/Krakarr.Media.Tests.csproj" />
     <Project Path="tests/Krakarr.Movies.Tests/Krakarr.Movies.Tests.csproj" />
+    <Project Path="tests/Krakarr.Notifications.Tests/Krakarr.Notifications.Tests.csproj" />
     <Project Path="tests/Krakarr.Series.Tests/Krakarr.Series.Tests.csproj" />
     <Project Path="tests/Krakarr.Subtitles.Tests/Krakarr.Subtitles.Tests.csproj" />
     <Project Path="tests/Krakarr.Transcoding.Tests/Krakarr.Transcoding.Tests.csproj" />
