@@ -426,6 +426,12 @@ from its output folder. Its memory is freed after unloading unless something out
 thread it started, an event it subscribed to, or its own types serialized with the default `JsonSerializerOptions` (use
 `JsonDocument`, or an options instance of its own); stop those in `Dispose`.
 
+A provider can ask for an API key, a user name and a password, and for settings of its own: texts, secrets, addresses, numbers,
+switches, choices and path mappings. Krakarr shows them on its card, stores them, and masks the secrets. When an address is
+changed, the stored secrets have to be entered again. While the plugin is unloaded its settings are kept, but not shown.
+
+Over the API, plugins are under `/api/v1/plugins/subtitles` (admins only).
+
 ### Re-encoding (H.264 → HEVC / AV1)
 
 Off by default. Re-encodes library files that match your rules to a more efficient codec, with the GPU when there is

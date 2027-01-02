@@ -1,3 +1,5 @@
+using Krakarr.Core.Plugins;
+
 namespace Krakarr.Core.Configuration;
 
 /// <summary>Marker for settings sections persisted as JSON in the settings table.</summary>
@@ -370,17 +372,30 @@ public sealed record SubtitleProviderSettings
     public string? ApiKey { get; init; }
     public string? Username { get; init; }
     public string? Password { get; init; }
+    /// <summary>What the provider's plugin asks for besides the above, by key.</summary>
+    public PluginValues? Values { get; init; }
 
-    public SubtitleProviderSettings WithUnmaskedSecrets(SubtitleProviderSettings stored) => this with
+    /// <param name="extraFields">The fields of <see cref="Values"/>; null while the provider's plugin isn't loaded.</param>
+    public SubtitleProviderSettings WithUnmaskedSecrets(SubtitleProviderSettings stored, IReadOnlyList<PluginField>? extraFields)
     {
-        ApiKey = Secrets.Restore(ApiKey, stored.ApiKey),
-        Password = Secrets.Restore(Password, stored.Password),
-    };
+        var sameTargets = PluginFields.SameTargets(extraFields, Values, stored.Values);
+        return this with
+        {
+            ApiKey = sameTargets ? Secrets.Restore(ApiKey, stored.ApiKey) : ApiKey,
+            Password = sameTargets ? Secrets.Restore(Password, stored.Password) : Password,
+            Values = PluginFields.Restore(extraFields, Values, stored.Values),
+        };
+    }
 
-    public SubtitleProviderSettings Masked() => this with
+    /// <summary>Why the settings of <see cref="WithUnmaskedSecrets"/> can't be used, or null.</summary>
+    public string? Problem(IReadOnlyList<PluginField>? extraFields) =>
+        PluginFields.Problem(extraFields, Values) ?? Secrets.Problem("address", "API key", ApiKey) ?? Secrets.Problem("address", "password", Password);
+
+    public SubtitleProviderSettings Masked(IReadOnlyList<PluginField>? extraFields) => this with
     {
         ApiKey = Secrets.Hide(ApiKey),
         Password = Secrets.Hide(Password),
+        Values = PluginFields.Hide(extraFields, Values),
     };
 }
 
@@ -441,7 +456,8 @@ public sealed record SubtitleSettings : ISettingsSection
     }
 
     /// <summary>Replaces masked secrets (<see cref="Secrets.Mask"/>) with the stored ones.</summary>
-    public SubtitleSettings WithUnmaskedSecrets(SubtitleSettings stored) => this with
+    /// <param name="extraFields">The fields a provider declares for its <see cref="SubtitleProviderSettings.Values"/>; null for one that isn't loaded.</param>
+    public SubtitleSettings WithUnmaskedSecrets(SubtitleSettings stored, Func<string, IReadOnlyList<PluginField>?> extraFields) => this with
     {
         OpenSubtitles = OpenSubtitles with
         {
@@ -449,11 +465,11 @@ public sealed record SubtitleSettings : ISettingsSection
             Password = Secrets.Restore(OpenSubtitles.Password, stored.OpenSubtitles.Password),
         },
         Subdl = Subdl with { ApiKey = Secrets.Restore(Subdl.ApiKey, stored.Subdl.ApiKey) },
-        Providers = MapProviders((name, p) => p.WithUnmaskedSecrets(stored.GetProvider(name))),
+        Providers = MapProviders((name, p) => p.WithUnmaskedSecrets(stored.GetProvider(name), extraFields(name))),
     };
 
     /// <summary>Copy safe to return to the UI.</summary>
-    public SubtitleSettings Masked() => this with
+    public SubtitleSettings Masked(Func<string, IReadOnlyList<PluginField>?> extraFields) => this with
     {
         OpenSubtitles = OpenSubtitles with
         {
@@ -461,7 +477,7 @@ public sealed record SubtitleSettings : ISettingsSection
             Password = Secrets.Hide(OpenSubtitles.Password),
         },
         Subdl = Subdl with { ApiKey = Secrets.Hide(Subdl.ApiKey) },
-        Providers = MapProviders((_, p) => p.Masked()),
+        Providers = MapProviders((name, p) => p.Masked(extraFields(name))),
     };
 
     private Dictionary<string, SubtitleProviderSettings> MapProviders(Func<string, SubtitleProviderSettings, SubtitleProviderSettings> map) =>

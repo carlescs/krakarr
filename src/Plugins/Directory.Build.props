@@ -1,7 +1,7 @@
 <Project>
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
 
-  <!-- Subtitle providers Krakarr comes with. Krakarr.Host ships each DLL in plugins/subtitles and loads it like any plugin. -->
+  <!-- Plugins Krakarr comes with. Krakarr.Host ships each DLL in plugins/<kind>, by the start of its name, and loads it like any plugin. -->
   <PropertyGroup>
     <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
   </PropertyGroup>
@@ -9,6 +9,9 @@
     <!-- Compiled against, not shipped: at run time the plugins use the running Krakarr's own assemblies. -->
     <ProjectReference Include="$(MSBuildThisFileDirectory)../Krakarr.Core/Krakarr.Core.csproj" Private="false" ExcludeAssets="runtime" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)../Krakarr.Media/Krakarr.Media.csproj" Private="false" ExcludeAssets="runtime" />
+  </ItemGroup>
+  <!-- One group per kind: the module that holds the contract, and its tests. -->
+  <ItemGroup Condition="$(MSBuildProjectName.StartsWith('Krakarr.Subtitles.'))">
     <ProjectReference Include="$(MSBuildThisFileDirectory)../Krakarr.Subtitles/Krakarr.Subtitles.csproj" Private="false" ExcludeAssets="runtime" />
     <InternalsVisibleTo Include="Krakarr.Subtitles.Tests" />
   </ItemGroup>

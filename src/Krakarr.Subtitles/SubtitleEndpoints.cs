@@ -3,6 +3,7 @@ using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
 using Krakarr.Core.Http;
 using Krakarr.Core.Jobs;
+using Krakarr.Core.Plugins;
 using Krakarr.Data;
 using Krakarr.Media.Files;
 using Krakarr.Subtitles.Plugins;
@@ -31,12 +32,10 @@ public sealed record SubtitleProviderDto(
     SubtitleProviderMedia Media,
     string Description,
     bool DefaultEnabled,
-    IReadOnlyList<SubtitleProviderField> Fields,
+    IReadOnlyList<PluginField> Fields,
     string? LanguagesNote = null,
     string? FooterHint = null,
     string? Plugin = null);
-/// <param name="Directory">The folder on the server plugins are put in.</param>
-public sealed record SubtitlePluginListDto(string Directory, IReadOnlyList<SubtitlePluginInfo> Plugins);
 /// <param name="NotFound">Searching all wanted files only: true = only files marked "not found", false = only unmarked files, null = all.</param>
 public sealed record SubtitleSearchRequest(int? MovieFileId, int? EpisodeFileId, int? MovieId = null, int? SeriesId = null, IReadOnlyList<string>? Providers = null, bool? NotFound = null);
 /// <summary>Files missing a wanted language: still searched automatically, and marked "not found".</summary>
@@ -71,12 +70,6 @@ public static class SubtitleEndpoints
         group.MapGet("/languages", ListLanguages);
         group.MapGet("/providers", ListProvidersAsync);
         group.MapPost("/providers/test", TestProvidersAsync);
-
-        // Providers from DLLs in the plugins folder. They are only ever put there by hand: there is no upload.
-        group.MapGet("/plugins", ListPlugins);
-        group.MapPost("/plugins/scan", ScanPluginsAsync);
-        group.MapPost("/plugins/{id}/load", LoadPluginAsync);
-        group.MapPost("/plugins/{id}/unload", UnloadPluginAsync);
 
         // Subtitle files for a movie, a whole series or one video file, plus the subtitle tracks inside the videos (Provider "embedded", Id 0).
         group.MapGet("/files", ListFilesAsync);
@@ -133,19 +126,25 @@ public static class SubtitleEndpoints
             var d = p.Descriptor;
             return new SubtitleProviderDto(
                 p.Name, p.DisplayName, p.IsConfigured(s),
-                d.Media, d.Description, d.DefaultEnabled, d.Fields ?? [], d.LanguagesNote, d.FooterHint,
+                d.Media, d.Description, d.DefaultEnabled, SubtitleProviderFields.Of(d), d.LanguagesNote, d.FooterHint,
                 p is PluginSubtitleProvider { Bundled: false } added ? added.PluginId : null);
         });
     }
 
     /// <summary>Tests every provider, or only <paramref name="provider"/> (its name) when given.</summary>
-    private static async Task<List<object>> TestProvidersAsync(SubtitleSettings input, string? provider, SubtitleService service, ISettingsService settings, CancellationToken ct)
+    private static async Task<List<object>> TestProvidersAsync(SubtitleSettings input, string? provider, SubtitleService service, SubtitlePlugins plugins, ISettingsService settings, CancellationToken ct)
     {
-        input = input.WithUnmaskedSecrets(await settings.GetAsync<SubtitleSettings>(ct));
+        input = input.WithUnmaskedSecrets(await settings.GetAsync<SubtitleSettings>(ct), plugins.ExtraFields);
 
         var results = new List<object>();
         foreach (var p in service.Providers.Where(p => string.IsNullOrEmpty(provider) || p.Name == provider))
         {
+            if (input.GetProvider(p.Name).Problem(plugins.ExtraFields(p.Name)) is { } problem)
+            {
+                results.Add(new { p.Name, Success = false, Message = problem });
+                continue;
+            }
+
             try
             {
                 results.Add(new { p.Name, Success = true, Message = await p.TestAsync(input, ct) });
@@ -158,20 +157,6 @@ public static class SubtitleEndpoints
 
         return results;
     }
-
-    private static SubtitlePluginListDto ListPlugins(SubtitlePlugins plugins) => new(plugins.PluginsDirectory, plugins.List());
-
-    private static async Task<SubtitlePluginListDto> ScanPluginsAsync(SubtitlePlugins plugins, CancellationToken ct)
-    {
-        await plugins.ScanAsync(ct);
-        return ListPlugins(plugins);
-    }
-
-    private static async Task<IResult> LoadPluginAsync(string id, SubtitlePlugins plugins, CancellationToken ct) =>
-        await plugins.LoadAsync(id, ct) ? Results.Ok(ListPlugins(plugins)) : Results.NotFound();
-
-    private static async Task<IResult> UnloadPluginAsync(string id, SubtitlePlugins plugins, CancellationToken ct) =>
-        await plugins.UnloadAsync(id, ct) ? Results.Ok(ListPlugins(plugins)) : Results.NotFound();
 
     private static async Task<IResult> ListFilesAsync(int? movieId, int? seriesId, int? movieFileId, int? episodeFileId, KrakarrDbContext db, CancellationToken ct)
     {

@@ -22,7 +22,7 @@ public sealed class SubtitleSearchTests(KrakarrFactory factory) : IClassFixture<
     {
         ConfigDirectory = factory.ConfigDirectory,
         DefaultDownloadDirectory = Path.Combine(factory.ConfigDirectory, "downloads"),
-        BundledSubtitlePluginsDirectory = Path.Combine(factory.ConfigDirectory, "no-plugins"),
+        BundledPluginsDirectory = Path.Combine(factory.ConfigDirectory, "no-plugins"),
     }));
 
     private sealed class StubProvider(string name, string displayName, Func<SubtitleSettings, bool> isConfigured) : ISubtitleProvider

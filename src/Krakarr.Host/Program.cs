@@ -27,8 +27,8 @@ using Krakarr.Media;
 using Krakarr.Movies;
 using Krakarr.Notifications;
 using Krakarr.Series;
+using Krakarr.Plugins;
 using Krakarr.Subtitles;
-using Krakarr.Subtitles.Plugins;
 using Krakarr.Transcoding;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
@@ -254,7 +254,7 @@ using (var scope = app.Services.CreateScope())
 }
 
 // Before background work starts: the subtitle search would take a plugin that isn't loaded yet for a removed provider.
-await app.Services.GetRequiredService<SubtitlePlugins>().ScanAsync();
+foreach (var plugins in app.Services.GetServices<IPluginHost>()) await plugins.ScanAsync();
 
 if (restoreOutcome is { } restored)
 {
@@ -304,6 +304,7 @@ Krakarr.Host.ManualImport.ManualImportEndpoints.MapManualImportEndpoints(app);
 app.MapMovieEndpoints();
 app.MapSeriesEndpoints();
 app.MapSubtitleEndpoints();
+app.MapPluginEndpoints();
 app.MapTranscodeEndpoints();
 app.MapCalendarEndpoints();
 app.MapWantedEndpoints();

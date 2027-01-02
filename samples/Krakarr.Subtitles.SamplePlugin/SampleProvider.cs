@@ -17,10 +17,17 @@ public sealed class SampleProvider(ILogger<SampleProvider> logger) : ISubtitlePr
 
     public string DisplayName => "Sample plugin";
 
-    /// <summary>What the settings page shows. Fields can be "apiKey", "username" and "password".</summary>
+    /// <summary>
+    /// What the settings page shows. "apiKey", "username" and "password" are properties of the provider's settings; any other
+    /// field is stored in their Values. Krakarr masks fields of the type "password", and asks for them again when a "url" changes.
+    /// </summary>
     public SubtitleProviderDescriptor Descriptor => new(
         "Offers one made-up subtitle per language, to show how a plugin works.",
-        Fields: [new SubtitleProviderField("apiKey", "API key", Type: "password", Hint: "Anything will do.", Required: true)]);
+        Fields:
+        [
+            new SubtitleProviderField("apiKey", "API key", Type: "password", Hint: "Anything will do.", Required: true),
+            new SubtitleProviderField("server", "Server", Type: "url", Hint: "Only shown in the test result.", Placeholder: "https://example.com"),
+        ]);
 
     public bool IsConfigured(SubtitleSettings settings) =>
         settings.GetProvider(Name) is { Enabled: true, ApiKey.Length: > 0 };
@@ -48,5 +55,5 @@ public sealed class SampleProvider(ILogger<SampleProvider> logger) : ISubtitlePr
     public Task<string> TestAsync(SubtitleSettings settings, CancellationToken ct = default) =>
         string.IsNullOrEmpty(settings.GetProvider(Name).ApiKey)
             ? throw new SubtitleProviderException("Enter an API key")
-            : Task.FromResult("The sample plugin works");
+            : Task.FromResult(settings.GetProvider(Name).Values?.Text("server") is { } server ? $"The sample plugin works with {server}" : "The sample plugin works");
 }
