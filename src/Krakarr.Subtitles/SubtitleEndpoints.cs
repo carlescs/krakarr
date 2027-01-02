@@ -1,6 +1,7 @@
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
+using Krakarr.Core.Http;
 using Krakarr.Core.Jobs;
 using Krakarr.Data;
 using Krakarr.Media.Files;
@@ -421,7 +422,7 @@ public static class SubtitleEndpoints
         }
         catch (Exception ex) when (ex is IOException or NotSupportedException or InvalidDataException or UnauthorizedAccessException)
         {
-            return Results.Problem(ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
+            return Results.Problem(PublicError.Describe(ex), statusCode: StatusCodes.Status422UnprocessableEntity);
         }
     }
 

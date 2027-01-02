@@ -19,7 +19,12 @@ public sealed class DownloadService(ITorrentEngine engine, IHttpClientFactory ht
 
     public async Task<Download> GrabAsync(ReleaseInfo release, AddTorrentOptions options, CancellationToken ct = default)
     {
-        options = options with { IndexerName = options.IndexerName ?? release.IndexerName, DisplayName = options.DisplayName ?? release.Title };
+        options = options with
+        {
+            IndexerName = options.IndexerName ?? release.IndexerName,
+            IndexerId = options.IndexerId ?? (release.IndexerId > 0 ? release.IndexerId : null),
+            DisplayName = options.DisplayName ?? release.Title,
+        };
         var mediaType = KrakarrTelemetry.MediaTypeValue(options.MediaType);
         var indexer = string.IsNullOrEmpty(options.IndexerName) ? "manual" : options.IndexerName;
         using var activity = KrakarrTelemetry.StartActivity("download grab");

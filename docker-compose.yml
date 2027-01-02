@@ -15,8 +15,10 @@ services:
       # KRAKARR__SECURECOOKIES: "true"
       # Optional: use PostgreSQL instead of the default SQLite database in /config
       # Database__Provider: "postgres"
-      # Database__ConnectionString: "Host=postgres;Database=krakarr;Username=krakarr;Password=krakarr"
+      # Database__ConnectionString: "Host=postgres;Database=krakarr;Username=krakarr;Password=change-me"   # change me: same as POSTGRES_PASSWORD
     ports:
+      # Plain HTTP: sign-ins travel unencrypted. Behind a TLS reverse proxy on this host, publish it to the host only:
+      # - "127.0.0.1:8787:8787"
       - "8787:8787"        # Web UI + API
       - "6881:6881"        # BitTorrent (TCP)
       - "6881:6881/udp"    # BitTorrent (uTP / DHT)
@@ -63,7 +65,7 @@ services:
 #    restart: unless-stopped
 #    environment:
 #      POSTGRES_USER: krakarr
-#      POSTGRES_PASSWORD: krakarr
+#      POSTGRES_PASSWORD: change-me   # change me
 #      POSTGRES_DB: krakarr
 #    volumes:
 #      - ./postgres:/var/lib/postgresql/data

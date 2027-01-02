@@ -162,6 +162,11 @@
         <div class="sm:col-span-2">
           <label class="label" for="settings-qbittorrent-webui-url">WebUI URL</label>
           <input id="settings-qbittorrent-webui-url" class="input font-mono" [(ngModel)]="d.qBittorrent.url" placeholder="http://qbittorrent:8080" />
+          @if (sendsSecretsInClear(d.qBittorrent.url)) {
+            <p class="hint text-amber-300" data-http-warning>
+              Over http:// the password or API key is sent unencrypted. That is fine on the same Docker network; use https:// across any other network.
+            </p>
+          }
         </div>
         <div><label class="label" for="settings-qbittorrent-username">Username</label><input id="settings-qbittorrent-username" class="input" [(ngModel)]="d.qBittorrent.username" autocomplete="off" /></div>
         <div><label class="label" for="settings-qbittorrent-password">Password</label><input id="settings-qbittorrent-password" class="input" type="password" [(ngModel)]="d.qBittorrent.password" autocomplete="new-password" /></div>

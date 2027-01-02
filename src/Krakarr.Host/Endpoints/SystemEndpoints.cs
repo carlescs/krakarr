@@ -16,7 +16,8 @@ public static class SystemEndpoints
 
     public static IEndpointRouteBuilder MapSystemEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/v1/health", () => Results.Ok(new { Status = "ok", Version })).AllowAnonymous().WithTags("System");
+        // Anonymous, so no version: it would tell strangers which known problems apply. Admins read it from /system/status.
+        app.MapGet("/api/v1/health", () => Results.Ok(new { Status = "ok" })).AllowAnonymous().WithTags("System");
 
         var group = app.MapGroup("/api/v1/system").WithTags("System");
         group.MapGet("/status", (KrakarrPaths paths, IOptions<DatabaseOptions> db, IWebHostEnvironment env) => new

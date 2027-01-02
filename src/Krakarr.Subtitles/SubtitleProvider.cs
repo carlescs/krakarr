@@ -3,7 +3,7 @@ using Krakarr.Core.Domain;
 
 namespace Krakarr.Subtitles;
 
-public class SubtitleProviderException(string message) : Exception(message);
+public class SubtitleProviderException(string message, Exception? inner = null) : Exception(message, inner);
 
 /// <summary>The provider asked us to back off (rate limit or download quota); nothing was sent.</summary>
 public sealed class SubtitleRateLimitException(string message, DateTimeOffset until) : SubtitleProviderException(message)

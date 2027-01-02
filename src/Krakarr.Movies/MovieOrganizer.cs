@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
+using Krakarr.Core.Http;
 using Krakarr.Core.MediaServers;
 using Krakarr.Data;
 using Krakarr.Media.Files;
@@ -148,7 +149,7 @@ public sealed class MovieOrganizer(KrakarrDbContext db, ISettingsService setting
         catch (Exception ex)
         {
             logger.LogError(ex, "Could not organize {Movie}", item.Title);
-            problems.Add($"{item.Title}: {ex.Message}");
+            problems.Add($"{item.Title}: {PublicError.Describe(ex)}");
             return false;
         }
     }
@@ -273,7 +274,7 @@ public sealed class MovieOrganizer(KrakarrDbContext db, ISettingsService setting
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return ex.Message;
+            return PublicError.Describe(ex);
         }
 
         movie.MovieFile!.RelativePath = item.New;

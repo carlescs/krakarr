@@ -285,6 +285,7 @@ public sealed class EmbeddedTorrentEngine(
         EpisodeIds = o.EpisodeIds.ToList(),
         QualityId = o.QualityId,
         IndexerName = o.IndexerName,
+        IndexerId = o.IndexerId,
     };
 
     /// <summary>
@@ -514,6 +515,7 @@ public sealed class EmbeddedTorrentEngine(
         var db = scope.ServiceProvider.GetRequiredService<KrakarrDbContext>();
         var rows = await db.Downloads.Where(d => d.Client == DownloadClients.Embedded)
             .ToDictionaryAsync(d => d.InfoHash, StringComparer.OrdinalIgnoreCase, ct);
+        var seedRules = await IndexerSeedRules.LoadAsync(db, rows.Values, ct);
         var completedNow = new List<Download>();
         var toRemove = new List<(string InfoHash, string Name, bool DeleteData)>();
 
@@ -536,7 +538,7 @@ public sealed class EmbeddedTorrentEngine(
             }
 
             row.State = status.State;
-            if (manager is not null && await ApplySeedingPolicyAsync(row, status, manager)) toRemove.Add((row.InfoHash, row.Name, SeedingPolicy.DeleteDataOnRemove(row)));
+            if (manager is not null && await ApplySeedingPolicyAsync(row, status, manager, seedRules.For(row, _settings))) toRemove.Add((row.InfoHash, row.Name, SeedingPolicy.DeleteDataOnRemove(row)));
             UpdateCachedRow(row);
         }
 
@@ -571,11 +573,11 @@ public sealed class EmbeddedTorrentEngine(
     /// (returns true, the caller removes it after saving) or stopped, depending on the settings. A seeding torrent whose
     /// import failed is stopped too.
     /// </summary>
-    private async Task<bool> ApplySeedingPolicyAsync(Download row, TorrentStatus status, TorrentManager manager)
+    private async Task<bool> ApplySeedingPolicyAsync(Download row, TorrentStatus status, TorrentManager manager, SeedLimits limits)
     {
         var seedingDone = !row.Paused
             && status.State is DownloadState.Seeding or DownloadState.Completed
-            && SeedingPolicy.IsDone(_settings, row, status.Ratio, DateTimeOffset.UtcNow);
+            && SeedingPolicy.IsDone(limits, row, status.Ratio, DateTimeOffset.UtcNow);
         if (seedingDone && _settings.SeedLimitAction == SeedLimitAction.Remove) return true;
         if (status.State != DownloadState.Seeding) return false;
 

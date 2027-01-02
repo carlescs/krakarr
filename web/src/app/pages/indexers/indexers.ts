@@ -19,6 +19,7 @@ const TV_RANGE: [number, number] = [5000, 5999];
 const blankIndexer = (): Indexer => ({
   id: 0, name: '', protocol: 'Torznab', baseUrl: '', apiPath: '/api', apiKey: '', movieCategories: [2000], tvCategories: [5000],
   enabled: true, enableRss: true, priority: 25, minimumSeeders: 1, defaultLanguage: null,
+  seedRatio: null, seedTimeMinutes: null,
 });
 
 @Component({

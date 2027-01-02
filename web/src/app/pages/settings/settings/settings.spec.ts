@@ -252,6 +252,27 @@ describe('SettingsPage', () => {
     expect(api.saveSettings).toHaveBeenCalledWith('automation', { rssSyncIntervalMinutes: 15 });
   });
 
+  it.each([
+    ['http://qbittorrent:8080', true],
+    ['http://localhost:8080', false],
+    ['http://127.0.0.1:8080', false],
+    ['https://qbittorrent.example', false],
+    ['', false],
+  ])('warns that credentials for %s travel unencrypted: %s', async (url, warned) => {
+    setupTest({
+      providers: routed,
+      api: mockApi({
+        settings: async (section: string) =>
+          ({ downloads: { client: 'QBittorrent', qBittorrent: { url } }, automation: {}, languages: { preferred: [] } })[section] ?? {},
+        rootFolders: async () => [], qualityProfiles: async () => [], qualities: async () => [], systemStatus: async () => ({}),
+      }),
+    });
+    const { fixture, el } = await render();
+    await open(fixture, 'downloads');
+    expect(el.querySelector('#settings-qbittorrent-webui-url')).not.toBeNull();
+    expect(el.querySelector('[data-http-warning]') !== null).toBe(warned);
+  });
+
   it('shows the backlog search options once it is turned on', async () => {
     const automation = { rssSyncIntervalMinutes: 15, backlogSearchEnabled: false, backlogSearchIntervalHours: 24, backlogSearchMaxItems: 20, backlogSearchCutoffUnmet: true };
     const api = setupTest({

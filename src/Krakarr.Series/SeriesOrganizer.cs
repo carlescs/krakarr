@@ -1,6 +1,7 @@
 using Krakarr.Core.Configuration;
 using Krakarr.Core.Domain;
 using Krakarr.Core.Events;
+using Krakarr.Core.Http;
 using Krakarr.Core.MediaServers;
 using Krakarr.Data;
 using Krakarr.Media.Files;
@@ -120,7 +121,7 @@ public sealed class SeriesOrganizer(KrakarrDbContext db, ISettingsService settin
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            problems.Add($"{item.Existing}: {ex.Message}");
+            problems.Add($"{item.Existing}: {PublicError.Describe(ex)}");
             return RenameOutcome.Failed;
         }
 

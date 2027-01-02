@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Linq.Expressions;
 using Krakarr.Core.Domain;
+using Krakarr.Core.Http;
 using Krakarr.Core.Telemetry;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -41,7 +42,7 @@ public static class DownloadImportRunner
             {
                 activity.RecordException(ex);
                 logger.LogError(ex, "Import of {Name} failed", download.Name);
-                await failAsync(download, $"Import failed: {ex.Message}", cancellationToken);
+                await failAsync(download, $"Import failed: {PublicError.Describe(ex)}", cancellationToken);
             }
         }
     }

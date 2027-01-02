@@ -272,7 +272,7 @@ public sealed class TorznabClient(IHttpClientFactory httpClientFactory, ILogger<
     private async Task<XDocument> GetXmlAsync(Uri url, CancellationToken ct)
     {
         var http = httpClientFactory.CreateClient(HttpClientName);
-        using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var response = await IndexerRequests.SendAsync(http, url, u => new HttpRequestMessage(HttpMethod.Get, u), ct);
         if (!response.IsSuccessStatusCode)
         {
             throw new IndexerException($"Indexer responded with HTTP {(int)response.StatusCode}");

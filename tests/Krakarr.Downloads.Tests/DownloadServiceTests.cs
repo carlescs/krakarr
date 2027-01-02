@@ -10,14 +10,17 @@ public sealed class DownloadServiceTests
     {
         public List<byte[]> Torrents { get; } = [];
         public List<string> Magnets { get; } = [];
+        public AddTorrentOptions? LastOptions { get; private set; }
         public Task<Download> AddMagnetAsync(string magnetUri, AddTorrentOptions options, CancellationToken ct = default)
         {
             Magnets.Add(magnetUri);
+            LastOptions = options;
             return Task.FromResult(new Download { InfoHash = "mag1", Name = options.DisplayName ?? "mag", SavePath = "/dl" });
         }
         public Task<Download> AddTorrentAsync(byte[] torrentData, AddTorrentOptions options, CancellationToken ct = default)
         {
             Torrents.Add(torrentData);
+            LastOptions = options;
             return Task.FromResult(new Download { InfoHash = "tor1", Name = options.DisplayName ?? "tor", SavePath = "/dl" });
         }
         public Task PauseAsync(string infoHash) => Task.CompletedTask;
@@ -72,6 +75,7 @@ public sealed class DownloadServiceTests
         var d1 = await svc.GrabAsync(new ReleaseInfo { Guid = "1", Title = "Rel1", IndexerId = 1, IndexerName = "Idx", DownloadUrl = "https://idx.test/direct.torrent", Size = 100 }, opts, ct);
         Assert.Equal("tor1", d1.InfoHash);
         Assert.Single(engine.Torrents);
+        Assert.Equal((1, "Idx"), (engine.LastOptions!.IndexerId, engine.LastOptions.IndexerName));
 
         // HTTP -> HTTP redirect
         var d2 = await svc.GrabAsync(new ReleaseInfo { Guid = "2", Title = "Rel2", IndexerId = 1, IndexerName = "Idx", DownloadUrl = "https://idx.test/redir-http", Size = 100 }, opts, ct);
@@ -96,6 +100,7 @@ public sealed class DownloadServiceTests
         // MagnetUrl fallback
         await svc.GrabAsync(new ReleaseInfo { Guid = "1", Title = "M1", MagnetUrl = "magnet:?xt=urn:btih:111" }, opts, ct);
         Assert.Contains("magnet:?xt=urn:btih:111", engine.Magnets);
+        Assert.Null(engine.LastOptions!.IndexerId); // not from one of our indexers
 
         // InfoHash fallback
         await svc.GrabAsync(new ReleaseInfo { Guid = "2", Title = "My Movie", InfoHash = "DEAD" }, opts, ct);

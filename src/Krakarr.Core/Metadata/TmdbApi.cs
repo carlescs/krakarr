@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Krakarr.Core.Metadata;
 
-public class MetadataException(string message, HttpStatusCode? statusCode = null) : Exception(message)
+public class MetadataException(string message, HttpStatusCode? statusCode = null, Exception? inner = null) : Exception(message, inner)
 {
     /// <summary>The HTTP status the metadata source answered with, when it answered with an error.</summary>
     public HttpStatusCode? StatusCode { get; } = statusCode;
@@ -66,7 +66,7 @@ public sealed class TmdbApi(IHttpClientFactory httpClientFactory, IConfiguration
         }
         catch (HttpRequestException ex)
         {
-            throw new MetadataException($"Cannot reach TMDB: {ex.Message}");
+            throw new MetadataException($"Cannot reach TMDB: {PublicError.Describe(ex)}", inner: ex);
         }
 
         using (response)
@@ -88,7 +88,7 @@ public sealed class TmdbApi(IHttpClientFactory httpClientFactory, IConfiguration
             }
             catch (HttpRequestException ex)
             {
-                throw new MetadataException($"Cannot read the TMDB response: {ex.Message}");
+                throw new MetadataException($"Cannot read the TMDB response: {PublicError.Describe(ex)}", inner: ex);
             }
             catch (JsonException)
             {
