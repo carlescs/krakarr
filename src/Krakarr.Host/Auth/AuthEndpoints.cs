@@ -45,13 +45,14 @@ public static class AuthEndpoints
         return app;
     }
 
-    private static async Task<object> GetStatusAsync(HttpContext http, KrakarrDbContext db, CancellationToken ct) =>
+    private static async Task<object> GetStatusAsync(HttpContext http, KrakarrDbContext db, UserSessions sessions, CancellationToken ct) =>
         new
         {
             SetupRequired = !await db.Users.AnyAsync(ct),
             Authenticated = http.User.Identity?.IsAuthenticated == true,
             Username = http.User.Identity?.Name,
             Role = http.User.Identity?.IsAuthenticated == true ? http.User.GetRole() : (UserRole?)null,
+            SecondFactorRequired = await sessions.NeedsSecondFactorAsync(http.User, ct),
         };
 
     private static async Task<IResult> SetupAsync(SetupRequest req, HttpContext http, KrakarrDbContext db, IPasswordHasher<User> hasher,
@@ -115,20 +116,10 @@ public static class AuthEndpoints
         }
 
         var result = await credentials.SignInAsync(user, password, req.Code, ct);
-        if (user is null || !result.Succeeded)
+        if (user is null || result != CredentialCheck.SignInResult.Succeeded)
         {
             throttle.RecordFailure(username);
-            if (result.PasswordCorrect)
-            {
-                // Only the log says so: someone may know this password.
-                logger.LogWarning("Failed login for username {Username} from {Ip}: the password was right, the two-factor code wasn't",
-                    LogValue.Clean(username), ClientIp(http));
-            }
-            else
-            {
-                logger.LogWarning("Failed login for username {Username} from {Ip}", LogValue.Clean(username), ClientIp(http));
-            }
-
+            LogFailure(logger, result, username, http);
             KrakarrTelemetry.Logins.Add(1, new KeyValuePair<string, object?>(KrakarrTelemetry.OutcomeTag, KrakarrTelemetry.Failure));
             return Results.Problem(hasCode ? "Invalid username, password or code" : "Invalid username or password",
                 statusCode: StatusCodes.Status401Unauthorized);
@@ -140,6 +131,18 @@ public static class AuthEndpoints
         await SignInAsync(http, user);
         KrakarrTelemetry.Logins.Add(1, new KeyValuePair<string, object?>(KrakarrTelemetry.OutcomeTag, KrakarrTelemetry.Success));
         return Results.NoContent();
+    }
+
+    /// <summary>Only the log tells a right password from a wrong one: someone may know it.</summary>
+    private static void LogFailure(ILogger logger, CredentialCheck.SignInResult result, string username, HttpContext http)
+    {
+        var message = result switch
+        {
+            CredentialCheck.SignInResult.WrongCode => "Failed login for username {Username} from {Ip}: the password was right, but the two-factor code wasn't",
+            CredentialCheck.SignInResult.PasskeyOnly => "Failed login for username {Username} from {Ip}: the password was right, but they only sign in with passkeys",
+            _ => "Failed login for username {Username} from {Ip}",
+        };
+        logger.LogWarning(message, LogValue.Clean(username), ClientIp(http));
     }
 
     /// <summary>429 for a username locked by <see cref="LoginThrottle"/>.</summary>

@@ -117,8 +117,9 @@ public sealed class FakeFileServer : IAsyncDisposable
             var count = (int)Math.Min(32 * 1024, to - from + 1);
             if (DropAfter is { } limit && sent + count > limit && !probe)
             {
+                // Ends the response short, which closes the connection once the client has read what was sent. Aborting
+                // would reset it: bytes still on their way are lost then, and a slow client has to fetch them again.
                 await http.Response.Body.FlushAsync(http.RequestAborted);
-                http.Abort();
                 return;
             }
 

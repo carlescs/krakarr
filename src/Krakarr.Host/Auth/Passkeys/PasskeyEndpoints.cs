@@ -232,8 +232,18 @@ public static class PasskeyEndpoints
     private static async Task<IResult> DeleteAsync(int id, HttpContext http, KrakarrDbContext db, ILoggerFactory loggers, CancellationToken ct)
     {
         var userId = http.User.GetUserId();
-        var deleted = await db.UserPasskeys.Where(p => p.Id == id && p.UserId == userId).ExecuteDeleteAsync(ct);
-        if (deleted == 0) return Results.NotFound();
+        var deleted = await db.UserPasskeys
+            .Where(p => p.Id == id && p.UserId == userId)
+            .Where(p => !p.User!.PasswordSignInDisabled || db.UserPasskeys.Any(other => other.UserId == userId && other.Id != id))
+            .ExecuteDeleteAsync(ct);
+        if (deleted == 0)
+        {
+            return await db.UserPasskeys.AnyAsync(p => p.Id == id && p.UserId == userId, ct)
+                ? Results.Problem("This is your only passkey and password sign-in is off. Turn password sign-in on first, or add another passkey.",
+                    statusCode: StatusCodes.Status409Conflict)
+                : Results.NotFound();
+        }
+
         loggers.CreateLogger(LogCategory).LogInformation("{Username} removed a passkey from {Ip}", http.User.Identity?.Name, ClientIp(http));
         return Results.NoContent();
     }
