@@ -268,6 +268,7 @@ app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseKrakarrStaticFiles();
 app.UseAuthentication();
+app.UseRequestForgeryCheck();
 app.UseAuthorization();
 app.UseRoleAccess();
 app.UseHealthRefresh();

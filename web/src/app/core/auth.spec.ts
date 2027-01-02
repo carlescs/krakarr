@@ -73,7 +73,10 @@ describe('Auth', () => {
     auth.status.set({ setupRequired: false, authenticated: true, username: 'a', role: 'Admin' });
 
     const ok$ = TestBed.runInInjectionContext(() =>
-      authInterceptor(new HttpRequest('GET', '/api/v1/movies'), () => of({} as HttpEvent<unknown>)),
+      authInterceptor(new HttpRequest('GET', '/api/v1/movies'), req => {
+        expect(req.headers.get('X-Requested-With')).toBe('krakarr'); // the server refuses changes without it
+        return of({} as HttpEvent<unknown>);
+      }),
     );
     await firstValueFrom(ok$);
 
